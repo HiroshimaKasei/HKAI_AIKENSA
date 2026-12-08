@@ -1,0 +1,201 @@
+# AGENTS.md — AIKENSA Complete
+
+Guide for AI agents (Claude Code, Codex, …) and developers working in this repository.
+`CLAUDE.md` imports this file. Keep it accurate: update it in the same change that makes it wrong.
+
+## 1. What this is
+
+**AIKENSA** (AI検査) is an AI visual inspection system for automotive rubber weatherstrips / seals with
+clips, used on production lines (Windows PCs, two industrial cameras, PLC push-button I/O).
+This repo replaces two legacy PyQt5 apps (`../AIKENSA7GO`, `../AIKENSA23_GO`) with one universal,
+configuration-driven platform:
+
+- **backend/** — Python 3.11 FastAPI service: cameras, I/O, geometry, inference, results, API.
+- **frontend/** — React + TypeScript web UI (operator + engineering screens), served by the backend.
+- **config/** — station files (one per machine) and, from Phase 1, one YAML recipe per part.
+- **MCP server** (Phase 5) — exposes the same service layer to agents.
+
+**Start here when resuming work:** [`docs/STATUS.md`](docs/STATUS.md) (state, next steps, what is not verified).
+Plan, rationale and roadmap: [`PROPOSAL.md`](PROPOSAL.md). Decisions taken since: [`docs/DECISIONS.md`](docs/DECISIONS.md).
+Engineering workflow (add part / pitch / detection + crop classifier) and the Settings page:
+[`docs/WORKFLOW_DESIGN.md`](docs/WORKFLOW_DESIGN.md).
+Legacy-compatible results / MySQL row format: [`docs/RESULTS_SCHEMA.md`](docs/RESULTS_SCHEMA.md).
+How the legacy apps work (parts, algorithms, calibration, PLC protocol, known bugs):
+[`docs/LEGACY_NOTES.md`](docs/LEGACY_NOTES.md) — read it before porting anything.
+
+**Current phase: 2 (production) — operator screens (品番選択, 検査), inspection cycle (`runtime/production.py`),
+local results DB (SQLite) + images + MySQL outbox, SiO driver: done and tested on simulated hardware (devcalib). Not yet
+verified on a real SiO unit or a real MySQL server. Settings page: PLC button timing and the MySQL connection;
+part page: 拘束 / 梱包 intervals per station. Phases 1a/1b done (calibration on simulated boards, recipe engine with
+legacy parity). Next (details in docs/STATUS.md): inspection test after this PC's GPU swap, real MySQL check (user enters the
+login in Settings → MySQL), results history screen, real-hardware run on a station, then Phase 1c (part editor).**
+
+## 2. Glossary (Japanese terms used in code, UI and data)
+
+| Term | Meaning |
+|---|---|
+| 検査 kensa | inspection |
+| 号機 gōki | station / machine number (7号機 = station `7go`; 2号機 and 3号機 share station `23go`) |
+| 日常点検 nichijō tenken | daily check with a reference gauge before production |
+| 完成 kansei / 不良 furyō | OK / NG (counters) |
+| 検査員 kensain | inspector (operator ID number) |
+| 品番 hinban | part number |
+| クリップ / ピッチ | clip / distance between clips (the main measurement, mm) |
+| 型部 katabu | side marking on the part (presence + distance checked) |
+| 半入れ hanire | half-inserted clip (classifier) |
+| 梱包 konpō | packing (prompt every N OK parts) |
+| KENGEN / クリップ挿入機 CLIPSOUNYUUKI | MMC 5A45 inspection variants (inspection / clip-insertion machine) |
+| PPMS | lot / production management number entered by the operator |
+| nama / kekka | raw image / annotated result image |
+
+## 3. Repository map
+
+```
+backend/src/aikensa/
+  cli.py            `aikensa serve | supervise | app | config check | openapi | version`
+  api/              FastAPI app factory, routers (system, cameras, io, calibration, parts, settings, sounds,
+                    production = operator screen + /api/results), schemas, deps
+  core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
+                    secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page)
+  domain/           Pydantic schemas: station.py (config/stations/*.yaml), recipe.py (part files), calibration.py,
+                    reasons.py (config/reasons.yaml), results.py (inspector / PPMS / input status)
+  hardware/cameras/ base (driver + Frame), stream (capture thread), sim (file/synthetic), opencv_cam, ic4_cam
+  hardware/io/      base, sim (virtual I/O), sio (SiO Ethernet unit), monitor (poll + debounce + trigger)
+  runtime/          station.py: owns hardware + results store + MySQL writer, hands triggers to production;
+                    production.py: the inspection cycle (no_part / ready / busy), counters, prompts, PLC outputs;
+                    local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
+                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, parts/<part>.yaml = crop rectangles + 拘束 / 梱包 intervals;
+                    data/settings/mysql.yaml = MySQL connection of this PC)
+  vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic
+  calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import
+  engine/           recipe engine: registry (step types), steps, runner (compile, run, verdict), annotate,
+                    library (PartLibrary + Inspector), part_image, regions, parity (legacy replay),
+                    part_settings (local crops), model_check (class ids vs models), model_assign (link a model)
+  results/          store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
+                    kekka files), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer
+  inference/        backend interface + FakeBackend, ultralytics/SAHI backend, model registry, environment (GPU)
+  desktop.py        full-screen station window (pywebview / WebView2)
+  imageio.py        unicode-safe imread/imwrite/encode_jpeg
+backend/tests/      pytest (uses temp install roots; no hardware needed)
+frontend/src/       api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en)
+config/stations/    dev.yaml (simulated), devcalib.yaml (simulated calibration boards), lab.yaml (this PC: 2 real
+                    IC4 cameras), 7go.yaml, 23go.yaml
+config/parts/       <CUSTOMER>/<VEHICLE>/<PART>.yaml recipes (variants inside one file)
+config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en text (the only place reason texts live)
+config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy)
+config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
+scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1 (PowerShell 5.1)
+AIKENSA.bat …      double-click launchers (AIKENSA.bat, AIKENSA-browser.bat, create-shortcuts.bat); assets/ = icon
+data/               runtime output, gitignored (db, images, models, calibration, samples, logs)
+```
+
+## 4. Commands (Windows PowerShell, from the repo root)
+
+```powershell
+.\scripts\setup.ps1                        # install/update backend venv (uv) + build UI
+.\scripts\run.ps1 -Station dev             # simulated hardware, http://127.0.0.1:8000
+.\scripts\run.ps1 -Station lab -App        # real cameras + full-screen station window
+.\scripts\run.ps1 -Mode dev -Station dev   # hot reload: backend window + Vite on :5173
+.\scripts\check.ps1                        # lint, format, tests, configs, API types, UI build  (-Fix to autofix)
+.\scripts\install-autostart.ps1 -Station 7go   # start at Windows logon (-WhatIf / -Uninstall)
+.\scripts\update.ps1 -DryRun               # boot-time git fast-forward (run.ps1 prod + autostart; AIKENSA_AUTO_UPDATE=0 = off)
+backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib   # render simulated calibration boards
+backend\.venv\Scripts\python.exe -m aikensa calib board out.png --board template   # printable board image
+backend\.venv\Scripts\python.exe -m aikensa calib import-legacy <legacy param\camera dir> -s 7go
+backend\.venv\Scripts\python.exe -m aikensa ml check                    # torch build + does the GPU really run?
+backend\.venv\Scripts\python.exe -m aikensa models import-legacy ..\AIKENSA23_GO   # checkpoints -> data/models
+backend\.venv\Scripts\python.exe -m aikensa parts check                 # validate every recipe
+backend\.venv\Scripts\python.exe -m aikensa parts run 828XXW0X0P_KENGEN/080P img.png -s 23go --out kekka.png
+backend\.venv\Scripts\python.exe -m aikensa parts replay 828XXW0X0P_KENGEN <folder> -s 23go --legacy-db <db> --report r.csv
+```
+
+`setup.ps1` installs the `ml` extra with the PyTorch build matching the NVIDIA driver (`-Torch cpu|cu118|cu126` to
+force; it asks before falling back to CPU). Never run a bare `uv sync`: it removes the torch build.
+
+Direct backend commands use the venv interpreter: `backend\.venv\Scripts\python.exe -m aikensa …`.
+**Never use a bare `python`** — on this PC it resolves to Inkscape's interpreter.
+`uv` lives in `%APPDATA%\Python\Python311\Scripts\uv.exe` (scripts find it; run with `UV_PYTHON_DOWNLOADS=never`).
+
+After changing any API route or response model: `.\scripts\check.ps1` regenerates
+`frontend/src/api/schema.d.ts` from the OpenAPI schema — commit the regenerated file.
+
+## 5. Golden rules
+
+1. **No hardcoding.** Part numbers, widget IDs, paths, IPs, serials, crop boxes, thresholds, specs live in
+   `config/` (or the model registry), never in Python/TS code. If you need a constant, add a config field.
+2. **Every path comes from `core.paths.AppPaths`.** Never build paths from the working directory.
+3. **Station differences go in `config/stations/<id>.yaml`.** The code is identical on every machine.
+4. **Images are BGR uint8 inside the backend; every model sees RGB.** The IC4 SDK delivers BGR8; ultralytics
+   gets BGR (it converts itself), SAHI gets RGB (the backend converts). Never add your own swap. The legacy apps
+   mixed RGB/BGR (7GO debayered GenICam BayerRG8 with OpenCV `BayerRG2BGR` → RGB frames) and it broke classifiers.
+5. **Frames are immutable.** `Frame.image` is read-only; `.copy()` before drawing. Each camera driver is used
+   only by its own capture thread. Hardware threads talk to the rest via `EventBus` / copied data — never
+   by sharing mutable buffers (the legacy app crashed 142× from exactly that).
+6. **Never write fake values into results.** No "debug mode" that replaces a measurement with the spec,
+   no fake inspection rows for counter changes. Measurements are stored as measured.
+7. **Use `aikensa.imageio`** for image files (Japanese folder names break `cv2.imread`/`imwrite`).
+8. **Hardware drivers must be replaceable by simulators** (`file`/`synthetic` cameras, `sim` I/O) so every
+   feature can be developed and tested on a PC without cameras or a PLC.
+9. **Safety:** tests never touch real PLC outputs; nothing writes PLC outputs except the runtime state
+   machine through `IoMonitor.set_output` with a configured bit. Never commit `.pt` checkpoints,
+   `data/`, `.env` or credentials. Legacy `mysql/id.yaml` credentials must not be copied anywhere.
+10. **New behaviour needs a test.** Ported inspection logic needs a parity test against legacy results
+    (golden images + legacy verdicts) — see PROPOSAL.md §6.
+11. **UI text goes through i18n** (`frontend/src/i18n/ja.ts` first — Japanese is the primary language —
+    then `en.ts`; TypeScript enforces identical keys).
+
+## 6. How-to checklists
+
+**Add a station (machine):** copy `config/stations/dev.yaml` → `<id>.yaml`, set `id` = file name, cameras
+(`GET /api/cameras/discover` lists IC4 serials), I/O, `mysql.enabled`; run `.\scripts\check.ps1`.
+
+**Add a camera driver:** subclass `hardware/cameras/base.CameraDriver` (open/read/close, return a fresh BGR
+array per `read()`), add a `*CameraConfig` to the discriminated union in `domain/station.py`, wire it in
+`hardware/cameras/factory.py`, add tests with a fake SDK where possible.
+
+**Add an API endpoint:** router in `api/routes/`, typed `response_model` in `api/schemas.py`, test in
+`backend/tests/test_api.py`, run `check.ps1` to regenerate the TS types, use them via `api/client.ts`.
+
+**Add a UI page:** `frontend/src/pages/XPage.tsx`, route in `main.tsx`, nav entry in
+`components/AppLayout.tsx`, strings in `i18n/ja.ts` + `en.ts`.
+
+**Calibration rules:** two different boards — intrinsic (lens, per camera) and template (homography to the
+canvas). Both legacy boards use OpenCV's *new* ChArUco layout (`legacy_pattern: false`, verified). Never warp
+with a homography whose lens id / canvas no longer matches — the service recomputes from stored corners or
+reports it stale. Calibration files are per station and bound to the physical camera (`camera_key`).
+
+**Add a part:** a YAML file in `config/parts/<CUSTOMER>/<VEHICLE>/` (schema `domain/recipe.py`; examples: the ported
+parts). Variants (RH/LH, 080P/090P) go under `variants:`; `steps: {<id>: {...}}` patches single steps. Run
+`aikensa parts check`, then `parts run` / `parts replay` on stored images. Record legacy deviations in `legacy.notes`.
+Verdict rules name a reason **code** from `config/reasons.yaml` (no `msg:` text in recipes).
+
+**Add an NG reason:** first look for an existing code with the same meaning (one kind of failure = one code on every
+part). Only then add `CODE: {ja: …, en: …}` to `config/reasons.yaml`; `parts check` rejects unknown / misspelt codes.
+
+**Add a recipe step:** a params model (`StepParams`; mark references with `StepRef` / `ModelName` / `SpecValues`) and a
+function registered with `@register` in `engine/steps.py`. Return an `engine/types.py` value, never draw on the input,
+add a FakeBackend test. Verdict functions: `missing`, `empty`, `fail`, `count_mismatch`, `ng`, `recheck`
+(`and` / `or` / `not`). A step exception makes the part NG (`STEP_ERROR`) — never fail open.
+
+**Add a model:** Models page → 取り込み・割り当て (upload `.pt`, pick the part's model slot, checks task + class ids, links
+the slot's alias; history = rollback), or `aikensa models add <file.pt> --alias <part>/<role>@current`. Recipes only
+reference aliases, so a model update never edits a recipe (docs/WORKFLOW_DESIGN.md §5.1). Model input
+sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be trained on BGR — none is.
+
+## 7. Hardware notes
+
+- **Cameras:** The Imaging Source DFK 33UX178 (USB3 Vision), IC4 SDK (`imagingcontrol4`, extra `ic4`),
+  3072×2048 BayerRG8 → BGR. The IC4 library is initialised once per process and never torn down while
+  objects exist. 7号機 serials 21520069 / 20520997; this lab PC 20520323 / 20520325.
+  2号機 / 3号機 (legacy `AIKENSA23_GO`, station `23go`) used DirectShow (`opencv` driver, MJPG). Only DFK 33UX178 at 3072×2048 is accepted
+  (`camera_requirements`); which serial is cam1 / cam2 is set on the Settings page (machine-local).
+- **I/O:** "SiO" Ethernet I/O unit, ASCII over TCP 192.168.0.100:40001 (`@R01` read, `@W04…` write).
+  Input 0 = inspect button; a press must last poll interval + debounce (default 50 + 40 ms; Settings → PLC入力,
+  saved per PC in `data/settings/<station>/io.yaml`). Driver
+  `hardware/io/sio.py` (tested against a fake unit; not yet on a real one). Outputs only on bits set in
+  `io.outputs` (legacy drove none).
+- **Two-camera merge:** both images are warped by per-camera homographies onto one canvas (the printed
+  template board, 6751×3638 px) and each part is cropped from it. Details: `docs/LEGACY_NOTES.md` §3.
+- **Auto-start:** Task Scheduler at logon → `scripts\update.ps1` (git fast-forward, always exits 0), then
+  `aikensa supervise` (restarts the server if it dies) and
+  `aikensa app` (WebView2 full-screen window that waits for the server).

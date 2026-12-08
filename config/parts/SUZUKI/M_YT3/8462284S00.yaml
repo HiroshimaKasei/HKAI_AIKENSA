@@ -1,0 +1,80 @@
+# SUZUKI YT3 WEATHERSTRIP, REAR DOOR DUST 8462284S00 (84622-84S00) - ported from AIKENSA23_GO git branch
+#   origin/v0.1.1_gaikan (290de20, 2025-06-16; the app that ran it, widget 13):
+#   aikensa/parts_config/P8462284S00_RRDOORDUST.py partcheck(). The copies in the 23GO / 7GO working trees
+#   (parts_config/SUZUKI/..., core/config/parts/SUZUKI/M_YT3/...) are an older version that nothing calls
+#   (7GO widget 47 is a preview-only page).
+# Legacy: exactly 7 clips (class 0, SAHI), pitch [end->c0, c0->c1 .. c5->c6, c6->end, total]. Legacy found the
+# ends by scanning a segmentation mask; here the ends come from the 7GO end-keypoint model (2025-10-15), which
+# replaces the mask edge scan (decided 2026-12-08).
+# TODO before production: verify image rect, mm_per_px and the keypoint params on real 7GO images (see notes).
+schema: 1
+part_number: 8462284S00
+name: { ja: "WEATHERSTRIP, REAR DOOR DUST", en: "Weatherstrip, rear door dust" }
+customer: SUZUKI
+vehicle: M_YT3
+image:
+  calibration_profile: default
+  rect: [118, 1784, 6528, 431]   # 7GO part_registry.yaml:493 (widget 47 crop points, bounding rect)
+mm_per_px: 0.16097859            # 7GO parts_specifications.yaml:346 (gaikan production value: 0.15969076128)
+models:
+  clip: { alias: 8462284S00/clip@current, task: detect }             # 0 item (7GO checkpoint)
+  end_kp: { alias: 8462284S00/end-keypoint@current, task: pose }     # 1 keypoint TIP (7GO checkpoint)
+  end_seg: { alias: 8462284S00/end-segment@current, task: segment }  # legacy model, not on disk (steps disabled)
+spec:
+  pitch: [12, 128, 128, 128, 128, 128, 128, 12, 792]    # last value = total length
+  tolerance: [3.0, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 3.0, 10.0]
+  clip_ids: [0, 0, 0, 0, 0, 0, 0]
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [497, 1960]
+    overlap: [0.0, 0.2]
+    conf: 0.7
+    postprocess: GREEDYNMM
+    match_metric: IOS
+    match_threshold: 0.005
+    class_agnostic: true
+    standard_pred: true
+  - { id: clips, step: filter_sort, source: clips_raw, keep_classes: [0], sort: x }
+  # legacy part-presence gate; enable once the legacy segmentation checkpoint is imported
+  - { id: seg_l, step: segment_presence, enabled: false, model: end_seg, roi: { strip: left, px: 1640, pad: 200 }, conf: 0.5, imgsz: 1680 }
+  - { id: seg_r, step: segment_presence, enabled: false, model: end_seg, roi: { strip: right, px: 1640, pad: 200 }, conf: 0.5, imgsz: 1680 }
+  # ends: 7GO keypoint model instead of the legacy mask edge scan (strip = legacy segmentation strip,
+  # imgsz = the checkpoint's training size, conf = step default) - TODO verify
+  - { id: l_end, step: keypoint_point, model: end_kp, roi: { strip: left, px: 1640 }, imgsz: 1280 }
+  - { id: r_end, step: keypoint_point, model: end_kp, roi: { strip: right, px: 1640 }, imgsz: 1280 }
+  - { id: count, step: count_check, source: clips, expect_len_of: clip_ids }
+  - id: pitch
+    step: pitch_chain
+    chain: clips
+    start: l_end
+    end: r_end
+    inner_center: trunc    # legacy measured between int() centres (draw_bounding_box)
+    end_center: float      # ... but the end segments from the float centre
+    end_point_y: clip      # legacy end point keeps the clip centre's y (horizontal end segment)
+    total: true
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  # legacy order: part presence > count > pitch
+  - { when: missing(seg_l) or missing(seg_r), reason: PART_NOT_FOUND }
+  - { when: missing(l_end) or missing(r_end), reason: PART_NOT_FOUND }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+legacy:
+  app: AIKENSA23_GO
+  module: parts_config/P8462284S00_RRDOORDUST.py (git branch origin/v0.1.1_gaikan)
+  widget: 13
+  result_dir: 8462284S00
+  reasons:
+    PART NOT FOUND: PART_NOT_FOUND                  # 製品は見つかりません
+    NUMBER OF CLIP MISMATCH: CLIP_COUNT_MISMATCH
+    CLIP PITCH NG: CLIP_PITCH_NG
+  notes:
+    - "Source: AIKENSA23_GO branch origin/v0.1.1_gaikan, P8462284S00_RRDOORDUST.py:18-23 (pitchSpec incl. total 792, idSpec, tolerance 1.7 / 3.0 ends / 10.0 total), :30-34 (segmentation_width 1640, border 200, pixelMultiplier 0.15969076128); part presence :69-122; class-0 clips with int() centres :131-151; ends :154-177 (mask scan on row y+40); count (len(measured) != 9) :187-198; pitch :200-204. Same specs in 7GO parts_specifications.yaml:336-356."
+    - "Image and models (gaikan inspection_thread.py): :257 (widget 13), :198 + :2139 (planarizeTransform_wide -> 6491 x 531; matrix never committed), :2150-2161 (SAHI slice 497 x 1960, overlap 0 / 0.2, IOS 0.005, GREEDYNMM, class agnostic, standard pred, RGB input = SAHI's order), :2163-2174 (segmentation on 1640 px strips + 200 px white pad, conf 0.5, imgsz 1680), :2730-2735 (aikensa/models/P8462284S00_detect.pt, SAHI confidence 0.7; P8462284S00_segment.pt)."
+    - "Checkpoints: legacy P8462284S00_detect.pt is not on this PC; legacy P8462284S00_segment was committed (without .pt) in 23GO 53f64fd and deleted in 3d9afd6, so it is only in git history. Used here: 7GO core/checkpoints/SUZUKI/YT3/P8462284S00_detect.pt ({0: item}, trained imgsz 1984, 2025-10-15) and P8462284S00_KEYPOINT.pt (pose, {0: TIP}, kpt_shape [1, 3], imgsz 1280, 2025-10-15) - newer than the legacy code, never called by any legacy code; 7GO parts_specifications.yaml marks the part keypoint_based."
+    - "ENDS (decided 2026-12-08): a keypoint model (end_kp) replaces the legacy mask edge scan. Legacy end point was find_edge_point_mask (mask scan on row y+40 from the outermost clip centre until the mask is 0, gaikan module :164-165). Here the 7GO keypoint model gives the end x and the end keeps the clip centre's y (same horizontal segment as legacy). Legacy PART NOT FOUND came from the segmentation; here a missing keypoint does (seg_l / seg_r kept disabled)."
+    - "TODO verify: image rect = 7GO widget 47 preview crop (the gaikan station used its own planarize to 6491 x 531, matrix unknown); mm_per_px 0.16097859 = 7GO / older legacy value for that canvas (gaikan used 0.15969076128 on its planarized image, 53f64fd 'update multiplier'); keypoint conf / strip are not legacy values."
+    - "Legacy UI (7GO gui/pages/SUZUKI/YT3/P8462284S00.ui) shows +-1.5 for P2-P7 and 726 for the total; the code (used here) has 1.7 and 792 (2 x 12 + 6 x 128)."
+    - "Older copies (23GO parts_config/SUZUKI/P8462284S00_RRDOORDUST.py, 7GO core/config/parts/SUZUKI/M_YT3/P8462284S00_RRDOORDUST.py - identical except 7GO reads specs from parts_specifications.yaml): pixelMultiplier 0.16097859, no strip padding, scan row y-80, no ngreason. Not called anywhere: 7GO widget 47 only shows the preview (inspection_thread.py:3109-3127). No result rows in either legacy DB."

@@ -1,0 +1,164 @@
+"""Machine-local station settings (``data/settings/<station>/``), edited from the Settings page.
+
+The station file in ``config/stations`` is shared (git); what differs per physical machine and is chosen
+on site - e.g. which camera serial is cam1 / cam2 - is stored here and applied on top of it.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from datetime import datetime
+from pathlib import Path
+
+import yaml
+
+from aikensa.core.paths import AppPaths
+from aikensa.domain.station import (
+    CameraAssignment,
+    CameraControlsFile,
+    IoTimingFile,
+    MySqlConnectionFile,
+    StationConfig,
+    apply_camera_assignment,
+    apply_camera_controls,
+    apply_io_timing,
+    load_station,
+)
+
+log = logging.getLogger(__name__)
+
+
+def settings_dir(paths: AppPaths, station_id: str) -> Path:
+    return paths.settings_dir / station_id
+
+
+def _cameras_file(paths: AppPaths, station_id: str) -> Path:
+    return settings_dir(paths, station_id) / "cameras.yaml"
+
+
+def load_camera_assignment(paths: AppPaths, station_id: str) -> CameraAssignment | None:
+    f = _cameras_file(paths, station_id)
+    if not f.is_file():
+        return None
+    return CameraAssignment.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {"cameras": {}})
+
+
+def save_camera_assignment(paths: AppPaths, station_id: str, assign: CameraAssignment) -> Path:
+    """Write atomically; the previous file is kept in ``history/``."""
+    f = _cameras_file(paths, station_id)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    if f.exists():
+        hist = f.parent / "history"
+        hist.mkdir(exist_ok=True)
+        stamp = datetime.fromtimestamp(f.stat().st_mtime).strftime("%Y%m%d-%H%M%S-%f")
+        os.replace(f, hist / f"cameras-{stamp}.yaml")
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(yaml.safe_dump(assign.model_dump(mode="json"), sort_keys=False), encoding="utf-8")
+    os.replace(tmp, f)
+    return f
+
+
+def _controls_file(paths: AppPaths, station_id: str) -> Path:
+    return settings_dir(paths, station_id) / "camera_controls.yaml"
+
+
+def load_camera_controls(paths: AppPaths, station_id: str) -> CameraControlsFile | None:
+    f = _controls_file(paths, station_id)
+    if not f.is_file():
+        return None
+    return CameraControlsFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+
+
+def save_camera_controls(paths: AppPaths, station_id: str, data: CameraControlsFile) -> Path:
+    """Write atomically; the previous file is kept in ``history/``."""
+    f = _controls_file(paths, station_id)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    if f.exists():
+        hist = f.parent / "history"
+        hist.mkdir(exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        os.replace(f, hist / f"camera_controls-{stamp}.yaml")
+    body = {"updated_at": datetime.now().isoformat(timespec="seconds"), "cameras": {
+        cid: c.model_dump(mode="json", exclude_none=True) for cid, c in data.cameras.items()
+    }}  # fmt: skip
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(yaml.safe_dump(body, sort_keys=False), encoding="utf-8")
+    os.replace(tmp, f)
+    return f
+
+
+def load_effective_station(paths: AppPaths, station_id: str) -> StationConfig:
+    """The station file with this machine's local settings applied (an invalid local file is ignored
+    with an error in the log, so the station still starts)."""
+    cfg = load_station(paths.stations_dir, station_id)
+    try:
+        cfg = apply_camera_assignment(cfg, load_camera_assignment(paths, station_id))
+    except ValueError as exc:  # pydantic ValidationError is a ValueError too
+        log.error("ignoring local camera assignment of station %s: %s", station_id, exc)
+    try:
+        cfg = apply_io_timing(cfg, load_io_timing(paths, station_id))
+    except ValueError as exc:
+        log.error("ignoring local I/O timing of station %s: %s", station_id, exc)
+    return with_local_controls(paths, cfg)
+
+
+def with_local_controls(paths: AppPaths, cfg: StationConfig) -> StationConfig:
+    """``cfg`` with this machine's saved camera controls (an invalid file is logged and ignored)."""
+    try:
+        return apply_camera_controls(cfg, load_camera_controls(paths, cfg.id))
+    except ValueError as exc:
+        log.error("ignoring local camera controls of station %s: %s", cfg.id, exc)
+        return cfg
+
+
+def _write_yaml(f: Path, body: dict[str, object], keep_history: bool = True) -> Path:
+    """Write atomically; the previous file goes to ``history/`` unless ``keep_history`` is False."""
+    f.parent.mkdir(parents=True, exist_ok=True)
+    if f.exists() and keep_history:
+        hist = f.parent / "history"
+        hist.mkdir(exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        os.replace(f, hist / f"{f.stem}-{stamp}.yaml")
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(yaml.safe_dump(body, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    os.replace(tmp, f)
+    return f
+
+
+def _io_file(paths: AppPaths, station_id: str) -> Path:
+    return settings_dir(paths, station_id) / "io.yaml"
+
+
+def load_io_timing(paths: AppPaths, station_id: str) -> IoTimingFile | None:
+    f = _io_file(paths, station_id)
+    if not f.is_file():
+        return None
+    return IoTimingFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+
+
+def save_io_timing(paths: AppPaths, station_id: str, timing: IoTimingFile) -> Path:
+    body = timing.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
+    return _write_yaml(_io_file(paths, station_id), body.model_dump(mode="json"))
+
+
+def mysql_file(paths: AppPaths) -> Path:
+    """Machine-wide (not per station): the connection belongs to this PC."""
+    return paths.settings_dir / "mysql.yaml"
+
+
+def load_mysql_connection(paths: AppPaths) -> MySqlConnectionFile | None:
+    f = mysql_file(paths)
+    if not f.is_file():
+        return None
+    try:
+        return MySqlConnectionFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+    except ValueError as exc:
+        log.error("ignoring %s: %s", f, exc)
+        return None
+
+
+def save_mysql_connection(paths: AppPaths, conn: MySqlConnectionFile) -> Path:
+    """No history copies: old files would keep old (encrypted) passwords around."""
+    body = conn.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
+    return _write_yaml(mysql_file(paths), body.model_dump(mode="json"), keep_history=False)

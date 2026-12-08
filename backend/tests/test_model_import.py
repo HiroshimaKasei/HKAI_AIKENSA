@@ -1,0 +1,143 @@
+"""Importing a checkpoint and linking it to a recipe model slot (Models page)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+PART = {
+    "part_number": "TP-2",
+    "name": {"ja": "テスト部品", "en": "Test part"},
+    "image": {"rect": [0, 0, 200, 60]},
+    "mm_per_px": 0.5,
+    "models": {
+        "clip": {"alias": "TP2/clip@current", "task": "detect"},
+        "hanire": {"alias": "TP2/hanire@current", "task": "classify"},
+    },
+    "pipeline": [
+        {"id": "raw", "step": "detect_yolo", "model": "clip"},
+        {"id": "clips", "step": "filter_sort", "source": "raw", "keep_classes": [0]},
+        {
+            "id": "hanire",
+            "step": "crop_classify",
+            "source": "clips",
+            "model": "hanire",
+            "classes": {"OK": "OK", "HANIRE": "NG"},
+        },
+    ],
+    "verdict": [{"when": "fail(hanire)", "reason": "CLIP_HALF_INSERTED"}],
+}
+
+
+def _classifier(path: Path, names: dict[int, str]) -> Path:
+    """A tiny, untrained ultralytics classification checkpoint (built offline from the bundled yaml)."""
+    import torch
+    from ultralytics.nn.tasks import ClassificationModel
+
+    m = ClassificationModel("yolov8n-cls.yaml", nc=len(names), verbose=False)
+    m.names = names
+    train = {"imgsz": 64, "task": "classify"}
+    torch.save({"model": m, "ema": None, "train_args": train, "date": "2026-12-08", "version": "8.3"}, path)
+    return path
+
+
+@pytest.fixture(scope="module")
+def checkpoints(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    d = tmp_path_factory.mktemp("ckpt")
+    return {
+        "good": _classifier(d / "hanire_v2.pt", {0: "OK", 1: "HANIRE"}),
+        "renamed": _classifier(d / "hanire_v3.pt", {0: "GOOD", 1: "HALF"}),
+    }
+
+
+@pytest.fixture
+def client(home: Path) -> Iterator[TestClient]:
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    d = home / "config" / "parts" / "TEST"
+    d.mkdir(parents=True)
+    reasons = (REPO_ROOT / "config" / "reasons.yaml").read_text(encoding="utf-8")
+    (home / "config" / "reasons.yaml").write_text(reasons, encoding="utf-8")
+    (d / "TP2.yaml").write_text(yaml.safe_dump(PART, allow_unicode=True), encoding="utf-8")
+    app = create_app(Settings(station="test", home=home), configure_logging=False)
+    with TestClient(app) as c:
+        yield c
+
+
+def _import(client: TestClient, path: Path, name: str | None = None) -> Any:
+    return client.post(
+        "/api/models/import",
+        params={"filename": name or path.name},
+        content=path.read_bytes(),
+        headers={"Content-Type": "application/octet-stream"},
+    )
+
+
+def test_import_link_and_rollback(client: TestClient, checkpoints: dict[str, Path], home: Path) -> None:
+    r = _import(client, checkpoints["good"])
+    assert r.status_code == 200, r.text
+    good = r.json()
+    assert good["info"]["task"] == "classify" and good["info"]["names"] == {"0": "OK", "1": "HANIRE"}
+    assert good["file"].endswith("-hanire_v2.pt") and good["aliases"] == []
+    assert not list((home / "data" / "models" / "incoming").iterdir())  # the upload was moved / removed
+    assert _import(client, checkpoints["good"]).json()["sha256"] == good["sha256"]  # idempotent
+
+    body = {"recipe_id": "TP2", "model": "hanire", "sha256": good["sha256"]}
+    dry = client.post("/api/models/assign", json=body).json()
+    assert dry["ok"] and not dry["applied"] and dry["current_sha256"] is None
+    assert {c["key"]: c["status"] for c in dry["classes"]} == {"OK": "ok", "HANIRE": "ok"}
+
+    done = client.post("/api/models/assign", json={**body, "dry_run": False, "note": "v2"}).json()
+    assert done["applied"]
+    assert (
+        client.get("/api/models/detail", params={"alias": "TP2/hanire@current"}).json()["sha256"]
+        == good["sha256"]
+    )
+
+    # a checkpoint with other class names: a warning, linking needs force
+    renamed = _import(client, checkpoints["renamed"]).json()
+    body2 = {**body, "sha256": renamed["sha256"], "dry_run": False}
+    r = client.post("/api/models/assign", json=body2)
+    assert r.status_code == 409 and "HANIRE" in r.json()["detail"]
+    assert client.post("/api/models/assign", json={**body2, "force": True, "note": "v3"}).json()["applied"]
+
+    hist = client.get("/api/models/alias", params={"alias": "TP2/hanire@current"}).json()
+    assert hist["sha256"] == renamed["sha256"] and hist["note"] == "v3" and hist["used_by"] == ["TP2"]
+    assert [h["sha256"] for h in hist["history"]] == [good["sha256"]] and hist["history"][0]["note"] == "v2"
+
+    # rollback = link the previous checkpoint again
+    back = client.post("/api/models/assign", json={**body, "dry_run": False, "note": "rollback"}).json()
+    assert back["applied"] and back["current_sha256"] == renamed["sha256"]
+    assert (
+        client.get("/api/models/alias", params={"alias": "TP2/hanire@current"}).json()["sha256"]
+        == good["sha256"]
+    )
+
+
+def test_wrong_task_is_never_linked(client: TestClient, checkpoints: dict[str, Path]) -> None:
+    sha = _import(client, checkpoints["good"]).json()["sha256"]
+    body = {"recipe_id": "TP2", "model": "clip", "sha256": sha}
+    r = client.post("/api/models/assign", json=body)
+    assert r.status_code == 200, r.text
+    dry = r.json()
+    assert not dry["ok"] and "'detect' model" in dry["blocking"][0]
+    r = client.post("/api/models/assign", json={**body, "dry_run": False, "force": True})
+    assert r.status_code == 409
+    assert client.post("/api/models/assign", json={**body, "model": "nope"}).status_code == 404
+
+
+def test_import_rejects_non_checkpoints(client: TestClient, tmp_path: Path) -> None:
+    junk = tmp_path / "junk.pt"
+    junk.write_bytes(b"not a checkpoint")
+    r = _import(client, junk)
+    assert r.status_code == 422 and "cannot read" in r.json()["detail"]
+    assert _import(client, junk, "model.exe").status_code == 422
+    assert client.get("/api/models/all").json() == []

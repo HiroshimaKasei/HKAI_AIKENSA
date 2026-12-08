@@ -1,0 +1,29 @@
+# Simulated calibration station: two "cameras" replay rendered board images with a known lens.
+# Generate the images once:  backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib
+id: devcalib
+name: 校正シミュレーション
+description: Calibration wizard development without hardware (both boards, known ground truth)
+cameras:
+  - id: cam1
+    name: 左カメラ (sim)
+    driver: file
+    path: samples/calib/cam1
+    fps: 0.5
+  - id: cam2
+    name: 右カメラ (sim)
+    driver: file
+    path: samples/calib/cam2
+    fps: 0.5
+io:
+  driver: sim
+inference:
+  device: cpu
+calibration:
+  intrinsics:
+    min_views: 8
+
+# Test station: MySQL off by default (Settings page can turn it on). If it is turned on, every row is sent
+# with this partName so it never counts as production on the monitoring dashboard.
+mysql:
+  enabled: false
+  part_name_override: AIKENSA_TEST

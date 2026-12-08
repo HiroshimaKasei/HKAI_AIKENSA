@@ -1,0 +1,83 @@
+# Results schema — legacy MySQL row and the new local DB
+
+A monitoring dashboard on another PC reads MySQL `AIKENSAresults.inspection_results`, so every row the new
+program sends there has **exactly** the legacy columns, types and value formats (docs/DECISIONS.md). The row is
+built by `backend/src/aikensa/results/mysql_legacy.py` (`build_legacy_row`), tested against real legacy rows in
+`backend/tests/test_mysql_legacy.py`. The new local results DB (Phase 2) keeps the full truth and may add
+columns; MySQL never gets new columns and the existing table is never ALTERed.
+
+Sources (read-only): 7GO `aikensa/core/thread/inspection_thread.py:250-321, 2320-2370`, 23GO
+`aikensa/thread/inspection_thread.py:393-464, 1779-1828`, and both legacy SQLite DBs
+(`aikensa/inspection_results/database_results.db`, 7GO 235 251 rows, 23GO 508 255 rows, sampled 2026-12-08).
+
+## Legacy table `inspection_results`
+
+Both apps run the same `CREATE TABLE IF NOT EXISTS` on MySQL (`id INTEGER PRIMARY KEY AUTO_INCREMENT`, every
+other column `TEXT` except two `REAL`). Both INSERT the same 14 columns in the same order (the SQLite INSERT
+spells the first one `partname`, the MySQL one `partName`; MySQL and SQLite column names are case-insensitive).
+
+| Column | Type | Format (Python that produced it) | Example OK / NG |
+|---|---|---|---|
+| id | INTEGER AUTO_INCREMENT | server | — |
+| partName | TEXT | widget result folder = recipe `legacy.result_dir` | `828387YA6A`, `82833W090PKENGEN` |
+| numofPart | TEXT | `str([ok, ng])` today's total for the part | `[520, 0]` |
+| currentnumofPart | TEXT | `str([ok, ng])` operator counter | `[50, 0]` |
+| timestampHour | TEXT | local `%H:%M:%S` | `13:05:35` |
+| timestampDate | TEXT | local `%Y%m%d` | `20261127` |
+| deltaTime | REAL | always `0.0` (never measured) | `0.0` |
+| kensainName | TEXT | inspector number as typed; `None` if never typed (`''` if typed then cleared) | `10819`, `None` |
+| detected_pitch | TEXT | `str(list)` of pitches rounded to 0.1 mm, spec order, total last when the spec has one; `None` element = not measured | `[14.1, 131.8, …, 21.2, 741.1]` |
+| delta_pitch | TEXT | `None` for most parts; 7GO P658207LE0A: `str(list)` of measured − spec (0.1 mm, `-0.0` occurs); 23GO 808387UA1A / 828447UA0A wrote the clip-id flags here | `None` |
+| total_length | REAL | always `0.0` (the total is the last `detected_pitch` element) | `0.0` |
+| resultpitch | TEXT | `str(list)` of 0/1 per pitch | `[1, 1, 1, 1, 1, 0, 1, 1, 1, 1]` |
+| status | TEXT | `OK`, `NG`, `MANUAL` (counter edited by hand), `COUNTERRESET` | `OK` / `NG` |
+| NGreason | TEXT | legacy text (English upper case, some 7GO parts Japanese); OK rows `''` (23GO KENGEN / CLIPSOUNYUUKI: `None`) | `CLIP PITCH NG`, `ピッチ不良` |
+| ClipInsertionMachine | TEXT | in the CREATE TABLE, **never written** by either app (NULL) | NULL |
+| PPMS | TEXT | as typed; `None` if never typed; `Null` where the code path did not pass it (23GO KENGEN, daily check) | `00028787`, `None`, `Null` |
+
+`MANUAL` rows: `detected_pitch`, `delta_pitch`, `resultpitch`, `status`, `NGreason` **and PPMS** = `MANUAL`,
+counters after the edit. `COUNTERRESET` rows: the same five columns = `COUNTERRESET`, `currentnumofPart` =
+`[0, 0]`, PPMS = operator PPMS (`None` if empty; 23GO wrote `COUNTERRESET`).
+
+**7GO vs 23GO.** Same MySQL CREATE TABLE and INSERT. Differences are in the values only: 7GO wrote some reasons
+in Japanese (`ピッチ不良`, `型部未検出`, `製品は見つかりません`, …) and `''` for OK reasons; 23GO wrote English
+only and `None` for OK reasons of KENGEN / CLIPSOUNYUUKI; 23GO KENGEN / daily check rows have PPMS `Null`. The
+23GO *SQLite* table predates `ClipInsertionMachine` (columns added by ALTER), the 7GO SQLite table has it; no
+row in either DB has a value in it.
+
+## New program
+
+The MySQL row follows the table above (`LegacyRowStyle` reproduces the per-part variants: empty PPMS / inspector
+placeholder, OK reason, delta_pitch). Deliberate differences, all inside the legacy formats:
+
+- **Measured values as measured** (AGENTS.md rule 6): a part that is not found gives `[]`, not legacy's
+  all-zero lists; an unmeasured pitch is `None` inside the list.
+- **Inspector / PPMS** are stripped (`" 10821 "` → `10821`); a missing one is written as the legacy placeholder
+  (`None` / `Null`) — the real `None` and `input_status` are only in the local DB.
+- **RECHECK** is written as `NG` (the reason text says why).
+- **Test stations** (`mysql.part_name_override`, set to `AIKENSA_TEST` in dev / devcalib / lab) write that
+  partName instead of the part's, so test rows never count as production. The writer only INSERTs: nothing on
+  the server is ever updated, deleted or ALTERed.
+- **NGreason** = recipe `legacy.reasons` inverted (last listed text wins when several map to one code), else
+  the `config/reasons.yaml` text (Japanese by default) for codes with no legacy text.
+
+The local results DB adds (Phase 2): station id, recipe id (+ variant), recipe/config hash, `inspector_id` /
+`ppms` as real NULLs, `input_status` (`complete` / `no_inspector` / `no_ppms` / `missing`), verdict status
+including `RECHECK`, reason **code**, measured values unrounded (pitches, deltas, total, cycle time), model
+alias → SHA256 per model used, image paths (`nama` / `kekka`), MySQL outbox state.
+
+| Local DB | → MySQL column |
+|---|---|
+| recipe `legacy.result_dir` (else part number) | partName |
+| daily / session (OK, NG) counters | numofPart / currentnumofPart |
+| timestamp (local) | timestampHour / timestampDate |
+| cycle time | deltaTime (`0.0` unless passed) |
+| inspector_id (NULL → `None`) | kensainName |
+| pitches (0.1 mm) | detected_pitch |
+| pitch deltas (only for parts that wrote them) | delta_pitch |
+| total length | total_length (`0.0` unless passed) |
+| per-pitch OK flags | resultpitch |
+| status (RECHECK → NG) / row kind | status |
+| reason code → legacy text | NGreason |
+| ppms (NULL → `None` / `Null`) | PPMS |
+| input_status, recipe id, model SHAs, image paths, … | — (local only) |

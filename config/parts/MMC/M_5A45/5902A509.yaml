@@ -1,0 +1,104 @@
+# MMC 5A45 W/STRIP, HOOD RR SIDE 5902A509 (LH) / 5902A510 (RH) - ported from AIKENSA23_GO git branch
+#   origin/v0.1.0 (2cd1a6e, 2025-09-03; the 1号機 app that ran these parts): aikensa/parts_config/P5902A509.py
+#   partcheck(), called from aikensa/inspection_thread.py widgets 5 (5902A509) / 6 (5902A510).
+#   The copies in the 23GO / 7GO working trees are an older version that nothing calls (7GO widgets 44 / 45 are
+#   preview-only pages); see legacy.notes.
+# Legacy: exactly 5 clips of the side's colour (LH class 0, RH class 1; any clip of the other class = NG), a
+# half-insert DETECTOR on the whole image, end segmentation on 1024 px strips (part presence), ends found by
+# scanning the mask, pitch [end->c0, c0->c1 .. c3->c4, c4->end, total].
+# Here the ends come from an end-keypoint model (replaces the legacy mask edge scan, like the 7GO parts).
+# TODO before this part can run:
+#   - no checkpoint on this PC (legacy aikensa/models/P5902A509_{CLIP,SEGMENT,HANIRE}.pt, 1号機 only);
+#   - train the end-keypoint model (5902A509/end-keypoint@current) and tune conf / imgsz of l_end / r_end;
+#   - the warp is the 1号機 planarize matrix: re-measure on the station that will run this part.
+schema: 1
+part_number: 5902A509
+name: { ja: "W/STRIP, HOOD RR SIDE LH", en: "W/STRIP, HOOD RR SIDE LH" }
+customer: MMC
+vehicle: M_5A45
+image:
+  calibration_profile: default
+  # legacy planarizeTransform_narrow.yaml (origin/v0.1.0, last changed 2024-12-25) -> 2644 x 512
+  warp:
+    - [0.9784131722067085, -0.009687259130759338, -1372.1808813538205]
+    - [-0.0003798834206888014, 0.9987135129911706, -2071.789965349039]
+    - [-5.2071544710080625e-06, -2.9103358657700363e-06, 1.0]
+  size: [2644, 512]
+mm_per_px: 0.1592
+models:
+  clip: { alias: 5902A509/clip@current, task: detect }           # 0 = LH clip colour, 1 = RH clip colour (names unknown)
+  hanire: { alias: 5902A509/hanire@current, task: detect }       # detector; class 1 = half inserted
+  end_seg: { alias: 5902A509/end-segment@current, task: segment }
+  end_kp: { alias: 5902A509/end-keypoint@current, task: pose }   # part end (1 keypoint) - to be trained
+spec:
+  # last value = total length (legacy totalLengthSpec / totalLengthTolerance)
+  pitch: [15, 41, 54, 93, 94, 20, 317]
+  tolerance: [3.0, 2.0, 2.0, 2.0, 2.0, 3.0, 10.0]
+  clip_ids: [0, 0, 0, 0, 0]
+pipeline:
+  - { id: clips_raw, step: detect_yolo, model: clip, conf: 0.3, iou: 0.5, imgsz: 2500 }
+  - { id: clips, step: filter_sort, source: clips_raw, sort: x }
+  - { id: wrong_color, step: filter_sort, source: clips_raw, keep_classes: [1], sort: x }   # the other side's clips
+  - { id: hanire_raw, step: detect_yolo, model: hanire, conf: 0.7, iou: 0.4, imgsz: 1920 }
+  - { id: hanire_ng, step: filter_sort, source: hanire_raw, keep_classes: [1], sort: x }
+  - { id: seg_l, step: segment_presence, model: end_seg, roi: { strip: left, px: 1024, pad: 360 }, conf: 0.8, imgsz: 1280, retina_masks: true }
+  - { id: seg_r, step: segment_presence, model: end_seg, roi: { strip: right, px: 1024, pad: 360 }, conf: 0.8, imgsz: 1280, retina_masks: true }
+  # ends: keypoint model (strip = legacy segmentation strip; conf / imgsz = step defaults until the model exists)
+  - { id: l_end, step: keypoint_point, model: end_kp, roi: { strip: left, px: 1024 } }
+  - { id: r_end, step: keypoint_point, model: end_kp, roi: { strip: right, px: 1024 } }
+  - { id: count, step: count_check, source: clips, expect_len_of: clip_ids }
+  - id: pitch
+    step: pitch_chain
+    chain: clips
+    start: l_end
+    end: r_end
+    inner_center: float    # legacy used the float xywh centres
+    end_center: float
+    end_point_y: clip      # legacy end point keeps the clip centre's y (horizontal end segment)
+    total: true
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  # legacy order: colour > half insert > part presence > count > pitch / total
+  - { when: not empty(wrong_color), reason: CLIP_COLOR_MISMATCH }
+  - { when: not empty(hanire_ng), reason: CLIP_HALF_INSERTED }
+  - { when: missing(seg_l) or missing(seg_r), reason: PART_NOT_FOUND }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: missing(l_end) or missing(r_end), reason: PART_NOT_FOUND }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+operator:   # LH and RH alike (legacy widgets 5 / 6 share one rule); see legacy.notes OPERATOR
+  bundle: { every: 10, text: { ja: 束ねてください, en: Bundle the parts } }
+  pack: { every: 150, text: { ja: ダンボールに入れてください, en: Put the parts into the cardboard box } }
+legacy:
+  app: AIKENSA23_GO
+  module: parts_config/P5902A509.py (git branch origin/v0.1.0)
+  widget: 5
+  result_dir: 5902A509
+  reasons:
+    CLIP COLOR MISMATCH: CLIP_COLOR_MISMATCH                 # クリップ類不良
+    CLIP IS NOT INSERTED PROPERLY DETECTED: CLIP_HALF_INSERTED  # クリップ半入れ
+    PART IS NOT FOUND: PART_NOT_FOUND                        # 製品は見つかりません
+    NUMBER OF CLIP MISMATCH: CLIP_COUNT_MISMATCH             # クリップ数不足 / クリップ数過多
+    TOTAL LENGTH NG: CLIP_PITCH_NG                           # 全長不良 (always overwritten by CLIP PITCH NG)
+    CLIP PITCH NG: CLIP_PITCH_NG                             # ピッチ不良
+  notes:
+    - "OPERATOR: 23GO branch origin/v0.1.0 inspection_thread.py:664-685 (widgets 5 / 6 block :532): every 10 OK '束ねてください' + play_keisoku_sound (mixkit-bell-notification-933.wav), but every 150 OK 'ダンボールに入れてください' + play_konpou_sound (mixkit-software-interface-back-2575.wav) instead (nested if: pack wins). Counter = lot OK count current_numofPart[widget][0] after the OK (:635); OK results only; reset only by the operator's counter reset (:555-557), not by the prompt. Legacy drew the text on the result image."
+    - "Source: AIKENSA23_GO branch origin/v0.1.0. Specs P5902A509.py:26-27 (pitchSpecLH / pitchSpecRH), :34-36 (total 317 +-10, pitchTolerance), :44 (pixelMultiplier 0.1592); side and colour :85-90 and :118-143; half insert :145-173; part presence :207-255; count == 5 :268-288; ends :297-298; pitch and total :305-350."
+    - "Image and models: inspection_thread.py:212-214 (widgets 5 / 6), :164 + :604 (planarizeTransform_narrow -> 2644 x 512), :613-619 (segmentation on 1024 px strips + 360 px white pad, conf 0.8, imgsz 1280, retina_masks), :622 (clip YOLO conf 0.3, iou 0.5, imgsz 2500, rect), :623 (hanire YOLO conf 0.7, iou 0.4, imgsz 1920), :1680-1682 (checkpoints aikensa/models/P5902A509_CLIP.pt / _SEGMENT.pt / _HANIRE.pt - not on this PC, *.pt were never committed)."
+    - "ENDS (decided 2026-12-08): a keypoint model (end_kp) replaces the legacy mask edge scan. Legacy end point was find_edge_point_mask (P5902A509.py:883-903): from the outermost clip centre walk outwards on row y-60, starting 80 px out, until the segmentation mask is 0; the point keeps the clip centre's y. l_end / r_end take the end x from 5902A509/end-keypoint@current (no checkpoint yet: train it) and keep the clip centre's y like legacy. Until the model is registered the part cannot be inspected (no result, never OK)."
+    - "Legacy summed the ROUNDED pitches for the total (P5902A509.py:323, :332); the engine sums the unrounded values (<= 0.3 mm difference)."
+    - "Legacy TOTAL LENGTH NG was always overwritten by CLIP PITCH NG (:337-350, the total's 0 is appended to resultPitch), so both map to CLIP_PITCH_NG; no extra reason code is needed."
+    - "Legacy sorted clips by box centre x (:96); filter_sort sorts by the left edge (same order for non-overlapping clips)."
+    - "Legacy rotated both frames 180 deg before the homography (inspection_thread.py:599-600); a calibration made on the running station absorbs that. The warp is the 1号機 matrix: re-measure."
+    - "Not ported: dailyTenken01-03 in the same module (gauge checks: pitch [20, 80, 80, 80, 80, 20]; clip ids [1, 0, 1, 0]; hanire ids [0, 1, 0, 1])."
+    - "Older copies (23GO parts_config/MMC/M_5A45/P5902A509.py, 7GO core/config/parts/MMC/M_5A45/P5902A509.py + parts_specifications.yaml:287-313, never called): same specs, but one whole-image segmentation, edge scan at y-100 with no x offset and no early returns. 7GO widgets 44 (5902A510) / 45 (5902A509) only show the preview (inspection_thread.py:3109-3127, no inspection branch). No result rows in either legacy DB."
+variants:
+  LH: {}
+  RH:
+    part_number: 5902A510
+    name: { ja: "W/STRIP, HOOD RR SIDE RH", en: "W/STRIP, HOOD RR SIDE RH" }
+    spec:
+      pitch: [20, 94, 93, 54, 41, 15, 317]
+      clip_ids: [1, 1, 1, 1, 1]
+    steps:
+      wrong_color: { keep_classes: [0] }
+    legacy: { widget: 6, result_dir: 5902A510 }

@@ -1,0 +1,38 @@
+# 2号機・3号機 (one file for both PCs) — MMC 5A45 (KENGEN / clip insertion) and Nissan JC2D. Values taken from legacy AIKENSA23_GO
+#   cameras: aikensa/camscripts/cam_init.py (DirectShow, MJPG 3072x2048 @24fps, rotated 180 in software)
+#   I/O:     aikensa/AIKensa.py:71-72 (SiO unit 192.168.0.100:40001, input 0 = inspect button)
+# Check the file with `aikensa config check`. The SiO driver is not yet verified on a real unit.
+id: 23go
+name: AI検査 2・3号機
+description: MMC 5A45 rear-door weatherstrip (KENGEN / clip insertion) and Nissan JC2D (2 x UVC cameras).
+
+cameras:
+  - id: cam1
+    driver: opencv
+    index: 0
+    backend: dshow
+    fourcc: MJPG
+    resolution: [3072, 2048]
+    fps: 24
+    rotate_180: true
+  - id: cam2
+    driver: opencv
+    index: 1
+    backend: dshow
+    fourcc: MJPG
+    resolution: [3072, 2048]
+    fps: 24
+    rotate_180: true
+
+io:
+  driver: sio
+  host: 192.168.0.100
+  port: 40001
+  poll_interval_ms: 50
+  trigger: { input: 0, debounce_ms: 40 }
+
+mysql:
+  enabled: true
+
+inference:
+  device: cuda:0

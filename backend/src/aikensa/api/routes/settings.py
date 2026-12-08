@@ -1,0 +1,199 @@
+"""Settings page: machine-local settings (camera roles and controls, PLC input timing, MySQL connection)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
+
+from aikensa.api.deps import AppState, get_state
+from aikensa.api.schemas import (
+    CameraAssignIn,
+    CameraControlsIn,
+    CameraControlsOut,
+    CameraRequirementsOut,
+    CameraRoleOut,
+    CameraSettingsOut,
+    DiscoveredCamera,
+    IoTimingIn,
+    IoTimingOut,
+    MySqlCheckIn,
+    MySqlCheckOut,
+    MySqlSettingsIn,
+    MySqlSettingsOut,
+)
+from aikensa.domain.station import IC4CameraConfig, device_id, load_station
+from aikensa.hardware.cameras.base import CameraError
+from aikensa.runtime.local_settings import load_camera_assignment, settings_dir
+
+router = APIRouter(tags=["settings"])
+
+
+def discovered(state: AppState) -> tuple[list[DiscoveredCamera], str | None]:
+    """Connected IC4 cameras, each marked supported or not (with the reason) and with its current role."""
+    from aikensa.hardware.cameras.ic4_cam import list_devices, sdk_problem
+
+    cfg = state.runtime.config
+    req = cfg.camera_requirements
+    roles = {c.serial: c.id for c in cfg.cameras if isinstance(c, IC4CameraConfig)}
+    out = []
+    for d in list_devices():
+        problem = req.model_problem(d["model"])
+        out.append(
+            DiscoveredCamera(
+                **d, supported=problem is None, reason=problem, assigned_to=roles.get(d["serial"])
+            )
+        )
+    return out, sdk_problem()
+
+
+def camera_settings(state: AppState, moved: list[str] | None = None) -> CameraSettingsOut:
+    rt = state.runtime
+    cfg = rt.config
+    paths = rt.paths
+    base = load_station(paths.stations_dir, cfg.id)
+    devices, problem = discovered(state)
+    roles = []
+    for c in cfg.cameras:
+        stream = rt.cameras.get(c.id)
+        st = stream.describe() if stream else {}
+        info = st.get("driver_info") or {}
+        roles.append(
+            CameraRoleOut(
+                id=c.id,
+                name=c.name,
+                driver=c.driver,
+                device=device_id(c),
+                station_device=device_id(base.camera(c.id)),
+                state=st.get("state", "stopped"),
+                fps=st.get("fps", 0.0),
+                max_fps=st.get("max_fps", c.fps),
+                width=st.get("width"),
+                height=st.get("height"),
+                last_error=st.get("last_error"),
+                model=info.get("model"),
+            )
+        )
+    local = settings_dir(paths, cfg.id) / "cameras.yaml"
+    req = cfg.camera_requirements
+    return CameraSettingsOut(
+        station=cfg.id,
+        requirements=CameraRequirementsOut(
+            enforce=req.enforce, resolution=req.resolution, models=req.models, reason=req.reason
+        ),
+        cameras=roles,
+        devices=devices,
+        sdk_problem=problem,
+        local_file=local.relative_to(paths.data_dir).as_posix()
+        if load_camera_assignment(paths, cfg.id)
+        else None,
+        moved=moved or [],
+    )
+
+
+@router.get("/api/settings/cameras", response_model=CameraSettingsOut)
+async def get_camera_settings(state: AppState = Depends(get_state)) -> CameraSettingsOut:
+    """Camera roles (which physical camera is cam1 / cam2), connected cameras and their support status."""
+    return await run_in_threadpool(camera_settings, state)
+
+
+@router.put("/api/settings/cameras", response_model=CameraSettingsOut)
+async def put_camera_settings(
+    body: CameraAssignIn, state: AppState = Depends(get_state)
+) -> CameraSettingsOut:
+    """Assign physical cameras to camera ids on this machine and restart the cameras that changed.
+    With ``move_calibration`` the lens / homography / adjustment records follow the physical camera."""
+
+    def work() -> CameraSettingsOut:
+        moved = state.runtime.assign_cameras(body.cameras, body.move_calibration)
+        state.station = state.runtime.config
+        return camera_settings(state, moved)
+
+    try:
+        return await run_in_threadpool(work)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc.args[0]) if exc.args else "not found") from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@router.get("/api/settings/cameras/{camera_id}/controls", response_model=CameraControlsOut)
+async def get_camera_controls(camera_id: str, state: AppState = Depends(get_state)) -> CameraControlsOut:
+    """Image controls of a camera (exposure, gain, white balance, hue, ...) with live values and ranges."""
+    try:
+        data = await run_in_threadpool(state.runtime.camera_controls, camera_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc.args[0]) if exc.args else "not found") from None
+    return CameraControlsOut.model_validate(data)
+
+
+@router.put("/api/settings/cameras/{camera_id}/controls", response_model=CameraControlsOut)
+async def put_camera_controls(
+    camera_id: str, body: CameraControlsIn, state: AppState = Depends(get_state)
+) -> CameraControlsOut:
+    """Apply controls live (applied on the camera's own capture thread); ``save`` stores them for this
+    station so they are re-applied at every start."""
+
+    def work() -> CameraControlsOut:
+        failed = state.runtime.set_camera_controls(camera_id, body.values, body.save)
+        state.station = state.runtime.config
+        return CameraControlsOut.model_validate(
+            {**state.runtime.camera_controls(camera_id), "failed": failed}
+        )
+
+    try:
+        return await run_in_threadpool(work)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc.args[0]) if exc.args else "not found") from None
+    except CameraError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+# -- PLC input timing ------------------------------------------------------------------------------
+@router.get("/api/settings/io", response_model=IoTimingOut)
+async def get_io_timing(state: AppState = Depends(get_state)) -> IoTimingOut:
+    """PLC input timing: poll interval and debounce (a press must last poll + debounce to count)."""
+    return IoTimingOut.model_validate(state.runtime.io_timing())
+
+
+@router.put("/api/settings/io", response_model=IoTimingOut)
+async def put_io_timing(body: IoTimingIn, state: AppState = Depends(get_state)) -> IoTimingOut:
+    """Save the timing on this PC (null = station file value) and apply it immediately."""
+
+    def work() -> IoTimingOut:
+        out = state.runtime.set_io_timing(body.poll_interval_ms, body.debounce_ms)
+        state.station = state.runtime.config
+        return IoTimingOut.model_validate(out)
+
+    return await run_in_threadpool(work)
+
+
+# -- MySQL connection ------------------------------------------------------------------------------
+@router.get("/api/settings/mysql", response_model=MySqlSettingsOut)
+async def get_mysql_settings(state: AppState = Depends(get_state)) -> MySqlSettingsOut:
+    """The central MySQL connection of this PC (the password itself is never returned)."""
+    return MySqlSettingsOut.model_validate(state.runtime.mysql_settings())
+
+
+@router.put("/api/settings/mysql", response_model=MySqlSettingsOut)
+async def put_mysql_settings(body: MySqlSettingsIn, state: AppState = Depends(get_state)) -> MySqlSettingsOut:
+    """Save host / port / user / password (encrypted for this Windows user) and restart the sender.
+    ``enabled: null`` = follow the station file."""
+
+    def work() -> MySqlSettingsOut:
+        out = state.runtime.set_mysql(body.model_dump(exclude_unset=True))
+        state.station = state.runtime.config
+        return MySqlSettingsOut.model_validate(out)
+
+    return await run_in_threadpool(work)
+
+
+@router.post("/api/settings/mysql/check", response_model=MySqlCheckOut)
+async def check_mysql(
+    body: MySqlCheckIn | None = None, state: AppState = Depends(get_state)
+) -> MySqlCheckOut:
+    """Read-only connection test: connects, reads the server version, the table's columns and row count.
+    Writes nothing."""
+    values = body.model_dump(exclude_none=True) if body else None
+    return MySqlCheckOut.model_validate(await run_in_threadpool(state.runtime.check_mysql, values))

@@ -1,0 +1,189 @@
+"""Values that flow between recipe steps (all coordinates are part-image pixels, floats)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+Outcome = Literal["OK", "NG", "uncertain", "recheck"]
+
+
+@dataclass(frozen=True)
+class Detection:
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    cls: int
+    name: str
+    conf: float
+    # Centre as the producing backend defines it (ultralytics: xywh; SAHI: minx + w/2). Legacy parity
+    # depends on using exactly these values, so they are not recomputed from the corners.
+    cx: float
+    cy: float
+
+    @property
+    def w(self) -> float:
+        return self.x2 - self.x1
+
+    @property
+    def h(self) -> float:
+        return self.y2 - self.y1
+
+    def shifted(self, dx: float, dy: float) -> Detection:
+        return Detection(
+            self.x1 + dx, self.y1 + dy, self.x2 + dx, self.y2 + dy, self.cls, self.name, self.conf,
+            self.cx + dx, self.cy + dy,
+        )  # fmt: skip
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "box": [round(self.x1, 2), round(self.y1, 2), round(self.x2, 2), round(self.y2, 2)],
+            "cls": self.cls,
+            "name": self.name,
+            "conf": round(self.conf, 4),
+            "center": [round(self.cx, 2), round(self.cy, 2)],
+        }
+
+
+@dataclass(frozen=True)
+class Point:
+    x: float
+    y: float
+    conf: float | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        return {"x": round(self.x, 2), "y": round(self.y, 2), "conf": self.conf}
+
+
+@dataclass
+class Detections:
+    items: list[Detection]
+
+    @property
+    def missing(self) -> bool:
+        return not self.items
+
+    def to_json(self) -> dict[str, Any]:
+        return {"type": "detections", "count": len(self.items), "items": [d.to_json() for d in self.items]}
+
+
+@dataclass
+class PointValue:
+    point: Point | None
+
+    @property
+    def missing(self) -> bool:
+        return self.point is None
+
+    def to_json(self) -> dict[str, Any]:
+        return {"type": "point", "point": None if self.point is None else self.point.to_json()}
+
+
+@dataclass
+class Presence:
+    present: bool
+    detail: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def missing(self) -> bool:
+        return not self.present
+
+    def to_json(self) -> dict[str, Any]:
+        return {"type": "presence", "present": self.present, **self.detail}
+
+
+@dataclass
+class Scalar:
+    """A single measurement (e.g. katabu mark distance, mm)."""
+
+    value: float | None
+    raw: float | None = None
+    segment: tuple[Point, Point] | None = None
+
+    @property
+    def missing(self) -> bool:
+        return self.value is None
+
+    def to_json(self) -> dict[str, Any]:
+        return {"type": "scalar", "value": self.value, "raw": self.raw}
+
+
+@dataclass
+class Measurements:
+    """Pitch table: rounded values (what is judged and stored), raw values, and the geometry drawn."""
+
+    values: list[float]
+    raw: list[float]
+    labels: list[str]
+    segments: list[tuple[Point, Point] | None]
+
+    @property
+    def missing(self) -> bool:
+        return not self.values
+
+    def to_json(self) -> dict[str, Any]:
+        return {"type": "measurements", "values": self.values, "labels": self.labels}
+
+
+@dataclass
+class Check:
+    """Result of a check step: one flag per position, plus whether the counts matched."""
+
+    ok: bool
+    results: list[bool]
+    count_ok: bool
+    expected: list[Any]
+    actual: list[Any]
+    source: str | None = None  # the step whose values were checked (for annotation)
+
+    @property
+    def missing(self) -> bool:
+        return False
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "type": "check",
+            "ok": self.ok,
+            "count_ok": self.count_ok,
+            "results": self.results,
+            "expected": self.expected,
+            "actual": self.actual,
+        }
+
+
+@dataclass
+class ClassifiedItem:
+    index: int  # position in the source detections
+    detection: Detection
+    label: str | None
+    conf: float | None
+    outcome: Outcome
+    next_step: str | None = None  # uncertain items go to this step
+    crop: Any = None  # numpy crop (kept for the trace viewer / dataset; not serialised)
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "index": self.index,
+            "label": self.label,
+            "conf": None if self.conf is None else round(self.conf, 4),
+            "outcome": self.outcome,
+            "next_step": self.next_step,
+            "center": [round(self.detection.cx, 2), round(self.detection.cy, 2)],
+        }
+
+
+@dataclass
+class Classified:
+    items: list[ClassifiedItem]
+    source: str
+
+    @property
+    def missing(self) -> bool:
+        return False
+
+    def uncertain_for(self, step_id: str) -> list[ClassifiedItem]:
+        return [i for i in self.items if i.outcome == "uncertain" and i.next_step == step_id]
+
+    def to_json(self) -> dict[str, Any]:
+        return {"type": "classified", "source": self.source, "items": [i.to_json() for i in self.items]}

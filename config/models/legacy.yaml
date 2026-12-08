@@ -1,0 +1,30 @@
+# Legacy checkpoints used by the ported part recipes: registry alias -> file inside a legacy repository.
+# Import (copies into data/models/store, SHA-256 checked; the legacy repos are only read):
+#   backend\.venv\Scripts\python.exe -m aikensa models import-legacy ..\AIKENSA23_GO
+#   backend\.venv\Scripts\python.exe -m aikensa models import-legacy ..\AIKENSA7GO
+AIKENSA23_GO:
+  828XXW0X0P/clip@current: aikensa/models/P828XXW0X0P_detect.pt
+  828XXW0X0P/katabu@current: aikensa/models/P828XXW0X0P_katabu.pt
+  828XXW0X0P/clip-flip@current: aikensa/models/P828XXW0X0P_detect_flip.pt
+  808387UA1A/clip@current: aikensa/models/P828447UA0A_detect.pt
+  808387UA1A/end-keypoint@current: aikensa/models/P808387UA1A_keypoint.pt
+  808387UA1A/end-segment@current: aikensa/models/P808387UA1A_segment.pt
+  808387UA1A/hanire@current: aikensa/models/P828447UA0A_anomaly_classification.pt
+  # 5902A509 / 5902A510 (branch origin/v0.1.0, 1号機 install): these files are NOT on this PC - uncomment
+  # once they are copied into ..\AIKENSA23_GO\aikensa\models (a missing file makes import-legacy fail).
+  # 5902A509/clip@current: aikensa/models/P5902A509_CLIP.pt
+  # 5902A509/end-segment@current: aikensa/models/P5902A509_SEGMENT.pt
+  # 5902A509/hanire@current: aikensa/models/P5902A509_HANIRE.pt
+  # 8462284S00 (branch origin/v0.1.1_gaikan): aikensa/models/P8462284S00_detect.pt / P8462284S00_segment.pt are
+  # not on this PC either (the segment file is only in git history: 53f64fd:aikensa/models/P8462284S00_segment).
+  # 8462284S00/end-segment@current: aikensa/models/P8462284S00_segment.pt
+AIKENSA7GO:
+  828387YA6A/clip@current: aikensa/core/checkpoints/NISSAN/J42U/P828387YA6A_detect.pt
+  828387YA6A/end-keypoint@current: aikensa/core/checkpoints/NISSAN/J42U/P828387YA6A_keypoint.pt
+  828387YA6A/katabu@current: aikensa/core/checkpoints/NISSAN/J42U/P828387YA6A_katabu.pt
+  828387YA6A/katabu-flip@current: aikensa/core/checkpoints/NISSAN/J42U/P828387YA6A_katabu_flip_clip.pt
+  828387YA6A/hanire@current: aikensa/core/checkpoints/NISSAN/J42U/P828387YA6A_ws_hanire_clip.pt
+  5819A107/clip@current: aikensa/core/checkpoints/MMC/5A45/P5819A107_CLIP.pt
+  5819A107/end-segment@current: aikensa/core/checkpoints/MMC/5A45/P5819A107_SEGMENT.pt
+  8462284S00/clip@current: aikensa/core/checkpoints/SUZUKI/YT3/P8462284S00_detect.pt
+  8462284S00/end-keypoint@current: aikensa/core/checkpoints/SUZUKI/YT3/P8462284S00_KEYPOINT.pt

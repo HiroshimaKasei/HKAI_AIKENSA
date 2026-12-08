@@ -1,0 +1,90 @@
+"""FastAPI application factory."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from aikensa import __version__
+from aikensa.api.deps import AppState
+from aikensa.api.routes import calibration, cameras, io, parts, production, sounds, system
+from aikensa.api.routes import settings as settings_routes
+from aikensa.core.events import EventBus
+from aikensa.core.log_setup import setup_logging
+from aikensa.core.settings import Settings, load_settings
+from aikensa.results.mysql_writer import MySqlCredentials
+from aikensa.runtime.local_settings import load_effective_station
+from aikensa.runtime.station import StationRuntime
+
+log = logging.getLogger(__name__)
+
+
+def create_app(
+    settings: Settings | None = None, *, start_runtime: bool = True, configure_logging: bool = True
+) -> FastAPI:
+    settings = settings or load_settings()
+    paths = settings.paths
+    if configure_logging:
+        setup_logging(paths.logs_dir, settings.log_level)
+    paths.ensure_runtime_dirs()
+    station = load_effective_station(paths, settings.station)
+    bus = EventBus()
+    pw = settings.mysql_password
+    creds = MySqlCredentials(
+        settings.mysql_host, settings.mysql_user, pw.get_secret_value() if pw else None, settings.mysql_port
+    )
+    runtime = StationRuntime(station, paths, bus, creds)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        log.info(
+            "AIKENSA %s starting - station '%s' (%s), data=%s",
+            __version__,
+            station.id,
+            station.name,
+            paths.data_dir,
+        )
+        if start_runtime:
+            runtime.start()
+        try:
+            yield
+        finally:
+            runtime.stop()
+
+    app = FastAPI(title="AIKENSA", version=__version__, lifespan=lifespan)
+    app.state.aikensa = AppState(settings=settings, station=station, bus=bus, runtime=runtime)
+    app.include_router(system.router)
+    app.include_router(cameras.router)
+    app.include_router(io.router)
+    app.include_router(calibration.router)
+    app.include_router(parts.router)
+    app.include_router(settings_routes.router)
+    app.include_router(sounds.router)
+    app.include_router(production.router)
+    _mount_frontend(app, paths.frontend_dist)
+    return app
+
+
+def _mount_frontend(app: FastAPI, dist: Path) -> None:
+    """Serve the built web UI (``npm run build``) with SPA fallback to index.html."""
+    index = dist / "index.html"
+    if not index.is_file():
+        log.info("web UI not built (%s missing) - API only; use the Vite dev server in development", index)
+        return
+    if (dist / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def spa(full_path: str) -> FileResponse:
+        if full_path.startswith(("api/", "ws/")):
+            raise HTTPException(404)
+        candidate = (dist / full_path).resolve()
+        if full_path and candidate.is_file() and candidate.is_relative_to(dist.resolve()):
+            return FileResponse(candidate)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})

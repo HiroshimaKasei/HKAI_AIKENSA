@@ -1,0 +1,465 @@
+"""Phase 2: results DB, MySQL outbox and the production controller (inspection cycle) through the API.
+
+The camera merge is replaced by a fixed part image (calibration is tested elsewhere) and the models by
+FakeBackend; everything after the capture is the real code path.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+import types
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from aikensa.domain.station import MySqlConfig
+from aikensa.inference.backend import Detection, FakeBackend
+from aikensa.results.mysql_legacy import INSERT_COLUMNS
+from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter
+from aikensa.results.store import InspectionRow, ResultStore
+from aikensa.runtime.production import ProductionError
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+PROD_STATION = """\
+id: prod
+name: 生産テスト
+cameras:
+  - { id: cam1, driver: synthetic, resolution: [320, 240], fps: 20 }
+io:
+  driver: sim
+  poll_interval_ms: 5
+  trigger: { input: 0, debounce_ms: 10 }
+  outputs: { ok: 1, ng: 2, busy: 3 }
+mysql: { enabled: true }
+parts: { enabled: [TP1] }
+"""
+
+TEST_PART: dict[str, Any] = {
+    "part_number": "TP-1",
+    "name": {"ja": "テスト部品", "en": "Test part"},
+    "image": {"rect": [0, 0, 200, 60]},
+    "mm_per_px": 0.5,
+    "models": {"clip": {"file": "clip.pt", "task": "detect"}},
+    "spec": {"pitch": [20.0, 20.0], "tol": [0.5, 0.5]},
+    "pipeline": [
+        {"id": "raw", "step": "detect_yolo", "model": "clip"},
+        {"id": "clips", "step": "filter_sort", "source": "raw"},
+        {"id": "pitch", "step": "pitch_chain", "chain": "clips"},
+        {"id": "pitch_ok", "step": "tolerance_check", "source": "pitch", "spec": "pitch", "tol": "tol"},
+    ],
+    "verdict": [{"when": "fail(pitch_ok)", "reason": "CLIP_PITCH_NG"}],
+    "operator": {"bundle": {"every": 2}, "pack": {"every": 3, "reset_count": True}},
+}
+
+
+def det(cx: float) -> Detection:
+    return Detection(cx - 12, 12, cx + 12, 48, 0, "c", 0.9, cx, 30)
+
+
+GOOD = [det(130), det(50), det(90)]  # 40 px = 20 mm pitches
+BAD = [det(130), det(50), det(100)]  # 25 / 15 mm
+
+
+@pytest.fixture
+def prod_home(home: Path) -> Path:
+    (home / "config" / "stations" / "prod.yaml").write_text(PROD_STATION, encoding="utf-8")
+    d = home / "config" / "parts" / "TEST"
+    d.mkdir(parents=True)
+    (d / "TP1.yaml").write_text(yaml.safe_dump(TEST_PART, allow_unicode=True), encoding="utf-8")
+    for f in ("reasons.yaml", "sounds/sounds.yaml"):
+        (home / "config" / f).parent.mkdir(parents=True, exist_ok=True)
+        (home / "config" / f).write_text(
+            (REPO_ROOT / "config" / f).read_text(encoding="utf-8"), encoding="utf-8"
+        )
+    (home / "data" / "models").mkdir(parents=True, exist_ok=True)
+    (home / "data" / "models" / "clip.pt").write_bytes(b"fake")
+    return home
+
+
+def row(ts: datetime, status: str = "OK", recipe: str = "P") -> InspectionRow:
+    return InspectionRow(ts, "s", recipe, "PN", status, None, None, None, "missing", "ui", 1.0, {}, {}, [])  # type: ignore[arg-type]
+
+
+# -- store --------------------------------------------------------------------------------------
+def test_store_counters(tmp_path: Path) -> None:
+    st = ResultStore(tmp_path / "db" / "r.sqlite3")
+    now = datetime.now()
+    st.add_inspection(row(now - timedelta(days=1)))  # yesterday: lot only
+    st.add_inspection(row(now))
+    st.add_inspection(row(now, "NG"))
+    st.add_inspection(row(now, "RECHECK"))  # counts as NG
+    st.add_inspection(row(now, recipe="OTHER"))
+    c = st.counters("P")
+    assert (c.today.as_pair(), c.lot.as_pair()) == ((1, 2), (2, 2))
+
+    st.add_counter_event(now, "s", "P", "reset", outbox={"x": 1})
+    st.add_inspection(row(now + timedelta(milliseconds=5)))
+    st.add_counter_event(now, "s", "P", "adjust", 5, -1)
+    c = st.counters("P")
+    assert c.lot.as_pair() == (6, 0)  # clamped at 0
+    assert c.today.as_pair() == (7, 1)
+    tomorrow = st.counters("P", today=(now + timedelta(days=1)).date())
+    assert tomorrow.today.as_pair() == (0, 0) and tomorrow.lot.as_pair() == (6, 0)  # the lot goes on
+
+    assert [p for _, p in st.pending()] == [{"x": 1}]
+    assert st.outbox_status()["pending"] == 1
+    st.mark_sent([oid for oid, _ in st.pending()])
+    assert st.pending() == [] and st.outbox_status()["pending"] == 0
+    assert st.recent(2, status="NG") == [] or all(r["status"] == "NG" for r in st.recent(2, status="NG"))
+    assert st.inspection(1)["trace"] == []  # type: ignore[index]
+    st.close()
+
+
+def test_store_rolls_back_with_outbox(tmp_path: Path) -> None:
+    st = ResultStore(tmp_path / "r.sqlite3")
+    with pytest.raises(TypeError):
+        st.add_inspection(row(datetime.now()), outbox={"bad": object()})  # not JSON: nothing is stored
+    assert st.recent() == [] and st.pending() == []
+
+
+# -- MySQL writer -------------------------------------------------------------------------------
+class FakeCursor:
+    def __init__(self, conn: FakeConn) -> None:
+        self.conn = conn
+
+    def execute(self, sql: str, params: tuple[Any, ...]) -> None:
+        if self.conn.fail:
+            raise RuntimeError("server gone")
+        self.conn.pending.append((sql, params))
+
+    def close(self) -> None:
+        pass
+
+
+class FakeConn:
+    def __init__(self) -> None:
+        self.fail = False
+        self.pending: list[tuple[str, tuple[Any, ...]]] = []
+        self.committed: list[tuple[str, tuple[Any, ...]]] = []
+
+    def cursor(self) -> FakeCursor:
+        return FakeCursor(self)
+
+    def commit(self) -> None:
+        self.committed += self.pending
+        self.pending = []
+
+    def rollback(self) -> None:
+        self.pending = []
+
+    def close(self) -> None:
+        pass
+
+
+def test_mysql_writer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    conn = FakeConn()
+    seen: dict[str, Any] = {}
+
+    def connect(**kw: Any) -> FakeConn:
+        seen.update(kw)
+        return conn
+
+    pkg, mod = types.ModuleType("mysql"), types.ModuleType("mysql.connector")
+    mod.connect = connect  # type: ignore[attr-defined]
+    pkg.connector = mod  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "mysql", pkg)
+    monkeypatch.setitem(sys.modules, "mysql.connector", mod)
+
+    st = ResultStore(tmp_path / "r.sqlite3")
+    payload = {c: f"v{i}" for i, c in enumerate(INSERT_COLUMNS)}
+    st.add_inspection(row(datetime.now()), outbox=payload)
+    w = MySqlWriter(st, MySqlConfig(enabled=True, table="t_x"), MySqlCredentials("h", "u", "pw"))
+
+    conn.fail = True
+    with pytest.raises(RuntimeError):
+        w.send_pending()
+    assert st.outbox_status()["pending"] == 1 and conn.committed == []  # kept for the retry
+
+    conn.fail = False
+    assert w.send_pending() == 1
+    sql, params = conn.committed[0]
+    assert "INSERT INTO t_x" in sql and params == tuple(payload.values())
+    assert seen["database"] == "AIKENSAresults" and seen["password"] == "pw"
+    assert st.outbox_status()["pending"] == 0 and w.send_pending() == 0
+
+    assert MySqlWriter(st, MySqlConfig(enabled=False), MySqlCredentials("h", "u", None)).status()[
+        "state"
+    ] == ("disabled")
+    off = MySqlWriter(st, MySqlConfig(enabled=True), MySqlCredentials(None, None, None))
+    off.start()
+    assert off.status()["state"] == "not_configured"
+
+
+# -- production cycle through the API ------------------------------------------------------------
+def wait_for(cond: Any, timeout: float = 5.0) -> None:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return
+        time.sleep(0.01)
+    raise AssertionError("timed out")
+
+
+def test_production_cycle(prod_home: Path) -> None:
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    dets = {"clip": GOOD}
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        rt = app.state.aikensa.runtime
+        rt.inspector._backend = FakeBackend(detections={"clip": lambda img, **kw: list(dets["clip"])})
+        prod = rt.production
+        prod._capture = lambda recipe, part: np.zeros((60, 200, 3), np.uint8)
+        sim = rt.sim_io
+
+        s = client.get("/api/production").json()
+        assert s["state"] == "no_part" and s["mysql"]["state"] == "not_configured"
+        assert client.post("/api/production/trigger").json() == {"accepted": False, "reason": "no_part"}
+        assert [p["id"] for p in client.get("/api/production/parts").json()] == ["TP1"]
+        assert client.put("/api/production/part", json={"recipe_id": "NOPE"}).status_code == 409
+
+        s = client.put("/api/production/part", json={"recipe_id": "TP1"}).json()
+        assert s["state"] == "ready" and s["part"]["bundle_every"] == 2 and s["part"]["pack_every"] == 3
+        s = client.put("/api/production/operator", json={"inspector_id": " 123 ", "ppms": ""}).json()
+        assert s["operator"] == {"inspector_id": "123", "ppms": None, "input_status": "no_ppms"}
+
+        def inspect() -> dict[str, Any]:
+            assert client.post("/api/production/trigger").json()["accepted"]
+            assert prod.wait_idle()
+            return client.get("/api/production").json()["last"]  # type: ignore[no-any-return]
+
+        last = inspect()
+        assert last["status"] == "OK" and last["measurements"]["values"] == [20.0, 20.0]
+        assert last["counters"]["lot"] == {"ok": 1, "ng": 0} and last["prompt"] is None
+        assert last["sound"] == "positive_interface.wav"
+        assert client.get("/api/production/last.jpg").content[:2] == b"\xff\xd8"
+        wait_for(lambda: sim.outputs[1] and not sim.outputs[2] and not sim.outputs[3])
+
+        last = inspect()
+        assert (
+            last["prompt"]["kind"] == "bundle"
+            and last["prompt"]["sound"] == "mixkit-bell-notification-933.wav"
+        )
+
+        dets["clip"] = BAD
+        last = inspect()
+        assert last["status"] == "NG" and last["reason"] == "CLIP_PITCH_NG" and last["prompt"] is None
+        assert last["counters"]["lot"] == {"ok": 2, "ng": 1}
+        wait_for(lambda: sim.outputs[2] and not sim.outputs[1])
+
+        dets["clip"] = GOOD
+        last = inspect()
+        assert last["prompt"]["kind"] == "pack"  # 3 OK: pack wins over bundle
+        assert client.get("/api/production").json()["counters"]["lot"] == {"ok": 0, "ng": 0}  # reset_count
+        assert client.get("/api/production").json()["counters"]["today"] == {"ok": 3, "ng": 1}
+
+        assert client.post("/api/production/counters", json={"action": "adjust", "ok_delta": 10}).json()[
+            "lot"
+        ] == {"ok": 10, "ng": 0}
+        c = client.post("/api/production/counters", json={"action": "adjust", "ok_delta": -50}).json()
+        assert c["lot"] == {"ok": 0, "ng": 0} and c["today"] == {"ok": 3, "ng": 1}
+        assert (
+            client.post("/api/production/counters", json={"action": "adjust", "ok_delta": -1}).status_code
+            == 409
+        )
+        c = client.post("/api/production/counters", json={"action": "reset"}).json()
+        assert c["lot"] == {"ok": 0, "ng": 0}
+
+        # results DB + images
+        rows = client.get("/api/results").json()
+        assert [r["status"] for r in rows] == ["OK", "NG", "OK", "OK"]
+        assert rows[0]["inspector_id"] == "123" and rows[0]["input_status"] == "no_ppms"
+        assert client.get("/api/results", params={"status": "NG"}).json()[0]["reason"] == "CLIP_PITCH_NG"
+        detail = client.get(f"/api/results/{rows[1]['id']}").json()
+        assert [t["id"] for t in detail["trace"]] == ["raw", "clips", "pitch", "pitch_ok"]
+        assert detail["models"]["clip"]
+        for kind in ("nama", "kekka"):
+            r = client.get(f"/api/results/{rows[0]['id']}/{kind}.jpg")
+            assert r.status_code == 200 and r.content[:2] == b"\xff\xd8"
+        assert client.get("/api/results/999").status_code == 404
+        assert client.get(f"/api/results/{rows[0]['id']}/x.jpg").status_code == 404
+
+        # MySQL outbox: 4 inspections, the automatic reset after 梱包, 2 adjustments, the manual reset
+        out = [p for _, p in rt.results.pending(100)]
+        assert [p["status"] for p in out] == [
+            "OK",
+            "OK",
+            "NG",
+            "OK",
+            "COUNTERRESET",
+            "MANUAL",
+            "MANUAL",
+            "COUNTERRESET",
+        ]
+        assert out[0]["kensainName"] == "123" and out[0]["partName"] == "TP-1"
+        assert out[0]["numofPart"] == "[1, 0]" and out[2]["NGreason"]
+        assert out[4]["currentnumofPart"] == "[0, 0]" and out[5]["currentnumofPart"] == "[10, 0]"
+        assert out[6]["currentnumofPart"] == "[0, 0]"
+
+        # a capture failure stores nothing
+        n = len(rows)
+
+        def no_frame(recipe: Any, part: str) -> np.ndarray:
+            raise ProductionError("no frame from cam1")
+
+        prod._capture = no_frame
+        assert client.post("/api/production/trigger").json()["accepted"]
+        assert prod.wait_idle()
+        assert len(client.get("/api/results").json()) == n
+        assert any(e.type == "production.error" for e in rt.bus.recent(20))
+        assert client.get("/api/production").json()["state"] == "ready"
+
+        # a trigger while busy is refused, never queued
+        gate = threading.Event()
+
+        def slow(recipe: Any, part: str) -> np.ndarray:
+            gate.wait(5)
+            return np.zeros((60, 200, 3), np.uint8)
+
+        prod._capture = slow
+        assert client.post("/api/production/trigger").json()["accepted"]
+        assert client.post("/api/production/trigger").json() == {"accepted": False, "reason": "busy"}
+        assert client.put("/api/production/part", json={"recipe_id": None}).status_code == 409
+        wait_for(lambda: sim.outputs[3])
+        gate.set()
+        assert prod.wait_idle()
+        assert len(client.get("/api/results").json()) == n + 1
+
+    # the operator's choices survive a restart
+    saved = yaml.safe_load((prod_home / "data" / "settings" / "prod" / "production.yaml").read_text("utf-8"))
+    assert saved == {"part": "TP1", "inspector_id": "123", "ppms": None}
+    app2 = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    s = app2.state.aikensa.runtime.production.status()
+    assert s["state"] == "ready" and s["part"]["id"] == "TP1" and s["counters"]["today"]["ok"] == 4
+
+
+def test_trigger_from_plc_button(prod_home: Path) -> None:
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        rt = app.state.aikensa.runtime
+        rt.inspector._backend = FakeBackend(detections={"clip": GOOD})
+        rt.production._capture = lambda recipe, part: np.zeros((60, 200, 3), np.uint8)
+        client.put("/api/production/part", json={"recipe_id": "TP1"})
+        rt.sim_io.pulse_input(0, 60)
+        wait_for(lambda: len(rt.results.recent()) == 1)
+        assert rt.results.recent()[0]["trigger"] == "io"
+
+
+# -- Settings page: PLC timing, MySQL connection, test partName -----------------------------------
+def test_io_timing_setting(prod_home: Path) -> None:
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        t = client.get("/api/settings/io").json()
+        assert (t["poll_interval_ms"], t["debounce_ms"], t["min_press_ms"], t["local"]) == (5, 10, 15, False)
+        t = client.put("/api/settings/io", json={"poll_interval_ms": 20, "debounce_ms": 150}).json()
+        assert (t["poll_interval_ms"], t["debounce_ms"], t["min_press_ms"], t["local"]) == (
+            20,
+            150,
+            170,
+            True,
+        )
+        rt = app.state.aikensa.runtime
+        assert rt.io.poll_s == 0.02 and rt.io.debouncer.debounce_s == 0.15  # applied live
+        # a 60 ms press is now too short; a 400 ms press still triggers
+        before = rt.status()["trigger_count"]
+        rt.sim_io.pulse_input(0, 60)
+        time.sleep(0.4)
+        assert rt.status()["trigger_count"] == before
+        rt.sim_io.pulse_input(0, 400)
+        wait_for(lambda: rt.status()["trigger_count"] == before + 1)
+        assert client.put("/api/settings/io", json={"debounce_ms": -1}).status_code == 422
+    # kept after a restart, and null goes back to the station file
+    app2 = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app2) as client:
+        assert client.get("/api/settings/io").json()["debounce_ms"] == 150
+        t = client.put("/api/settings/io", json={}).json()
+        assert (t["poll_interval_ms"], t["debounce_ms"], t["local"]) == (5, 10, False)
+
+
+def test_mysql_settings(prod_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    monkeypatch.setitem(sys.modules, "mysql", None)  # no driver: the sender never connects in this test
+    monkeypatch.setitem(sys.modules, "mysql.connector", None)
+    st = prod_home / "config" / "stations" / "prod.yaml"
+    st.write_text(
+        st.read_text("utf-8").replace(
+            "mysql: { enabled: true }", "mysql: { enabled: true, part_name_override: ZZTEST }"
+        ),
+        encoding="utf-8",
+    )
+    env = Settings(station="prod", home=prod_home, mysql_host="envhost", mysql_user="envuser")
+    app = create_app(env, configure_logging=False)
+    with TestClient(app) as client:
+        m = client.get("/api/settings/mysql").json()
+        assert (m["host"], m["user"], m["password_set"]) == ("envhost", "envuser", False)
+        assert m["sources"] == {"host": "env", "port": "env", "user": "env", "password": "none"}
+        m = client.put(
+            "/api/settings/mysql",
+            json={"host": " db.local ", "user": "kensa", "password": "s3cret", "port": 3307},
+        ).json()
+        assert (m["host"], m["user"], m["port"], m["password_set"]) == ("db.local", "kensa", 3307, True)
+        assert "s3cret" not in str(m)
+        assert m["sources"]["password"] == "settings"
+        saved = (prod_home / "data" / "settings" / "mysql.yaml").read_text("utf-8")
+        assert "s3cret" not in saved and "dpapi:" in saved  # encrypted on disk
+        rt = app.state.aikensa.runtime
+        assert rt.mysql.creds.password == "s3cret" and rt.mysql.creds.port == 3307
+        # check() without the driver says so (and writes nothing)
+        c = client.post("/api/settings/mysql/check", json={}).json()
+        assert c["ok"] is False and "not installed" in c["error"]
+        # turn it off on this PC only, then follow the station file again
+        assert client.put("/api/settings/mysql", json={"enabled": False}).json()["enabled"] is False
+        assert rt.config.mysql.enabled is False
+        m = client.put("/api/settings/mysql", json={"enabled": None, "password": ""}).json()
+        assert m["enabled"] is True and m["password_set"] is False and m["host"] == "db.local"
+        # rows of a station with part_name_override never carry the real part name
+        prod = rt.production
+        prod.select_part("TP1")
+        prod.adjust(1, 0, "test")
+        payload = json.loads(rt.results._db.execute("SELECT payload FROM outbox").fetchall()[-1][0])
+        assert payload["partName"] == "ZZTEST"
+    app2 = create_app(env, configure_logging=False)
+    assert app2.state.aikensa.runtime.mysql.creds.host == "db.local"  # kept after a restart
+
+
+def test_part_operator_override(prod_home: Path) -> None:
+    """拘束 / 梱包 intervals set per station on the part page override the part file (0 = off)."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        o = client.get("/api/parts/TP1/operator").json()
+        want = {"every": 2, "reset_count": False, "recipe_every": 2, "recipe_reset_count": False}
+        assert o["bundle"] == {**want, "local": False}
+        assert o["pack"]["every"] == 3 and o["pack"]["reset_count"] is True
+        o = client.put("/api/parts/TP1/operator", json={"kind": "bundle", "every": 0}).json()
+        assert o["bundle"]["every"] is None and o["bundle"]["local"] is True
+        o = client.put(
+            "/api/parts/TP1/operator", json={"kind": "pack", "every": 5, "reset_count": False}
+        ).json()
+        assert (o["pack"]["every"], o["pack"]["reset_count"], o["pack"]["recipe_every"]) == (5, False, 3)
+        client.put("/api/production/part", json={"recipe_id": "TP1"})
+        part = client.get("/api/production").json()["part"]
+        assert (part["bundle_every"], part["pack_every"]) == (None, 5)
+        o = client.put("/api/parts/TP1/operator", json={"kind": "bundle", "every": None}).json()
+        assert o["bundle"]["every"] == 2 and o["bundle"]["local"] is False
+        assert client.put("/api/parts/NOPE/operator", json={"kind": "pack", "every": 1}).status_code == 404

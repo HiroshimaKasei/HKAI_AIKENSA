@@ -1,0 +1,37 @@
+# Development station: no cameras, no PLC needed.
+#   cam1 replays images from data/samples/cam1 (fill it with scripts/setup.ps1 -SamplesFrom <folder>)
+#   cam2 generates a synthetic moving strip
+# Press the virtual inspect button on the I/O page (or POST /api/io/sim/inputs/0 {"pulse_ms":200}).
+id: dev
+name: 開発用 (シミュレーション)
+description: Simulated cameras and I/O for development on any Windows PC.
+
+cameras:
+  - id: cam1
+    name: サンプル画像再生 / Sample replay
+    driver: file
+    path: samples/cam1
+    pattern: "*.png"
+    fps: 1
+  - id: cam2
+    name: 合成画像 / Synthetic
+    driver: synthetic
+    resolution: [3072, 2048]
+    fps: 10
+
+io:
+  driver: sim
+  poll_interval_ms: 20
+  trigger: { input: 0, debounce_ms: 40 }
+
+inference:
+  device: cpu
+
+ui:
+  language: ja
+
+# Test station: MySQL off by default (Settings page can turn it on). If it is turned on, every row is sent
+# with this partName so it never counts as production on the monitoring dashboard.
+mysql:
+  enabled: false
+  part_name_override: AIKENSA_TEST

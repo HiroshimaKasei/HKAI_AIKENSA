@@ -1,0 +1,129 @@
+﻿# Shared helpers for the AIKENSA PowerShell scripts (Windows PowerShell 5.1 compatible).
+$ErrorActionPreference = 'Stop'
+
+$Root     = Split-Path -Parent $PSScriptRoot
+$Backend  = Join-Path $Root 'backend'
+$Frontend = Join-Path $Root 'frontend'
+$VenvPy   = Join-Path $Backend '.venv\Scripts\python.exe'
+$VenvPyW  = Join-Path $Backend '.venv\Scripts\pythonw.exe'
+
+function Write-Step([string]$Message) {
+    Write-Host ''
+    Write-Host "==> $Message" -ForegroundColor Cyan
+}
+
+function Find-BasePython {
+    # Note: a bare `python` on PATH may be another program's interpreter (e.g. Inkscape). Prefer py -3.11.
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        & py -3.11 -c "import sys" 2>$null | Out-Null; $ok = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = $eap
+        if ($ok) { return @('py', '-3.11') }
+    }
+    foreach ($p in @("$env:ProgramData\miniconda3\python.exe", "$env:LOCALAPPDATA\Programs\Python\Python311\python.exe")) {
+        if (Test-Path $p) { return @($p) }
+    }
+    throw 'Python 3.11 not found. Install Python 3.11 (64-bit) from python.org first.'
+}
+
+function Get-UvCommand {
+    # Returns the command (as an array) that runs uv.
+    if (Get-Command uv -ErrorAction SilentlyContinue) { return @('uv') }
+    $userUv = Join-Path $env:APPDATA 'Python\Python311\Scripts\uv.exe'
+    if (Test-Path $userUv) { return @($userUv) }
+    $py = @(Find-BasePython)
+    $exe = $py[0]; $pre = @(); if ($py.Count -gt 1) { $pre = $py[1..($py.Count - 1)] }
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & $exe @pre -m uv --version 2>$null | Out-Null; $hasUv = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = $eap
+    if (-not $hasUv) {
+        Write-Step 'Installing uv (Python package manager) for the current user'
+        & $exe @pre -m pip install --user --quiet uv
+        if ($LASTEXITCODE -ne 0) { throw 'pip install uv failed' }
+    }
+    return @($py) + @('-m', 'uv')
+}
+
+function Invoke-Native {
+    # Run an external program; fail on a non-zero exit code. Windows PowerShell 5.1 would otherwise
+    # turn any stderr output (progress messages of uv / npm) into a terminating error.
+    param([string]$WorkDir, [string]$Exe, [string[]]$Arguments)
+    Push-Location $WorkDir
+    $eap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Exe @Arguments 2>&1 | ForEach-Object { "$_" }
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $eap
+        Pop-Location
+    }
+    if ($code -ne 0) { throw "$Exe $($Arguments -join ' ') failed (exit $code)" }
+}
+
+function Invoke-Uv {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$UvArgs)
+    $uv = @(Get-UvCommand)   # @() - PowerShell unrolls a 1-element array returned from a function
+    $pre = @(); if ($uv.Count -gt 1) { $pre = $uv[1..($uv.Count - 1)] }
+    $env:UV_PYTHON_DOWNLOADS = 'never'   # use the installed Python 3.11, never download one
+    Invoke-Native $Backend $uv[0] (@($pre) + @($UvArgs))
+}
+
+function Invoke-Npm {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$NpmArgs)
+    Invoke-Native $Frontend 'npm.cmd' $NpmArgs
+}
+
+function Invoke-VenvPy {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$PyArgs)
+    Invoke-Native $Root $VenvPy $PyArgs
+}
+
+function Assert-Venv {
+    if (-not (Test-Path $VenvPy)) { throw "Backend environment missing. Run scripts\setup.ps1 first." }
+}
+
+# --- GPU / PyTorch build selection (used by setup.ps1) ---------------------------------------------
+# Minimum NVIDIA (Windows) driver per PyTorch build. CUDA 11.x runs on >= 452.39 (minor-version
+# compatibility); the cu126 build is used only with a driver that natively supports CUDA 12.6.
+$TorchBuilds = [ordered]@{ 'cu126' = [version]'560.76'; 'cu118' = [version]'452.39' }
+
+function Find-NvidiaSmi {
+    $cmd = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    foreach ($p in @("$env:ProgramFiles\NVIDIA Corporation\NVSMI\nvidia-smi.exe", "$env:SystemRoot\System32\nvidia-smi.exe")) {
+        if (Test-Path $p) { return $p }
+    }
+    return $null
+}
+
+function Get-NvidiaGpu {
+    # Returns @{ Name; Driver ([version]); MemoryMB } of the first NVIDIA GPU, or $null.
+    $smi = Find-NvidiaSmi
+    if (-not $smi) { return $null }
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $line = & $smi --query-gpu=name,driver_version,memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1 }
+    finally { $ErrorActionPreference = $eap }
+    if ($LASTEXITCODE -ne 0 -or -not $line) { return $null }
+    $f = $line -split ',\s*'
+    if ($f.Count -lt 3) { return $null }
+    return @{ Name = $f[0].Trim(); Driver = [version]$f[1].Trim(); MemoryMB = [int]$f[2].Trim() }
+}
+
+function Select-TorchBuild($Gpu) {
+    # Best PyTorch CUDA build for this GPU's driver, or $null when none is supported.
+    if (-not $Gpu) { return $null }
+    foreach ($b in $TorchBuilds.Keys) { if ($Gpu.Driver -ge $TorchBuilds[$b]) { return $b } }
+    return $null
+}
+
+function Confirm-CpuTorch([string]$Reason) {
+    # Ask before falling back to the slow CPU build; never decide it silently.
+    Write-Host ''
+    Write-Host "GPU not usable for inference: $Reason" -ForegroundColor Yellow
+    Write-Host '  Fix: install / update the NVIDIA driver, then run setup.ps1 again.'
+    Write-Host '  Or install the CPU-only PyTorch build (works, but inspection is much slower).'
+    if (-not [Environment]::UserInteractive) { throw "No supported GPU ($Reason). Re-run with -Torch cpu to install the CPU build." }
+    $answer = Read-Host 'Install the CPU-only build instead? [y/N]'
+    return ($answer -match '^(y|yes)$')
+}

@@ -1,0 +1,68 @@
+# NISSAN JC2D 808387UA1A - ported from AIKENSA23_GO parts_config/NISSAN/M_JC2D/P808387UA1A.py (widget 17).
+# Ends come from a keypoint model on 512 px strips; the end pitch is horizontal (the end point takes the clip
+# centre's y); the total is summed before rounding. The half-insert classifier was forced OFF in legacy
+# (hanireResult = 1), so the step is disabled here; enable it once the model is validated.
+schema: 1
+part_number: 808387UA1A
+name: { ja: 808387UA1A, en: 808387UA1A }
+customer: NISSAN
+vehicle: M_JC2D
+image:
+  calibration_profile: high   # legacy: cam1 H1 + cam2 H2_high
+  # planarizeTransform_wide, then ROI crop top 219 / bottom 700 / left 600 / right 600 -> 4472 x 423
+  warp: [[1.0, 0.0, -1105.22718796528966], [0.0, 1.0, -1547.0673814429006], [0.0, 0.0, 1.0]]
+  size: [4472, 423]
+mm_per_px: 0.161
+models:
+  clip: { alias: 808387UA1A/clip@current, task: detect }   # legacy used P828447UA0A_detect.pt
+  end_kp: { alias: 808387UA1A/end-keypoint@current, task: pose }
+  end_seg: { alias: 808387UA1A/end-segment@current, task: segment }
+  hanire: { alias: 808387UA1A/hanire@current, task: classify }
+spec:
+  pitch: [15, 123, 122, 81, 81, 122, 123, 15, 682]
+  tolerance: [3.0, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 3.0, 10.0]
+  clip_ids: [0, 0, 0, 0, 0, 0, 0]
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [512, 1980]
+    overlap: [0.0, 0.2]
+    conf: 0.5
+    match_threshold: 0.2
+  - { id: clips, step: filter_sort, source: clips_raw, sort: x }
+  - { id: seg_l, step: segment_presence, model: end_seg, roi: { strip: left, px: 512, pad: 512 }, conf: 0.5, imgsz: 1680, retina_masks: true }
+  - { id: seg_r, step: segment_presence, model: end_seg, roi: { strip: right, px: 512, pad: 512 }, conf: 0.5, imgsz: 1680, retina_masks: true }
+  - { id: l_end, step: keypoint_point, model: end_kp, roi: { strip: left, px: 512 }, conf: 0.6, imgsz: 512 }
+  - { id: r_end, step: keypoint_point, model: end_kp, roi: { strip: right, px: 512 }, conf: 0.6, imgsz: 512 }
+  - id: hanire
+    step: crop_classify
+    enabled: false
+    source: clips
+    crop: { mode: fixed, size: 84, center: trunc }
+    model: hanire
+    classes: { "0": NG, "1": OK }
+  - { id: count, step: count_check, source: clips, expect_len_of: clip_ids }
+  - id: pitch
+    step: pitch_chain
+    chain: clips
+    start: l_end
+    end: r_end
+    inner_center: trunc
+    end_center: float
+    end_point_y: clip
+    total: true
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  - { when: missing(seg_l) or missing(seg_r) or missing(l_end) or missing(r_end), reason: PART_NOT_FOUND }
+  - { when: ng(hanire), reason: CLIP_HALF_INSERTED }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+legacy:
+  app: AIKENSA23_GO
+  module: parts_config/NISSAN/M_JC2D/P808387UA1A.py
+  widget: 17
+  result_dir: 808387UA1A
+  notes:
+    - "Legacy returned measured pitches as zeros on count mismatch; here the measured values are kept (rule 6)."
+    - "Clip pitch with no clips: legacy raised; here the chain is empty and the count check fails."

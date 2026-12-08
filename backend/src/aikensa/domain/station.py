@@ -1,0 +1,421 @@
+"""Station configuration schema (``config/stations/<id>.yaml``).
+
+A *station* is one physical inspection machine (e.g. 7号機 / 23号機). Everything that differs
+between machines lives in its station file, never in code.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from aikensa.domain.calibration import CalibrationConfig
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# --------------------------------------------------------------------------------------------
+# Cameras
+# --------------------------------------------------------------------------------------------
+class _CameraBase(_Strict):
+    id: str = Field(pattern=r"^[a-z0-9_]+$", description="Logical camera id used by recipes, e.g. cam1")
+    name: str | None = None
+    fps: float = Field(10.0, gt=0, le=120, description="Max capture rate of the live stream")
+    rotate_180: bool = Field(False, description="Rotate in software (IC4 does it in hardware instead)")
+
+
+class FileCameraConfig(_CameraBase):
+    """Replays image files from a folder (development, tests, replaying production images)."""
+
+    driver: Literal["file"]
+    path: Path = Field(description="Folder of images; relative paths are under the data dir")
+    pattern: str = "*.png"
+    loop: bool = True
+
+
+class SyntheticCameraConfig(_CameraBase):
+    """Generates a moving test pattern. Needs no files and no hardware."""
+
+    driver: Literal["synthetic"]
+    resolution: tuple[int, int] = (1920, 1080)
+
+
+class OpenCVCameraConfig(_CameraBase):
+    """UVC / DirectShow camera through OpenCV (legacy 23GO setup)."""
+
+    driver: Literal["opencv"]
+    index: int = Field(ge=0)
+    backend: Literal["dshow", "msmf", "any"] = "dshow"
+    fourcc: str | None = Field("MJPG", min_length=4, max_length=4)
+    resolution: tuple[int, int] | None = None
+
+
+class WhiteBalance(_Strict):
+    r: float = 1.0
+    g: float = 1.0
+    b: float = 1.0
+
+
+class CameraControls(_Strict):
+    """Image controls of a camera; None = leave the camera's own value. Set on the Settings page and saved
+    per station in data/settings/<station>/camera_controls.yaml (applied at every start)."""
+
+    exposure_auto: bool | None = None
+    exposure_us: float | None = Field(None, gt=0)
+    gain_auto: bool | None = None
+    gain_db: float | None = None
+    wb_auto: bool | None = None
+    wb_red: float | None = Field(None, ge=0)
+    wb_green: float | None = Field(None, ge=0)
+    wb_blue: float | None = Field(None, ge=0)
+    hue: float | None = None
+    saturation: float | None = None
+    gamma: float | None = None
+    black_level: float | None = None
+    sharpness: float | None = None
+    contrast: float | None = None
+    denoise: float | None = None
+
+    def merged(self, other: CameraControls | None) -> CameraControls:
+        """These values, overridden by the ones ``other`` sets."""
+        if other is None:
+            return self
+        return self.model_copy(update=other.model_dump(exclude_none=True))
+
+    def effective(self) -> CameraControls:
+        """Without the manual values that an enabled auto mode controls (the camera locks them)."""
+        drop = {f: None for auto, fields in AUTO_CONTROLS.items() if getattr(self, auto) for f in fields}
+        return self.model_copy(update=drop) if drop else self
+
+
+# auto mode -> the manual values it controls
+AUTO_CONTROLS: dict[str, tuple[str, ...]] = {
+    "exposure_auto": ("exposure_us",),
+    "gain_auto": ("gain_db",),
+    "wb_auto": ("wb_red", "wb_green", "wb_blue"),
+}
+
+
+class IC4CameraConfig(_CameraBase):
+    """The Imaging Source camera through the IC4 SDK (legacy 7GO setup)."""
+
+    driver: Literal["ic4"]
+    serial: str
+    resolution: tuple[int, int] = (3072, 2048)
+    pixel_format: str = "BayerRG8"
+    exposure_us: float | None = None
+    gain_db: float | None = None
+    white_balance: WhiteBalance | None = None
+    controls: CameraControls = CameraControls()
+
+
+class CameraControlsFile(_Strict):
+    """data/settings/<station>/camera_controls.yaml: camera id -> controls."""
+
+    cameras: dict[str, CameraControls] = {}
+    updated_at: datetime | None = None
+
+
+CameraConfig = Annotated[
+    FileCameraConfig | SyntheticCameraConfig | OpenCVCameraConfig | IC4CameraConfig,
+    Field(discriminator="driver"),
+]
+
+
+# --------------------------------------------------------------------------------------------
+# I/O (PLC / button box)
+# --------------------------------------------------------------------------------------------
+class TriggerConfig(_Strict):
+    input: int = Field(0, ge=0, le=31, description="Input bit that starts an inspection")
+    debounce_ms: int = Field(40, ge=0, le=2000)
+
+
+class OutputMap(_Strict):
+    """Output bits driven by the program. None = not used. (Legacy never drove outputs.)"""
+
+    ok: int | None = Field(None, ge=0, le=31)
+    ng: int | None = Field(None, ge=0, le=31)
+    busy: int | None = Field(None, ge=0, le=31)
+    error: int | None = Field(None, ge=0, le=31)
+
+
+class _IoBase(_Strict):
+    poll_interval_ms: int = Field(50, ge=5, le=1000)
+    trigger: TriggerConfig = TriggerConfig()
+    outputs: OutputMap = OutputMap()
+
+
+class SimIoConfig(_IoBase):
+    driver: Literal["sim"]
+    input_count: int = Field(16, ge=1, le=32)
+    output_count: int = Field(16, ge=1, le=32)
+
+
+class SioIoConfig(_IoBase):
+    """Ethernet I/O unit speaking the ASCII '@R01' / '@W04...' protocol (hardware/io/sio.py)."""
+
+    driver: Literal["sio"]
+    host: str
+    port: int = Field(40001, ge=1, le=65535)
+    timeout_s: float = Field(3.0, gt=0)
+
+
+IoConfig = Annotated[SimIoConfig | SioIoConfig, Field(discriminator="driver")]
+
+
+# --------------------------------------------------------------------------------------------
+# Other sections
+# --------------------------------------------------------------------------------------------
+class PartsSelection(_Strict):
+    enabled: list[str] | Literal["all"] = Field("all", description="Part ids shown on this station")
+
+
+class StorageConfig(_Strict):
+    db_file: Path = Path("db/aikensa.sqlite3")
+    images_dir: Path = Path("images")
+    keep_ok_images_days: int | None = Field(None, ge=1, description="None = keep forever")
+    keep_ng_images_days: int | None = Field(None, ge=1)
+
+
+class MySqlConfig(_Strict):
+    """Central DB mirror. Host / user / password are machine-local (Settings page, or AIKENSA_MYSQL_* env
+    vars), never in YAML."""
+
+    enabled: bool = False
+    database: str = "AIKENSAresults"
+    table: str = "inspection_results"
+    part_name_override: str | None = Field(
+        None,
+        min_length=1,
+        description="Test / development stations: every row sent to MySQL uses this partName instead of "
+        "the part's, so test rows never count as production on the monitoring dashboard",
+    )
+
+
+class InferenceConfig(_Strict):
+    device: str = Field("cuda:0", description="'cuda:0', 'cpu', ...")
+    half: bool = False
+
+
+class CameraRequirements(_Strict):
+    """What a real inspection camera must be. Recipes, calibration and mm/px assume this sensor, so a
+    different camera is refused (with the reason shown) instead of silently producing other images."""
+
+    enforce: bool = True
+    resolution: tuple[int, int] = Field((3072, 2048), description="Required frame size (width, height)")
+    models: list[str] = Field(
+        ["DFK 33UX178"], description='Accepted IC4 model names (The Imaging Source 1/1.8" 6.3 MP USB3)'
+    )
+    reason: str = Field(
+        "inspection recipes, calibration boards and mm/px are made for this camera "
+        "(3072×2048 sensor, same lens / field of view)",
+        description="Why other cameras are not supported (shown to the operator)",
+    )
+
+    def model_problem(self, model: str | None) -> str | None:
+        if not self.enforce or model is None or model in self.models:
+            return None
+        return f"camera {model} is not supported: needs {' / '.join(self.models)} — {self.reason}"
+
+    def size_problem(self, size: tuple[int, int] | None, what: str = "camera") -> str | None:
+        if not self.enforce or size is None or tuple(size) == tuple(self.resolution):
+            return None
+        w, h = self.resolution
+        return f"{what} delivers {size[0]}×{size[1]}, needs {w}×{h} — {self.reason}"
+
+
+class UiConfig(_Strict):
+    language: Literal["ja", "en"] = "ja"
+    preview_max_width: int = Field(1280, ge=320, le=4096)
+    preview_jpeg_quality: int = Field(80, ge=30, le=95)
+
+
+class StationConfig(_Strict):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    name: str
+    description: str | None = None
+    cameras: list[CameraConfig] = Field(min_length=1)
+    io: IoConfig
+    parts: PartsSelection = PartsSelection()
+    storage: StorageConfig = StorageConfig()
+    mysql: MySqlConfig = MySqlConfig()
+    inference: InferenceConfig = InferenceConfig()
+    ui: UiConfig = UiConfig()
+    calibration: CalibrationConfig = CalibrationConfig()
+    camera_requirements: CameraRequirements = CameraRequirements()
+
+    @field_validator("cameras")
+    @classmethod
+    def _unique_camera_ids(cls, cams: list[CameraConfig]) -> list[CameraConfig]:
+        ids = [c.id for c in cams]
+        dupes = sorted({i for i in ids if ids.count(i) > 1})
+        if dupes:
+            raise ValueError(f"duplicate camera ids: {dupes}")
+        return cams
+
+    @model_validator(mode="after")
+    def _io_bits_in_range(self) -> StationConfig:
+        n_in = self.io.input_count if isinstance(self.io, SimIoConfig) else 16
+        if self.io.trigger.input >= n_in:
+            raise ValueError(f"trigger input bit {self.io.trigger.input} >= number of inputs {n_in}")
+        return self
+
+    @model_validator(mode="after")
+    def _merge_cameras_exist(self) -> StationConfig:
+        known = {c.id for c in self.cameras}
+        unknown = [c for c in self.calibration.merge_cameras or [] if c not in known]
+        if unknown:
+            raise ValueError(f"calibration.merge_cameras: unknown camera ids {unknown}")
+        return self
+
+    @model_validator(mode="after")
+    def _real_camera_resolution(self) -> StationConfig:
+        req = self.camera_requirements
+        if not req.enforce:
+            return self
+        for c in self.cameras:
+            if not isinstance(c, IC4CameraConfig | OpenCVCameraConfig):
+                continue  # simulators are exempt
+            if c.resolution is None or tuple(c.resolution) != tuple(req.resolution):
+                raise ValueError(
+                    f"camera {c.id}: resolution must be {req.resolution[0]}x{req.resolution[1]} "
+                    f"(camera_requirements), got {c.resolution}"
+                )
+        return self
+
+    @property
+    def merge_camera_ids(self) -> list[str]:
+        return list(self.calibration.merge_cameras or [c.id for c in self.cameras])
+
+    def camera(self, camera_id: str) -> CameraConfig:
+        for c in self.cameras:
+            if c.id == camera_id:
+                return c
+        raise KeyError(camera_id)
+
+
+def camera_key(cam: CameraConfig) -> str:
+    """Identity of the physical camera behind a config entry (a calibration belongs to one camera)."""
+    if isinstance(cam, IC4CameraConfig):
+        return f"ic4:{cam.serial}"
+    if isinstance(cam, OpenCVCameraConfig):
+        return f"opencv:{cam.backend}:{cam.index}"
+    if isinstance(cam, FileCameraConfig):
+        return f"file:{cam.path.as_posix()}"
+    return f"{cam.driver}:{cam.id}"
+
+
+def device_id(cam: CameraConfig) -> str | None:
+    """The value that picks the physical device: IC4 serial or OpenCV index (None for simulators)."""
+    if isinstance(cam, IC4CameraConfig):
+        return cam.serial
+    if isinstance(cam, OpenCVCameraConfig):
+        return str(cam.index)
+    return None
+
+
+class CameraAssignment(_Strict):
+    """Machine-local choice of which physical camera is cam1 / cam2 / ... (Settings page).
+    Overrides the station file's ``serial`` (IC4) or ``index`` (OpenCV).
+    Stored in data/settings/<station>/."""
+
+    cameras: dict[str, str] = Field(description="camera id -> IC4 serial or OpenCV index")
+    updated_at: datetime | None = None
+
+
+def apply_camera_assignment(cfg: StationConfig, assign: CameraAssignment | None) -> StationConfig:
+    if assign is None or not assign.cameras:
+        return cfg
+    cams: list[CameraConfig] = []
+    for c in cfg.cameras:
+        dev = assign.cameras.get(c.id)
+        if dev is None or dev == device_id(c):
+            cams.append(c)
+        elif isinstance(c, IC4CameraConfig):
+            cams.append(c.model_copy(update={"serial": dev}))
+        elif isinstance(c, OpenCVCameraConfig):
+            if not dev.isdigit():
+                raise ValueError(f"camera {c.id}: OpenCV index must be a number, got '{dev}'")
+            cams.append(c.model_copy(update={"index": int(dev)}))
+        else:
+            raise ValueError(f"camera {c.id} ({c.driver}) has no physical device to assign")
+    unknown = sorted(set(assign.cameras) - {c.id for c in cfg.cameras})
+    if unknown:
+        raise ValueError(f"unknown camera ids {unknown}")
+    used = [(c.driver, device_id(c)) for c in cams if device_id(c) is not None]
+    dupes = sorted({f"{d}:{v}" for d, v in used if used.count((d, v)) > 1})
+    if dupes:
+        raise ValueError(f"the same camera is assigned twice: {dupes}")
+    return cfg.model_copy(update={"cameras": cams})
+
+
+def apply_camera_controls(cfg: StationConfig, local: CameraControlsFile | None) -> StationConfig:
+    if local is None or not local.cameras:
+        return cfg
+    unknown = sorted(set(local.cameras) - {c.id for c in cfg.cameras})
+    if unknown:
+        raise ValueError(f"camera controls for unknown camera ids {unknown}")
+    cams: list[CameraConfig] = []
+    for c in cfg.cameras:
+        ctl = local.cameras.get(c.id)
+        if ctl is not None and isinstance(c, IC4CameraConfig):
+            c = c.model_copy(update={"controls": c.controls.merged(ctl)})
+        cams.append(c)
+    return cfg.model_copy(update={"cameras": cams})
+
+
+def load_station(stations_dir: Path, station_id: str) -> StationConfig:
+    path = stations_dir / f"{station_id}.yaml"
+    if not path.is_file():
+        available = sorted(p.stem for p in stations_dir.glob("*.yaml"))
+        raise FileNotFoundError(f"station config {path} not found; available: {available}")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    cfg = StationConfig.model_validate(raw)
+    if cfg.id != station_id:
+        raise ValueError(f"{path.name}: id '{cfg.id}' must match the file name '{station_id}'")
+    return cfg
+
+
+def list_station_ids(stations_dir: Path) -> list[str]:
+    return sorted(p.stem for p in stations_dir.glob("*.yaml"))
+
+
+class IoTimingFile(_Strict):
+    """Machine-local PLC input timing (Settings page), applied over the station file's ``io`` section.
+    A button press is recognised when it lasts at least ``poll_interval_ms + debounce_ms``."""
+
+    poll_interval_ms: int | None = Field(None, ge=5, le=1000)
+    debounce_ms: int | None = Field(None, ge=0, le=2000)
+    updated_at: datetime | None = None
+
+
+def apply_io_timing(cfg: StationConfig, timing: IoTimingFile | None) -> StationConfig:
+    if timing is None:
+        return cfg
+    io = cfg.io
+    upd: dict[str, object] = {}
+    if timing.poll_interval_ms is not None:
+        upd["poll_interval_ms"] = timing.poll_interval_ms
+    if timing.debounce_ms is not None:
+        upd["trigger"] = io.trigger.model_copy(update={"debounce_ms": timing.debounce_ms})
+    if not upd:
+        return cfg
+    return cfg.model_copy(update={"io": io.model_copy(update=upd)})
+
+
+class MySqlConnectionFile(_Strict):
+    """Machine-local MySQL connection (Settings page; data/settings/mysql.yaml). The password is stored
+    encrypted for this Windows user (``core.secrets``). Empty fields fall back to AIKENSA_MYSQL_* env vars."""
+
+    enabled: bool | None = Field(None, description="None = the station file's mysql.enabled")
+    host: str | None = None
+    port: int | None = Field(None, ge=1, le=65535)
+    user: str | None = None
+    password: str | None = Field(None, description="core.secrets.protect() token, never plain text")
+    updated_at: datetime | None = None

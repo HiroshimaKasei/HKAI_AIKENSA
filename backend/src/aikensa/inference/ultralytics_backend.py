@@ -1,0 +1,216 @@
+"""Ultralytics (YOLO) + SAHI backend. Imported lazily: needs the ``ml`` extra and a ``torch-*`` build."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+
+from aikensa.engine.types import Detection
+from aikensa.inference.backend import BackendUnavailable, ClassProbs, ModelHandle, PoseInstance, SliceParams
+from aikensa.inference.checkpoint import TRAINING_ONLY, compat_copy
+from aikensa.inference.environment import prepare_ultralytics
+
+log = logging.getLogger(__name__)
+
+
+def _bgr_for_model(image: np.ndarray, model: ModelHandle) -> np.ndarray:
+    """ultralytics expects BGR numpy; ``swap_rb`` reproduces legacy callers that passed RGB."""
+    return np.ascontiguousarray(image[:, :, ::-1]) if model.swap_rb else image
+
+
+def _missing_module(exc: BaseException) -> str | None:
+    """Top-level name of the module a load failed on (also when wrapped by another exception)."""
+    seen: list[BaseException] = [exc]
+    while seen:
+        e = seen.pop()
+        if isinstance(e, ModuleNotFoundError):
+            return (e.name or "").split(".")[0]
+        seen += [x for x in (*e.args, e.__cause__, e.__context__) if isinstance(x, BaseException)]
+    return None
+
+
+class UltralyticsBackend:
+    name = "ultralytics"
+
+    def __init__(
+        self,
+        device: str = "cuda:0",
+        half: bool = False,
+        config_dir: Path | None = None,
+        compat_dir: Path | None = None,
+    ) -> None:
+        self.compat_dir = compat_dir
+        if config_dir is not None:
+            prepare_ultralytics(config_dir)
+        try:
+            import torch
+            import ultralytics  # noqa: F401
+        except ImportError as exc:
+            raise BackendUnavailable(
+                "ultralytics / torch are not installed (run scripts\\setup.ps1, which installs the ml extra)"
+            ) from exc
+        if device.startswith("cuda") and not torch.cuda.is_available():
+            raise BackendUnavailable(
+                f"device '{device}' requested but CUDA is not available (aikensa ml check)"
+            )
+        self.device = device
+        self.half = half and device.startswith("cuda")
+        self._models: dict[tuple[str, str], Any] = {}
+        self._sahi: dict[tuple[str, float, int | None], Any] = {}
+        self._lock = threading.Lock()  # models are not thread-safe; one inference at a time
+
+    # -- loading ---------------------------------------------------------------------------------
+    def _load(self, model: ModelHandle, load: Any) -> Any:
+        """load(path); a checkpoint that pickled training-only objects is loaded from its compat copy."""
+        try:
+            return load(model.path)
+        except Exception as exc:  # SAHI wraps the ModuleNotFoundError in a TypeError
+            root = _missing_module(exc)
+            if root not in TRAINING_ONLY or self.compat_dir is None:
+                raise
+            path = compat_copy(model.path, model.sha256, self.compat_dir)
+            log.warning(
+                "%s pickled %s objects (training only): loading the compat copy", model.path.name, root
+            )
+            return load(path)
+
+    def _yolo(self, model: ModelHandle) -> Any:
+        key = (model.sha256, model.task)
+        m = self._models.get(key)
+        if m is None:
+            from ultralytics import YOLO
+
+            log.info("loading %s model %s (%s)", model.task, model.path.name, model.sha256[:12])
+            m = self._load(model, lambda p: YOLO(str(p), task=model.task))
+            self._models[key] = m
+        return m
+
+    def _sahi_model(self, model: ModelHandle, conf: float, image_size: int | None) -> Any:
+        key = (model.sha256, conf, image_size)
+        m = self._sahi.get(key)
+        if m is None:
+            from sahi import AutoDetectionModel
+
+            log.info("loading SAHI model %s conf=%s imgsz=%s", model.path.name, conf, image_size)
+            m = self._load(
+                model,
+                lambda p: AutoDetectionModel.from_pretrained(
+                    model_type="ultralytics",
+                    model_path=str(p),
+                    confidence_threshold=conf,
+                    device=self.device,
+                    image_size=image_size,
+                ),
+            )
+            self._sahi[key] = m
+        return m
+
+    def _predict(self, model: ModelHandle, source: Any, **kw: Any) -> list[Any]:
+        kw = {k: v for k, v in kw.items() if v is not None}
+        return list(
+            self._yolo(model).predict(source, device=self.device, half=self.half, verbose=False, **kw)
+        )
+
+    # -- tasks -----------------------------------------------------------------------------------
+    @staticmethod
+    def _boxes(result: Any) -> list[Detection]:
+        boxes = result.boxes
+        if boxes is None or len(boxes) == 0:
+            return []
+        xyxy = boxes.xyxy.cpu().numpy().tolist()
+        xywh = boxes.xywh.cpu().numpy().tolist()
+        cls = boxes.cls.cpu().numpy().astype(int).tolist()
+        conf = boxes.conf.cpu().numpy().tolist()
+        names = result.names
+        return [
+            Detection(b[0], b[1], b[2], b[3], c, str(names.get(c, c)), s, w[0], w[1])
+            for b, w, c, s in zip(xyxy, xywh, cls, conf, strict=True)
+        ]
+
+    def detect(self, model, image, *, conf, iou, imgsz, max_det):  # type: ignore[no-untyped-def]
+        with self._lock:
+            res = self._predict(
+                model, _bgr_for_model(image, model), conf=conf, iou=iou, imgsz=imgsz, max_det=max_det
+            )
+        return self._boxes(res[0]) if res else []
+
+    def detect_sliced(self, model: ModelHandle, image: np.ndarray, *, conf: float, params: SliceParams):  # type: ignore[no-untyped-def]
+        from sahi.predict import get_sliced_prediction
+
+        # SAHI takes RGB (and flips back to BGR for ultralytics); swap_rb = legacy fed BGR instead
+        rgb = image if model.swap_rb else cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        with self._lock:
+            det_model = self._sahi_model(model, conf, params.image_size)
+            res = get_sliced_prediction(
+                rgb,
+                det_model,
+                slice_height=params.slice_hw[0],
+                slice_width=params.slice_hw[1],
+                overlap_height_ratio=params.overlap_hw[0],
+                overlap_width_ratio=params.overlap_hw[1],
+                perform_standard_pred=params.standard_pred,
+                postprocess_type=params.postprocess,
+                postprocess_match_metric=params.match_metric,
+                postprocess_match_threshold=params.match_threshold,
+                postprocess_class_agnostic=params.class_agnostic,
+                verbose=0,
+            )
+        out = []
+        for p in res.object_prediction_list:
+            b = p.bbox
+            # legacy get_center(): minx + (maxx - minx) / 2
+            out.append(
+                Detection(
+                    float(b.minx),
+                    float(b.miny),
+                    float(b.maxx),
+                    float(b.maxy),
+                    int(p.category.id),
+                    str(p.category.name),
+                    float(p.score.value),
+                    b.minx + (b.maxx - b.minx) / 2,
+                    b.miny + (b.maxy - b.miny) / 2,
+                )
+            )
+        return out
+
+    def pose(self, model, image, *, conf, iou, imgsz):  # type: ignore[no-untyped-def]
+        with self._lock:
+            res = self._predict(model, _bgr_for_model(image, model), conf=conf, iou=iou, imgsz=imgsz)
+        if not res or res[0].keypoints is None or res[0].keypoints.xy is None:
+            return []
+        r = res[0]
+        boxes = self._boxes(r)
+        xy = r.keypoints.xy.cpu().numpy()
+        kc = r.keypoints.conf
+        kconf = kc.cpu().numpy() if kc is not None else np.full(xy.shape[:2], np.nan)
+        return [
+            PoseInstance(box, np.concatenate([xy[i], kconf[i][:, None]], axis=1))
+            for i, box in enumerate(boxes)
+            if i < len(xy) and xy.shape[1] > 0
+        ]
+
+    def segment(self, model, image, *, conf, imgsz, retina_masks):  # type: ignore[no-untyped-def]
+        with self._lock:
+            res = self._predict(
+                model, _bgr_for_model(image, model), conf=conf, imgsz=imgsz, retina_masks=retina_masks
+            )
+        if not res or res[0].masks is None:
+            return 0
+        return len(res[0].masks)
+
+    def classify(self, model, images, *, imgsz):  # type: ignore[no-untyped-def]
+        if not images:
+            return []
+        with self._lock:
+            res = self._predict(model, [_bgr_for_model(i, model) for i in images], imgsz=imgsz)
+        out = []
+        for r in res:
+            names = [str(r.names[i]) for i in range(len(r.names))]
+            out.append(ClassProbs(names, r.probs.data.cpu().numpy().astype(float).tolist()))
+        return out

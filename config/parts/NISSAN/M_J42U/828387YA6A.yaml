@@ -1,0 +1,98 @@
+# NISSAN J42U SEAL RR DOOR PARTING RR STEP 828387YA6A (RH) / 828397YA6A (LH) - ported from AIKENSA7GO
+#   core/config/parts/NISSAN/M_J42U/P828387YA6A_SEALRRDOORPARTINGRRSTEP.py, widgets 41 / 42.
+# Exactly 9 clips of the side's colour (other colours and holes are ignored), one keypoint end, the katabu
+# mark distance, a flip classifier on the katabu-side clip and a half-insert classifier on the others.
+# Measurement vector (10): RH [end->c0, c0->c1 .. c6->c7, katabu, total]; LH [c1->c2 .. c7->c8, c8->end,
+# katabu, total]. The segment between the katabu clip and its neighbour is not measured (legacy).
+# Open: legacy also shifted cam2's homography per widget (+30 / -4 px RH, +30 / -6 px LH); a new
+# calibration (plus a per-part merge adjustment) replaces that hand correction. Colour order verified on
+# the real DFK 33UX178: legacy frames were RGB, so its classifiers saw true RGB - same wiring as here.
+schema: 1
+part_number: 828387YA6A
+name: { ja: シール RR ドア パーティング RR ステップ (RH), en: Seal RR door parting RR step (RH) }
+customer: NISSAN
+vehicle: M_J42U
+image:
+  calibration_profile: default
+  rect: [118, 1784, 6528, 431]
+mm_per_px: 0.1603
+models:
+  clip: { alias: 828387YA6A/clip@current, task: detect }            # 0 CLIPBROWN 1 CLIPWHITE 2 HOLE
+  end_kp: { alias: 828387YA6A/end-keypoint@current, task: pose }
+  katabu: { alias: 828387YA6A/katabu@current, task: detect }        # 0 CLIP 1 MARKING
+  katabu_flip: { alias: 828387YA6A/katabu-flip@current, task: classify }   # 0 NG 1 OK
+  hanire: { alias: 828387YA6A/hanire@current, task: classify }             # 0 NG 1 OK
+spec:
+  pitch: [14, 132, 133, 133, 58.5, 61.5, 100.5, 85.5, 20, 738]
+  tolerance: [3.0, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 5.0, 3.0, 20.0]
+  clip_ids: [1, 1, 1, 1, 1, 1, 1, 1, 1]
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [497, 1960]
+    overlap: [0.0, 0.2]
+    conf: 0.5
+    image_size: 1980
+    match_threshold: 0.005
+    standard_pred: true
+  - { id: clips, step: filter_sort, source: clips_raw, keep_classes: [CLIPWHITE], sort: x }
+  - { id: end, step: keypoint_point, model: end_kp, roi: { strip: left, px: 1260 }, conf: 0.5, imgsz: 864, truncate: true }
+  - { id: katabu_det, step: detect_yolo, model: katabu, roi: { rect: [5350, 70, 480, 240] }, conf: 0.3, iou: 0.5 }
+  - { id: katabu, step: marker_pitch, source: katabu_det, clip_class: CLIP, mark_class: MARKING, pick: rightmost }
+  - id: katabu_flip
+    step: crop_classify
+    source: clips
+    select: { which: last }
+    crop: { mode: fixed, size: 128, center: round, border: replicate }
+    model: katabu_flip
+    imgsz: 128
+    classes: { OK: OK, NG: NG }
+  - id: hanire
+    step: crop_classify
+    source: clips
+    select: { which: all_but_last }
+    crop: { mode: fixed, size: 128, center: round, border: replicate }
+    model: hanire
+    imgsz: 128
+    classes: { OK: OK, NG: NG }
+  - { id: count, step: class_sequence_check, source: clips, expect: clip_ids, mode: exact }
+  - { id: pitch, step: pitch_chain, chain: clips, start: end, exclude_inner: [-1], append: [katabu], total: true }
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  - { when: missing(end), reason: PART_NOT_FOUND }
+  - { when: empty(clips), reason: CLIP_NOT_FOUND }
+  - { when: missing(katabu), reason: KATABU_NOT_FOUND }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: ng(katabu_flip), reason: KATABU_CLIP_FLIPPED }
+  - { when: ng(hanire), reason: CLIP_HALF_INSERTED }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+operator:   # RH and LH alike (legacy widgets 41 / 42 share one rule); see legacy.notes OPERATOR
+  bundle: { every: 10, sound: mixkit-software-interface-remove-2576.wav }
+  pack: { every: 50 }
+legacy:
+  app: AIKENSA7GO
+  module: core/config/parts/NISSAN/M_J42U/P828387YA6A_SEALRRDOORPARTINGRRSTEP.py
+  widget: 41
+  result_dir: 828387YA6A
+  notes:
+    - "Legacy classifiers failed open (an error counted as OK); here a step error makes the part NG."
+    - "OPERATOR: 7GO inspection_thread.py:3996-4005 (_maybe_play_widget_41_42_count_sound, called :2126) -> :3927-3959: pack every 50 OK = play_konpou_sound (mixkit-software-interface-back-2575.wav), else every 10 OK = play_ok_count_10_sound (mixkit-software-interface-remove-2576.wav, 7GO core/config/sound/sound.py:17); pack wins. Counter = lot OK count current_numofPart[widget][0] after the OK (:2459-2468), never reset by the prompt; OK results only. Legacy drew no text (text=None) and queued silence.wav before the sound (pre_silence)."
+variants:
+  RH: {}
+  LH:
+    part_number: 828397YA6A
+    name: { ja: シール RR ドア パーティング RR ステップ (LH), en: Seal RR door parting RR step (LH) }
+    spec:
+      pitch: [85.5, 100.5, 61.5, 58.5, 133, 133, 132, 14, 20, 738]
+      tolerance: [5.0, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 3.0, 3.0, 20.0]
+      clip_ids: [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    steps:
+      clips: { keep_classes: [CLIPBROWN] }
+      end: { roi: { strip: right, px: 1260 } }
+      katabu_det: { roi: { rect: [560, 70, 480, 240] } }
+      katabu: { pick: leftmost }
+      katabu_flip: { select: { which: first } }
+      hanire: { select: { which: all_but_first } }
+      pitch: { start: null, end: end, exclude_inner: [0] }
+    legacy: { widget: 42, result_dir: 828397YA6A }

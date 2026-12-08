@@ -1,0 +1,41 @@
+# 7号機 — J42U / P13C lines. Values taken from legacy AIKENSA7GO
+#   cameras: aikensa/core/thread/inspection_thread.py:216-231 (IC4, 3072x2048, rotate in HW)
+#   I/O:     aikensa/AIKensa.py:144 (SiO unit 192.168.0.100:40001, input 0 = inspect button)
+# Check the file with `aikensa config check`. The SiO driver is not yet verified on a real unit.
+id: 7go
+name: AI検査 7号機
+description: Nissan J42U / P13C weatherstrip inspection (2 x IC4 cameras).
+
+cameras:
+  - id: cam1
+    driver: ic4
+    serial: "21520069"
+    resolution: [3072, 2048]
+    fps: 15
+    rotate_180: true
+    exposure_us: 14000
+    gain_db: 20
+    white_balance: { r: 2.2, g: 1.0, b: 2.2 }
+  - id: cam2
+    driver: ic4
+    serial: "20520997"
+    resolution: [3072, 2048]
+    fps: 15
+    rotate_180: true
+    exposure_us: 14000
+    gain_db: 20
+    white_balance: { r: 2.2, g: 1.0, b: 2.2 }
+
+io:
+  driver: sio
+  host: 192.168.0.100
+  port: 40001
+  poll_interval_ms: 50
+  trigger: { input: 0, debounce_ms: 40 }
+  # outputs: { ok: 0, ng: 1, busy: 2 }   # decision pending: legacy never drove outputs
+
+mysql:
+  enabled: true   # connection: Settings page → MySQL (or AIKENSA_MYSQL_* env vars)
+
+inference:
+  device: cuda:0

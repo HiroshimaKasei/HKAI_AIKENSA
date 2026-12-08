@@ -1,0 +1,552 @@
+"""Command line: ``aikensa serve | supervise | app | config | calib | ml | models | parts | openapi``."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from aikensa import __version__
+
+# Under pythonw.exe (auto-start, no console) stdout/stderr are None; give them a sink.
+for _name in ("stdout", "stderr"):
+    if getattr(sys, _name) is None:
+        setattr(sys, _name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115
+
+app = typer.Typer(add_completion=False, no_args_is_help=True, help="AIKENSA inspection platform")
+config_app = typer.Typer(no_args_is_help=True, help="Configuration tools")
+app.add_typer(config_app, name="config")
+calib_app = typer.Typer(no_args_is_help=True, help="Calibration tools (boards, canvas, legacy import)")
+app.add_typer(calib_app, name="calib")
+ml_app = typer.Typer(no_args_is_help=True, help="Machine-learning runtime (torch / GPU)")
+app.add_typer(ml_app, name="ml")
+models_app = typer.Typer(no_args_is_help=True, help="Model registry (checkpoints + aliases)")
+app.add_typer(models_app, name="models")
+parts_app = typer.Typer(no_args_is_help=True, help="Part recipes: check, run, replay against legacy")
+app.add_typer(parts_app, name="parts")
+
+StationOpt = Annotated[
+    str | None, typer.Option("--station", "-s", help="Station id (config/stations/<id>.yaml)")
+]
+
+
+def _export_env(**values: object) -> None:
+    """Pass CLI overrides to the app via env vars so uvicorn --reload workers see them too."""
+    for k, v in values.items():
+        if v is not None:
+            os.environ[f"AIKENSA_{k.upper()}"] = str(v)
+
+
+@app.command()
+def version() -> None:
+    """Print the version."""
+    typer.echo(__version__)
+
+
+@app.command()
+def serve(
+    station: StationOpt = None,
+    host: Annotated[str | None, typer.Option(help="Bind address (0.0.0.0 = reachable from the LAN)")] = None,
+    port: Annotated[int | None, typer.Option(help="HTTP port")] = None,
+    reload: Annotated[bool, typer.Option(help="Auto-reload on code changes (development only)")] = False,
+) -> None:
+    """Run the backend (API + web UI + hardware runtime)."""
+    import uvicorn
+
+    from aikensa.core.settings import load_settings
+
+    _export_env(station=station, host=host, port=port)
+    settings = load_settings()
+    uvicorn.run(
+        "aikensa.api.app:create_app",
+        factory=True,
+        host=settings.host,
+        port=settings.port,
+        reload=reload,
+        reload_dirs=[str(Path(__file__).parent)] if reload else None,
+        log_config=None,  # our own logging setup (aikensa.core.log_setup)
+    )
+
+
+@app.command()
+def supervise(
+    station: StationOpt = None,
+    host: Annotated[str | None, typer.Option(help="Bind address")] = None,
+    port: Annotated[int | None, typer.Option(help="HTTP port")] = None,
+) -> None:
+    """Run `serve` in a child process and restart it whenever it exits (used by Windows auto-start).
+
+    A native crash inside a camera SDK / CUDA kills the whole Python process; the supervisor brings
+    the station back within seconds and records every restart in data/logs/supervisor.log.
+    """
+    import subprocess
+    import time
+
+    from aikensa.core.settings import load_settings
+
+    settings = load_settings(station=station)
+    log_path = settings.paths.logs_dir / "supervisor.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [sys.executable, "-m", "aikensa", "serve"]
+    for flag, val in (("--station", station), ("--host", host), ("--port", port)):
+        if val is not None:
+            cmd += [flag, str(val)]
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    delay = 2.0
+    while True:
+        started = time.monotonic()
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} start: {' '.join(cmd)}\n")
+        try:
+            code = subprocess.call(cmd, cwd=settings.paths.home, creationflags=flags)
+        except KeyboardInterrupt:
+            return
+        ran = time.monotonic() - started
+        delay = 2.0 if ran > 60 else min(delay * 2, 60.0)  # back off if it keeps crashing at startup
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(
+                f"{time.strftime('%Y-%m-%d %H:%M:%S')} exited code={code} after {ran:.0f}s; "
+                f"restart in {delay:.0f}s\n"
+            )
+        time.sleep(delay)
+
+
+@app.command("app")
+def desktop_app(
+    url: Annotated[str | None, typer.Option(help="UI address; default http://127.0.0.1:<port>/")] = None,
+    port: Annotated[int | None, typer.Option(help="Backend port (default from settings)")] = None,
+    windowed: Annotated[bool, typer.Option(help="Normal window instead of full screen")] = False,
+    wait: Annotated[float, typer.Option(help="Seconds to wait for the backend before giving up")] = 120.0,
+) -> None:
+    """Open the web UI in a native full-screen window (station PC). Needs the 'desktop' extra."""
+    from aikensa.core.settings import load_settings
+    from aikensa.desktop import run_desktop
+
+    settings = load_settings(port=port)
+    host = "127.0.0.1" if settings.host in ("0.0.0.0", "::") else settings.host
+    target = url or f"http://{host}:{settings.port}/"
+    raise typer.Exit(run_desktop(target, fullscreen=not windowed, wait_s=wait))
+
+
+@config_app.command("check")
+def config_check(
+    station: StationOpt = None,
+    all_: Annotated[bool, typer.Option("--all", help="Validate every station file")] = False,
+) -> None:
+    """Validate station configuration files."""
+    from pydantic import ValidationError
+
+    from aikensa.core.settings import load_settings
+    from aikensa.domain.station import list_station_ids, load_station
+
+    settings = load_settings(station=station)
+    stations_dir = settings.paths.stations_dir
+    ids = list_station_ids(stations_dir) if all_ else [settings.station]
+    failed = 0
+    for sid in ids:
+        try:
+            cfg = load_station(stations_dir, sid)
+            typer.echo(
+                f"OK    {sid:<10} {cfg.name}  cameras={[c.id + ':' + c.driver for c in cfg.cameras]} "
+                f"io={cfg.io.driver}"
+            )
+        except (ValidationError, ValueError, FileNotFoundError) as exc:
+            failed += 1
+            typer.echo(f"ERROR {sid}: {exc}", err=True)
+    raise typer.Exit(1 if failed else 0)
+
+
+@calib_app.command("board")
+def calib_board(
+    out: Annotated[Path, typer.Argument(help="PNG to write")],
+    board: Annotated[str, typer.Option(help="intrinsic | template")] = "intrinsic",
+    px_per_square: Annotated[int, typer.Option(help="Pixels per square")] = 200,
+    margin_squares: Annotated[float, typer.Option(help="White margin in squares")] = 1.0,
+    station: StationOpt = None,
+) -> None:
+    """Printable image of a calibration board, exactly as configured for the station."""
+    from aikensa.core.settings import load_settings
+    from aikensa.imageio import imwrite
+    from aikensa.runtime.local_settings import load_effective_station
+    from aikensa.vision.boards import render_board
+
+    settings = load_settings(station=station)
+    cfg = load_effective_station(settings.paths, settings.station).calibration
+    spec = cfg.intrinsic_board if board == "intrinsic" else cfg.template_board
+    img = render_board(spec, px_per_square, round(margin_squares * px_per_square))
+    imwrite(out, img)
+    typer.echo(
+        f"wrote {out}: {img.shape[1]}x{img.shape[0]} px, {spec.squares[0]}x{spec.squares[1]} squares "
+        f"{spec.dictionary}. Print at 100 % and measure one square -> printed_square_mm."
+    )
+
+
+@calib_app.command("fit-canvas")
+def calib_fit_canvas(
+    image: Annotated[Path, typer.Argument(help="Template image, e.g. legacy homography_template_border.png")],
+    station: StationOpt = None,
+) -> None:
+    """Fit the canvas spec (board origin + square size in px) to a template image."""
+    from aikensa.core.settings import load_settings
+    from aikensa.imageio import imread
+    from aikensa.runtime.local_settings import load_effective_station
+    from aikensa.vision.boards import fit_canvas
+
+    settings = load_settings(station=station)
+    cfg = load_effective_station(settings.paths, settings.station).calibration
+    img = imread(image)
+    if img is None:
+        raise typer.BadParameter(f"cannot read {image}")
+    spec, resid = fit_canvas(img, cfg.template_board)
+    typer.echo(f"max residual {resid:.3f} px")
+    typer.echo(f"calibration:\n  canvas: {spec.model_dump_json()}")
+
+
+@calib_app.command("import-legacy")
+def calib_import_legacy(
+    param_dir: Annotated[Path, typer.Argument(help="Legacy aikensa/core/param/camera folder")],
+    image_size: Annotated[
+        str, typer.Option(help="Frame size WxH the legacy files were made for")
+    ] = "3072x2048",
+    station: StationOpt = None,
+) -> None:
+    """Import legacy Calibration_camera_*.yaml + homography_param_cam*.yaml (files are only read)."""
+    from aikensa.calibration.legacy import import_legacy
+    from aikensa.calibration.store import CalibrationStore
+    from aikensa.core.settings import load_settings
+    from aikensa.runtime.local_settings import load_effective_station
+
+    settings = load_settings(station=station)
+    st = load_effective_station(settings.paths, settings.station)
+    w, h = (int(v) for v in image_size.lower().split("x"))
+    store = CalibrationStore.for_station(settings.paths.calibration_dir, st.id)
+    rep = import_legacy(param_dir, store, st, (w, h))
+    for line in rep.imported:
+        typer.echo(f"imported  {line}")
+    for line in rep.warnings:
+        typer.echo(f"WARNING   {line}", err=True)
+
+
+@calib_app.command("synth-scene")
+def calib_synth_scene(
+    out: Annotated[Path, typer.Option(help="Folder (relative = under the data dir)")] = Path("samples/calib"),
+    views: Annotated[int, typer.Option(help="Intrinsic-board views per camera")] = 12,
+    width: int = 3072,
+    height: int = 2048,
+    station: StationOpt = None,
+) -> None:
+    """Render a simulated calibration scene (both boards, known lens) for the 'devcalib' station."""
+    import numpy as np
+
+    from aikensa.core.settings import load_settings
+    from aikensa.imageio import imwrite
+    from aikensa.runtime.local_settings import load_effective_station
+    from aikensa.vision import boards, synthetic
+
+    settings = load_settings(station=station)
+    cfg = load_effective_station(settings.paths, settings.station).calibration
+    root = settings.paths.resolve_data(out)
+    size = (width, height)
+    lens = synthetic.demo_lens(size, fx=3.0 * width)
+    hs = synthetic.demo_two_camera_homographies(cfg.canvas, size)
+    canvas_img = boards.render_canvas(
+        cfg.canvas, cfg.template_board, px_per_square=round(cfg.canvas.square_px)
+    )
+    rng = np.random.default_rng(7)
+    for cam, h in hs.items():
+        d = root / cam
+        d.mkdir(parents=True, exist_ok=True)
+        for old in d.glob("*.png"):
+            old.unlink()
+        imwrite(
+            d / "a_template.png",
+            synthetic.template_view(cfg.canvas, cfg.template_board, h, lens, size, canvas_img),
+        )
+        for i, img in enumerate(
+            synthetic.random_board_views(cfg.intrinsic_board, lens, views, rng, px_per_square=40)
+        ):
+            imwrite(d / f"b_view_{i:02d}.png", img)
+        typer.echo(f"{cam}: 1 template view + {views} intrinsic views -> {d}")
+
+
+@ml_app.command("check")
+def ml_check(
+    require_gpu: Annotated[bool, typer.Option(help="Exit 2 unless a CUDA GPU really runs")] = False,
+) -> None:
+    r"""Report the installed torch build and whether the GPU works (used by scripts\setup.ps1)."""
+    from aikensa.inference.environment import ml_report
+
+    rep = ml_report()
+    for key, value in rep.items():
+        typer.echo(f"{key:13s} {value}")
+    if rep["torch"] is None:
+        raise typer.Exit(1)
+    raise typer.Exit(2 if require_gpu and not rep["gpu_ok"] else 0)
+
+
+def _settings(station: str | None = None):  # type: ignore[no-untyped-def]
+    from aikensa.core.settings import load_settings
+
+    return load_settings(station=station)
+
+
+@models_app.command("add")
+def models_add(
+    file: Annotated[Path, typer.Argument(help="Checkpoint (.pt) to copy into the registry")],
+    alias: Annotated[
+        str | None, typer.Option(help="Point this alias at it, e.g. 828XXW0X0P/clip@current")
+    ] = None,
+) -> None:
+    """Add a checkpoint to data/models (identified by SHA-256) and optionally set an alias."""
+    from aikensa.inference.registry import ModelRegistry
+
+    e = ModelRegistry(_settings().paths.models_dir).add(file, alias)
+    typer.echo(f"{e.sha256[:12]}  {e.file}" + (f"  <- {alias}" if alias else ""))
+
+
+@models_app.command("list")
+def models_list() -> None:
+    """Aliases and the checkpoints they point to."""
+    from aikensa.inference.registry import ModelRegistry
+
+    reg = ModelRegistry(_settings().paths.models_dir)
+    files = {e.sha256: e.file for e in reg.entries()}
+    for alias, sha in sorted(reg.aliases().items()):
+        typer.echo(f"{alias:40s} {sha[:12]}  {files.get(sha, '?')}")
+
+
+@models_app.command("info")
+def models_info(
+    model: Annotated[str, typer.Argument(help="Alias (828XXW0X0P/clip@current), SHA-256 or a .pt file")],
+) -> None:
+    """Show what a checkpoint was trained with: task, class id -> name, keypoints, image size."""
+    from aikensa.inference.environment import prepare_ultralytics
+    from aikensa.inference.registry import ModelRegistry
+
+    paths = _settings().paths
+    prepare_ultralytics(paths.models_dir / "ultralytics")
+    reg = ModelRegistry(paths.models_dir)
+    if Path(model).is_file():
+        from aikensa.inference.checkpoint import checkpoint_info
+
+        info, title = checkpoint_info(Path(model)), model
+    else:
+        e = reg.resolve_alias(model) if "@" in model else reg.entry(model)
+        info, title = reg.info(e.sha256), f"{model}  ({e.sha256[:12]}  {e.file})"
+    typer.echo(title)
+    for k in ("task", "kpt_shape", "imgsz", "epochs", "trained_at", "ultralytics_version"):
+        if info.get(k) is not None:
+            typer.echo(f"  {k:20s} {info[k]}")
+    if info.get("needs_compat"):
+        typer.echo(
+            f"  note                 pickled {', '.join(info['missing_modules'])} (training only): "
+            "compat copy"
+        )
+    typer.echo("  classes:")
+    for i, n in sorted(info["names"].items()):
+        typer.echo(f"    {i:3d}  {n}")
+
+
+@models_app.command("import-legacy")
+def models_import_legacy(
+    repo: Annotated[Path, typer.Argument(help="Legacy repository root, e.g. ../AIKENSA23_GO")],
+) -> None:
+    """Copy the checkpoints listed in config/models/legacy.yaml for this repository (files are only read)."""
+    import yaml
+
+    from aikensa.inference.registry import ModelRegistry
+
+    paths = _settings().paths
+    table = yaml.safe_load((paths.models_config_dir / "legacy.yaml").read_text(encoding="utf-8")) or {}
+    entries = table.get(repo.resolve().name)
+    if not entries:
+        raise typer.BadParameter(f"no entry '{repo.resolve().name}' in config/models/legacy.yaml")
+    reg = ModelRegistry(paths.models_dir)
+    failed = 0
+    for alias, rel in entries.items():
+        src = repo / rel
+        if not src.is_file():
+            typer.echo(f"MISSING  {alias:36s} {src}", err=True)
+            failed += 1
+            continue
+        e = reg.add(src, alias, source=f"{repo.resolve().name}/{rel}")
+        typer.echo(f"OK       {alias:36s} {e.sha256[:12]}")
+    raise typer.Exit(1 if failed else 0)
+
+
+@parts_app.command("check")
+def parts_check() -> None:
+    """Validate every part recipe (steps, references, verdict rules, sounds) and list the models it needs."""
+    from aikensa.domain.reasons import load_reasons
+    from aikensa.domain.sounds import load_sound_library
+    from aikensa.engine.library import PartLibrary
+    from aikensa.engine.runner import compile_recipe
+
+    paths = _settings().paths
+    bad = 0
+    reasons = load_reasons(paths.reasons_file)
+    sounds = load_sound_library(paths.sounds_dir)
+    lib = PartLibrary(paths.parts_dir, reasons)
+    for info in lib.infos():
+        error = info.error
+        if info.valid:
+            try:  # sounds are checked here: a missing sound file must not stop a station inspecting
+                compile_recipe(lib.recipe(info.id), reasons, sounds)
+            except ValueError as exc:
+                error = str(exc)
+        if error is None:
+            typer.echo(f"OK     {info.id:36s} {info.part_number:26s} models={','.join(info.models)}")
+        else:
+            bad += 1
+            typer.echo(f"ERROR  {info.id}: {error}", err=True)
+    raise typer.Exit(1 if bad else 0)
+
+
+@parts_app.command("models")
+def parts_models(
+    recipe: Annotated[str, typer.Argument(help="Recipe id, e.g. 828387YA6A/RH")],
+) -> None:
+    """A recipe's models and the class ids / names it uses, checked against the checkpoints."""
+    from aikensa.engine.library import Inspector
+    from aikensa.engine.model_check import part_model_report
+    from aikensa.inference.environment import prepare_ultralytics
+
+    paths = _settings().paths
+    prepare_ultralytics(paths.models_dir / "ultralytics")
+    insp = Inspector(paths)
+    reports, checks = part_model_report(insp.registry, insp.compiled(recipe))
+    for r in reports:
+        names = ", ".join(f"{i} {n}" for i, n in sorted((r.info or {}).get("names", {}).items()))
+        typer.echo(f"{r.status.upper():15s} {r.name:12s} {r.alias or r.file}  [{r.task}]  {names}")
+        if r.problem:
+            typer.echo(f"                {r.problem}")
+    typer.echo("")
+    for c in checks:
+        label = f"= {c.label}" if c.label is not None else ""
+        typer.echo(
+            f"{c.status.upper():18s} {c.step:14s} {c.field:22s} {c.model or '-':10s} {c.key!s:>12} {label}"
+        )
+        if c.message and c.status != "model_unavailable":
+            typer.echo(f"                   {c.message}")
+    raise typer.Exit(1 if any(c.status == "unknown_class" for c in checks) else 0)
+
+
+@parts_app.command("run")
+def parts_run(
+    recipe: Annotated[str, typer.Argument(help="Recipe id, e.g. 828XXW0X0P_KENGEN/080P")],
+    image: Annotated[Path, typer.Argument(help="Part image (already cut from the canvas)")],
+    out: Annotated[Path | None, typer.Option(help="Write the annotated image here")] = None,
+    trace: Annotated[bool, typer.Option(help="Print every step's output")] = False,
+    station: StationOpt = None,
+) -> None:
+    """Inspect one stored part image and print the verdict."""
+    from aikensa.engine.library import Inspector
+    from aikensa.imageio import imread, imwrite
+    from aikensa.runtime.local_settings import load_effective_station
+
+    settings = _settings(station)
+    st = load_effective_station(settings.paths, settings.station)
+    img = imread(image)
+    if img is None:
+        raise typer.BadParameter(f"cannot read {image}")
+    insp = Inspector(settings.paths, st.inference.device, st.inference.half, station=st.id)
+    res, annotated = insp.inspect(recipe, img, with_image=out is not None)
+    if trace:
+        for t in res.trace:
+            typer.echo(json.dumps(t.to_json(), ensure_ascii=False))
+    m = res.measurements
+    typer.echo(f"{res.status}  {res.reason or ''}  {res.message.get('ja') or ''}  ({res.duration_ms:.0f} ms)")
+    if m:
+        typer.echo(f"pitch    {m['values']}")
+        typer.echo(f"spec     {m['spec']}")
+        typer.echo(f"result   {[int(r) for r in m['results']]}")
+    if out is not None and annotated is not None:
+        imwrite(out, annotated)
+        typer.echo(f"wrote {out}")
+
+
+@parts_app.command("replay")
+def parts_replay(
+    recipe: Annotated[
+        str,
+        typer.Argument(
+            help="Recipe id (828XXW0X0P_KENGEN/080P) or a part file id: then each "
+            "image runs with the variant whose legacy result_dir matches its legacy row"
+        ),
+    ],
+    folder: Annotated[Path, typer.Argument(help="Folder of legacy part images (YYYYMMDD_HHMMSS.png)")],
+    legacy_db: Annotated[Path | None, typer.Option(help="Legacy database_results.db to compare with")] = None,
+    report: Annotated[Path | None, typer.Option(help="CSV report path")] = None,
+    limit: Annotated[int | None, typer.Option(help="Only the first N images")] = None,
+    station: StationOpt = None,
+) -> None:
+    """Run a recipe over stored images; with --legacy-db, report agreement with the legacy verdicts."""
+    from aikensa.engine import parity
+    from aikensa.engine.library import Inspector
+    from aikensa.runtime.local_settings import load_effective_station
+
+    settings = _settings(station)
+    st = load_effective_station(settings.paths, settings.station)
+    insp = Inspector(settings.paths, st.inference.device, st.inference.half, station=st.id)
+    if "/" in recipe:
+        ids = [recipe]
+    else:
+        pf = insp.library.files().get(recipe)
+        if pf is None:
+            raise typer.BadParameter(f"part '{recipe}' not found")
+        ids = pf.recipe_ids()
+    by_dir: dict[str, str] = {}
+    reasons: dict[str, str] = {}
+    for rid in ids:
+        rec = insp.compiled(rid).recipe
+        if rec.legacy and rec.legacy.result_dir:
+            by_dir[rec.legacy.result_dir] = rid
+            reasons.update(rec.legacy.reasons)
+    rows = None
+    if legacy_db is not None:
+        if not by_dir:
+            raise typer.BadParameter("the recipe has no legacy.result_dir to compare with")
+        rows = parity.load_legacy_rows(legacy_db, list(by_dir))
+        typer.echo(f"legacy rows {sorted(by_dir)}: {len(rows)}")
+
+    def inspect(img, leg):  # type: ignore[no-untyped-def]
+        rid = by_dir.get(leg.part) if leg is not None else (ids[0] if len(ids) == 1 else None)
+        if rid is None:
+            return None  # no legacy row tells which variant this image is
+        return rid, insp.inspect(rid, img, with_image=False)[0]
+
+    def show(r: parity.ReplayRow) -> None:
+        leg = f" | legacy {r.legacy.status} {r.legacy.reason}" if r.legacy else ""
+        same = r.status_match in (None, True) and r.pitch_match in (None, True)
+        typer.echo(f"{r.image} {r.recipe}  {r.status} {r.reason or ''}{leg}  dmax={r.pitch_max_diff}"
+                   f"{'' if same else '  <-- differs'}")  # fmt: skip
+
+    summary = parity.replay(folder, inspect, rows, reasons, limit, show)
+    typer.echo(json.dumps(summary.counts(), ensure_ascii=False))
+    if report is not None:
+        parity.write_csv(summary, report)
+        typer.echo(f"wrote {report}")
+
+
+@app.command()
+def openapi(
+    out: Annotated[Path | None, typer.Option(help="Write to this file instead of stdout")] = None,
+) -> None:
+    """Export the OpenAPI schema (used to generate the frontend API types)."""
+    from aikensa.api.app import create_app
+
+    schema = create_app(start_runtime=False, configure_logging=False).openapi()
+    text = json.dumps(schema, ensure_ascii=False, indent=2)
+    if out:
+        out.write_text(text + "\n", encoding="utf-8")
+        typer.echo(f"wrote {out}", err=True)
+    else:
+        sys.stdout.write(text + "\n")
+
+
+if __name__ == "__main__":
+    app()

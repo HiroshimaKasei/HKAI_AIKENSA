@@ -1,0 +1,10 @@
+# Sound library: the files in this folder are what part files (operator:) and the operator screen can play.
+# Schema: backend/src/aikensa/domain/sounds.py. Sources and licence: README.md.
+schema: 1
+# Played when a part file does not choose a file (operator.sounds.ok / .ng, operator.bundle.sound,
+# operator.pack.sound). Legacy: 23GO aikensa/parts_config/sound.py:14-17, 7GO core/config/sound/sound.py:14-20.
+defaults:
+  ok: positive_interface.wav                      # every OK result (legacy ok_sound)
+  ng: mixkit-classic-short-alarm-993.wav          # every NG result (legacy ng_sound)
+  bundle: mixkit-bell-notification-933.wav        # 拘束 / 束ねる (legacy keisoku_sound)
+  pack: mixkit-software-interface-back-2575.wav   # 梱包 (legacy konpou_sound)

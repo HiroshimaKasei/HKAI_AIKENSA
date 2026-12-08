@@ -1,0 +1,16 @@
+# NG / RECHECK reason catalogue: the ONLY place reason codes and their operator texts are defined.
+# Recipes write `reason: <CODE>` in their verdict rules; `aikensa parts check` rejects a code that is not here,
+# so the same failure always has the same name and text on every part and station (results DB, dashboard).
+# Add a new code only for a new kind of failure; reuse an existing one whenever the meaning is the same.
+schema: 1
+reasons:
+  PART_NOT_FOUND:      { ja: 製品認識不良,           en: Part not found }
+  CLIP_NOT_FOUND:      { ja: クリップ未検出,         en: No clips detected }
+  CLIP_COUNT_MISMATCH: { ja: クリップ数不良,         en: Wrong number of clips }
+  CLIP_COLOR_MISMATCH: { ja: クリップ入れ間違い,     en: Wrong clip colour / order }
+  CLIP_PITCH_NG:       { ja: クリップピッチ不良,     en: Clip pitch out of tolerance }
+  CLIP_HALF_INSERTED:  { ja: クリップ半入れ不良,     en: Clip half inserted }
+  KATABU_NOT_FOUND:    { ja: 型部マーキング認識不良, en: Katabu marking not found }
+  KATABU_CLIP_FLIPPED: { ja: 型部クリップ向き不良,   en: Katabu clip flipped }
+  # set by the engine itself (never written in a recipe)
+  STEP_ERROR:          { ja: 検査処理エラー,         en: Inspection step failed, builtin: true }

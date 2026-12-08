@@ -1,0 +1,89 @@
+# MMC 5A45 W/STRIP, T/GATE UPR 5819A107 - ported from AIKENSA23_GO git branch origin/v0.1.0 (2cd1a6e,
+#   2025-09-03; the 1号機 app that ran it): aikensa/parts_config/P5819A107.py partcheck(), called from
+#   aikensa/inspection_thread.py widget 8. Neither working tree has this module any more (7GO widget 46 is a
+#   preview-only page); its checkpoints are in 7GO core/checkpoints/MMC/5A45/.
+# Legacy: exactly 5 white clips (SAHI), end segmentation on 1024 px strips (part presence), ends found by scanning
+# the mask, pitch [end->c0, c0->c1 .. c3->c4, c4->end, total].
+# Here the ends come from an end-keypoint model (replaces the legacy mask edge scan, like the 7GO parts).
+# TODO before this part can run:
+#   - train the end-keypoint model (5819A107/end-keypoint@current) and tune conf / imgsz of l_end / r_end;
+#   - the warp is the 1号機 planarize matrix: re-measure on the station that will run this part.
+schema: 1
+part_number: 5819A107
+name: { ja: "W/STRIP, T/GATE UPR", en: "W/STRIP, T/GATE UPR" }
+customer: MMC
+vehicle: M_5A45
+image:
+  calibration_profile: default
+  # legacy planarizeTransform_wide.yaml (origin/v0.1.0, last changed 2024-12-25) -> 4840 x 512
+  warp:
+    - [0.979290093915501, 0.0, -293.32437143736723]
+    - [0.0, 0.998451847944775, -2068.591173379899]
+    - [0.0, 0.0, 1.0]
+  size: [4840, 512]
+mm_per_px: 0.163464137
+models:
+  clip: { alias: 5819A107/clip@current, task: detect }            # 0 CLIPWHITE
+  end_seg: { alias: 5819A107/end-segment@current, task: segment } # 0 WS
+  end_kp: { alias: 5819A107/end-keypoint@current, task: pose }    # part end (1 keypoint) - to be trained
+spec:
+  pitch: [15, 169, 183, 164, 189, 15, 735]      # last value = total length
+  tolerance: [3.0, 2.2, 2.2, 2.2, 2.2, 3.0, 5.0]
+  clip_ids: [0, 0, 0, 0, 0]
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [256, 1980]
+    overlap: [0.0, 0.2]
+    conf: 0.7
+    postprocess: GREEDYNMM
+    match_metric: IOS
+    match_threshold: 0.005
+    class_agnostic: true
+    standard_pred: false
+  - { id: clips, step: filter_sort, source: clips_raw, keep_classes: [0], sort: x }
+  - { id: seg_l, step: segment_presence, model: end_seg, roi: { strip: left, px: 1024 }, conf: 0.5, imgsz: 960 }
+  - { id: seg_r, step: segment_presence, model: end_seg, roi: { strip: right, px: 1024 }, conf: 0.5, imgsz: 960 }
+  # ends: keypoint model (strip = legacy segmentation strip; conf / imgsz = step defaults until the model exists)
+  - { id: l_end, step: keypoint_point, model: end_kp, roi: { strip: left, px: 1024 } }
+  - { id: r_end, step: keypoint_point, model: end_kp, roi: { strip: right, px: 1024 } }
+  - { id: count, step: count_check, source: clips, expect_len_of: clip_ids }
+  - id: pitch
+    step: pitch_chain
+    chain: clips
+    start: l_end
+    end: r_end
+    inner_center: trunc    # legacy measured between int() centres (draw_bounding_box)
+    end_center: float      # ... but the end segments from the float centre
+    end_point_y: clip      # legacy end point keeps the clip centre's y (horizontal end segment)
+    total: true
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  # legacy order: part presence > count > pitch
+  - { when: missing(seg_l) or missing(seg_r), reason: PART_NOT_FOUND }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: missing(l_end) or missing(r_end), reason: PART_NOT_FOUND }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+operator:   # see legacy.notes OPERATOR
+  bundle: { every: 10, text: { ja: 束ねてください, en: Bundle the parts } }
+  pack: { every: 170, text: { ja: ダンボールに入れてください, en: Put the parts into the cardboard box } }
+legacy:
+  app: AIKENSA23_GO
+  module: parts_config/P5819A107.py (git branch origin/v0.1.0)
+  widget: 8
+  result_dir: 5819A107
+  reasons:
+    PART IS NOT FOUND: PART_NOT_FOUND               # 製品は見つかりません
+    NUMBER OF CLIP MISMATCH: CLIP_COUNT_MISMATCH    # クリップ数不足 (also shown for too many clips)
+    CLIP PITCH NG: CLIP_PITCH_NG                    # クリップピッチ不良
+  notes:
+    - "OPERATOR: 23GO branch origin/v0.1.0 inspection_thread.py:948-969 (widget 8 block :814): every 10 OK '束ねてください' + play_keisoku_sound (mixkit-bell-notification-933.wav), but every 170 OK 'ダンボールに入れてください' + play_konpou_sound (mixkit-software-interface-back-2575.wav) instead (nested if: pack wins). Counter = lot OK count current_numofPart[widget][0] after the OK (:919); OK results only; reset only by the operator's counter reset (:837-839), not by the prompt. Legacy drew the text on the result image."
+    - "Source: AIKENSA23_GO branch origin/v0.1.0 (module added in 7519962 'addition of P5819A107', 2024-12-25). Specs P5819A107.py:23-26 (pitchSpec incl. total 735, idSpec, tolerance_pitch), :37 (pixelMultiplier 0.163464137); part presence :75-121; class-0 clips with int() centres :132-152; ends :155-175; count (len(measured) != 7) :185-199; pitch :202-206."
+    - "Image and models: inspection_thread.py:216 (widget 8), :165 + :882 (planarizeTransform_wide -> 4840 x 512), :893-904 (SAHI slice 256 x 1980, overlap 0 / 0.2, IOS 0.005, GREEDYNMM, class agnostic, no standard pred), :906-909 (segmentation on 1024 px strips, no pad, conf 0.5, imgsz 960), :1685-1686 + :1712-1718 (checkpoints aikensa/models/P5819A107_CLIP.pt / _SEGMENT.pt, SAHI confidence 0.7). This PC: 7GO core/checkpoints/MMC/5A45/P5819A107_CLIP.pt (names {0: CLIPWHITE}, 2024-10-22) and P5819A107_SEGMENT.pt ({0: WS}, 2024-10-29), training data folder P5819A107_TGATEUPR."
+    - "ENDS (decided 2026-12-08): a keypoint model (end_kp) replaces the legacy mask edge scan. Legacy end point was find_edge_point_mask (P5819A107.py:162-163, :734-754): from the outermost clip centre walk outwards on row y-80 until the segmentation mask is 0; the point keeps the clip centre's y. l_end / r_end take the end x from 5819A107/end-keypoint@current (no checkpoint yet: train it) and keep the clip centre's y like legacy. Until the model is registered the part cannot be inspected (no result, never OK)."
+    - "Legacy fed SAHI an RGB copy of the frame (inspection_thread.py:886-887), which is SAHI's expected order: the model saw true colours, same as here."
+    - "Legacy rotated both frames 180 deg before the homography (inspection_thread.py:877-878); a calibration made on the running station absorbs that. The warp is the 1号機 matrix: re-measure."
+    - "Legacy UI (7GO gui/pages/MMC/M_5A45/P5819A107.ui) shows +-2.0 for P2-P5; the code (used here) has 2.2."
+    - "Not ported: dailyTenken01.. functions in the same module (P5819A107.py:224-)."
+    - "7GO widget 46 only shows the preview (inspection_thread.py:3109-3127, no inspection branch). No result rows in either legacy DB."

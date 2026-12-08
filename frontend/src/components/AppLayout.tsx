@@ -1,0 +1,152 @@
+import {
+  ActionIcon,
+  AppShell,
+  Badge,
+  Group,
+  NavLink,
+  ScrollArea,
+  SegmentedControl,
+  Text,
+  useMantineColorScheme,
+} from "@mantine/core";
+import {
+  IconAdjustments,
+  IconBox,
+  IconCamera,
+  IconChecklist,
+  IconCpu,
+  IconCrop,
+  IconFocus2,
+  IconGauge,
+  IconHistory,
+  IconInfoCircle,
+  IconListDetails,
+  IconMoon,
+  IconPlugConnected,
+  IconScan,
+  IconSettings,
+  IconSun,
+} from "@tabler/icons-react";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { NavLink as RouterLink, Outlet, useLocation } from "react-router-dom";
+import { StateBadge } from "./StateBadge";
+import { CompanyLogo, Wordmark } from "@/components/Brand";
+import { useEvents } from "@/hooks/useEvents";
+import { useStatus } from "@/hooks/useStatus";
+import { setLanguage } from "@/i18n";
+
+interface NavItem {
+  to: string;
+  key: string;
+  icon: ReactNode;
+  phase?: string; // shown as a badge while the screen is not implemented yet
+}
+
+const PRODUCTION: NavItem[] = [
+  { to: "/", key: "dashboard", icon: <IconGauge size={18} /> },
+  { to: "/parts", key: "parts", icon: <IconListDetails size={18} /> },
+  { to: "/inspection", key: "inspection", icon: <IconScan size={18} /> },
+  { to: "/daily-check", key: "dailyCheck", icon: <IconChecklist size={18} />, phase: "P4" },
+  { to: "/results", key: "results", icon: <IconHistory size={18} />, phase: "P3" },
+];
+
+const ENGINEERING: NavItem[] = [
+  { to: "/engineering/parts", key: "partsEditor", icon: <IconBox size={18} /> },
+  { to: "/engineering/models", key: "models", icon: <IconCpu size={18} /> },
+  { to: "/engineering/detection", key: "detection", icon: <IconFocus2 size={18} />, phase: "P3" },
+  { to: "/engineering/crop", key: "crop", icon: <IconCrop size={18} />, phase: "P3" },
+  { to: "/engineering/calibration", key: "calibration", icon: <IconAdjustments size={18} /> },
+  { to: "/cameras", key: "cameras", icon: <IconCamera size={18} /> },
+  { to: "/io", key: "io", icon: <IconPlugConnected size={18} /> },
+  { to: "/settings", key: "settings", icon: <IconSettings size={18} /> },
+  { to: "/system", key: "system", icon: <IconInfoCircle size={18} /> },
+];
+
+function NavSection({ title, items }: { title: string; items: NavItem[] }) {
+  const { t } = useTranslation();
+  const { pathname } = useLocation();
+  return (
+    <>
+      <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="md" mb={4} px="sm">
+        {title}
+      </Text>
+      {items.map((it) => (
+        <NavLink
+          key={it.to}
+          component={RouterLink}
+          to={it.to}
+          label={t(`nav.${it.key}`)}
+          leftSection={it.icon}
+          active={it.to === "/" ? pathname === "/" : pathname.startsWith(it.to)}
+          rightSection={
+            it.phase ? (
+              <Badge size="xs" variant="outline" color="gray">
+                {it.phase}
+              </Badge>
+            ) : undefined
+          }
+          c={it.phase ? "dimmed" : undefined}
+        />
+      ))}
+    </>
+  );
+}
+
+export function AppLayout() {
+  const { t, i18n } = useTranslation();
+  const { state: wsState } = useEvents();
+  const { data: status } = useStatus();
+  const { colorScheme, toggleColorScheme } = useMantineColorScheme();
+
+  return (
+    <AppShell header={{ height: 56 }} navbar={{ width: 240, breakpoint: "sm" }} padding="md">
+      <AppShell.Header>
+        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
+          <Group gap="sm" wrap="nowrap">
+            <Wordmark text="AIKENSA" size={24} />
+            <Text fw={600}>{status?.station.name ?? "…"}</Text>
+          </Group>
+          <Group gap="sm" wrap="nowrap">
+            <StateBadge state={wsState} label={`${t("app.backend")}: ${t(`state.${wsState}`)}`} />
+            {status?.io && (
+              <StateBadge
+                state={status.io.connected ? "connected" : "disconnected"}
+                label={`I/O: ${t(status.io.connected ? "state.connected" : "state.disconnected")}`}
+              />
+            )}
+            {status?.cameras.map((c) => (
+              <StateBadge key={c.camera_id} state={c.state} label={`${c.camera_id}: ${t(`state.${c.state}`)}`} />
+            ))}
+            <SegmentedControl
+              size="xs"
+              value={i18n.language}
+              onChange={(v) => setLanguage(v as "ja" | "en")}
+              data={[
+                { label: "日本語", value: "ja" },
+                { label: "EN", value: "en" },
+              ]}
+            />
+            <ActionIcon variant="default" onClick={toggleColorScheme} aria-label={t("common.theme")}>
+              {colorScheme === "dark" ? <IconSun size={16} /> : <IconMoon size={16} />}
+            </ActionIcon>
+          </Group>
+        </Group>
+      </AppShell.Header>
+
+      <AppShell.Navbar p="xs">
+        <AppShell.Section grow component={ScrollArea}>
+          <NavSection title={t("nav.production")} items={PRODUCTION} />
+          <NavSection title={t("nav.engineering")} items={ENGINEERING} />
+        </AppShell.Section>
+        <AppShell.Section pt="sm" pb={4} px="sm" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
+          <CompanyLogo height={22} />
+        </AppShell.Section>
+      </AppShell.Navbar>
+
+      <AppShell.Main>
+        <Outlet />
+      </AppShell.Main>
+    </AppShell>
+  );
+}

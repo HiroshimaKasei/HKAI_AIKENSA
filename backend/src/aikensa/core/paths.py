@@ -1,0 +1,111 @@
+"""Filesystem locations.
+
+Every path the program uses is derived here from two roots:
+
+* ``home``     - the repository / install root (contains ``config/`` and ``frontend/``)
+* ``data_dir`` - where runtime data is written (DB, images, models, logs, samples)
+
+Nothing else in the code base may build paths from the current working directory.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+_MARKER = Path("config") / "stations"
+
+
+def find_home(start: Path | None = None) -> Path:
+    """Locate the install root by walking up until ``config/stations`` exists."""
+    here = (start or Path(__file__)).resolve()
+    for candidate in [here, *here.parents]:
+        if (candidate / _MARKER).is_dir():
+            return candidate
+    raise RuntimeError(
+        f"Could not find the AIKENSA root (a folder containing {_MARKER}) above {here}. "
+        "Set AIKENSA_HOME to the install folder."
+    )
+
+
+@dataclass(frozen=True)
+class AppPaths:
+    home: Path
+    data_dir: Path
+
+    # --- read-only, shipped with the program -------------------------------------------------
+    @property
+    def config_dir(self) -> Path:
+        return self.home / "config"
+
+    @property
+    def stations_dir(self) -> Path:
+        return self.config_dir / "stations"
+
+    @property
+    def parts_dir(self) -> Path:
+        return self.config_dir / "parts"
+
+    @property
+    def reasons_file(self) -> Path:
+        """NG reason catalogue shared by every part."""
+        return self.config_dir / "reasons.yaml"
+
+    @property
+    def models_config_dir(self) -> Path:
+        return self.config_dir / "models"
+
+    @property
+    def sounds_dir(self) -> Path:
+        """Sound library (operator OK / NG / bundle / pack sounds) and its sounds.yaml defaults."""
+        return self.config_dir / "sounds"
+
+    @property
+    def frontend_dist(self) -> Path:
+        return self.home / "frontend" / "dist"
+
+    # --- runtime data ------------------------------------------------------------------------
+    @property
+    def db_dir(self) -> Path:
+        return self.data_dir / "db"
+
+    @property
+    def images_dir(self) -> Path:
+        return self.data_dir / "images"
+
+    @property
+    def models_dir(self) -> Path:
+        return self.data_dir / "models"
+
+    @property
+    def calibration_dir(self) -> Path:
+        return self.data_dir / "calibration"
+
+    @property
+    def samples_dir(self) -> Path:
+        return self.data_dir / "samples"
+
+    @property
+    def settings_dir(self) -> Path:
+        """Machine-local settings chosen on site (camera assignment, ...)."""
+        return self.data_dir / "settings"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.data_dir / "logs"
+
+    def resolve_data(self, p: str | Path) -> Path:
+        """Resolve a path from config: absolute paths are kept, relative ones live under data_dir."""
+        path = Path(p)
+        return path if path.is_absolute() else self.data_dir / path
+
+    def ensure_runtime_dirs(self) -> None:
+        for d in (
+            self.db_dir,
+            self.images_dir,
+            self.models_dir,
+            self.calibration_dir,
+            self.samples_dir,
+            self.logs_dir,
+        ):
+            d.mkdir(parents=True, exist_ok=True)

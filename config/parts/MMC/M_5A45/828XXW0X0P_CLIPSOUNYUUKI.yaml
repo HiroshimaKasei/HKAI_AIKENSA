@@ -1,0 +1,66 @@
+# MMC 5A45 CTRPLR, CLIPSOUNYUUKI (clip-insertion machine check) - ported from AIKENSA23_GO
+#   parts_config/MMC/M_5A45/P828XXW0X0P_CTRPLR.py, widgets 13-16. No katabu, no trimming, holes are clips of
+#   class 4 in the spec. Every clip->clip pitch is judged.
+schema: 1
+part_number: 82833W090PCLIPSOUNYUUKI
+name: { ja: CTR PLR クリップ挿入機, en: CTR PLR clip insertion machine }
+customer: MMC
+vehicle: M_5A45
+image:
+  calibration_profile: default
+  warp: [[1.0, 0.0, -505.22718796528966], [0.0, 1.0, -1328.0673814429006], [0.0, 0.0, 1.0]]
+  size: [5672, 1342]
+mm_per_px: 0.1598
+models:
+  clip: { alias: 828XXW0X0P/clip@current, task: detect }   # 0 WHITE 1 BROWN 2 YELLOW 3 ORANGE 4 HOLE
+spec:
+  pitch: [87, 98, 98, 78, 61, 52, 38, 37, 28]
+  tolerance: [1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8]
+  clip_ids: [0, 0, 0, 0, 4, 4, 4, 0, 0, 0]
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [1920, 1920]
+    overlap: [0.0, 0.2]
+    conf: 0.5
+    postprocess: GREEDYNMM
+    match_metric: IOS
+    match_threshold: 0.2
+    class_agnostic: true
+    standard_pred: false
+  - { id: clips, step: filter_sort, source: clips_raw, sort: x }
+  - { id: colors, step: class_sequence_check, source: clips, expect: clip_ids, mode: exact }
+  - { id: pitch, step: pitch_chain, chain: clips, inner_center: trunc }
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  - { when: empty(clips), reason: PART_NOT_FOUND }
+  - { when: fail(colors), reason: CLIP_COLOR_MISMATCH }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+legacy:
+  app: AIKENSA23_GO
+  module: parts_config/MMC/M_5A45/P828XXW0X0P_CTRPLR.py
+  widget: 15
+  result_dir: 82833W090PCLIPSOUNYUUKI
+variants:
+  "090P": {}
+  "080P":
+    part_number: 82832W080PCLIPSOUNYUUKI
+    spec:
+      pitch: [28, 37, 38, 52, 61, 78, 98, 98, 87]
+      clip_ids: [1, 1, 1, 4, 4, 4, 1, 1, 1, 1]
+    legacy: { widget: 16, result_dir: 82832W080PCLIPSOUNYUUKI }
+  "050P":
+    part_number: 82833W050PCLIPSOUNYUUKI
+    spec:
+      pitch: [87, 98, 98, 78, 113, 103]
+      tolerance: [1.8, 1.8, 1.8, 1.8, 1.8, 1.8]
+      clip_ids: [0, 0, 0, 0, 4, 4, 0]
+    legacy: { widget: 13, result_dir: 82833W050PCLIPSOUNYUUKI }
+  "040P":
+    part_number: 82832W040PCLIPSOUNYUUKI
+    spec:
+      pitch: [103, 113, 78, 98, 98, 87]
+      tolerance: [1.8, 1.8, 1.8, 1.8, 1.8, 1.8]
+      clip_ids: [1, 4, 4, 1, 1, 1, 1]
+    legacy: { widget: 14, result_dir: 82832W040PCLIPSOUNYUUKI }

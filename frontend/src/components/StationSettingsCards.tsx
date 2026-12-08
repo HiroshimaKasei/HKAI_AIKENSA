@@ -1,0 +1,272 @@
+// Settings page: PLC inspect-button timing and the central MySQL connection (both stored on this PC only).
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Group,
+  NumberInput,
+  PasswordInput,
+  SegmentedControl,
+  SimpleGrid,
+  Stack,
+  Text,
+  TextInput,
+  Title,
+} from "@mantine/core";
+import { IconDeviceFloppy, IconPlugConnected, IconRestore } from "@tabler/icons-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, type IoTiming, type MySqlSettings } from "@/api/client";
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function PlcTimingCard() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["ioTiming"], queryFn: api.ioTiming });
+  const [poll, setPoll] = useState<number>(50);
+  const [deb, setDeb] = useState<number>(40);
+  useEffect(() => {
+    if (q.data) {
+      setPoll(q.data.poll_interval_ms);
+      setDeb(q.data.debounce_ms);
+    }
+  }, [q.data]);
+  const save = useMutation({
+    mutationFn: (body: { poll_interval_ms?: number | null; debounce_ms?: number | null }) => api.setIoTiming(body),
+    onSuccess: (d: IoTiming) => {
+      qc.setQueryData(["ioTiming"], d);
+      void qc.invalidateQueries({ queryKey: ["status"] });
+    },
+  });
+  const d = q.data;
+  if (!d) return q.error ? <Alert color="red">{errText(q.error)}</Alert> : null;
+  const dirty = poll !== d.poll_interval_ms || deb !== d.debounce_ms;
+  return (
+    <Card withBorder>
+      <Stack>
+        <Group justify="space-between">
+          <Title order={4}>{t("settings.plcTitle")}</Title>
+          <Group gap="xs">
+            <Badge variant="light">{t("settings.plcInput", { bit: d.trigger_input })}</Badge>
+            {d.local && <Badge color="orange">{t("settings.plcLocal")}</Badge>}
+          </Group>
+        </Group>
+        <Text size="sm" c="dimmed">
+          {t("settings.plcHelp")}
+        </Text>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} maw={520}>
+          <NumberInput
+            label={t("settings.plcPoll")}
+            value={poll}
+            min={5}
+            max={1000}
+            step={5}
+            onChange={(v) => setPoll(Number(v) || 5)}
+          />
+          <NumberInput
+            label={t("settings.plcDebounce")}
+            value={deb}
+            min={0}
+            max={2000}
+            step={10}
+            onChange={(v) => setDeb(Number(v) || 0)}
+          />
+        </SimpleGrid>
+        <Text fw={700}>{t("settings.plcMinPress", { ms: poll + deb })}</Text>
+        <Text size="sm" c="dimmed">
+          {t("settings.plcStation", { poll: d.station_poll_interval_ms, debounce: d.station_debounce_ms })}
+        </Text>
+        <Group>
+          <Button
+            leftSection={<IconDeviceFloppy size={16} />}
+            disabled={!dirty}
+            loading={save.isPending}
+            onClick={() => save.mutate({ poll_interval_ms: poll, debounce_ms: deb })}
+          >
+            {t("settings.save")}
+          </Button>
+          <Button
+            variant="default"
+            leftSection={<IconRestore size={16} />}
+            disabled={!d.local}
+            onClick={() => save.mutate({})}
+          >
+            {t("settings.plcReset")}
+          </Button>
+          {save.isSuccess && !dirty && <Text c="green">{t("settings.saved")}</Text>}
+        </Group>
+        {save.error && <Alert color="red">{errText(save.error)}</Alert>}
+      </Stack>
+    </Card>
+  );
+}
+
+type EnabledChoice = "station" | "on" | "off";
+
+export function MySqlSettingsCard() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["mysqlSettings"], queryFn: api.mysqlSettings, refetchInterval: 5000 });
+  const [host, setHost] = useState("");
+  const [port, setPort] = useState<number>(3306);
+  const [user, setUser] = useState("");
+  const [password, setPassword] = useState("");
+  const [enabled, setEnabled] = useState<EnabledChoice>("station");
+  const loadedKey = q.data ? JSON.stringify([q.data.host, q.data.port, q.data.user, q.data.enabled_override]) : "";
+  useEffect(() => {
+    if (!q.data) return;
+    setHost(q.data.host ?? "");
+    setPort(q.data.port);
+    setUser(q.data.user ?? "");
+    setEnabled(q.data.enabled_override === null ? "station" : q.data.enabled_override ? "on" : "off");
+  }, [loadedKey]);
+
+  const onSaved = (d: MySqlSettings) => {
+    qc.setQueryData(["mysqlSettings"], d);
+    void qc.invalidateQueries({ queryKey: ["production"] });
+    setPassword("");
+  };
+  const save = useMutation({
+    mutationFn: () =>
+      api.setMysqlSettings({
+        enabled: enabled === "station" ? null : enabled === "on",
+        host,
+        port,
+        user,
+        ...(password ? { password } : {}),
+      }),
+    onSuccess: onSaved,
+  });
+  const clearPw = useMutation({ mutationFn: () => api.setMysqlSettings({ password: "" }), onSuccess: onSaved });
+  const check = useMutation({
+    mutationFn: () => api.checkMysql({ host: host || null, port, user: user || null, password: password || null }),
+  });
+
+  const d = q.data;
+  if (!d) return q.error ? <Alert color="red">{errText(q.error)}</Alert> : null;
+  const src = (k: string) => t(`settings.mysqlSource.${(d.sources[k] ?? "none") as "settings" | "env" | "none"}`);
+  const dirty =
+    host !== (d.host ?? "") ||
+    port !== d.port ||
+    user !== (d.user ?? "") ||
+    password !== "" ||
+    enabled !== (d.enabled_override === null ? "station" : d.enabled_override ? "on" : "off");
+  const st = d.status;
+  const stColor = st.state === "ok" ? (st.pending ? "yellow" : "green") : st.state === "disabled" ? "gray" : "red";
+  const r = check.data;
+  return (
+    <Card withBorder>
+      <Stack>
+        <Group justify="space-between">
+          <Title order={4}>{t("settings.mysqlTitle")}</Title>
+          <Badge color={stColor} variant="light" size="lg" title={st.last_error ?? undefined}>
+            {t("settings.mysqlState")}: {t(`prod.mysql.${st.state}`)}
+            {st.pending > 0 ? ` · ${t("prod.mysqlPending", { n: st.pending })}` : ""}
+          </Badge>
+        </Group>
+        <Text size="sm" c="dimmed">
+          {t("settings.mysqlHelp", { db: d.database, table: d.table })}
+        </Text>
+        {d.part_name_override && (
+          <Alert color="blue" variant="light">
+            {t("settings.mysqlOverride", { name: d.part_name_override })}
+          </Alert>
+        )}
+        <Stack gap={4}>
+          <Text size="sm" fw={500}>
+            {t("settings.mysqlEnabled")}
+          </Text>
+          <SegmentedControl
+            w="fit-content"
+            value={enabled}
+            onChange={(v) => setEnabled(v as EnabledChoice)}
+            data={[
+              { value: "station", label: t("settings.mysqlFollowStation", { v: d.station_enabled ? "ON" : "OFF" }) },
+              { value: "on", label: "ON" },
+              { value: "off", label: "OFF" },
+            ]}
+          />
+        </Stack>
+        <SimpleGrid cols={{ base: 1, md: 2 }} maw={760}>
+          <TextInput
+            label={t("settings.mysqlHost")}
+            description={src("host")}
+            value={host}
+            onChange={(e) => setHost(e.currentTarget.value)}
+            autoComplete="off"
+          />
+          <NumberInput
+            label={t("settings.mysqlPort")}
+            description={src("port")}
+            value={port}
+            min={1}
+            max={65535}
+            onChange={(v) => setPort(Number(v) || 3306)}
+          />
+          <TextInput
+            label={t("settings.mysqlUser")}
+            description={src("user")}
+            value={user}
+            onChange={(e) => setUser(e.currentTarget.value)}
+            autoComplete="off"
+          />
+          <PasswordInput
+            label={t("settings.mysqlPassword")}
+            description={`${src("password")} · ${d.password_set ? t("settings.mysqlPasswordSet") : t("settings.mysqlPasswordNone")}`}
+            value={password}
+            onChange={(e) => setPassword(e.currentTarget.value)}
+            autoComplete="new-password"
+          />
+        </SimpleGrid>
+        <Group>
+          <Button
+            leftSection={<IconDeviceFloppy size={16} />}
+            disabled={!dirty}
+            loading={save.isPending}
+            onClick={() => save.mutate()}
+          >
+            {t("settings.save")}
+          </Button>
+          <Button
+            variant="default"
+            leftSection={<IconPlugConnected size={16} />}
+            loading={check.isPending}
+            onClick={() => check.mutate()}
+          >
+            {t("settings.mysqlTest")}
+          </Button>
+          {d.sources.password === "settings" && (
+            <Button variant="subtle" color="red" loading={clearPw.isPending} onClick={() => clearPw.mutate()}>
+              {t("settings.mysqlClearPassword")}
+            </Button>
+          )}
+        </Group>
+        {(save.error || clearPw.error || check.error) && (
+          <Alert color="red">{errText(save.error ?? clearPw.error ?? check.error)}</Alert>
+        )}
+        {r && (
+          <Alert color={r.ok ? "green" : "red"} variant="light">
+            <Stack gap={2}>
+              <Text>
+                {r.ok
+                  ? t("settings.mysqlTestOk", { server: r.server, table: `${d.database}.${d.table}`, rows: r.row_count })
+                  : t("settings.mysqlTestFail", { error: r.error })}
+              </Text>
+              {d.part_name_override && r.override_rows !== null && (
+                <Text size="sm">{t("settings.mysqlOverrideRows", { name: d.part_name_override, n: r.override_rows })}</Text>
+              )}
+            </Stack>
+          </Alert>
+        )}
+        {st.last_error && st.state !== "ok" && (
+          <Text size="sm" c="red">
+            {st.last_error}
+          </Text>
+        )}
+      </Stack>
+    </Card>
+  );
+}
