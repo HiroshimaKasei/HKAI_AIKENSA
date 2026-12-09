@@ -3,16 +3,19 @@
   Create Windows shortcuts that start AIKENSA with a double-click.
 
 .DESCRIPTION
-  Creates, for the CURRENT user (no admin rights needed):
-    Desktop\AIKENSA.lnk                    -> AIKENSA.bat          (server + full-screen station window)
-    Start menu\AIKENSA\AIKENSA.lnk         -> AIKENSA.bat
-    Start menu\AIKENSA\AIKENSA (browser)   -> AIKENSA-browser.bat  (server + UI in the web browser)
+  Creates, for the CURRENT user (no admin rights needed), with the AIKENSA logo (assetsikensa.ico):
+    Desktop\AIKENSA.lnk                    -> bat\AIKENSA.bat          (server + full-screen station window)
+    Start menu\AIKENSA\AIKENSA.lnk         -> bat\AIKENSA.bat
+    Start menu\AIKENSA\AIKENSA (browser)   -> bat\AIKENSA-browser.bat  (server + UI in the web browser)
+  -Browser makes the Desktop shortcut open the web browser instead of the station window.
   The server console starts minimised; closing it stops AIKENSA.
+  Double-click launchers for this script: bat\create-desktop-shortcut.bat, bat\remove-desktop-shortcut.bat.
   For start at Windows logon use install-autostart.ps1 instead (the shortcuts then only open the window).
 
 .EXAMPLE
   .\scripts\create-shortcuts.ps1                 # station from .env
   .\scripts\create-shortcuts.ps1 -Station 7go
+  .\scripts\create-shortcuts.ps1 -NoStartMenu -Browser   # Desktop only, opens the web browser
   .\scripts\create-shortcuts.ps1 -WhatIf         # show what would be created
   .\scripts\create-shortcuts.ps1 -Uninstall
 #>
@@ -21,6 +24,7 @@ param(
     [string]$Station,
     [switch]$NoDesktop,
     [switch]$NoStartMenu,
+    [switch]$Browser,
     [switch]$Uninstall
 )
 . "$PSScriptRoot\_common.ps1"
@@ -32,12 +36,16 @@ $label = 'AIKENSA'
 if ($Station) { $label = "AIKENSA $Station" }
 
 $links = @()
+$app = @{ Bat = 'bat\AIKENSA.bat'; Desc = 'AIKENSA station window' }
+$web = @{ Bat = 'bat\AIKENSA-browser.bat'; Desc = 'AIKENSA in the web browser' }
+if ($Uninstall) { $NoDesktop = $false; $NoStartMenu = $false }   # remove every shortcut this script makes
 if (-not $NoDesktop) {
-    $links += @{ Path = Join-Path $desktop "$label.lnk"; Bat = 'AIKENSA.bat'; Desc = 'AIKENSA station window' }
+    $d = $app; if ($Browser) { $d = $web }
+    $links += @{ Path = Join-Path $desktop "$label.lnk"; Bat = $d.Bat; Desc = $d.Desc }
 }
 if (-not $NoStartMenu) {
-    $links += @{ Path = Join-Path $menuDir "$label.lnk"; Bat = 'AIKENSA.bat'; Desc = 'AIKENSA station window' }
-    $links += @{ Path = Join-Path $menuDir "$label (browser).lnk"; Bat = 'AIKENSA-browser.bat'; Desc = 'AIKENSA in the web browser' }
+    $links += @{ Path = Join-Path $menuDir "$label.lnk"; Bat = $app.Bat; Desc = $app.Desc }
+    $links += @{ Path = Join-Path $menuDir "$label (browser).lnk"; Bat = $web.Bat; Desc = $web.Desc }
 }
 
 if ($Uninstall) {

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="aikensa-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6D97B2"/>
+      <stop offset="1" stop-color="#2B4556"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#aikensa-bg)"/>
+  <path d="M10 21V15a5 5 0 0 1 5-5h6M43 10h6a5 5 0 0 1 5 5v6M54 43v6a5 5 0 0 1-5 5h-6M21 54h-6a5 5 0 0 1-5-5v-6" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="32" r="14" fill="#fff"/>
+  <path d="M24.5 32.5l5.2 5.2 10-10.4" fill="none" stroke="#C8464E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

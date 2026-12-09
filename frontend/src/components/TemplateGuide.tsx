@@ -6,7 +6,7 @@ import { Badge, Card, Group, List, SegmentedControl, Stack, Text, Title } from "
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { CalibrationLayout, Detection } from "@/api/client";
+import { boardImageUrl, type CalibrationLayout, type Detection } from "@/api/client";
 import { ImageOverlay } from "@/components/ImageOverlay";
 
 type Pt = [number, number];
@@ -29,11 +29,6 @@ export function TemplateGuideCard({
   const sw = cw / 500;
   const hasCurrent = layout.cameras.some((c) => c.current);
 
-  const squares = [];
-  for (let r = 0; r < rows; r++)
-    for (let c = 0; c < cols; c++)
-      if ((r + c) % 2 === 0)
-        squares.push(<rect key={`${r}-${c}`} x={bx + c * sq} y={by + r * sq} width={sq} height={sq} fill="#3b3f45" />);
   const ticks = [];
   for (let c = 1; c <= cols; c++)
     if (c === 1 || c % 5 === 0)
@@ -85,10 +80,29 @@ export function TemplateGuideCard({
             />
           )}
         </Group>
-        <svg viewBox={`${-sq} ${-sq} ${cw + 2 * sq} ${ch + 2 * sq}`} style={{ width: "100%", background: "#1a1b1e", borderRadius: 6 }}>
+        <svg viewBox={`${-sq} ${-2.2 * sq} ${cw + 2 * sq} ${ch + 3.2 * sq}`} style={{ width: "100%", background: "#1a1b1e", borderRadius: 6 }}>
+          <defs>
+            {["fa5252", "40c057"].map((c) => (
+              <marker key={c} id={`guide-arrow-${c}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto">
+                <path d="M0,0 L10,5 L0,10 z" fill={`#${c}`} />
+              </marker>
+            ))}
+          </defs>
           <rect x={0} y={0} width={cw} height={ch} fill="none" stroke="#5c5f66" strokeWidth={sw} strokeDasharray={`${sw * 4} ${sw * 4}`} />
-          <rect x={bx} y={by} width={bw} height={bh} fill="#e9ecef" />
-          {squares}
+          {/* the board as printed: its markers show which way round it must lie */}
+          <image href={boardImageUrl("template", 24)} x={bx} y={by} width={bw} height={bh} preserveAspectRatio="none" />
+          <rect x={bx} y={by} width={sq} height={sq} fill="#fa5252" fillOpacity={0.45} stroke="#fa5252" strokeWidth={sw * 3} />
+          <text x={bx + sq * 1.3} y={by + sq * 0.75} fill="#fa5252" fontSize={sq * 0.7} fontWeight={700} stroke="#000" strokeWidth={sw} paintOrder="stroke">
+            {t("calib.boardOrigin")}
+          </text>
+          <line x1={bx} y1={by - 1.4 * sq} x2={bx + 5 * sq} y2={by - 1.4 * sq} stroke="#fa5252" strokeWidth={sw * 4} markerEnd="url(#guide-arrow-fa5252)" />
+          <text x={bx + 5.6 * sq} y={by - 1.15 * sq} fill="#fa5252" fontSize={sq * 0.7} fontWeight={700}>
+            {t("calib.axisCol")}
+          </text>
+          <line x1={bx - 1.2 * sq} y1={by} x2={bx - 1.2 * sq} y2={by + 5 * sq} stroke="#40c057" strokeWidth={sw * 4} markerEnd="url(#guide-arrow-40c057)" />
+          <text x={bx - 1.2 * sq} y={by + 6 * sq} fill="#40c057" fontSize={sq * 0.7} fontWeight={700} textAnchor="middle">
+            {t("calib.axisRow")}
+          </text>
           {ticks}
           {layout.cameras.map((c, i) => {
             const col = CAMERA_COLORS[i % 4];
@@ -150,6 +164,7 @@ export function TemplateGuideCard({
           ))}
         </Group>
         <List size="sm" spacing={2}>
+          <List.Item>{t("calib.guideStep0")}</List.Item>
           <List.Item>{t("calib.guideStep1")}</List.Item>
           <List.Item>{t("calib.guideStep2")}</List.Item>
           <List.Item>{t("calib.guideStep3")}</List.Item>

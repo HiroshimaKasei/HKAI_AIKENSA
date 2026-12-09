@@ -84,6 +84,20 @@ def board_corner_grid(spec: BoardSpec) -> np.ndarray:
     return np.stack([ids % n_cols + 1, ids // n_cols + 1], axis=1).astype(np.float64)
 
 
+def board_to_image(det: BoardDetection, spec: BoardSpec) -> np.ndarray | None:
+    """Homography from board coordinates (in squares: (0, 0) = the outer corner before column 1 / row 1,
+    (cols, rows) = the opposite one) to image pixels, fitted to the detected corners. It draws the whole
+    board, its orientation and its column / row numbers over the camera image. None below 6 corners or
+    when the fit fails (all corners on one line)."""
+    if det.count < 6:
+        return None
+    grid = board_corner_grid(spec)[np.asarray(det.ids, int)]
+    if len(np.unique(grid[:, 0])) < 2 or len(np.unique(grid[:, 1])) < 2:
+        return None
+    h, _ = cv2.findHomography(grid.astype(np.float32), np.asarray(det.corners, np.float32), 0)
+    return None if h is None else h
+
+
 def canvas_corner_positions(canvas: CanvasSpec, spec: BoardSpec) -> np.ndarray:
     """Canvas pixel position of every ChArUco corner id of the template board, (corner_count, 2)."""
     grid = board_corner_grid(spec)

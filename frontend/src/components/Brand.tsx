@@ -33,6 +33,22 @@ export function Wordmark({ text, size = 24, spacing = 0.06 }: { text: string; si
   );
 }
 
+/** The AIKENSA mark (camera viewfinder framing a check: AI visual inspection). Same file as the browser tab icon
+ * (public/favicon.svg = public/aikensa-logo.svg; master copy assets/aikensa-logo.svg, also aikensa.ico). */
+export function AikensaMark({ size = 28 }: { size?: number }) {
+  return <img src="/aikensa-logo.svg" alt="" width={size} height={size} style={{ display: "block" }} />;
+}
+
+/** The AIKENSA logo: mark + wordmark. */
+export function AikensaLogo({ size = 24 }: { size?: number }) {
+  return (
+    <Box component="span" style={{ display: "inline-flex", alignItems: "center", gap: Math.round(size * 0.35) }}>
+      <AikensaMark size={Math.round(size * 1.3)} />
+      <Wordmark text="AIKENSA" size={size} />
+    </Box>
+  );
+}
+
 /** The company logo image when installed in frontend/public/brand/, otherwise the company name in the logo style. */
 export function CompanyLogo({ height = 22 }: { height?: number }) {
   const [missing, setMissing] = useState(false);

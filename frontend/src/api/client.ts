@@ -107,6 +107,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
+/** The calibration board as printed (gray PNG), ``px`` pixels per square. */
+export const boardImageUrl = (board: BoardKind, px = 24) => `/api/calibration/board/${board}.png?px=${px}`;
+
 export const api = {
   status: () => request<Status>("/api/status"),
   systemInfo: () => request<SystemInfo>("/api/system/info"),

@@ -32,7 +32,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink as RouterLink, Outlet, useLocation } from "react-router-dom";
 import { StateBadge } from "./StateBadge";
-import { CompanyLogo, Wordmark } from "@/components/Brand";
+import { AikensaLogo, CompanyLogo } from "@/components/Brand";
 import { CameraProblems } from "@/components/CameraProblems";
 import { useEvents } from "@/hooks/useEvents";
 import { useStatus } from "@/hooks/useStatus";
@@ -134,7 +134,7 @@ export function AppLayout() {
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="sm" wrap="nowrap">
-            <Wordmark text="AIKENSA" size={24} />
+            <AikensaLogo size={24} />
             <Text fw={600}>{status?.station.name ?? "…"}</Text>
           </Group>
           <Group gap="sm" wrap="nowrap">

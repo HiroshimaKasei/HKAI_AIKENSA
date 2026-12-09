@@ -8,7 +8,7 @@
   .\scripts\run.ps1 -Station lab -Browser        # ...and open the UI in the default web browser
   .\scripts\run.ps1 -Mode dev -Station dev       # hot-reload backend (new window) + Vite dev server :5173
 
-  Double-click launchers in the repo root call this script: AIKENSA.bat (-App), AIKENSA-browser.bat (-Browser).
+  Double-click launchers in bat\ call this script: bat\AIKENSA.bat (-App), bat\AIKENSA-browser.bat (-Browser).
   If AIKENSA is already running on the port (e.g. started at logon), -App / -Browser only open the window.
 
 .PARAMETER Mode

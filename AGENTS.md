@@ -93,7 +93,10 @@ config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en text (the onl
 config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy)
 config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
 scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1 (PowerShell 5.1)
-AIKENSA.bat …      double-click launchers (AIKENSA.bat, AIKENSA-browser.bat, create-shortcuts.bat); assets/ = icon
+bat/                double-click launchers: AIKENSA.bat, AIKENSA-browser.bat, create-desktop-shortcut.bat,
+                    remove-desktop-shortcut.bat (all call scripts/*.ps1)
+assets/             aikensa-logo.svg (the AIKENSA mark, master) + aikensa.ico (shortcuts); the same mark is
+                    frontend/public/favicon.svg / aikensa-logo.svg (browser tab icon, header)
 data/               runtime output, gitignored (db, images, models, calibration, samples, logs)
 ```
 

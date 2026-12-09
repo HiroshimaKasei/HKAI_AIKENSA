@@ -249,6 +249,12 @@ class DetectionOut(BaseModel):
     image_height: int
     points: list[tuple[float, float]]  # normalized 0..1 (x / width, y / height)
     ids: list[int] = Field([], description="ChArUco corner id of each point (board position)")
+    board_squares: tuple[int, int] = Field((0, 0), description="Board size in squares (columns, rows)")
+    board_to_image: list[list[float]] | None = Field(
+        None,
+        description="3x3 homography: board (column, row) in squares, (0, 0) = outer corner before column 1 / "
+        "row 1 -> image pixels; draws the board and its orientation. None below 6 corners",
+    )
     image_jpeg_b64: str  # the frame the detection ran on (max 1280 px wide), so the overlay matches
 
 

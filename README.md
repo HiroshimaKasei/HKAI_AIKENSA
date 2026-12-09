@@ -40,11 +40,18 @@ Which physical camera is cam1 (left) / cam2 (right) is chosen on the **Settings*
 
 ## Double-click start and shortcuts
 
-| File (repo root) | Starts |
+**First time on a PC:** double-click `bat\create-desktop-shortcut.bat`. It puts an **AIKENSA** shortcut (with the
+AIKENSA logo) on the Desktop; double-clicking that shortcut starts AIKENSA and opens it.
+
+| File (`bat\` folder) | Does |
 |---|---|
+| `create-desktop-shortcut.bat` | creates the Desktop shortcut to `AIKENSA.bat` (`… 7go` for a station, `-Browser` to open the web browser instead, `-StartMenu` to add Start-menu entries too) |
+| `remove-desktop-shortcut.bat` | removes those shortcuts again (`… 7go` for the station one) |
 | `AIKENSA.bat` | server + full-screen station window (`AIKENSA.bat 7go` for a specific station) |
 | `AIKENSA-browser.bat` | server + the UI in the default web browser |
-| `create-shortcuts.bat` | creates Desktop + Start-menu shortcuts to the two above (`create-shortcuts.bat 7go`, `create-shortcuts.bat -Uninstall`) |
+
+Shortcuts made before the launchers moved into `bat\` (2026-12-09) point to the old place: run
+`create-desktop-shortcut.bat` again.
 
 The console window that opens is the server: closing it stops AIKENSA. If AIKENSA already runs (autostart), the
 launchers only open the window. Same from PowerShell: `.\scripts\create-shortcuts.ps1 -Station 7go -WhatIf`.

@@ -71,6 +71,10 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
   - **PPMS optional** on the 検査 page (inspection never needed it).
   - **Template placement guide** on 校正 → ホモグラフィ (board diagram + expected outline on each live camera);
     checked on devcalib. Not yet used with the real board on lab.
+  - **Board orientation** drawn on the detected camera image + 180° warning; guide shows the real board.
+    Checked on devcalib; not yet with the real board on lab.
+  - **AIKENSA logo** (tab icon, header, shortcut icon) and launchers in `bat\` with
+    `create-desktop-shortcut.bat` (dry-run checked; not run on this PC).
   - **Dashboard metrics** (counts, 良品率, 稼働時間, 出来高, hourly chart, NG reasons, per part, health) and
     **出来高** on the 検査 page; stop gap in Settings → 稼働時間. Tested with unit / API tests and on devcalib;
     not yet seen with a full day of real production.

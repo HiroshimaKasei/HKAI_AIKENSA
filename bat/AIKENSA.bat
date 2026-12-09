@@ -7,5 +7,5 @@ setlocal
 title AIKENSA server
 set "ARGS=-App"
 if not "%~1"=="" set "ARGS=-App -Station %~1"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\run.ps1" %ARGS%
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\scripts\run.ps1" %ARGS%
 if errorlevel 1 pause

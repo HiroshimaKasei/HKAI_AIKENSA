@@ -37,12 +37,14 @@ import { useTranslation } from "react-i18next";
 import {
   api,
   type BoardKind,
+  type CalibrationLayout,
   type CalibrationStatus,
   type CanvasRect,
   type Detection,
   mergeSnapshotUrl,
 } from "@/api/client";
 import { PointsOverlay, PolygonsOverlay } from "@/components/ImageOverlay";
+import { DetectedBoardOverlay, OrientationNotice } from "@/components/BoardOrientation";
 import { BoardOutlineOverlay, CAMERA_COLORS, TemplateGuideCard } from "@/components/TemplateGuide";
 import type { CalibTab } from "@/components/CalibrationNotReady";
 import { LensQualityCard } from "@/components/LensQualityCard";
@@ -98,6 +100,7 @@ function DetectPreview({
             style={{ width: "100%", height: "100%", objectFit: "contain" }}
           />
           {overlay}
+          <DetectedBoardOverlay det={det} />
           <PointsOverlay width={det.image_width} height={det.image_height} points={det.points} />
           <Badge pos="absolute" top={8} left={8} color="gray" variant="filled">
             {t("calib.frozen")}
@@ -384,15 +387,18 @@ function ProfileTable({ status, profile }: { status: CalibrationStatus; profile:
 function HomographyCard({
   profile,
   cameraId,
+  camera,
   overlay,
   onDetected,
 }: {
   profile: string;
   cameraId: string;
+  camera?: CalibrationLayout["cameras"][number];
   overlay?: ReactNode;
   onDetected?: (d: Detection | null) => void;
 }) {
   const { t } = useTranslation();
+  const [det, setDet] = useState<Detection | null>(null);
   const qc = useQueryClient();
   const run = useMutation({
     mutationFn: (save: boolean) => api.homography(profile, cameraId, save),
@@ -405,7 +411,16 @@ function HomographyCard({
       <Title order={4} mb="xs">
         {cameraId}
       </Title>
-      <DetectPreview cameraId={cameraId} board="template" overlay={overlay} onDetected={onDetected} />
+      <DetectPreview
+        cameraId={cameraId}
+        board="template"
+        overlay={overlay}
+        onDetected={(d) => {
+          setDet(d);
+          onDetected?.(d);
+        }}
+      />
+      <OrientationNotice det={det} camera={camera} />
       <Group mt="sm">
         <Button variant="light" leftSection={<IconMathFunction size={16} />} loading={run.isPending && !run.variables} onClick={() => run.mutate(false)}>
           {t("calib.compute")}
@@ -454,6 +469,7 @@ function HomographyTab({ status }: { status: CalibrationStatus }) {
               key={c}
               profile={profile}
               cameraId={c}
+              camera={cam}
               overlay={cam ? <BoardOutlineOverlay camera={cam} color={CAMERA_COLORS[i % 4]!} /> : undefined}
               onDetected={(d) => setDets((s) => ({ ...s, [c]: d }))}
             />

@@ -242,3 +242,26 @@ def test_store_archives_previous_versions(tmp_path: Path) -> None:
     assert len(list(store.history_dir.glob("intrinsics-cam1-*.yaml"))) == 1
     with pytest.raises(ValueError):
         store.intrinsics_path("../evil")
+
+
+def test_board_to_image_shows_board_and_orientation() -> None:
+    """The board fitted to the detected corners: (0, 0) = outer corner before column 1 / row 1. A board
+    turned 180° puts that corner at the other end of the image (the orientation check on the 校正 page)."""
+    spec = LEGACY_TEMPLATE_BOARD
+    cols, rows = spec.squares
+    img = boards.render_board(spec, 24, margin_px=30)
+    for turned in (False, True):
+        im = cv2.rotate(img, cv2.ROTATE_180) if turned else img
+        h_img, w_img = im.shape[:2]
+        hm = boards.board_to_image(boards.detect(im, spec), spec)
+        assert hm is not None
+        pts = cv2.perspectiveTransform(np.array([[[0, 0], [cols, rows]]], np.float64), hm)[0]
+        start, end = (30 - 0.5, 30 - 0.5), (30 + cols * 24 - 0.5, 30 + rows * 24 - 0.5)
+        if turned:
+            start, end = (
+                (w_img - 1 - start[0], h_img - 1 - start[1]),
+                (w_img - 1 - end[0], h_img - 1 - end[1]),
+            )
+        assert np.allclose(pts[0], start, atol=1.5) and np.allclose(pts[1], end, atol=1.5)
+    few = boards.BoardDetection(np.zeros((3, 2), np.float32), np.arange(3), 0, (10, 10))
+    assert boards.board_to_image(few, spec) is None

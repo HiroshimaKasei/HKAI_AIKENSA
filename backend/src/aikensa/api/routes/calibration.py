@@ -33,6 +33,7 @@ from aikensa.api.schemas import (
 from aikensa.calibration.service import AdjustDraft, CalibrationError, CalibrationService
 from aikensa.domain.calibration import MergeAdjust
 from aikensa.imageio import encode_jpeg, imread
+from aikensa.vision import boards
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["calibration"])
@@ -83,6 +84,7 @@ async def detect(
     jpeg = await run_in_threadpool(encode_jpeg, img, 80, 1280)
     spec = svc.board(board)
     w, h = det.image_size
+    hm = boards.board_to_image(det, spec)
     return DetectionOut(
         camera_id=camera_id,
         board=board,
@@ -94,6 +96,8 @@ async def detect(
         image_height=h,
         points=[(float(x) / w, float(y) / h) for x, y in det.corners],
         ids=[int(i) for i in det.ids],
+        board_squares=(spec.squares[0], spec.squares[1]),
+        board_to_image=None if hm is None else [[float(v) for v in row] for row in hm],
         image_jpeg_b64=base64.b64encode(jpeg).decode("ascii"),
     )
 
@@ -134,6 +138,25 @@ async def lens_quality(camera_id: str, state: AppState = Depends(get_state)) -> 
     """Coverage and fit of the saved lens calibration per image cell (first call detects the corners of the
     saved views, a few seconds)."""
     return LensQualityOut.model_validate(await _call(lambda: _svc(state).lens_quality(camera_id)))
+
+
+@router.get(
+    "/api/calibration/board/{board}.png",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}}}},
+)
+async def board_image(
+    board: BoardQuery,
+    px: int = Query(24, ge=8, le=200, description="Pixels per square"),
+    state: AppState = Depends(get_state),
+) -> Response:
+    """The board pattern as printed (gray PNG), so screens can show its real markers and orientation."""
+    spec = _svc(state).board(board)
+    img = await run_in_threadpool(boards.render_board, spec, px)
+    ok, buf = cv2.imencode(".png", img)
+    if not ok:
+        raise HTTPException(500, "cannot encode the board image")
+    return Response(buf.tobytes(), media_type="image/png", headers={"Cache-Control": "max-age=600"})
 
 
 @router.get(

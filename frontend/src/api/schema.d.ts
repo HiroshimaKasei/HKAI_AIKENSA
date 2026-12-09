@@ -354,6 +354,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calibration/board/{board}.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Board Image
+         * @description The board pattern as printed (gray PNG), so screens can show its real markers and orientation.
+         */
+        get: operations["board_image_api_calibration_board__board__png_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calibration/cameras/{camera_id}/intrinsics/views/{index}.jpg": {
         parameters: {
             query?: never;
@@ -2418,6 +2438,23 @@ export interface components {
              * @default []
              */
             ids: number[];
+            /**
+             * Board Squares
+             * @description Board size in squares (columns, rows)
+             * @default [
+             *       0,
+             *       0
+             *     ]
+             */
+            board_squares: [
+                number,
+                number
+            ];
+            /**
+             * Board To Image
+             * @description 3x3 homography: board (column, row) in squares, (0, 0) = outer corner before column 1 / row 1 -> image pixels; draws the board and its orientation. None below 6 corners
+             */
+            board_to_image?: number[][] | null;
             /** Image Jpeg B64 */
             image_jpeg_b64: string;
         };
@@ -4995,6 +5032,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LensQualityOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    board_image_api_calibration_board__board__png_get: {
+        parameters: {
+            query?: {
+                /** @description Pixels per square */
+                px?: number;
+            };
+            header?: never;
+            path: {
+                board: "intrinsic" | "template";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
                 };
             };
             /** @description Validation Error */

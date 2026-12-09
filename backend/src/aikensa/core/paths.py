@@ -64,6 +64,11 @@ class AppPaths:
     def frontend_dist(self) -> Path:
         return self.home / "frontend" / "dist"
 
+    @property
+    def logo_file(self) -> Path:
+        """The AIKENSA mark (SVG master; the browser tab icon and assets/aikensa.ico are made from it)."""
+        return self.home / "assets" / "aikensa-logo.svg"
+
     # --- runtime data ------------------------------------------------------------------------
     @property
     def db_dir(self) -> Path:

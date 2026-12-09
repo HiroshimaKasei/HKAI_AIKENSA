@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -44,3 +45,12 @@ def test_guard_can_be_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AIKENSA_SINGLE_INSTANCE", "0")
     with si.InstanceLock(name) as a, si.InstanceLock(name) as b:
         assert a.acquired and b.acquired
+
+
+def test_station_window_wait_page_shows_the_logo(tmp_path: Path) -> None:
+    from aikensa.core.paths import AppPaths, find_home
+    from aikensa.desktop import wait_html
+
+    logo = AppPaths(find_home(), tmp_path).logo_file
+    assert logo.is_file() and "<svg" in wait_html(logo)
+    assert "{logo}" not in wait_html(None) and "<svg" not in wait_html(tmp_path / "missing.svg")

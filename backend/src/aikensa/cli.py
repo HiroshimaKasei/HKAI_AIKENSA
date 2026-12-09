@@ -154,7 +154,9 @@ def desktop_app(
     settings = load_settings(port=port)
     host = "127.0.0.1" if settings.host in ("0.0.0.0", "::") else settings.host
     target = url or f"http://{host}:{settings.port}/"
-    raise typer.Exit(run_desktop(target, fullscreen=not windowed, wait_s=wait))
+    raise typer.Exit(
+        run_desktop(target, fullscreen=not windowed, wait_s=wait, logo_file=settings.paths.logo_file)
+    )
 
 
 @config_app.command("check")

@@ -482,3 +482,11 @@ def test_placement_guide_layout(
         StationConfig.model_validate(
             {**STATION, "calibration": {**STATION["calibration"], "reference_views": {"cam1": [[0, 0]]}}}
         )
+
+
+def test_board_image_endpoint(client: TestClient) -> None:
+    r = client.get("/api/calibration/board/template.png?px=10")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_GRAYSCALE)
+    assert img.shape == (20 * 10, 30 * 10)
+    assert client.get("/api/calibration/board/other.png").status_code == 422
