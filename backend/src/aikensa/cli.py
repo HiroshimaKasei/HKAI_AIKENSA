@@ -54,11 +54,20 @@ def serve(
     port: Annotated[int | None, typer.Option(help="HTTP port")] = None,
     reload: Annotated[bool, typer.Option(help="Auto-reload on code changes (development only)")] = False,
 ) -> None:
-    """Run the backend (API + web UI + hardware runtime)."""
+    """Run the backend (API + web UI + hardware runtime). Only one server runs per PC."""
     import uvicorn
 
+    from aikensa.core import single_instance as si
     from aikensa.core.settings import load_settings
 
+    lock = si.InstanceLock(si.SERVER)
+    if not lock.acquired:
+        typer.echo(
+            "AIKENSA is already running on this PC (another server holds the GPU, cameras and PLC). "
+            "Not starting a second one. / AIKENSA は既に起動しています。",
+            err=True,
+        )
+        raise typer.Exit(si.ALREADY_RUNNING_EXIT)
     _export_env(station=station, host=host, port=port)
     settings = load_settings()
     uvicorn.run(
@@ -86,11 +95,18 @@ def supervise(
     import subprocess
     import time
 
+    from aikensa.core import single_instance as si
     from aikensa.core.settings import load_settings
 
     settings = load_settings(station=station)
     log_path = settings.paths.logs_dir / "supervisor.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    lock = si.InstanceLock(si.SUPERVISOR)
+    if not lock.acquired:
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} another supervisor is running; not starting\n")
+        typer.echo("AIKENSA supervisor is already running on this PC.", err=True)
+        raise typer.Exit(si.ALREADY_RUNNING_EXIT)
     cmd = [sys.executable, "-m", "aikensa", "serve"]
     for flag, val in (("--station", station), ("--host", host), ("--port", port)):
         if val is not None:
@@ -107,6 +123,8 @@ def supervise(
             return
         ran = time.monotonic() - started
         delay = 2.0 if ran > 60 else min(delay * 2, 60.0)  # back off if it keeps crashing at startup
+        if code == si.ALREADY_RUNNING_EXIT:  # a server started by hand: wait until it is closed
+            delay = 30.0
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(
                 f"{time.strftime('%Y-%m-%d %H:%M:%S')} exited code={code} after {ran:.0f}s; "
@@ -122,9 +140,16 @@ def desktop_app(
     windowed: Annotated[bool, typer.Option(help="Normal window instead of full screen")] = False,
     wait: Annotated[float, typer.Option(help="Seconds to wait for the backend before giving up")] = 120.0,
 ) -> None:
-    """Open the web UI in a native full-screen window (station PC). Needs the 'desktop' extra."""
+    """Open the web UI in a native full-screen window (station PC). Needs the 'desktop' extra.
+    A second start brings the open window to the front instead of opening another one."""
+    from aikensa.core import single_instance as si
     from aikensa.core.settings import load_settings
     from aikensa.desktop import run_desktop
+
+    lock = si.InstanceLock(si.WINDOW)
+    if not lock.acquired:
+        si.bring_window_to_front()
+        raise typer.Exit(0)
 
     settings = load_settings(port=port)
     host = "127.0.0.1" if settings.host in ("0.0.0.0", "::") else settings.host
@@ -355,7 +380,10 @@ def models_info(
 def models_import_legacy(
     repo: Annotated[Path, typer.Argument(help="Legacy repository root, e.g. ../AIKENSA23_GO")],
 ) -> None:
-    """Copy the checkpoints listed in config/models/legacy.yaml for this repository (files are only read)."""
+    """Copy the checkpoints listed in config/models/legacy.yaml for this repository (files are only read).
+    Legacy backups named ``*_old.pt`` / ``*_old2.pt`` ... are never imported (superseded models)."""
+    import re
+
     import yaml
 
     from aikensa.inference.registry import ModelRegistry
@@ -369,6 +397,10 @@ def models_import_legacy(
     failed = 0
     for alias, rel in entries.items():
         src = repo / rel
+        if re.search(r"_old\d*$", src.stem, re.IGNORECASE):
+            typer.echo(f"SKIPPED  {alias:36s} {src} (legacy _old backup, not used)", err=True)
+            failed += 1
+            continue
         if not src.is_file():
             typer.echo(f"MISSING  {alias:36s} {src}", err=True)
             failed += 1
@@ -530,6 +562,94 @@ def parts_replay(
     if report is not None:
         parity.write_csv(summary, report)
         typer.echo(f"wrote {report}")
+
+
+@parts_app.command("export")
+def parts_export(
+    files: Annotated[list[str] | None, typer.Argument(help="Part file ids (none = every part)")] = None,
+    out: Annotated[Path | None, typer.Option("--out", "-o", help="Package file (.zip)")] = None,
+    station: Annotated[
+        str | None, typer.Option("--station", "-s", help="Station whose settings go along")
+    ] = None,
+    models: Annotated[bool, typer.Option(help="Include the model checkpoints")] = True,
+    settings: Annotated[bool, typer.Option(help="Include the station's crops / tolerances / prompts")] = True,
+) -> None:
+    """Write a part package: part files, pictures, models (+ aliases), reasons, sounds, station settings."""
+    from aikensa.transfer.package import default_name, plan_export, write_package
+
+    s = _settings(station)
+    plan = plan_export(s.paths, s.station if settings else None, files, models=models, settings=settings)
+    dest = out or Path(default_name(s.station))
+    m = write_package(plan, dest)
+    typer.echo(f"wrote {dest}: {len(m.parts)} parts, {len(m.models)} models, {plan.total_bytes / 1e6:.0f} MB")
+    for w in m.warnings:
+        typer.echo(f"WARNING {w}", err=True)
+
+
+@parts_app.command("import")
+def parts_import(
+    package: Annotated[Path, typer.Argument(help="Package file (.zip) from aikensa parts export")],
+    station: Annotated[
+        str | None, typer.Option("--station", "-s", help="Station that receives settings")
+    ] = None,
+    apply: Annotated[bool, typer.Option("--apply", help="Import (without it: only show the plan)")] = False,
+    only: Annotated[list[str] | None, typer.Option("--only", help="Import only these part files")] = None,
+    overwrite: Annotated[bool, typer.Option(help="Replace parts that differ from this machine's")] = False,
+    with_settings: Annotated[bool, typer.Option(help="Also write the exported station settings")] = False,
+) -> None:
+    """Show what a part package would change; with --apply, import it (replaced files are backed up)."""
+    import shutil
+    import tempfile
+
+    from aikensa.runtime.local_settings import load_effective_station
+    from aikensa.transfer.package import ImportChoice, apply_import, open_package, plan_import
+
+    s = _settings(station)
+    cfg = load_effective_station(s.paths, s.station)
+    enabled = cfg.parts.enabled
+
+    def is_enabled(rid: str) -> bool:
+        return enabled == "all" or rid in enabled or rid.partition("/")[0] in enabled
+
+    tmp = Path(tempfile.mkdtemp(prefix="aikensa-import-", dir=s.paths.data_dir))
+    try:
+        pkg = open_package(package, tmp / "package")
+        plan = plan_import(s.paths, s.station, pkg, is_enabled)
+        typer.echo(
+            f"package from station {plan.station or '?'} ({plan.created_at}, AIKENSA {plan.app_version})"
+        )
+        for p in plan.parts:
+            extra = f"  {p.error}" if p.error else ""
+            if p.models_missing:
+                extra += f"  models missing: {', '.join(p.models_missing)}"
+            if p.not_enabled:
+                extra += f"  not enabled on {s.station}: {', '.join(p.not_enabled)}"
+            typer.echo(f"{p.status.upper():8s} {p.file_id:30s} -> {p.target}{extra}")
+        for x in plan.models:
+            typer.echo(f"MODEL    {'present' if x.present else 'new':8s} {x.name} ({x.size / 1e6:.1f} MB)")
+        for a in plan.aliases:
+            if a.status != "same":
+                typer.echo(f"ALIAS    {a.status:8s} {a.alias} -> {a.sha256[:12]}")
+        for r in plan.reasons + plan.sounds:
+            if r.status != "same":
+                typer.echo(f"{'REASON' if r in plan.reasons else 'SOUND':8s} {r.status:8s} {r.name}")
+        for w in plan.warnings:
+            typer.echo(f"WARNING  {w}", err=True)
+        if not apply:
+            typer.echo("(dry run: add --apply to import)")
+            return
+        res = apply_import(
+            s.paths, s.station, pkg,
+            ImportChoice(parts=only or None, overwrite=overwrite, settings=with_settings), is_enabled,
+            note=package.name,
+        )  # fmt: skip
+        typer.echo(f"imported: {', '.join(res.imported) or '-'}")
+        for fid, why in res.skipped.items():
+            typer.echo(f"skipped {fid}: {why}", err=True)
+        if res.backup:
+            typer.echo(f"replaced files backed up in {res.backup}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 @app.command()

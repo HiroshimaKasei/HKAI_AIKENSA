@@ -1,4 +1,4 @@
-// Settings page: PLC inspect-button timing and the central MySQL connection (both stored on this PC only).
+// Settings page: PLC inspect-button timing, the 稼働時間 rule and the central MySQL connection (stored on this PC only).
 import {
   Alert,
   Badge,
@@ -18,9 +18,71 @@ import { IconDeviceFloppy, IconPlugConnected, IconRestore } from "@tabler/icons-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type IoTiming, type MySqlSettings } from "@/api/client";
+import { api, type IoTiming, type MetricsSettings, type MySqlSettings } from "@/api/client";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** 稼働時間: how long a pause between two inspections may last before the line counts as stopped. */
+export function MetricsCard() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["metricsSettings"], queryFn: api.metricsSettings });
+  const [gap, setGap] = useState<number>(10);
+  useEffect(() => {
+    if (q.data) setGap(q.data.idle_gap_min);
+  }, [q.data]);
+  const save = useMutation({
+    mutationFn: (v: number | null) => api.setMetricsSettings(v),
+    onSuccess: (d: MetricsSettings) => {
+      qc.setQueryData(["metricsSettings"], d);
+      void qc.invalidateQueries({ queryKey: ["production", "summary"] });
+    },
+  });
+  const d = q.data;
+  if (!d) return q.error ? <Alert color="red">{errText(q.error)}</Alert> : null;
+  const dirty = gap !== d.idle_gap_min;
+  return (
+    <Card withBorder>
+      <Stack>
+        <Group justify="space-between">
+          <Title order={4}>{t("settings.metricsTitle")}</Title>
+          {d.local && <Badge color="orange">{t("settings.plcLocal")}</Badge>}
+        </Group>
+        <Text size="sm" c="dimmed">
+          {t("settings.metricsHelp")}
+        </Text>
+        <NumberInput
+          maw={260}
+          label={t("settings.metricsGap")}
+          value={gap}
+          min={1}
+          max={240}
+          step={1}
+          suffix={t("settings.minutes")}
+          onChange={(v) => setGap(Number(v) || 1)}
+        />
+        <Text size="sm" c="dimmed">
+          {t("settings.metricsStation", { min: d.station_idle_gap_min })}
+        </Text>
+        <Group>
+          <Button
+            leftSection={<IconDeviceFloppy size={16} />}
+            disabled={!dirty}
+            loading={save.isPending}
+            onClick={() => save.mutate(gap)}
+          >
+            {t("settings.save")}
+          </Button>
+          <Button variant="default" leftSection={<IconRestore size={16} />} disabled={!d.local} onClick={() => save.mutate(null)}>
+            {t("settings.plcReset")}
+          </Button>
+          {save.isSuccess && !dirty && <Text c="green">{t("settings.saved")}</Text>}
+        </Group>
+        {save.error && <Alert color="red">{errText(save.error)}</Alert>}
+      </Stack>
+    </Card>
+  );
+}
 
 export function PlcTimingCard() {
   const { t } = useTranslation();

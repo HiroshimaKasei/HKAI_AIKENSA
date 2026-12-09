@@ -1,0 +1,116 @@
+# MMC 5A45 W/STRIP-RR DOOR, plain pages (manual clip insertion after the clip-insertion machine) - ported from
+#   AIKENSA23_GO parts_config/MMC/M_5A45/P828XXW0X0P_CTRPLR.py (branch v0.1.0_2go3go), widgets 5-8.
+# Legacy used these pages on station 23go only, 2025-02-24 .. 2025-04-21 (82833W090P: 21 677 rows, 82833W050P: 155,
+# 82832W080P: 2 test rows, 82832W040P: never). 7GO has the pages but no inspection branch for them.
+# The inspection is the same partcheck() as KENGEN (all clips incl. the two end clips, katabu clip flip,
+# katabu mark distance): pitch centres int-truncated, Euclidean, x 0.1598 mm/px, the first and last clip->clip
+# pitch dropped, the katabu mark distance appended, round(.,1) then |spec - v| <= tol.
+# Differences to the KENGEN fixture: holes (class 4) are kept on all four variants (legacy skipped them only on
+# 050PKENGEN / 040PKENGEN), and the legacy hand-in-frame picking-order interlock is dropped (user
+# 2026-12-09, see legacy.notes). 090P / 050P = LH (katabu crop right, left edge of the mark), 080P / 040P = RH.
+schema: 1
+part_number: 82833W090P
+name: { ja: "W/STRIP-RR DOOR,LH", en: "W/STRIP-RR DOOR,LH" }
+side: LH
+customer: MMC
+vehicle: M_5A45
+image:
+  calibration_profile: default
+  # legacy planarizeTransform_wide.yaml (a pure translation) -> 5672 x 1342 (same as KENGEN / CLIPSOUNYUUKI)
+  warp: [[1.0, 0.0, -505.22718796528966], [0.0, 1.0, -1328.0673814429006], [0.0, 0.0, 1.0]]
+  size: [5672, 1342]
+mm_per_px: 0.1598
+models:
+  clip: { alias: 828XXW0X0P/clip@current, task: detect }        # 0 WHITE 1 BROWN 2 YELLOW 3 ORANGE 4 HOLE
+  katabu: { alias: 828XXW0X0P/katabu@current, task: detect }      # 0 CLIP 1 MARK
+  flip: { alias: 828XXW0X0P/clip-flip@current, task: classify }  # 0 NG 1 OK
+spec:
+  # last pitch value = katabu mark distance (legacy pitchSpec_Katabu 14 / pitchTolerance_Katabu 1.8)
+  pitch: [85, 87, 98, 98, 78, 61, 52, 38, 37, 28, 14]
+  tolerance: [2.0, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8]
+  # every clip incl. both end clips; 0 white (machine), 1 brown, 2 yellow (katabu clip), 3 orange (hand-inserted)
+  clip_ids: [2, 1, 0, 0, 0, 0, 3, 3, 3, 0, 0, 0, 1]
+pipeline:
+  - { id: katabu_det, step: detect_yolo, model: katabu, roi: { rect: [4800, 360, 320, 160] }, conf: 0.1, iou: 0.5 }
+  - id: katabu
+    step: marker_pitch
+    source: katabu_det
+    clip_class: CLIP
+    mark_class: MARK
+    pick: first_two        # legacy: first two boxes in model output order
+    mark_point: left_edge  # 833 parts: left edge of the mark
+    zero_is_missing: true
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [1920, 1920]
+    overlap: [0.0, 0.2]
+    conf: 0.5
+    postprocess: GREEDYNMM
+    match_metric: IOS
+    match_threshold: 0.2
+    class_agnostic: true
+    standard_pred: false
+  - { id: clips, step: filter_sort, source: clips_raw, sort: x }    # holes kept: an unfilled hole = wrong clip
+  - id: flip
+    step: crop_classify
+    source: clips
+    select: { classes: [YELLOWCLIP] }
+    crop: { mode: fixed, size: 128, center: trunc, border: constant }
+    model: flip
+    classes: { OK: OK, NG: NG }
+  - { id: colors, step: class_sequence_check, source: clips, expect: clip_ids, mode: exact }
+  - { id: pitch, step: pitch_chain, chain: clips, inner_center: trunc, trim: [1, 1], append: [katabu] }
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  - { when: missing(katabu), reason: KATABU_NOT_FOUND }
+  - { when: ng(flip), reason: KATABU_CLIP_FLIPPED }
+  - { when: empty(clips), reason: PART_NOT_FOUND }
+  - { when: fail(colors), reason: CLIP_COLOR_MISMATCH }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+legacy:
+  app: AIKENSA23_GO
+  module: parts_config/MMC/M_5A45/P828XXW0X0P_CTRPLR.py
+  widget: 7
+  result_dir: 82833W090P
+  reasons: { KATABU MARKING NOT FOUND: KATABU_NOT_FOUND }
+  notes:
+    - "Legacy gated the inspect button with a picking-order interlock (hand classifier P828XXW0X0P_hand.pt on three clip-bin crops of the raw camera frames, 23GO thread/inspection_thread.py:613-736, 834-845). Dropped on purpose (user 2026-12-09: hand picking removed, not to be ported)."
+    - "Legacy cropped the flip-classifier input from the partly annotated image; here it is the clean image."
+    - "Legacy fed the katabu detector and flip classifier channel-swapped (RGB into ultralytics); every model now sees true RGB like the rest (models are trained on normal RGB)."
+    - "Legacy: a katabu distance of exactly 0 fell through to CLIP PITCH NG; here it is KATABU_NOT_FOUND (same as the KENGEN fixture)."
+    - "Legacy crashed (IndexError in pop, CTRPLR.py:322-329) with 1-2 clip detections; here that is CLIP_COLOR_MISMATCH."
+    - "Legacy plain pages had no PPMS field (23GO AIKensa.py:345 wires ppms_number only on widgets 13-18) and no 拘束 / 梱包 prompt; the new app stores PPMS for every part anyway."
+variants:
+  "090P": {}
+  "080P":
+    part_number: 82832W080P
+    name: { ja: "W/STRIP-RR DOOR,RH", en: "W/STRIP-RR DOOR,RH" }
+    side: RH
+    spec:
+      pitch: [28, 37, 38, 52, 61, 78, 98, 98, 87, 85, 14]
+      tolerance: [1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 2.0, 1.8]
+      clip_ids: [0, 1, 1, 1, 3, 3, 3, 1, 1, 1, 1, 0, 2]
+    steps:
+      katabu_det: { roi: { rect: [620, 360, 320, 160] } }
+      katabu: { mark_point: right_edge }   # 832 parts: right edge of the mark
+    legacy: { widget: 8, result_dir: 82832W080P }
+  "050P":
+    part_number: 82833W050P
+    spec:
+      pitch: [85, 87, 98, 98, 78, 113, 103, 14]
+      tolerance: [2.0, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8]
+      clip_ids: [2, 1, 0, 0, 0, 0, 3, 3, 0, 1]
+    legacy: { widget: 5, result_dir: 82833W050P }
+  "040P":
+    part_number: 82832W040P
+    name: { ja: "W/STRIP-RR DOOR,RH", en: "W/STRIP-RR DOOR,RH" }
+    side: RH
+    spec:
+      pitch: [103, 113, 78, 98, 98, 87, 85, 14]
+      tolerance: [1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 2.0, 1.8]
+      clip_ids: [0, 1, 3, 3, 1, 1, 1, 1, 0, 2]
+    steps:
+      katabu_det: { roi: { rect: [620, 360, 320, 160] } }
+      katabu: { mark_point: right_edge }
+    legacy: { widget: 6, result_dir: 82832W040P }

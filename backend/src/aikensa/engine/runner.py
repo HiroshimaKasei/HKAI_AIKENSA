@@ -105,6 +105,8 @@ def compile_recipe(
         for s in params.spec_refs():
             if s not in recipe.spec:
                 problems.append(f"{cfg.id}: spec '{s}' is not defined under spec:")
+        if cfg.step == "tolerance_check":
+            problems += _tolerance_lengths(recipe, cfg.id, params)
         compiled.append(CompiledStep(cfg, st, params))
         seen.append(cfg.id)
     problems += _check_cascades(compiled)
@@ -268,23 +270,108 @@ def _term(func: str, sid: str, outputs: dict[str, Any], enabled: dict[str, bool]
     raise AssertionError(func)
 
 
+def main_check(c: CompiledRecipe) -> CompiledStep | None:
+    """The tolerance check whose table the operator sees: the first enabled ``tolerance_check``."""
+    return next((s for s in c.steps if s.cfg.step == "tolerance_check" and s.cfg.enabled), None)
+
+
+def pitch_spec(c: CompiledRecipe) -> dict[str, Any] | None:
+    """The operator's pitch table before any inspection: labels, nominal values, the tolerance used for
+    OK / NG (``judge_tol``) and the tolerance shown (``tol``: ``display_tol`` of the step, else the same)."""
+    s = main_check(c)
+    if s is None:
+        return None
+    p: Any = s.params
+    spec = [float(v) for v in _spec_or_list(c.recipe, p.spec)]
+    judge = [float(v) for v in _spec_or_list(c.recipe, p.tol)]
+    judge_m = [float(v) for v in _spec_or_list(c.recipe, p.tol_minus)] if p.tol_minus is not None else judge
+    if p.display_tol is not None:
+        shown = [float(v) for v in _spec_or_list(c.recipe, p.display_tol)]
+        shown_m = shown
+    else:
+        shown, shown_m = judge, judge_m
+    if p.display_tol_minus is not None:
+        shown_m = [float(v) for v in _spec_or_list(c.recipe, p.display_tol_minus)]
+    src = next((x for x in c.steps if x.cfg.id == p.source), None)
+    total = bool(src is not None and src.cfg.step == "pitch_chain" and getattr(src.params, "total", False))
+    n = len(spec)
+    labels = [f"P{i + 1}" for i in range(n - 1 if total and n else n)] + (["TOTAL"] if total and n else [])
+    return {
+        "step": s.cfg.id,
+        "labels": labels,
+        "spec": spec,
+        "tol": shown,
+        "tol_minus": shown_m,
+        "judge_tol": judge,
+        "judge_tol_minus": judge_m,
+        "spans": pitch_spans(src.params, n) if src is not None and src.cfg.step == "pitch_chain" else [],
+    }
+
+
+def pitch_spans(p: Any, n: int) -> list[tuple[str, str]]:
+    """What each pitch column measures, from the pitch_chain settings: ``(from, to)`` per column with
+    ``L`` / ``R`` = the left / right rubber end (end point step), ``C<k>`` = clip k (1 = leftmost),
+    an appended step id with ``""`` (e.g. the katabu mark), ``("<table>@C<k>", "")`` for a per-clip table
+    (e.g. clip heights) and ``("TOTAL", "")``.
+
+    Without end points P1 is clip 1 -> clip 2; with them P1 is left end -> clip 1 and the last pitch is the
+    last clip -> right end. The clip count follows from the number of nominal values. [] = cannot tell."""
+    if p is None:
+        return []
+    has_s, has_e = p.start is not None, p.end is not None
+    a, b = p.trim
+    tables = list(getattr(p, "append_tables", []))  # one value per clip each (e.g. clip heights)
+    for clips in range(1, n + 2):
+        m = clips - 1
+        dropped = {i % m for i in p.exclude_inner if m and -m <= i < m}
+        segs: list[tuple[str, str]] = [("L", "C1")] if has_s else []
+        segs += [(f"C{i + 1}", f"C{i + 2}") for i in range(m) if i not in dropped]
+        segs += [(f"C{clips}", "R")] if has_e else []
+        if len(segs) < a + b:
+            continue
+        segs = segs[a : len(segs) - b] if b else segs[a:]
+        segs += [(str(r), "") for r in p.append]
+        segs += [(f"{tb}@C{k + 1}", "") for tb in tables for k in range(clips)]
+        segs += [("TOTAL", "")] if p.total else []
+        if len(segs) == n:
+            return segs
+        if len(segs) > n:
+            return []
+    return []
+
+
+def _tolerance_lengths(recipe: Recipe, sid: str, params: Any) -> list[str]:
+    """spec, tol and display_tol of a tolerance check must have one value per measurement."""
+    lists = {
+        k: _spec_or_list(recipe, getattr(params, k))
+        for k in ("spec", "tol", "tol_minus", "display_tol", "display_tol_minus")
+        if getattr(params, k) is not None
+    }
+    n = len(lists["spec"])
+    return [f"{sid}: {k} has {len(v)} values but spec has {n}" for k, v in lists.items() if len(v) != n]
+
+
 def _main_table(c: CompiledRecipe, outputs: dict[str, Any]) -> dict[str, Any]:
-    """The pitch table shown to the operator: the first tolerance_check and its measurements."""
-    for s in c.steps:
-        if s.cfg.step == "tolerance_check" and isinstance(outputs.get(s.cfg.id), Check):
-            chk: Check = outputs[s.cfg.id]
-            m = outputs.get(chk.source or "")
-            labels = m.labels if isinstance(m, Measurements) else []
-            return {
-                "step": s.cfg.id,
-                "labels": labels,
-                "values": chk.actual,
-                "results": chk.results,
-                "spec": chk.expected,
-                "tol": [float(v) for v in _spec_or_list(c.recipe, s.params.tol)],  # type: ignore[attr-defined]
-                "count_ok": chk.count_ok,
-            }
-    return {}
+    """The pitch table shown to the operator: the main tolerance check and its measurements. ``tol`` is the
+    displayed tolerance; ``judge_tol`` the one the verdict used."""
+    s = main_check(c)
+    if s is None or not isinstance(outputs.get(s.cfg.id), Check):
+        return {}
+    chk: Check = outputs[s.cfg.id]
+    m = outputs.get(chk.source or "")
+    sp = pitch_spec(c) or {}
+    return {
+        "step": s.cfg.id,
+        "labels": m.labels if isinstance(m, Measurements) and m.labels else sp.get("labels", []),
+        "values": chk.actual,
+        "results": chk.results,
+        "spec": chk.expected,
+        "tol": sp.get("tol", []),
+        "tol_minus": sp.get("tol_minus", []),
+        "judge_tol": sp.get("judge_tol", []),
+        "judge_tol_minus": sp.get("judge_tol_minus", []),
+        "count_ok": chk.count_ok,
+    }
 
 
 def _spec_or_list(recipe: Recipe, v: Any) -> list[Any]:

@@ -13,7 +13,18 @@ from fastapi.staticfiles import StaticFiles
 
 from aikensa import __version__
 from aikensa.api.deps import AppState
-from aikensa.api.routes import calibration, cameras, io, parts, production, sounds, system
+from aikensa.api.routes import (
+    acquisition,
+    calibration,
+    cameras,
+    daily_check,
+    io,
+    parts,
+    production,
+    sounds,
+    system,
+    transfer,
+)
 from aikensa.api.routes import settings as settings_routes
 from aikensa.core.events import EventBus
 from aikensa.core.log_setup import setup_logging
@@ -66,7 +77,10 @@ def create_app(
     app.include_router(parts.router)
     app.include_router(settings_routes.router)
     app.include_router(sounds.router)
+    app.include_router(transfer.router)
     app.include_router(production.router)
+    app.include_router(daily_check.router)
+    app.include_router(acquisition.router)
     _mount_frontend(app, paths.frontend_dist)
     return app
 

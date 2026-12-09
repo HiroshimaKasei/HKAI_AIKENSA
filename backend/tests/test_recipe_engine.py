@@ -33,6 +33,8 @@ from aikensa.inference.registry import ModelRegistry
 from .conftest import REPO_ROOT
 
 PARTS = REPO_ROOT / "config" / "parts"
+# Parts no longer in production whose recipes stay as legacy-parity references (KENGEN, removed 2026-12-09)
+FIXTURE_PARTS = Path(__file__).parent / "fixtures" / "parts"
 CTR_NAMES = {0: "WHITECLIP", 1: "BROWNCLIP", 2: "YELLOWCLIP", 3: "ORANGECLIP", 4: "HOLE"}
 
 
@@ -65,7 +67,7 @@ def legacy_dist(a: tuple[float, float], b: tuple[float, float]) -> float:
 def test_all_shipped_recipes_compile() -> None:
     infos = PartLibrary(PARTS, load_reasons(REPO_ROOT / "config" / "reasons.yaml")).infos()
     assert {i.id for i in infos} >= {
-        "828XXW0X0P_KENGEN/090P", "828XXW0X0P_KENGEN/080P", "828XXW0X0P_CLIPSOUNYUUKI/040P",
+        "828XXW0X0P_CLIPSOUNYUUKI/090P", "828XXW0X0P_CLIPSOUNYUUKI/040P",
         "828387YA6A/RH", "828387YA6A/LH", "808387UA1A",
     }  # fmt: skip
     bad = [f"{i.id}: {i.error}" for i in infos if not i.valid]
@@ -152,7 +154,7 @@ def kengen_fake(clips: list[Detection], katabu: list[Detection], flip_label: str
 
 
 def test_kengen_090p_ok_and_pitch_formula() -> None:
-    r = load_part_file(PARTS / "MMC" / "M_5A45" / "828XXW0X0P_KENGEN.yaml").resolve("090P")
+    r = load_part_file(FIXTURE_PARTS / "MMC" / "M_5A45" / "828XXW0X0P_KENGEN.yaml").resolve("090P")
     k = r.mm_per_px
     # 13 clips: pitches between all of them (first and last are dropped by the recipe)
     inner_spec = [62.0, *r.spec["pitch"][:10], 31.0]
@@ -171,7 +173,7 @@ def test_kengen_090p_ok_and_pitch_formula() -> None:
 
 
 def test_kengen_verdict_order_and_reasons() -> None:
-    r = load_part_file(PARTS / "MMC" / "M_5A45" / "828XXW0X0P_KENGEN.yaml").resolve("080P")
+    r = load_part_file(FIXTURE_PARTS / "MMC" / "M_5A45" / "828XXW0X0P_KENGEN.yaml").resolve("080P")
     k = r.mm_per_px
     clips = kengen_clips(r.spec["clip_ids"], [40.0, *r.spec["pitch"][:10], 50.0], k)
     katabu = [det(50.0, 80.0, 0, "CLIP"), det(50.0 + 14 / k - 9, 80.0, 1, "MARK", 18, 30)]  # 832: right edge
@@ -674,3 +676,178 @@ def test_5902a509_colour_hanire_and_missing_end(variant: str, cls: int) -> None:
     # no end model yet (legacy found the ends with a mask scan): the part can never pass
     res = run_recipe(r, fake(clips, None), img)
     assert res.status != "OK"
+
+
+# ------------------------------------------------------------------------------------------------
+# 日常点検: the 100 mm gauge is ONE box; its width is the gauge length
+# ------------------------------------------------------------------------------------------------
+def test_daily_check_gauge_box_width() -> None:
+    pf = load_part_file(PARTS / "DAILY_CHECK" / "GAUGE" / "GAUGE_100MM.yaml")
+    assert pf.variants == ["1_LEFT", "2_SEAM", "3_RIGHT"]
+    r = pf.resolve("2_SEAM")
+    assert r.kind == "daily_check" and r.image.rect is not None
+    k = r.mm_per_px
+    reasons = load_reasons(REPO_ROOT / "config" / "reasons.yaml")
+    compile_recipe(r, reasons)  # every reason code is in the catalogue
+
+    def measure(widths: list[float]) -> Any:
+        dets = [det(300 + i * 900, 600, 0, "MARKING", w=w, h=80) for i, w in enumerate(widths)]
+        return run_recipe(r, FakeBackend(detections={"gauge": dets}), np.zeros((1342, 1890, 3), np.uint8))
+
+    ok = measure([100.4 / k])
+    assert ok.status == "OK" and ok.measurements["values"] == [100.4]
+    assert ok.measurements["labels"] == ["100mm"]
+    assert measure([99.0 / k]).status == "OK"  # tolerance inclusive
+    ng = measure([101.3 / k])
+    assert ng.status == "NG" and ng.reason == "GAUGE_LENGTH_NG" and ng.measurements["values"] == [101.3]
+    assert measure([]).reason == "GAUGE_NOT_FOUND"
+    two = measure([100 / k, 100 / k])
+    assert two.reason == "GAUGE_COUNT_MISMATCH" and two.measurements["values"] == []
+
+
+def test_span_modes() -> None:
+    r = recipe(
+        [
+            {"id": "d", "step": "detect_yolo", "model": "clip"},
+            {"id": "w", "step": "span", "source": "d", "mode": "outer_edges", "mm_per_px": 0.5},
+            {"id": "c", "step": "span", "source": "d", "mode": "centers", "min_count": 2, "mm_per_px": 0.5},
+            {"id": "b", "step": "span", "source": "d", "mm_per_px": 0.5},
+        ],
+        [],
+    )
+    res = run_recipe(
+        r, FakeBackend(detections={"clip": [det(100, 10, 0, "A", w=20), det(40, 10, 0, "A", w=10)]})
+    )
+    out = {t.id: t.output for t in res.trace}
+    assert out["w"]["values"] == [
+        (110 - 35) * 0.5
+    ]  # left edge of the left box -> right edge of the right box
+    assert out["c"]["values"] == [(100 - 40) * 0.5]
+    assert out["b"]["values"] == []  # box_width needs exactly one box
+
+
+def test_asymmetric_tolerance() -> None:
+    # spec 20, +1.0 / -0.5: 19.4 NG, 19.5 OK, 21.0 OK, 21.1 NG
+    def judge(v: float) -> bool:
+        r = recipe(
+            [
+                {"id": "c", "step": "detect_yolo", "model": "clip"},
+                {"id": "p", "step": "pitch_chain", "chain": "c", "inner_center": "float", "mm_per_px": 1.0},
+                {"id": "t", "step": "tolerance_check", "source": "p", "spec": [20.0], "tol": [1.0],
+                 "tol_minus": [0.5], "display_tol": [0.8]},
+            ],
+            [],
+        )  # fmt: skip
+        fake = FakeBackend(detections={"clip": [det(10, 10, 0, "A"), det(10 + v, 10, 0, "A")]})
+        res = run_recipe(r, fake, np.zeros((50, 200, 3), np.uint8))
+        m = res.measurements
+        assert m["judge_tol"] == [1.0] and m["judge_tol_minus"] == [0.5]
+        assert m["tol"] == m["tol_minus"] == [0.8]  # display_tol alone is symmetric
+        return bool(m["results"][0])
+
+    assert [judge(v) for v in (19.4, 19.5, 21.0, 21.1)] == [False, True, True, False]
+
+
+def test_keypoint_round_px_and_pitch_spans() -> None:
+    from aikensa.engine.runner import pitch_spec
+    from aikensa.inference.backend import PoseInstance
+
+    def end_x(**opts: Any) -> float:
+        r = recipe(
+            [
+                {
+                    "id": "e",
+                    "step": "keypoint_point",
+                    "model": "clip",
+                    "roi": {"strip": "right", "px": 100},
+                    **opts,
+                }
+            ],
+            [],
+        )
+        kp = PoseInstance(det(10, 10, 0, "WS"), np.array([[12.5, 3.5, 0.9]]))
+        res = run_recipe(r, FakeBackend(poses={"clip": [kp]}), np.zeros((50, 200, 3), np.uint8))
+        return float({t.id: t.output for t in res.trace}["e"]["point"]["x"])
+
+    assert end_x() == 112.5
+    assert end_x(truncate=True) == 112.0
+    assert end_x(round_px=True) == 112.0  # half to even, like legacy int(round())
+    with pytest.raises(RecipeError):
+        end_x(truncate=True, round_px=True)
+
+    # what each pitch column measures: with end points P1 = left end -> clip 1
+    r = recipe(
+        [
+            {"id": "c", "step": "detect_yolo", "model": "clip"},
+            {"id": "l", "step": "keypoint_point", "model": "clip"},
+            {"id": "p", "step": "pitch_chain", "chain": "c", "start": "l", "total": True},
+            {
+                "id": "t",
+                "step": "tolerance_check",
+                "source": "p",
+                "spec": [15, 100, 100, 215],
+                "tol": [1, 1, 1, 1],
+            },
+        ],
+        [],
+    )
+    sp = pitch_spec(compile_recipe(r, None))
+    assert sp is not None and sp["spans"] == [("L", "C1"), ("C1", "C2"), ("C2", "C3"), ("TOTAL", "")]
+
+
+def test_clip_height_table_appended_with_chain_total() -> None:
+    """658207LE0A: per-clip heights from a pose model on padded crops, appended to the pitch table; the total
+    sums only the rounded chain pitches; a clip without a keypoint gives None and only that position fails."""
+    from aikensa.engine.runner import pitch_spec
+
+    models = {
+        "clip": {"file": "c.pt", "task": "detect"},
+        "kp": {"file": "k.pt", "task": "pose"},
+        "hgt": {"file": "h.pt", "task": "pose"},
+    }
+    spec = {"pitch": [25, 20, 35, 2, 0, 80], "tol": [1, 1, 1, 1, 1, 1]}
+    kp = {"step": "keypoint_point", "model": "kp", "round_px": True}
+    pipeline = [
+        {"id": "clips", "step": "detect_yolo", "model": "clip"},
+        {"id": "l", **kp, "roi": {"strip": "left", "px": 200}},
+        {"id": "r", **kp, "roi": {"strip": "right", "px": 200}},
+        {"id": "height", "step": "clip_keypoint_offset", "source": "clips", "model": "hgt", "pad": 84},
+        {
+            "id": "p", "step": "pitch_chain", "chain": "clips", "start": "l", "end": "r", "distance": "dx",
+            "append_tables": ["height"], "total": True, "total_of": "chain", "total_from": "rounded",
+        },
+        {"id": "t", "step": "tolerance_check", "source": "p", "spec": "pitch", "tol": "tol"},
+    ]  # fmt: skip
+    verdict = [{"when": "fail(t)", "reason": "CLIP_PITCH_NG"}]
+    r = recipe(pipeline, verdict, models=models, spec=spec)
+    crops: list[tuple[int, ...]] = []
+
+    def height(image: np.ndarray, **_: Any) -> list[PoseInstance]:
+        crops.append(image.shape)
+        if len(crops) == 2:
+            return []  # second clip: no keypoint
+        return [PoseInstance(det(5, 5, 0, "item"), np.array([[10.0, image.shape[0] / 2 + 20, 0.9]]))]
+
+    fake = FakeBackend(
+        detections={"clip": [det(300, 100, 0, "CLIPBLACK"), det(500, 100, 0, "CLIPBLACK")]},
+        poses={"kp": [PoseInstance(det(5, 5, 0, "WS"), np.array([[50.4, 100.0, 0.9]]))], "hgt": height},
+    )
+    res = run_recipe(r, fake, np.zeros((200, 1000, 3), np.uint8))
+    out = {t.id: t.output for t in res.trace}
+    # box y 82..118 + pad 84 -> clipped to 0..200; x 288..312 -> 204..396
+    assert crops == [(200, 192, 3), (200, 192, 3)]
+    assert out["height"]["values"] == [2.0, None]
+    assert out["p"]["values"] == [25.0, 20.0, 35.0, 2.0, None, 80.0]
+    assert out["t"]["results"] == [True, True, True, True, False, True] and res.status == "NG"
+
+    sp = pitch_spec(compile_recipe(r, None))
+    assert sp is not None and sp["spans"] == [
+        ("L", "C1"), ("C1", "C2"), ("C2", "R"), ("height@C1", ""), ("height@C2", ""), ("TOTAL", ""),
+    ]  # fmt: skip
+
+    # total of everything with a missing value: no total (never a partial sum)
+    pipeline[4] = {**pipeline[4], "total_of": "all"}
+    res = run_recipe(recipe(pipeline, [], models=models, spec=spec), FakeBackend(
+        detections=fake.detections, poses={**fake.poses, "hgt": lambda image, **_: []},
+    ))  # fmt: skip
+    assert {t.id: t.output for t in res.trace}["p"]["values"][-1] is None

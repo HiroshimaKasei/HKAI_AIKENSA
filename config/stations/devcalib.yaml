@@ -17,7 +17,7 @@ cameras:
 io:
   driver: sim
 inference:
-  device: cpu
+  device: cuda:0   # this PC: RTX 5060 (torch cu128). Use cpu on a PC without an NVIDIA GPU.
 calibration:
   intrinsics:
     min_views: 8

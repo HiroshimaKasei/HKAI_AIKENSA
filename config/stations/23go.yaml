@@ -1,27 +1,26 @@
-# 2号機・3号機 (one file for both PCs) — MMC 5A45 (KENGEN / clip insertion) and Nissan JC2D. Values taken from legacy AIKENSA23_GO
-#   cameras: aikensa/camscripts/cam_init.py (DirectShow, MJPG 3072x2048 @24fps, rotated 180 in software)
+# 2号機・3号機 (one file for both PCs) — MMC 5A45 W/STRIP-RR DOOR (clip insertion) and Nissan JC2D.
+#   Values taken from legacy AIKENSA23_GO. Legacy used DirectShow (MJPG 3072x2048, rotated 180 in software);
+#   from 2026-12-09 every station uses The Imaging Source IC4 driver (DFK 33UX178, 3072x2048, BayerRG8).
+#   Serials differ per PC: choose cam1 / cam2 on Settings → カメラ (saved on that PC). Until then the camera
+#   shows "no camera chosen". Without the IC4 USB3 driver every screen shows a warning.
 #   I/O:     aikensa/AIKensa.py:71-72 (SiO unit 192.168.0.100:40001, input 0 = inspect button)
 # Check the file with `aikensa config check`. The SiO driver is not yet verified on a real unit.
 id: 23go
 name: AI検査 2・3号機
-description: MMC 5A45 rear-door weatherstrip (KENGEN / clip insertion) and Nissan JC2D (2 x UVC cameras).
+description: MMC 5A45 rear-door weatherstrip (clip insertion) and Nissan JC2D (2 x IC4 cameras).
 
 cameras:
   - id: cam1
-    driver: opencv
-    index: 0
-    backend: dshow
-    fourcc: MJPG
+    driver: ic4
+    serial: ""          # per PC: Settings → カメラ
     resolution: [3072, 2048]
-    fps: 24
-    rotate_180: true
+    fps: 15
+    rotate_180: true    # as legacy (turned in software there); IC4 flips on the sensor
   - id: cam2
-    driver: opencv
-    index: 1
-    backend: dshow
-    fourcc: MJPG
+    driver: ic4
+    serial: ""
     resolution: [3072, 2048]
-    fps: 24
+    fps: 15
     rotate_180: true
 
 io:
@@ -36,3 +35,10 @@ mysql:
 
 inference:
   device: cuda:0
+
+# Placement guide for the template board (校正 → ホモグラフィ): where each camera frame landed on the canvas in
+# legacy 23GO (cameracalibration/homography_param_cam1/2.yaml, frame corners TL TR BR BL). Guide only.
+calibration:
+  reference_views:
+    cam1: [[364, 744], [3388, 708], [3403, 2714], [404, 2751]]
+    cam2: [[3223, 710], [6250, 685], [6250, 2687], [3251, 2713]]

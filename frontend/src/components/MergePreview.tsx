@@ -1,7 +1,8 @@
 // Live merged canvas over /ws/merge/{profile}/preview (binary JPEG; text {"error": ...} on problems).
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Alert, Box, Center, Loader } from "@mantine/core";
+import { Box, Center, Loader } from "@mantine/core";
 import { wsUrl } from "@/api/client";
+import { CalibrationNotReady, type CalibTab } from "@/components/CalibrationNotReady";
 
 interface Props {
   profile: string;
@@ -10,9 +11,14 @@ interface Props {
   fps?: number;
   height?: number | string;
   overlay?: ReactNode;
+  /** Shown instead of the canvas while the server reports a problem (e.g. no calibration yet). The preview keeps
+   * reconnecting, so the canvas comes back on its own once the problem is fixed. */
+  fallback?: (error: string) => ReactNode;
+  /** Without a fallback: the "not ready" panel's button opens this calibration step. */
+  onGo?: (tab: CalibTab) => void;
 }
 
-export function MergePreview({ profile, part, fps = 4, height = 420, overlay }: Props) {
+export function MergePreview({ profile, part, fps = 4, height = 420, overlay, fallback, onGo }: Props) {
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
@@ -55,6 +61,8 @@ export function MergePreview({ profile, part, fps = 4, height = 420, overlay }: 
     };
   }, [profile, part, fps]);
 
+  if (error && fallback) return <>{fallback(error)}</>;
+  if (error) return <CalibrationNotReady profile={profile} message={error} onGo={onGo} height={height} />;
   return (
     <Box h={height} bg="dark.8" style={{ borderRadius: 8, overflow: "hidden", position: "relative" }}>
       {src && <img src={src} alt={profile} style={{ width: "100%", height: "100%", objectFit: "contain" }} />}
@@ -63,11 +71,6 @@ export function MergePreview({ profile, part, fps = 4, height = 420, overlay }: 
         <Center h="100%">
           <Loader color="gray" size="sm" />
         </Center>
-      )}
-      {error && (
-        <Alert color="yellow" pos="absolute" top={8} left={8} right={8} variant="filled">
-          {error}
-        </Alert>
       )}
     </Box>
   );

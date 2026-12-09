@@ -7,8 +7,15 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from aikensa.domain.acquisition import AcquisitionSettings
 from aikensa.domain.calibration import BoardSpec, CanvasSpec, HomographyCamera, IntrinsicsRecord, MergeAdjust
 from aikensa.domain.station import CameraControls
+
+
+class CameraProblemOut(BaseModel):
+    camera_id: str | None = Field(description="None = every IC4 camera (driver / SDK missing)")
+    kind: Literal["driver", "none_connected", "not_found", "not_chosen", "unsupported", "lost", "error"]
+    detail: str
 
 
 class CameraStatusOut(BaseModel):
@@ -19,6 +26,7 @@ class CameraStatusOut(BaseModel):
     fps: float  # measured capture rate
     max_fps: float = 0.0  # configured limit
     last_error: str | None = None
+    error_kind: str | None = None
     width: int | None = None
     height: int | None = None
     driver_info: dict[str, Any] = {}
@@ -45,6 +53,12 @@ class StatusOut(BaseModel):
     trigger_count: int
     cameras: list[CameraStatusOut]
     io: IoStatusOut | None
+    camera_warnings: list[str] = Field(
+        [], description="Camera problems to show on every screen (driver missing, wrong / missing camera)"
+    )
+    camera_problems: list[CameraProblemOut] = Field(
+        [], description="The same problems, typed: the screen shows what to check and do for each kind"
+    )
 
 
 class EventOut(BaseModel):
@@ -87,6 +101,10 @@ class CameraRoleOut(BaseModel):
     height: int | None
     last_error: str | None
     model: str | None = None
+    rotate_180: bool = Field(False, description="Image turned 180 deg (in use)")
+    station_rotate_180: bool = Field(False, description="Value in the station file")
+    hw_rotation: bool | None = Field(None, description="The camera turns the image itself (IC4 sensor flip)")
+    station_fps: float = Field(0.0, description="Requested frame rate in the station file (max_fps = in use)")
 
 
 class CameraSettingsOut(BaseModel):
@@ -103,6 +121,12 @@ class CameraAssignIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     cameras: dict[str, str] = Field(description="camera id -> IC4 serial / OpenCV index")
     move_calibration: bool = Field(True, description="Calibration follows the physical camera")
+    rotate_180: dict[str, bool] | None = Field(
+        None, description="camera id -> turn the image 180 deg (omitted = keep the current setting)"
+    )
+    fps: dict[str, float] | None = Field(
+        None, description="camera id -> requested frame rate, 0 < fps <= 120 (omitted = keep)"
+    )
 
 
 # --------------------------------------------------------------------------------------------
@@ -160,6 +184,60 @@ class CalibrationStatusOut(BaseModel):
     profiles: list[ProfileOut]
 
 
+Pt = tuple[float, float]
+
+
+class BoardRange(BaseModel):
+    """Board squares inside a camera's view (1-based, inclusive)."""
+
+    col_from: int
+    col_to: int
+    row_from: int
+    row_to: int
+
+
+class LayoutCameraOut(BaseModel):
+    camera_id: str
+    image_size: tuple[int, int]
+    reference: list[Pt] | None = Field(
+        None, description="Where the frame should land on the canvas (TL TR BR BL)"
+    )
+    reference_board: list[Pt] | None = Field(
+        None, description="Board outline in the camera image (px), reference"
+    )
+    reference_visible: BoardRange | None = None
+    current: list[Pt] | None = Field(None, description="Where the frame lands now (saved homography)")
+    current_board: list[Pt] | None = Field(
+        None, description="Board outline in the camera image, saved homography"
+    )
+    current_visible: BoardRange | None = None
+
+
+class LayoutBoardOut(BaseModel):
+    rect: tuple[float, float, float, float] = Field(description="x, y, w, h on the canvas")
+    squares: tuple[int, int]
+    square_px: float
+    dictionary: str
+
+
+class LayoutOverlapOut(BaseModel):
+    cameras: list[str]
+    px: float
+    squares: float
+    mm: float | None = None
+
+
+class CalibrationLayoutOut(BaseModel):
+    """Placement guide for the template board across the merge cameras."""
+
+    profile: str
+    canvas: dict[str, int]
+    board: LayoutBoardOut
+    reference_source: Literal["station", "default"]
+    cameras: list[LayoutCameraOut]
+    overlaps: list[LayoutOverlapOut]
+
+
 class DetectionOut(BaseModel):
     camera_id: str
     board: str
@@ -170,6 +248,7 @@ class DetectionOut(BaseModel):
     image_width: int
     image_height: int
     points: list[tuple[float, float]]  # normalized 0..1 (x / width, y / height)
+    ids: list[int] = Field([], description="ChArUco corner id of each point (board position)")
     image_jpeg_b64: str  # the frame the detection ran on (max 1280 px wide), so the overlay matches
 
 
@@ -194,6 +273,44 @@ class IntrinsicsSolveOut(BaseModel):
     poor: bool
     recomputed_profiles: list[str]
     record: IntrinsicsRecord
+
+
+class LensQualityGrid(BaseModel):
+    grid: tuple[int, int] = Field(description="(cols, rows) of the image cells")
+    views: list[list[int]] = Field(description="rows x cols: views with board corners in the cell")
+    corners: list[list[int]]
+    error_px: list[list[float | None]] = Field(
+        description="Mean reprojection error per cell (None = no corners)"
+    )
+    level: list[list[Literal["good", "thin", "none", "poor"]]]
+    points: list[tuple[float, float, float]] = Field(
+        description="(x, y, error px) of the corners, thinned out"
+    )
+    view_rms_px: list[float | None]
+    covered: float = Field(description="Share of the image at level good")
+    edge_shift_px: float = Field(description="Largest distortion correction along the image border")
+    corner_shift_px: list[float] = Field(description="Correction at the image corners TL, TR, BR, BL")
+    good_views: int
+
+
+class LensQualityOut(BaseModel):
+    views_rotated: bool = Field(
+        False, description="Saved views were taken before the image was turned 180 deg (shown turned)"
+    )
+    converted_from: str | None = Field(None, description="Lens record this one was converted from (rotation)")
+    camera_id: str
+    record_id: str
+    image_size: tuple[int, int]
+    problem: str | None = Field(description="Why the calibration is not used (None = in use)")
+    rms_px: float | None
+    max_rms_px: float
+    camera_matrix: list[list[float]]
+    dist_coeffs: list[float]
+    std_fx_fy_cx_cy: list[float] | None
+    views_dir: str | None
+    files: list[str]
+    quality: LensQualityGrid | None
+    error: str | None = Field(description="Why there is no coverage map (e.g. no views kept)")
 
 
 class HomographyOut(BaseModel):
@@ -244,6 +361,16 @@ class RecipeInfoOut(BaseModel):
     error: str | None
     models: list[str]
     profile: str | None = None
+    thumbnail: str | None = Field(
+        None, description="Version of the part picture (GET /api/parts/{id}/thumbnail?v=...); None = none"
+    )
+    thumbnail_source: Literal["recipe", "variant", "file"] | None = Field(
+        None,
+        description="recipe = thumbnail: in the part file; variant / file = an uploaded "
+        "<file>[.<variant>].jpg",
+    )
+    side: Literal["LH", "RH"] | None = Field(None, description="Recipe side: (LH / RH), None = not set")
+    kind: Literal["part", "daily_check"] = Field("part", description="part = product; daily_check = 日常点検")
 
 
 class RecipeDetailOut(BaseModel):
@@ -364,6 +491,119 @@ class PartOperatorIn(BaseModel):
         None, ge=0, le=100_000, description="0 = no prompt; null = back to the part file"
     )
     reset_count: bool | None = None
+
+
+class PitchSpecOut(BaseModel):
+    """The operator's pitch table of a part before any inspection."""
+
+    step: str = Field(description="The tolerance_check step the table comes from")
+    labels: list[str]
+    spec: list[float] = Field(description="Nominal values (mm)")
+    tol: list[float] = Field(
+        description="Tolerance shown to the operator (display_tol, else judge_tol), + side"
+    )
+    tol_minus: list[float] = Field([], description="Shown - side (equal to tol when symmetric)")
+    judge_tol: list[float] = Field(description="Tolerance that decides OK / NG, + side")
+    judge_tol_minus: list[float] = Field(
+        [], description="- side that decides OK / NG (= judge_tol: symmetric)"
+    )
+    spans: list[tuple[str, str]] = Field(
+        [],
+        description="What each column measures: (from, to); L / R = left / right rubber end, C<k> = clip k, "
+        "an appended step id with '', or ('TOTAL', ''). Empty = unknown",
+    )
+
+
+class PartPitchOut(BaseModel):
+    recipe_id: str
+    table: PitchSpecOut | None = Field(None, description="Effective on this station; None = no pitch check")
+    file_judge_tol: list[float] = Field([], description="tol in the part file")
+    file_judge_tol_minus: list[float] = Field([], description="- side in the part file (= tol: symmetric)")
+    file_display_tol: list[float] | None = Field(
+        None, description="display_tol in the part file (None = unset)"
+    )
+    file_display_tol_minus: list[float] | None = None
+    local_judge_tol: bool = Field(False, description="This station overrides the judging tolerance")
+    local_display_tol: bool = Field(False, description="This station overrides the displayed tolerance")
+    file: str | None = Field(None, description="The station's settings file, if any")
+    part_file: str | None = Field(None, description="The part file the nominal values are saved in")
+    nominal_backups: int = Field(0, description="Earlier versions of the part file kept for undo")
+
+
+class PartGeometryOut(BaseModel):
+    """Scale (mm per pixel) and canvas crop of a part: the part file's value and this station's."""
+
+    recipe_id: str
+    kind: Literal["part", "daily_check"] = "part"
+    file_mm_per_px: float
+    mm_per_px: float = Field(description="Used on this station")
+    local_mm_per_px: bool = Field(description="This station overrides the part file's value")
+    rect_mode: bool = Field(description="The part image is a rectangle of the canvas (else a warp)")
+    file_image_rect: tuple[int, int, int, int] | None = None
+    image_rect: tuple[int, int, int, int] | None = None
+    local_image_rect: bool = False
+    part_image_size: tuple[int, int] | None = None
+    canvas_size: tuple[int, int]
+    gauge_mm_per_px: float | None = Field(
+        None, description="Scale of this station's 日常点検 gauge (reference the part value is compared to)"
+    )
+    file: str | None = Field(None, description="Settings file of this PC, if any")
+
+
+class PartGeometryIn(BaseModel):
+    """Leave a field out to keep it; null = back to the part file's value."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mm_per_px: float | None = Field(None, gt=0, le=10)
+    image_rect: tuple[int, int, int, int] | None = None
+
+
+class DailyLastOut(BaseModel):
+    id: int
+    ts: str
+    status: str
+    value_mm: float | None = None
+
+
+class DailyPositionOut(BaseModel):
+    recipe_id: str
+    name: dict[str, str | None]
+    rect: tuple[int, int, int, int] | None
+    mm_per_px: float
+    spec_mm: float | None = None
+    tol_mm: float | None = Field(None, description="Judging tolerance")
+    display_tol_mm: float | None = None
+    valid: bool = True
+    error: str | None = None
+    today: DailyLastOut | None = Field(None, description="Latest measurement today")
+
+
+class DailyCheckOut(BaseModel):
+    file: str | None = Field(None, description="Part file of the 日常点検 (kind: daily_check)")
+    profile: str | None = None
+    canvas_size: tuple[int, int]
+    positions: list[DailyPositionOut] = []
+    problem: str | None = None
+
+
+class PartNominalIn(BaseModel):
+    """Nominal values of the pitch table (mm), saved into the part file (every station)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    spec: list[float] = Field(description="One value per column, TOTAL included")
+
+
+class PartPitchIn(BaseModel):
+    """Leave a field out to keep it; null = back to the part file's value."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tol: list[float] | None = Field(None, description="Judging tolerance per pitch (mm), + side (and - side)")
+    tol_minus: list[float] | None = Field(None, description="Judging - side when different (asymmetric)")
+    display_tol: list[float] | None = Field(None, description="Displayed tolerance per pitch (mm)")
+    display_tol_minus: list[float] | None = Field(None, description="Displayed - side when different")
 
 
 class RegionIn(BaseModel):
@@ -489,6 +729,8 @@ class ProductionPartOut(BaseModel):
     profile: str | None = Field(
         None, description="Calibration profile whose merged canvas the part is cut from"
     )
+    pitch: PitchSpecOut | None = Field(None, description="Pitch table spec, shown before the first result")
+    side: Literal["LH", "RH"] | None = None
     error: str | None = None
 
 
@@ -595,6 +837,71 @@ class IoTimingOut(BaseModel):
     trigger_input: int
 
 
+class MetricsSettingsOut(BaseModel):
+    idle_gap_min: float = Field(description="A gap between inspections longer than this = stopped (minutes)")
+    station_idle_gap_min: float
+    local: bool = Field(description="True when this PC overrides the station file")
+
+
+class MetricsSettingsIn(BaseModel):
+    idle_gap_min: float | None = Field(None, ge=1, le=240, description="None = the station file's value")
+
+
+class RateOut(BaseModel):
+    ok: int
+    ng: int = Field(description="NG + RECHECK")
+    total: int
+    yield_pct: float | None
+    active_s: float = Field(description="稼働時間: running time derived from the inspection times (s)")
+    per_hour: float | None = Field(description="出来高: inspections per hour of 稼働時間 (None below 1 min)")
+    last_hour: int = Field(description="Inspections in the 60 minutes before now")
+    avg_cycle_ms: float | None = Field(description="Mean time from the trigger to the verdict")
+    first_ts: str | None
+    last_ts: str | None
+
+
+class PartRateOut(RateOut):
+    recipe_id: str
+    part_number: str
+    name: dict[str, str | None]
+
+
+class HourCountOut(BaseModel):
+    hour: int
+    ok: int
+    ng: int
+
+
+class ReasonCountOut(BaseModel):
+    code: str
+    text: dict[str, str | None]
+    count: int
+
+
+class DailyCheckDoneOut(BaseModel):
+    done: bool
+    ok: int
+    ng: int
+    last_ts: str | None
+
+
+class ProductionSummaryOut(RateOut):
+    """Production metrics of one day (daily-check measurements excluded, reported apart)."""
+
+    day: str
+    idle_gap_min: float
+    stopped_s: float = Field(
+        description="Gaps longer than idle_gap_min (today: also since the last inspection)"
+    )
+    running: bool = Field(description="Today, and the last inspection is less than idle_gap_min ago")
+    since_last_s: float | None
+    hours: list[HourCountOut]
+    reasons: list[ReasonCountOut]
+    parts: list[PartRateOut]
+    daily_check: DailyCheckDoneOut
+    previous: RateOut | None = Field(None, description="The day before (same rules)")
+
+
 class IoTimingIn(BaseModel):
     """None = use the station file's value."""
 
@@ -648,3 +955,45 @@ class MySqlCheckOut(BaseModel):
     override_rows: int | None = Field(
         description="Rows already in the table with this station's test partName"
     )
+
+
+# -- データ収集 (data acquisition) -------------------------------------------------------------------
+class AcquisitionOut(BaseModel):
+    settings: AcquisitionSettings
+    root: str = Field(description="Effective base folder")
+    default_root: str = Field(description="Base folder when none is set (data/datasets)")
+    target: str = Field(description="Folder the next capture goes to")
+    target_images: int = Field(description="Images already in that folder")
+    armed: bool = Field(description="The PLC inspect button captures instead of inspecting")
+    armed_left_s: float
+    count: int = Field(description="Captures since the server started")
+    cameras: list[str]
+    profiles: list[str] = Field(description="Calibration profiles (for the merged image)")
+
+
+class AcquisitionCaptureOut(BaseModel):
+    folder: str
+    files: list[str]
+    size: tuple[int, int] = Field(description="Width, height of the (first) image")
+    total: int = Field(description="Images in the folder after this capture")
+    source: str
+
+
+class AcquisitionArmIn(BaseModel):
+    on: bool
+
+
+class AcquisitionArmOut(BaseModel):
+    armed: bool
+    left_s: float
+
+
+class AcquisitionFileOut(BaseModel):
+    name: str
+    bytes: int
+    time: datetime
+
+
+class AcquisitionFolderOut(BaseModel):
+    folder: str
+    images: int

@@ -1,5 +1,6 @@
-// 品番・レシピ管理: per-part settings of this station. For now the 拘束 / 梱包 prompt intervals (stored on this PC,
-// layered over the part file); full recipe editing arrives in Phase 1c.
+// 品番・レシピ管理: per-part settings of this station - picture on 品番選択, pitch tolerances (judged / displayed),
+// 拘束 / 梱包 prompt intervals (stored on this PC, layered over the part file) - and the export / import of parts
+// with their models to another machine. Full recipe editing arrives in Phase 1c.
 import {
   Alert,
   Badge,
@@ -8,9 +9,11 @@ import {
   Checkbox,
   Group,
   NumberInput,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
+  Tabs,
   Text,
   Title,
 } from "@mantine/core";
@@ -18,7 +21,13 @@ import { IconArrowBackUp, IconDeviceFloppy } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import { api, type PartOperator } from "@/api/client";
+import { PartPictureCard } from "@/components/PartPictureCard";
+import { PartPitchCard } from "@/components/PartPitchCard";
+import { PartScaleCard } from "@/components/PartScaleCard";
+import { PartTransferPanel } from "@/components/PartTransferPanel";
+import { sideOf, variantColor } from "@/parts";
 
 type Kind = "bundle" | "pack";
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -38,11 +47,20 @@ export function PartsEditorPage() {
     }
     return [...m.entries()].map(([file, e]) => ({ file, ...e }));
   }, [parts.data]);
-  const [file, setFile] = useState<string | null>(null);
+  // ?part=<file>/<variant> opens that part (link from the 日常点検 page)
+  const [params] = useSearchParams();
+  const wanted = params.get("part");
+  const [file, setFile] = useState<string | null>(wanted ? (wanted.split("/")[0] ?? null) : null);
   useEffect(() => {
     if (!file && files[0]) setFile(files[0].file);
   }, [file, files]);
   const sel = files.find((f) => f.file === file);
+  const [variant, setVariant] = useState<string | null>(null);
+  useEffect(() => {
+    const [wf, wv] = (wanted ?? "").split("/");
+    setVariant(sel && wf === sel.file && wv && sel.variants.includes(wv) ? wv : (sel?.variants[0] ?? null));
+  }, [sel?.file]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recipeId = sel ? (variant && sel.variants.includes(variant) ? `${sel.file}/${variant}` : sel.id) : null;
 
   return (
     <Stack>
@@ -51,29 +69,55 @@ export function PartsEditorPage() {
         {t("parts.help")}
       </Text>
       {parts.error && <Alert color="red">{errText(parts.error)}</Alert>}
-      <Group align="flex-end">
-        <Select
-          label={t("parts.pick")}
-          searchable
-          w={420}
-          value={file}
-          onChange={setFile}
-          data={files.map((f) => ({ value: f.file, label: `${f.file}  (${f.part_number})` }))}
-        />
-        {sel && sel.variants.length > 0 && (
-          <Group gap={4} mb={6}>
-            <Text size="sm" c="dimmed">
-              {t("parts.variants")}:
-            </Text>
-            {sel.variants.map((v) => (
-              <Badge key={v} variant="light">
-                {v}
-              </Badge>
-            ))}
-          </Group>
-        )}
-      </Group>
-      {sel && <PromptsCard recipeId={sel.id} />}
+      <Tabs defaultValue="part" keepMounted={false}>
+        <Tabs.List mb="md">
+          <Tabs.Tab value="part">{t("parts.tabPart")}</Tabs.Tab>
+          <Tabs.Tab value="transfer">{t("parts.tabTransfer")}</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="part">
+          <Stack>
+            <Group align="flex-end">
+              <Select
+                label={t("parts.pick")}
+                searchable
+                w={420}
+                value={file}
+                onChange={setFile}
+                data={files.map((f) => ({ value: f.file, label: `${f.file}  (${f.part_number})` }))}
+              />
+              {sel && sel.variants.length > 0 && (
+                <Stack gap={2}>
+                  <Text size="sm" fw={500}>
+                    {t("parts.variant")}
+                  </Text>
+                  <SegmentedControl
+                    value={variant ?? sel.variants[0]}
+                    onChange={setVariant}
+                    data={sel.variants.map((v) => ({
+                      value: v,
+                      label: sideOf(v) ? t(`parts.side.${sideOf(v)}`) : v,
+                    }))}
+                    color={variantColor(variant)}
+                  />
+                </Stack>
+              )}
+            </Group>
+            {recipeId && (
+              <>
+                <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md">
+                  <PartPictureCard recipeId={recipeId} />
+                  {sel && <PromptsCard recipeId={sel.id} />}
+                </SimpleGrid>
+                <PartScaleCard recipeId={recipeId} />
+                <PartPitchCard recipeId={recipeId} />
+              </>
+            )}
+          </Stack>
+        </Tabs.Panel>
+        <Tabs.Panel value="transfer">
+          <PartTransferPanel />
+        </Tabs.Panel>
+      </Tabs>
     </Stack>
   );
 }
@@ -90,7 +134,7 @@ function PromptsCard({ recipeId }: { recipeId: string }) {
         </Text>
         {q.error && <Alert color="red">{errText(q.error)}</Alert>}
         {q.data && (
-          <SimpleGrid cols={{ base: 1, md: 2 }} maw={900}>
+          <SimpleGrid cols={{ base: 1, md: 2 }}>
             <PromptEditor recipeId={recipeId} kind="bundle" data={q.data} />
             <PromptEditor recipeId={recipeId} kind="pack" data={q.data} />
           </SimpleGrid>

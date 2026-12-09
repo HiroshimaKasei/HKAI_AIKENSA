@@ -18,6 +18,7 @@ from aikensa.domain.station import (
     CameraAssignment,
     CameraControlsFile,
     IoTimingFile,
+    MetricsFile,
     MySqlConnectionFile,
     StationConfig,
     apply_camera_assignment,
@@ -41,7 +42,7 @@ def load_camera_assignment(paths: AppPaths, station_id: str) -> CameraAssignment
     f = _cameras_file(paths, station_id)
     if not f.is_file():
         return None
-    return CameraAssignment.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {"cameras": {}})
+    return CameraAssignment.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
 
 
 def save_camera_assignment(paths: AppPaths, station_id: str, assign: CameraAssignment) -> Path:
@@ -140,6 +141,26 @@ def load_io_timing(paths: AppPaths, station_id: str) -> IoTimingFile | None:
 def save_io_timing(paths: AppPaths, station_id: str, timing: IoTimingFile) -> Path:
     body = timing.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
     return _write_yaml(_io_file(paths, station_id), body.model_dump(mode="json"))
+
+
+def _metrics_file(paths: AppPaths, station_id: str) -> Path:
+    return settings_dir(paths, station_id) / "metrics.yaml"
+
+
+def load_metrics(paths: AppPaths, station_id: str) -> MetricsFile | None:
+    f = _metrics_file(paths, station_id)
+    if not f.is_file():
+        return None
+    try:
+        return MetricsFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+    except ValueError as exc:
+        log.error("ignoring %s: %s", f, exc)
+        return None
+
+
+def save_metrics(paths: AppPaths, station_id: str, metrics: MetricsFile) -> Path:
+    body = metrics.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
+    return _write_yaml(_metrics_file(paths, station_id), body.model_dump(mode="json"))
 
 
 def mysql_file(paths: AppPaths) -> Path:

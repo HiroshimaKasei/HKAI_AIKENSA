@@ -130,7 +130,7 @@ function Update-BackendEnvironment {
     $syncArgs = @('sync', '--frozen')
     foreach ($e in $extras) { $syncArgs += @('--extra', $e) }
     if ($extras -contains 'ml') {
-        if ("$($have['torch'])" -match '\+(cu126|cu118|cpu)$') { $syncArgs += @('--extra', "torch-$($Matches[1])") }
+        if ("$($have['torch'])" -match '\+(cu128|cu126|cu118|cpu)$') { $syncArgs += @('--extra', "torch-$($Matches[1])") }
         else {
             Write-UpdateLog 'WARN' "PyTorch build not recognised (torch '$($have['torch'])'): run scripts\setup.ps1 to update the backend"
             return

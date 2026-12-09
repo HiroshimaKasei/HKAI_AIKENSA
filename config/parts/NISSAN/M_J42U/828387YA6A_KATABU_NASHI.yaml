@@ -1,0 +1,77 @@
+# NISSAN J42U SEAL RR DOOR PARTING RR STEP, no katabu: 828387YA6A (RH) / 828397YA6A (LH) - ported from AIKENSA7GO
+#   core/config/parts/NISSAN/M_J42U/P828387YA6A_SEALRRDOORPARTINGRRSTEP_KATABU_NASHI.py, widgets 48 / 49.
+# Not the katabu part without the katabu check: 8 clips (not 9), the clip colour per side is the other way round,
+# both ends from the keypoint model, no katabu / flip / half-insert steps, other SAHI slicing, own mm/px and spec,
+# no 拘束 / 梱包 prompts. Own file (not variants of 828387YA6A.yaml) so per-PC 拘束 / 梱包 intervals and crops
+# stay separate from the katabu parts. Same checkpoints as 828387YA6A.
+# Measurement vector (10): [end->c0, c0->c1 .. c6->c7, c7->end, total].
+# UNVERIFIED: the legacy 7GO DB has 0 rows for RH and 1 row (NG, all zeros, 2026-06-26) for LH; spec, colour and
+# count were never confirmed in production. Check on real parts before use.
+schema: 1
+part_number: 828387YA6A
+name: { ja: シール RR ドア パーティング RR ステップ (RH 型部なし), en: "Seal RR door parting RR step (RH, no katabu)" }
+customer: NISSAN
+vehicle: M_J42U
+image:
+  calibration_profile: default
+  rect: [118, 1784, 6528, 431]
+mm_per_px: 0.1613                                    # parts_specifications.yaml:194 (katabu parts: 0.1603)
+models:
+  clip: { alias: 828387YA6A/clip@current, task: detect }            # 0 CLIPBROWN 1 CLIPWHITE 2 HOLE
+  end_kp: { alias: 828387YA6A/end-keypoint@current, task: pose }
+spec:
+  pitch: [14, 132, 133, 133, 58.5, 61.5, 100.5, 85.5, 25, 743]
+  tolerance: [3.0, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 3.0, 10.0]
+  tolerance_display: [3.0, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 2.0, 10.0]   # legacy page labels (.ui)
+  clip_ids: [0, 0, 0, 0, 0, 0, 0, 0]                 # CLIPBROWN (legacy idSpecRH; the katabu RH part is CLIPWHITE)
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [1280, 1280]
+    overlap: [0.0, 0.2]
+    conf: 0.5
+    image_size: 1980
+    match_threshold: 0.05
+    standard_pred: false
+  - { id: clips, step: filter_sort, source: clips_raw, keep_classes: [CLIPBROWN], sort: x }
+  - { id: end_l, step: keypoint_point, model: end_kp, roi: { strip: left, px: 1260 }, conf: 0.5, imgsz: 864, truncate: true }
+  - { id: end_r, step: keypoint_point, model: end_kp, roi: { strip: right, px: 1260 }, conf: 0.5, imgsz: 864, truncate: true }
+  - { id: count, step: class_sequence_check, source: clips, expect: clip_ids, mode: exact }
+  - id: pitch
+    step: pitch_chain
+    chain: clips
+    start: end_l
+    end: end_r
+    inner_center: trunc                              # legacy draw_bounding_box returns int(x), int(y)
+    end_center: float                                # legacy end segments use the float get_center()
+    total: true                                      # sum of unrounded values, then round(., 1)
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance, display_tol: tolerance_display }
+verdict:
+  - { when: missing(end_l) or missing(end_r), reason: PART_NOT_FOUND }
+  - { when: empty(clips), reason: CLIP_NOT_FOUND }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+legacy:
+  widget: 48
+  module: core/config/parts/NISSAN/M_J42U/P828387YA6A_SEALRRDOORPARTINGRRSTEP_KATABU_NASHI.py
+  result_dir: 828387YA6A_KATABU_NASHI
+  notes:
+    - "Clip colour: legacy idSpecRH = [0]*8 (CLIPBROWN), idSpecLH = [1]*8 (CLIPWHITE) - the opposite of the katabu parts. Taken as written (parts_specifications.yaml:191-192)."
+    - "Legacy had no 拘束 / 梱包 prompts on these pages (OK / NG sound only)."
+    - "Legacy wrote NGreason '' for every result (inspection_thread.py:1954); here the reason codes give texts."
+    - "Legacy cam2 H2 offset [16, -4] px (part_registry.yaml:537-538) vs [30, -4] / [30, -6] for 41 / 42: set this part's own merge adjustment on the station if the new calibration needs it."
+    - "Legacy working tree (uncommitted, in production) differs from git HEAD; this port follows the working tree."
+variants:
+  RH: {}
+  LH:
+    part_number: 828397YA6A
+    name: { ja: シール RR ドア パーティング RR ステップ (LH 型部なし), en: "Seal RR door parting RR step (LH, no katabu)" }
+    spec:
+      pitch: [25, 85.5, 100.5, 61.5, 58.5, 133, 133, 132, 14, 743]
+      tolerance: [3.0, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 3.0, 10.0]
+      tolerance_display: [2.0, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 3.0, 10.0]
+      clip_ids: [1, 1, 1, 1, 1, 1, 1, 1]             # CLIPWHITE (legacy idSpecLH)
+    steps:
+      clips: { keep_classes: [CLIPWHITE] }
+    legacy: { widget: 49, result_dir: 828397YA6A_KATABU_NASHI }

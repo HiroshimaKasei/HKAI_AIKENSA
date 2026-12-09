@@ -25,10 +25,16 @@ io:
   trigger: { input: 0, debounce_ms: 40 }
 
 inference:
-  device: cpu
+  device: cuda:0   # this PC: RTX 5060 (torch cu128). Use cpu on a PC without an NVIDIA GPU.
 
 # Test station: MySQL off by default (Settings page can turn it on). If it is turned on, every row is sent
 # with this partName so it never counts as production on the monitoring dashboard.
 mysql:
   enabled: false
   part_name_override: AIKENSA_TEST
+
+# Placement guide for the template board: legacy 7号機 layout as the starting reference (guide only).
+calibration:
+  reference_views:
+    cam1: [[55, 1011], [3439, 998], [3435, 3228], [85, 3247]]
+    cam2: [[3292, 957], [6670, 977], [6647, 3203], [3303, 3209]]

@@ -1,0 +1,86 @@
+# NISSAN P13C (キックス) SEAL ASSY-HOOD FR 658207LE0A - ported from AIKENSA7GO core/config/parts/P658207LE0A.py,
+# widget 35 (legacy partName / result dir P658207LE0A, ~80k OK/NG rows 2026-03-26 .. 2026-12-07).
+# 4 black clips, both ends from a keypoint model, pitches are HORIZONTAL (|dx|), plus one clip-height value per
+# clip from a second pose model run on a padded crop around each clip.
+# Measurement vector (10): [L->c0, c0->c1, c1->c2, c2->c3, c3->R, h0, h1, h2, h3, total]
+#   total = round(sum of the five ROUNDED pitches, 1)  (heights are not in the total).
+schema: 1
+part_number: 658207LE0A
+name: { ja: シール ASSY フード FR, en: Seal assy hood FR }
+customer: NISSAN
+vehicle: M_P13C
+image:
+  calibration_profile: default
+  rect: [985, 1770, 4790, 420]          # part_registry.yaml:481 widget_crop_points[35] -> bounding rect
+mm_per_px: 0.1604038                    # parts_specifications.yaml:369
+models:
+  clip: { alias: 658207LE0A/clip@current, task: detect }                 # 0 CLIPBLACK
+  end_kp: { alias: 658207LE0A/end-keypoint@current, task: pose }         # 0 WS, 1 keypoint
+  clip_height: { alias: 658207LE0A/clip-height@current, task: pose }     # 0 item, 1 keypoint
+spec:
+  pitch: [13, 82, 82, 82, 13, 2, 0.25, 0.25, 2, 272]
+  tolerance: [3.0, 2.2, 2.2, 2.2, 3.0, 1.2, 1.45, 1.45, 1.2, 10.0]       # working tree (in production since 2026-11-13)
+  display_tolerance: [3.0, 2.0, 2.0, 2.0, 3.0, 0.8, 0.8, 0.8, 0.8, 10.0] # legacy page labels (P658207LE0A.ui)
+  clip_ids: [0, 0, 0, 0]
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [497, 1960]
+    overlap: [0.0, 0.2]
+    conf: 0.4                           # models.yaml:59 (SAHI confidence_threshold); no image_size = checkpoint's
+    match_threshold: 0.005
+    standard_pred: true
+  - { id: clips, step: filter_sort, source: clips_raw, keep_classes: [CLIPBLACK], sort: x }
+  - { id: end_l, step: keypoint_point, model: end_kp, roi: { strip: left, px: 2200 }, conf: 0.5, imgsz: 1080, round_px: true }
+  - { id: end_r, step: keypoint_point, model: end_kp, roi: { strip: right, px: 2200 }, conf: 0.5, imgsz: 1080, round_px: true }
+  - { id: count, step: count_check, source: clips, expect_len_of: clip_ids }
+  - id: height                          # clip height, one value per clip (None = no keypoint -> NG)
+    step: clip_keypoint_offset
+    source: clips
+    model: clip_height
+    pad: 84                             # parts_specifications.yaml:372
+    conf: 0.2
+    imgsz: 256                          # parts_specifications.yaml:373
+    axis: y
+    decimals: 1
+  - id: pitch
+    step: pitch_chain
+    chain: clips
+    start: end_l
+    end: end_r
+    distance: dx                        # legacy calclength = abs(dx) (P658207LE0A.py:294-295)
+    inner_center: trunc
+    end_center: trunc
+    append_tables: [height]
+    total: true
+    total_of: chain
+    total_from: rounded
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance, display_tol: display_tolerance }
+verdict:
+  - { when: empty(clips), reason: CLIP_NOT_FOUND }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: missing(end_l) or missing(end_r), reason: PART_NOT_FOUND }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+operator:
+  bundle: { every: 10 }                 # legacy play_keisoku_sound = default bundle sound (mixkit-bell-notification-933.wav)
+  pack: { every: 180 }                  # legacy play_konpou_sound = default pack sound
+legacy:
+  app: AIKENSA7GO
+  module: core/config/parts/P658207LE0A.py
+  widget: 35
+  result_dir: P658207LE0A
+  delta_pitch: true                     # legacy wrote measured - nominal into MySQL delta_pitch for this part
+  reasons:
+    クリップ未検出: CLIP_NOT_FOUND
+    クリップ数不良: CLIP_COUNT_MISMATCH
+    ピッチ不良: CLIP_PITCH_NG
+  notes:
+    - "Ends: legacy fell back to the first clip's bbox minx / last clip's bbox maxx when a keypoint was missing (P658207LE0A.py:105-110; DB rows from 2026-03-26 show 4.9 mm end pitches = NG ピッチ不良). Here a missing end is PART_NOT_FOUND (also NG)."
+    - "Clip height h_i = round(|ky - crop_h / 2| * 0.1604038, 1), crop = clip bbox (floor / ceil) padded 84 px, clipped to the image; pose conf 0.2, imgsz 256, first instance, first keypoint (P658207LE0A.py:189-258). A clip without a keypoint gives None -> that value NG (ピッチ不良); 624 legacy rows contain None."
+    - "Spec P7 / P8 is judged as 0.25 +- 1.45 but the legacy page showed '0 +- 0.8'; P2-P4 judged +-2.2, shown +-2.0; P6-P9 judged +-1.2 / 1.45, shown +-0.8 (display_tolerance)."
+    - "Colour: legacy fed SAHI the R/B-swapped image (InspectionImages_bgr = BGR data, SAHI expects RGB: inspection_thread.py:1800); the clip-height model got true BGR (P658207LE0A.py:229); end keypoints got RGB data as BGR (swapped). Black clips: no swap_rb here (DECISIONS 2026-12-08); verify on real images."
+    - "Legacy cam2 H2 offset [5, -8] px (part_registry.yaml:524, uncommitted; HEAD [0, -10]): per-part merge adjustment on the station."
+    - "OPERATOR: inspection_thread.py:1853 -> :3961-3972 (uncommitted in the legacy repo): pack every 180 OK (konpou), else every 10 OK (keisoku), text None, pre_silence; lot OK counter, never reset."
+    - "delta_pitch: legacy wrote measured - spec (0.1 mm) into the MySQL delta_pitch column for this part only (P658207LE0A.py:127-130); here legacy.delta_pitch: true (a general option). A table that does not match the spec writes 'None', not legacy's [0]*10."
+    - "Legacy also saved debug images every cycle (SAHI render + each clip-height crop) to inspection_results/P658207LE0A/<date>/debug (parts_specifications.yaml:374 debug_save_images: true). Not ported: the trace viewer keeps the crops."

@@ -111,10 +111,11 @@ class Scalar:
 
 @dataclass
 class Measurements:
-    """Pitch table: rounded values (what is judged and stored), raw values, and the geometry drawn."""
+    """Pitch table: rounded values (what is judged and stored), raw values, and the geometry drawn. A value
+    that could not be measured (e.g. no clip-height keypoint) is None: that position is NG, never a guess."""
 
-    values: list[float]
-    raw: list[float]
+    values: list[float | None]
+    raw: list[float | None]
     labels: list[str]
     segments: list[tuple[Point, Point] | None]
 

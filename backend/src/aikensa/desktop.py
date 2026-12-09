@@ -41,8 +41,15 @@ def run_desktop(url: str, fullscreen: bool = True, wait_s: float = 120.0) -> int
         print("pywebview is not installed. Run: uv sync --extra desktop   (in backend/)")
         return 2
 
+    from aikensa.core.single_instance import WINDOW_TITLE
+
     window = webview.create_window(
-        "AIKENSA", html=_WAIT_HTML, fullscreen=fullscreen, width=1920, height=1080, background_color="#101418"
+        WINDOW_TITLE,  # found by title when a second start brings it to the front
+        html=_WAIT_HTML,
+        fullscreen=fullscreen,
+        width=1920,
+        height=1080,
+        background_color="#101418",
     )
 
     def navigate_when_ready() -> None:

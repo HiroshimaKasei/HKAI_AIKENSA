@@ -21,6 +21,7 @@ Selected part and operator entries are kept machine-locally (``data/settings/<st
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import threading
@@ -37,10 +38,13 @@ from aikensa.domain.recipe import Recipe
 from aikensa.domain.results import OperatorEntry
 from aikensa.domain.sounds import SoundLibrary, due_prompt, load_sound_library
 from aikensa.engine.part_image import make_part_image
+from aikensa.engine.part_settings import part_image_size
+from aikensa.engine.runner import pitch_spec
 from aikensa.imageio import encode_jpeg
 from aikensa.results.images import image_paths, save_images
 from aikensa.results.mysql_legacy import (
     LegacyRecord,
+    LegacyRowStyle,
     build_legacy_row,
     legacy_part_name,
     legacy_reason_texts,
@@ -138,6 +142,8 @@ class ProductionController:
             self.last, self.last_jpeg = None, None
             self._save_state()
         self._publish_state()
+        if recipe_id is not None:
+            self.warm_up(recipe_id)
 
     def set_operator(self, entry: OperatorEntry) -> None:
         with self._lock:
@@ -253,6 +259,8 @@ class ProductionController:
                     "bundle_every": op.bundle.every if op.bundle else None,
                     "pack_every": op.pack.every if op.pack else None,
                     "profile": r.image.calibration_profile,
+                    "side": r.side,
+                    "pitch": pitch_spec(self.rt.inspector.compiled(self.part)),
                 }
             except Exception as exc:
                 part = {
@@ -273,6 +281,27 @@ class ProductionController:
 
     def _publish_state(self) -> None:
         self.rt.bus.publish("production.state", state=self.state, part=self.part)
+
+    # -- warm-up ---------------------------------------------------------------------------------
+    def warm_up(self, part: str) -> None:
+        """Load the part's models and run them once in the background (part selected / station start), so
+        the operator's first press is not slowed down by CUDA start-up and model loading (~30 s on a cold
+        GPU). Runs on the inspection worker: a press during the warm-up simply waits for it."""
+        self._worker.submit(self._warm, part)
+
+    def _warm(self, part: str) -> None:
+        t0 = time.monotonic()
+        try:
+            recipe = self.rt.inspector.recipe(part)
+            with contextlib.suppress(Exception):  # merge maps; no camera frame / calibration yet is fine
+                self.rt.calibration.merge(recipe.image.calibration_profile, 1.0, fresh=False, part=part)
+            w, h = part_image_size(recipe) or (640, 480)
+            self.rt.inspector.inspect(part, np.zeros((h, w, 3), np.uint8), with_image=False)
+            ms = round((time.monotonic() - t0) * 1000)
+            log.info("warm-up of %s done in %d ms", part, ms)
+            self.rt.bus.publish("production.warmed", part=part, ms=ms)
+        except Exception as exc:  # the real inspection reports any problem; never block on the warm-up
+            log.warning("warm-up of %s failed: %s", part, exc)
 
     # -- the cycle -------------------------------------------------------------------------------
     def _cycle(self, part: str, op: OperatorEntry, source: str) -> None:
@@ -319,6 +348,7 @@ class ProductionController:
             reason=res.reason,
             pitches_mm=[None if v is None else float(v) for v in (m.get("values") or [])],
             pitch_ok=[bool(v) for v in (m.get("results") or [])],
+            pitch_deltas_mm=_deltas(m),
         )
         row = InspectionRow(
             ts=ts,
@@ -388,7 +418,8 @@ class ProductionController:
         name = mysql.part_name_override or legacy_part_name(recipe)  # test stations: never a real part
         record = record.model_copy(update={"part_name": name})
         texts = legacy_reason_texts(recipe, self.rt.inspector.library.reasons)
-        return dict(build_legacy_row(record, texts))
+        style = LegacyRowStyle(delta_pitch="mm") if recipe.legacy and recipe.legacy.delta_pitch else None
+        return dict(build_legacy_row(record, texts, style))
 
     def _outputs(self, busy: bool | None = None, result: str | None = None) -> None:
         """PLC outputs on configured bits only (all unset by default: legacy never drove outputs)."""
@@ -409,3 +440,12 @@ class ProductionController:
 
     def close(self) -> None:
         self._worker.shutdown(wait=True, cancel_futures=True)
+
+
+def _deltas(m: dict[str, Any]) -> list[float | None] | None:
+    """Measured - nominal per value (0.1 mm; None where nothing was measured); None when the table does not
+    match the nominal values (a part that was not measured: never the legacy [0] * n filler)."""
+    values, spec = m.get("values") or [], m.get("spec") or []
+    if not values or len(values) != len(spec):
+        return None
+    return [None if v is None else round(float(v) - float(s), 1) for v, s in zip(values, spec, strict=True)]

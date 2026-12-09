@@ -27,7 +27,12 @@ class _CameraBase(_Strict):
     id: str = Field(pattern=r"^[a-z0-9_]+$", description="Logical camera id used by recipes, e.g. cam1")
     name: str | None = None
     fps: float = Field(10.0, gt=0, le=120, description="Max capture rate of the live stream")
-    rotate_180: bool = Field(False, description="Rotate in software (IC4 does it in hardware instead)")
+    rotate_180: bool = Field(
+        False,
+        description="Turn the image 180 deg (camera mounted upside down). IC4 flips on the sensor, other "
+        "drivers in software. Calibration records remember it: after a change they are reported out of date "
+        "(they describe the image the other way round) until the camera is calibrated again or turned back.",
+    )
 
 
 class FileCameraConfig(_CameraBase):
@@ -106,7 +111,7 @@ class IC4CameraConfig(_CameraBase):
     """The Imaging Source camera through the IC4 SDK (legacy 7GO setup)."""
 
     driver: Literal["ic4"]
-    serial: str
+    serial: str = Field("", description='Camera serial number; "" = not chosen yet (Settings → カメラ)')
     resolution: tuple[int, int] = (3072, 2048)
     pixel_format: str = "BayerRG8"
     exposure_us: float | None = None
@@ -212,6 +217,11 @@ class CameraRequirements(_Strict):
     models: list[str] = Field(
         ["DFK 33UX178"], description='Accepted IC4 model names (The Imaging Source 1/1.8" 6.3 MP USB3)'
     )
+    drivers: list[Literal["ic4", "opencv"]] = Field(
+        ["ic4"],
+        description="Drivers allowed for real cameras (simulators are always allowed). Every station uses "
+        "The Imaging Source IC4 driver (decided 2026-12-09); add opencv only for a test PC with a webcam.",
+    )
     reason: str = Field(
         "inspection recipes, calibration boards and mm/px are made for this camera "
         "(3072×2048 sensor, same lens / field of view)",
@@ -236,6 +246,24 @@ class UiConfig(_Strict):
     preview_jpeg_quality: int = Field(80, ge=30, le=95)
 
 
+class MetricsConfig(_Strict):
+    """Production metrics (dashboard, 出来高 on the 検査 page)."""
+
+    idle_gap_min: float = Field(
+        10.0,
+        ge=1,
+        le=240,
+        description="稼働時間: a gap between two inspections longer than this counts as stopped (minutes)",
+    )
+
+
+class MetricsFile(_Strict):
+    """Machine-local override of ``metrics`` (Settings page; data/settings/<station>/metrics.yaml)."""
+
+    idle_gap_min: float | None = Field(None, ge=1, le=240)
+    updated_at: datetime | None = None
+
+
 class StationConfig(_Strict):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
     name: str
@@ -247,6 +275,7 @@ class StationConfig(_Strict):
     mysql: MySqlConfig = MySqlConfig()
     inference: InferenceConfig = InferenceConfig()
     ui: UiConfig = UiConfig()
+    metrics: MetricsConfig = MetricsConfig()
     calibration: CalibrationConfig = CalibrationConfig()
     camera_requirements: CameraRequirements = CameraRequirements()
 
@@ -282,6 +311,11 @@ class StationConfig(_Strict):
         for c in self.cameras:
             if not isinstance(c, IC4CameraConfig | OpenCVCameraConfig):
                 continue  # simulators are exempt
+            if c.driver not in req.drivers:
+                raise ValueError(
+                    f"camera {c.id}: driver '{c.driver}' is not allowed (camera_requirements.drivers: "
+                    f"{req.drivers}); use driver: ic4 (The Imaging Source)"
+                )
             if c.resolution is None or tuple(c.resolution) != tuple(req.resolution):
                 raise ValueError(
                     f"camera {c.id}: resolution must be {req.resolution[0]}x{req.resolution[1]} "
@@ -325,15 +359,25 @@ class CameraAssignment(_Strict):
     Overrides the station file's ``serial`` (IC4) or ``index`` (OpenCV).
     Stored in data/settings/<station>/."""
 
-    cameras: dict[str, str] = Field(description="camera id -> IC4 serial or OpenCV index")
+    cameras: dict[str, str] = Field({}, description="camera id -> IC4 serial or OpenCV index")
+    rotate_180: dict[str, bool] = Field(
+        {}, description="camera id -> image turned 180 deg (station file if absent)"
+    )
+    fps: dict[str, Annotated[float, Field(gt=0, le=120)]] = Field(
+        {}, description="camera id -> requested capture rate (station file if absent)"
+    )
     updated_at: datetime | None = None
 
 
 def apply_camera_assignment(cfg: StationConfig, assign: CameraAssignment | None) -> StationConfig:
-    if assign is None or not assign.cameras:
+    if assign is None or not (assign.cameras or assign.rotate_180 or assign.fps):
         return cfg
     cams: list[CameraConfig] = []
     for c in cfg.cameras:
+        if c.id in assign.rotate_180:
+            c = c.model_copy(update={"rotate_180": assign.rotate_180[c.id]})
+        if c.id in assign.fps:
+            c = c.model_copy(update={"fps": float(assign.fps[c.id])})
         dev = assign.cameras.get(c.id)
         if dev is None or dev == device_id(c):
             cams.append(c)
@@ -345,7 +389,9 @@ def apply_camera_assignment(cfg: StationConfig, assign: CameraAssignment | None)
             cams.append(c.model_copy(update={"index": int(dev)}))
         else:
             raise ValueError(f"camera {c.id} ({c.driver}) has no physical device to assign")
-    unknown = sorted(set(assign.cameras) - {c.id for c in cfg.cameras})
+    unknown = sorted(
+        (set(assign.cameras) | set(assign.rotate_180) | set(assign.fps)) - {c.id for c in cfg.cameras}
+    )
     if unknown:
         raise ValueError(f"unknown camera ids {unknown}")
     used = [(c.driver, device_id(c)) for c in cams if device_id(c) is not None]

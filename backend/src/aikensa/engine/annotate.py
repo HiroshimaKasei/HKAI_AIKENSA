@@ -190,7 +190,8 @@ def _tolerances(x: _Ctx, sid: str, n: int) -> tuple[list[float], list[float]] | 
     for step in x.c.steps:
         p: Any = step.params
         if step.cfg.step == "tolerance_check" and p.source == sid:
-            vals = [list(spec.get(v, [])) if isinstance(v, str) else list(v) for v in (p.spec, p.tol)]
+            shown = p.display_tol if p.display_tol is not None else p.tol  # the operator sees display_tol
+            vals = [list(spec.get(v, [])) if isinstance(v, str) else list(v) for v in (p.spec, shown)]
             if len(vals[0]) >= n and len(vals[1]) >= n:
                 return [float(v) for v in vals[0]], [float(v) for v in vals[1]]
     return None
@@ -212,7 +213,7 @@ def _measurements(
         for i, v in enumerate(o.values):
             state = None if chk is None else bool(i < len(chk.results) and chk.results[i])
             colour = PALETTE.neutral if state is None else PALETTE.ok if state else PALETTE.ng
-            lines = [(f"{o.labels[i]} {v:.1f}", z.font)]
+            lines = [(f"{o.labels[i]} {'-' if v is None else f'{v:.1f}'}", z.font)]
             if state is False and tols is not None and i < len(tols[0]):
                 lines.append((f"{tols[0][i]:g}±{tols[1][i]:g}", z.font_small))
             seg = o.segments[i] if i < len(o.segments) else None

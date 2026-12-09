@@ -8,6 +8,16 @@ export function useProduction() {
   return useQuery({ queryKey: ["production"], queryFn: api.production, refetchInterval: 5000 });
 }
 
+/** Production metrics of one day (default today): counts, 稼働時間, 出来高 … Under the "production" key, so
+ * every refresh of the production state after an inspection refreshes it too. */
+export function useProductionSummary(day?: string) {
+  return useQuery({
+    queryKey: ["production", "summary", day ?? "today"],
+    queryFn: () => api.productionSummary(day),
+    refetchInterval: 30000,
+  });
+}
+
 /** Play a file of the sound library (config/sounds). Browsers may block sound until the page was clicked once. */
 export function playSound(name: string | null | undefined) {
   if (!name) return;

@@ -20,7 +20,13 @@ import cv2
 import numpy as np
 
 from aikensa.domain.station import CameraControls, CameraRequirements, IC4CameraConfig
-from aikensa.hardware.cameras.base import CameraDriver, CameraError, UnsupportedCameraError
+from aikensa.hardware.cameras.base import (
+    CameraDriver,
+    CameraError,
+    CameraNotChosenError,
+    CameraNotFoundError,
+    UnsupportedCameraError,
+)
 from aikensa.hardware.errors import DriverUnavailableError
 
 log = logging.getLogger(__name__)
@@ -77,12 +83,25 @@ def list_devices() -> list[dict[str, str]]:
     ]
 
 
+DRIVER_MISSING = (
+    "The Imaging Source USB3 camera driver is not installed (no 'IC4 GenTL Driver for USB3Vision Devices'): "
+    "install 'IC4 GenTL Driver for USB3Vision Devices' from theimagingsource.com, then restart AIKENSA"
+)
+
+
 def sdk_problem() -> str | None:
-    """Why IC4 cameras cannot be listed (SDK missing), or None."""
+    """Why IC4 cameras cannot be used on this PC: the Python SDK or The Imaging Source USB3 driver (GenTL
+    producer) is missing. None = both are there (cameras may still be unplugged)."""
     try:
         _ensure_library()
     except DriverUnavailableError as exc:
         return str(exc)
+    try:
+        layers = {i.transport_layer_type for i in ic4.DeviceEnum.interfaces()}
+    except Exception as exc:  # pragma: no cover - SDK internals
+        return f"IC4: cannot list the camera drivers: {exc}"
+    if ic4.TransportLayerType.USB3VISION not in layers:
+        return DRIVER_MISSING
     return None
 
 
@@ -208,10 +227,27 @@ class IC4Camera(CameraDriver):
     def open(self) -> None:
         _ensure_library()
         devices = ic4.DeviceEnum.devices()
+        if not self.cfg.serial:
+            if not devices and (problem := sdk_problem()):
+                raise DriverUnavailableError(problem)
+            found = [f"{d.model_name} s/n {d.serial}" for d in devices] or "none"
+            if not devices:
+                raise CameraNotFoundError(
+                    f"no camera chosen for {self.camera_id} and no camera connected", none_connected=True
+                )
+            raise CameraNotChosenError(
+                f"no camera chosen for {self.camera_id} (connected: {found}): choose it on Settings → カメラ"
+            )
         dev = next((d for d in devices if d.serial == self.cfg.serial), None)
         if dev is None:
-            found = [d.serial for d in devices]
-            raise CameraError(f"IC4 camera serial {self.cfg.serial} not found (connected: {found})")
+            if not devices and (problem := sdk_problem()):
+                raise DriverUnavailableError(problem)
+            found = [f"{d.model_name} s/n {d.serial}" for d in devices] or "none"
+            raise CameraNotFoundError(
+                f"IC4 camera s/n {self.cfg.serial} not found (connected: {found}); choose the camera on "
+                "Settings → カメラ",
+                none_connected=not devices,
+            )
         self._model = dev.model_name
         problem = self.req.model_problem(dev.model_name)
         if problem:
@@ -240,13 +276,13 @@ class IC4Camera(CameraDriver):
                 extra = f" (sensor max {wmax}x{hmax})" if wmax and hmax else ""
                 raise UnsupportedCameraError(f"camera not supported: {problem}{extra}")
 
-        flip = self.cfg.rotate_180
-        self.handles_rotation = bool(
-            flip and self._set(["REVERSE_X"], True) and self._set(["REVERSE_Y"], True)
-        )
-        if not flip:
+        # 180 deg = sensor reverse X + Y. If the camera refuses either, both are cleared and the capture
+        # stream rotates in software instead (never one reversed axis plus a software rotation).
+        hw = bool(self.cfg.rotate_180 and self._set(["REVERSE_X"], True) and self._set(["REVERSE_Y"], True))
+        if not hw:
             self._set(["REVERSE_X"], False)
             self._set(["REVERSE_Y"], False)
+        self.handles_rotation = hw
 
         if self.cfg.exposure_us is not None:
             self._set(["EXPOSURE_AUTO"], "Off")

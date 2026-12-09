@@ -1,0 +1,80 @@
+"""日常点検 (daily check): the 100 mm gauge measured at fixed canvas positions.
+
+The check is a part file with ``kind: daily_check``; each variant is one gauge position (e.g. centre of the
+left camera, the seam between the cameras, centre of the right camera). A measurement is an ordinary
+inspection of that variant (production cycle: PLC button or POST /api/production/trigger), so results, images
+and the MySQL row are stored like any other inspection. This route only gathers the positions and today's
+results for the 日常点検 page.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from fastapi import APIRouter, Depends
+
+from aikensa.api.deps import AppState, get_state
+from aikensa.api.routes.parts import _call, _insp
+from aikensa.api.schemas import DailyCheckOut, DailyLastOut, DailyPositionOut
+from aikensa.engine.runner import pitch_spec
+
+router = APIRouter(tags=["daily-check"])
+
+
+def daily_check(state: AppState) -> DailyCheckOut:
+    insp = _insp(state)
+    prod = state.runtime.production
+    canvas = state.runtime.calibration.cfg.canvas
+    size = (canvas.width, canvas.height)
+    infos = [i for i in insp.library.infos() if i.kind == "daily_check" and prod.enabled(i.id)]
+    if not infos:
+        return DailyCheckOut(
+            canvas_size=size,
+            problem="no 日常点検 part file (kind: daily_check) is enabled on this station",
+        )
+    file = infos[0].file
+    today = date.today().isoformat()
+    positions: list[DailyPositionOut] = []
+    profile = None
+    for info in (i for i in infos if i.file == file):
+        if not info.valid:
+            positions.append(
+                DailyPositionOut(
+                    recipe_id=info.id, name=info.name, rect=None, mm_per_px=0.0, valid=False, error=info.error
+                )
+            )
+            continue
+        r = insp.recipe(info.id)
+        profile = profile or r.image.calibration_profile
+        spec = pitch_spec(insp.compiled(info.id))
+        rows = prod.store.recent(limit=1, recipe_id=info.id, day=today)
+        last = None
+        if rows:
+            row = rows[0]
+            values = (row.get("measurements") or {}).get("values") or []
+            last = DailyLastOut(
+                id=int(row["id"]),
+                ts=str(row["ts"]),
+                status=str(row["status"]),
+                value_mm=None if not values or values[0] is None else float(values[0]),
+            )
+        positions.append(
+            DailyPositionOut(
+                recipe_id=info.id,
+                name=info.name,
+                rect=r.image.rect,
+                mm_per_px=r.mm_per_px,
+                spec_mm=spec["spec"][0] if spec and spec["spec"] else None,
+                tol_mm=spec["judge_tol"][0] if spec and spec["judge_tol"] else None,
+                display_tol_mm=spec["tol"][0] if spec and spec["tol"] else None,
+                today=last,
+            )
+        )
+    return DailyCheckOut(file=file, profile=profile, canvas_size=size, positions=positions)
+
+
+@router.get("/api/daily-check", response_model=DailyCheckOut)
+async def get_daily_check(state: AppState = Depends(get_state)) -> DailyCheckOut:
+    """The 日常点検 positions of this station (gauge length, tolerance, scale, canvas crop) and today's
+    latest measurement at each."""
+    return await _call(lambda: daily_check(state))

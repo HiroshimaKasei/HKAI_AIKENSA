@@ -1,0 +1,89 @@
+# DRAFT (scratchpad, not in config/) - target: config/parts/NISSAN/M_JC2D/828447UA0A.yaml
+# NISSAN JC2D 828447UA0A SEAL-RR DOOR PARTING LWR - ported from AIKENSA23_GO working tree (branch v0.1.0_2go3go,
+# 421eaee 2025-12-05) aikensa/parts_config/NISSAN/M_JC2D/P828447UA0A.py partcheck(), called from
+# aikensa/thread/inspection_thread.py widget 18 (:1449-1599). Production on 2号機/3号機 2025-07-16 .. 2026-07-11
+# (65,614 rows in the 23GO DB). partcheck() is line-for-line the same as P808387UA1A.py (only the spec differs),
+# so this file is 808387UA1A.yaml with the 828447UA0A spec, clip slice height 256 and its own segmentation model.
+# The 7GO copy (widget 18) never ran in production (1 row, 2026-05-01, PART IS NOT FOUND); see legacy.notes.
+schema: 1
+part_number: 828447UA0A
+name: { ja: "SEAL-RR DOOR PARTING LWR", en: "SEAL-RR DOOR PARTING LWR" }
+customer: NISSAN
+vehicle: M_JC2D
+image:
+  calibration_profile: high   # legacy: cam1 H1 + cam2 H2_high (inspection_thread.py:1514-1515)
+  # planarizeTransform_wide (pure translation) then ROI crop top 219 / bottom 700 / left 600 / right 600
+  # (inspection_thread.py:1516-1519, :206, :266-269) -> 4472 x 423; identical to 808387UA1A
+  warp: [[1.0, 0.0, -1105.22718796528966], [0.0, 1.0, -1547.0673814429006], [0.0, 0.0, 1.0]]
+  size: [4472, 423]
+mm_per_px: 0.161   # partsSettingsMultiplier.yaml (P828447UA0A.py:31-41 reads the P808387UA1A entry; both are 0.161)
+models:
+  clip: { alias: 828447UA0A/clip@current, task: detect }            # P828447UA0A_detect.pt: 0 CLIPWHITE
+  end_kp: { alias: 828447UA0A/end-keypoint@current, task: pose }    # P808387UA1A_keypoint.pt (shared file): 1 kpt TIP
+  end_seg: { alias: 828447UA0A/end-segment@current, task: segment } # P828447UA0A_segment.pt: 0 WS
+  hanire: { alias: 828447UA0A/hanire@current, task: classify }      # P828447UA0A_anomaly_classification.pt: 0 NG, 1 OK
+spec:
+  # [end->c1, c1->c2 .. c5->c6, c6->end, total] (P828447UA0A.py:20-22)
+  pitch: [10, 121.5, 121.5, 121.5, 121.5, 121.5, 10, 627.5]
+  tolerance: [3.0, 1.7, 1.7, 1.7, 1.7, 1.7, 3.0, 10.0]
+  # The legacy page showed "±1.5" / "627±5" (qtui/NISSAN/M_JC2D/P828447UA0A.ui) while judging with 1.7 / 10.
+  # Uncomment (and add display_tol: display_tolerance to pitch_ok) only if the operator should keep seeing that.
+  # display_tolerance: [3.0, 1.5, 1.5, 1.5, 1.5, 1.5, 3.0, 5.0]
+  clip_ids: [0, 0, 0, 0, 0, 0]   # idSpec: only its LENGTH is used (count); legacy never judged the ids
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [256, 1980]      # inspection_thread.py:1528 (808387UA1A: 512)
+    overlap: [0.0, 0.2]
+    conf: 0.5               # :2104-2110 confidence_threshold=0.5
+    match_threshold: 0.2
+  - { id: clips, step: filter_sort, source: clips_raw, sort: x }
+  # part presence: segmentation on the 512 px end strips padded 512 px white (:1538-1541, :1550-1551)
+  - { id: seg_l, step: segment_presence, model: end_seg, roi: { strip: left, px: 512, pad: 512 }, conf: 0.5, imgsz: 1680, retina_masks: true }
+  - { id: seg_r, step: segment_presence, model: end_seg, roi: { strip: right, px: 512, pad: 512 }, conf: 0.5, imgsz: 1680, retina_masks: true }
+  # ends: keypoint model on the unpadded 512 px strips (:1543-1547)
+  - { id: l_end, step: keypoint_point, model: end_kp, roi: { strip: left, px: 512 }, conf: 0.6, imgsz: 512 }
+  - { id: r_end, step: keypoint_point, model: end_kp, roi: { strip: right, px: 512 }, conf: 0.6, imgsz: 512 }
+  - id: hanire
+    step: crop_classify
+    enabled: false          # legacy forced OFF since 2025-09-08 (P828447UA0A.py:205-206 hanireResult = 1)
+    source: clips
+    crop: { mode: fixed, size: 84, center: trunc }
+    model: hanire
+    classes: { NG: NG, OK: OK }   # the classifier's class NAMES (0 NG, 1 OK)
+  - { id: count, step: count_check, source: clips, expect_len_of: clip_ids }
+  - id: pitch
+    step: pitch_chain
+    chain: clips
+    start: l_end
+    end: r_end
+    inner_center: trunc     # clip->clip: draw_bounding_box int() centres
+    end_center: float       # end->clip: get_center() float centre
+    end_point_y: clip       # left_edge = (keypoint x, clip centre y) (P828447UA0A.py:237-238)
+    total: true             # sum of unrounded values, then round (P828447UA0A.py:255-257)
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  # legacy order: seg L, seg R, keypoint L, keypoint R (all PART IS NOT FOUND) > half insert > count > pitch
+  - { when: missing(seg_l) or missing(seg_r) or missing(l_end) or missing(r_end), reason: PART_NOT_FOUND }
+  - { when: ng(hanire), reason: CLIP_HALF_INSERTED }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+# operator: none - legacy 23GO widget 18 (and 7GO widget 18) had no 束ね / 梱包 prompt; default OK / NG sounds.
+legacy:
+  app: AIKENSA23_GO
+  module: parts_config/NISSAN/M_JC2D/P828447UA0A.py
+  widget: 18
+  result_dir: 828447UA0A
+  reasons:
+    PART IS NOT FOUND: PART_NOT_FOUND            # 製品は見つかりません
+    CLIP HALF INSERTED: CLIP_HALF_INSERTED       # クリップ半入れ不良 (30 rows 2025-08-01..09-04, before it was forced off)
+    NUMBER OF CLIP MISMATCH: CLIP_COUNT_MISMATCH # クリップ数不足
+    CLIP PITCH NG: CLIP_PITCH_NG                 # クリップピッチ不良
+  notes:
+    - "Source: AIKENSA23_GO working tree P828447UA0A.py (last change 7fbbff2 2025-12-05: tolerance 2.0 -> 1.7). Spec :20-22; mm/px :31-41 + partsSettingsMultiplier.yaml (0.161; the module reads the P808387UA1A entry by a copy-paste part_id, same value); presence :95-139; keypoint ends :149-182; clip loop + half insert :185-221 (:201-206 forced OFF); ends + pitch :224-257; half-insert NG :259-269; count :271-285; pitch NG :288-292."
+    - "Image and models: inspection_thread.py:1509-1519 (remap, rotate 180, H1 + H2_high, planarizeTransform_wide, ROI 219/700/600/600), :1525-1536 (SAHI slice 256 x 1980, overlap 0 / 0.2, IOS 0.2, GREEDYNMM, class agnostic), :1538-1551 (segmentation on 512 px strips + 512 px white pad, conf 0.5, imgsz 1680, retina_masks; keypoints conf 0.6, imgsz 512 on the unpadded strips), :2035-2038 + :2099-2136 (checkpoints aikensa/models/P828447UA0A_detect.pt conf 0.5, P828447UA0A_segment.pt, P808387UA1A_keypoint.pt, P828447UA0A_anomaly_classification.pt)."
+    - "History: ends came from the segmentation mask edge until c4ea01a (2025-10-16 'added keypoint detection to parting part'); half-insert classifier active 2025-08-01 (306d8af) .. 2025-09-08 (e2a69b1); tolerances 2.0 until 2025-12-05; total tolerance 5.0 until 2025-09-08."
+    - "Legacy idSpec [0]*6 was compared (check_id) but never judged, and the model has one class (CLIPWHITE): no class check here."
+    - "Legacy wrote zeros as the measured pitch on every NG (count mismatch, half insert, part not found); here the measured values are kept (rule 6)."
+    - "7GO copy (core/config/parts/NISSAN/M_JC2D/P828447UA0A.py, widget 18, inspection_thread.py:858-933): no segmentation presence check, keypoint imgsz 648, canvas crop x 985-5775 / y 1770-2190 (part_registry.yaml:471) with H2 + [0, 2] px (:514), mm/px 0.161358 (parts_specifications.yaml:50), SAHI conf 0.4 (models.yaml:31-35). Never used in production (1 row); not ported."

@@ -107,6 +107,20 @@ def test_full_wizard_flow(svc: tuple[CalibrationService, FakeCameras], scene: di
     assert prof is not None
     assert prof.cameras["cam1"].intrinsics_id == res["record"]["id"]
     assert s.homography_problem(prof.cameras["cam1"], prof) is None
+    # the coverage map of the saved lens: corners detected once from the saved views, then cached
+    with pytest.raises(CalibrationError, match="no lens calibration"):
+        s.lens_quality("cam2")
+    lq = s.lens_quality("cam1")
+    q = lq["quality"]
+    assert lq["problem"] is None and lq["error"] is None and len(lq["files"]) == accepted
+    assert q is not None and len(q["view_rms_px"]) == accepted
+    assert all(e is not None and e < 0.5 for e in q["view_rms_px"])
+    assert 0 < q["covered"] <= 1 and q["edge_shift_px"] > 0 and len(q["corner_shift_px"]) == 4
+    assert {lv for row in q["level"] for lv in row} <= {"good", "thin", "none", "poor"}
+    assert sum(map(sum, q["corners"])) >= len(q["points"]) > 0
+    cache = s.store.data_dir / lq["views_dir"] / "corners.json"
+    stamp = cache.stat().st_mtime_ns
+    assert s.lens_quality("cam1")["quality"] == q and cache.stat().st_mtime_ns == stamp
     # an uncalibrated cam2 would still merge (raw px) but with edge errors -> calibrate it too
     for v in scene["views"]:
         cams.current["cam2"] = v
@@ -126,6 +140,37 @@ def test_full_wizard_flow(svc: tuple[CalibrationService, FakeCameras], scene: di
 
     # 5) history keeps the replaced profile
     assert list(s.store.history_dir.glob("homography-default-*.yaml"))
+
+    # 6) both cameras turned 180 deg (Settings → カメラ): lens + homographies are converted, not redone
+    lens_before = s.store.load_intrinsics("cam1")
+    assert lens_before is not None
+    turned = {**STATION, "cameras": [{**c, "rotate_180": True} for c in STATION["cameras"]]}
+    moved = s.rebind_cameras(StationConfig.model_validate(turned))
+    assert "lens cam1 converted (180°)" in moved and "homography default/cam2 converted (180°)" in moved
+    rec = s.store.load_intrinsics("cam1")
+    assert rec is not None and rec.rotate_180 and rec.converted_from == lens_before.id
+    assert s.intrinsics_problem(rec) is None
+    prof = s.store.load_profile("default")
+    assert prof is not None and prof.cameras["cam1"].intrinsics_id == rec.id
+    assert all(s.homography_problem(e, prof) is None for e in prof.cameras.values())
+    assert list(s.store.history_dir.glob("intrinsics-cam1-*.yaml"))
+    cams.current = {cam: cv2.rotate(img, cv2.ROTATE_180) for cam, img in scene["template"].items()}
+    canvas, missing = s.merge("default", 1.0)
+    assert missing == []
+    det = boards.detect(canvas, LEGACY_TEMPLATE_BOARD)
+    assert det.count == LEGACY_TEMPLATE_BOARD.corner_count
+    exp = boards.canvas_corner_positions(CANVAS, LEGACY_TEMPLATE_BOARD)[det.ids]
+    assert np.abs(exp - det.corners).max() < 1.0  # the same canvas as before the turn
+    lq = s.lens_quality("cam1")  # the saved views were taken the other way round: their corners are turned
+    assert lq["views_rotated"] and lq["quality"] is not None
+    assert all(e is not None and e < 0.5 for e in lq["quality"]["view_rms_px"])
+    # turned back: converted again, and the saved views match the image again
+    s.rebind_cameras(StationConfig.model_validate(STATION))
+    back = s.store.load_intrinsics("cam1")
+    assert back is not None and not back.rotate_180 and back.views_rotate_180 is None
+    assert np.allclose(back.camera_matrix, lens_before.camera_matrix)
+    assert np.allclose(back.dist_coeffs, lens_before.dist_coeffs)
+    assert not s.lens_quality("cam1")["views_rotated"]
 
 
 def test_stale_homography_is_excluded(svc: tuple[CalibrationService, FakeCameras], scene: dict) -> None:
@@ -380,3 +425,60 @@ def test_api_merge_adjust(api: TestClient) -> None:
     )  # draft not saved
     r = api.put("/api/merge/default/adjust/cam2", json={})  # identity removes it
     assert r.json()["profile_adjust"] == {}
+
+
+def test_placement_guide_layout(
+    svc: tuple[CalibrationService, FakeCameras], scene: dict, tmp_path: Path
+) -> None:
+    """The template-board placement guide: reference views (station or even split), the board outline in each
+    camera image, what part of the board each camera sees, and the overlap between the cameras."""
+    import cv2
+
+    s, cams = svc
+    lay = s.layout("default")
+    sq = CANVAS.square_px
+    assert lay["reference_source"] == "default" and [c["camera_id"] for c in lay["cameras"]] == [
+        "cam1",
+        "cam2",
+    ]
+    assert all(c["current"] is None and c["reference_visible"] for c in lay["cameras"])
+    cols, rows = lay["board"]["squares"]
+    for c in lay["cameras"]:
+        v = c["reference_visible"]
+        assert 1 <= v["col_from"] <= v["col_to"] <= cols and 1 <= v["row_from"] <= v["row_to"] <= rows
+    assert len(lay["overlaps"]) == 1 and lay["overlaps"][0]["squares"] == pytest.approx(1.0)
+    with pytest.raises(ValueError):
+        s.layout("../x")
+
+    # the board outline in the camera, mapped back with the reference view, is the board on the canvas
+    bx, by, bw, bh = lay["board"]["rect"]
+    for c in lay["cameras"]:
+        w, h = c["image_size"]
+        hm = cv2.getPerspectiveTransform(
+            np.float32([[0, 0], [w, 0], [w, h], [0, h]]), np.float32(c["reference"])
+        )
+        back = cv2.perspectiveTransform(np.float64(c["reference_board"]).reshape(-1, 1, 2), hm).reshape(-1, 2)
+        assert np.allclose(back, [[bx, by], [bx + bw, by], [bx + bw, by + bh], [bx, by + bh]], atol=1e-3)
+
+    # after calibration the current view is shown as well
+    cams.current["cam1"] = scene["template"]["cam1"]
+    s.estimate_homography("default", "cam1", save=True)
+    cur = s.layout("default")["cameras"][0]
+    assert cur["current"] is not None and cur["current_visible"]["col_from"] >= 1
+
+    # a station reference (e.g. the legacy 7GO footprints)
+    a, b, w = bx + 10.5 * sq, bx + 9.5 * sq, CANVAS.width
+    ref = {"cam1": [[0, 0], [a, 0], [a, 900], [0, 900]], "cam2": [[b, 0], [w, 0], [w, 900], [b, 900]]}
+    st = StationConfig.model_validate(
+        {**STATION, "calibration": {**STATION["calibration"], "reference_views": ref}}
+    )
+    s2 = CalibrationService(st, AppPaths(tmp_path, tmp_path / "d2"), cams)
+    lay2 = s2.layout("default")
+    assert lay2["reference_source"] == "station"
+    assert lay2["cameras"][0]["reference_visible"]["col_to"] == 11
+    assert lay2["cameras"][1]["reference_visible"]["col_from"] == 10
+    assert lay2["overlaps"][0]["squares"] == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="4 points"):
+        StationConfig.model_validate(
+            {**STATION, "calibration": {**STATION["calibration"], "reference_views": {"cam1": [[0, 0]]}}}
+        )

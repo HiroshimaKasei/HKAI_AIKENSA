@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from typing import Literal, TypeVar
 
+import cv2
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
@@ -18,10 +19,12 @@ from pydantic import ConfigDict, ValidationError
 from aikensa.api.deps import AppState, get_state, get_ws_state
 from aikensa.api.schemas import (
     AddViewOut,
+    CalibrationLayoutOut,
     CalibrationStatusOut,
     DetectionOut,
     HomographyOut,
     IntrinsicsSolveOut,
+    LensQualityOut,
     MergeAdjustOut,
     MergeCaptureOut,
     MergeInfoOut,
@@ -29,7 +32,7 @@ from aikensa.api.schemas import (
 )
 from aikensa.calibration.service import AdjustDraft, CalibrationError, CalibrationService
 from aikensa.domain.calibration import MergeAdjust
-from aikensa.imageio import encode_jpeg
+from aikensa.imageio import encode_jpeg, imread
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["calibration"])
@@ -59,6 +62,12 @@ async def calibration_status(state: AppState = Depends(get_state)) -> Calibratio
     return CalibrationStatusOut.model_validate(await _call(_svc(state).status))
 
 
+@router.get("/api/calibration/layout/{profile}", response_model=CalibrationLayoutOut)
+async def calibration_layout(profile: str, state: AppState = Depends(get_state)) -> CalibrationLayoutOut:
+    """Placement guide: where the template board should be in each camera, and where it is now."""
+    return CalibrationLayoutOut.model_validate(await _call(lambda: _svc(state).layout(profile)))
+
+
 @router.post("/api/calibration/refresh", response_model=list[str])
 async def refresh(state: AppState = Depends(get_state)) -> list[str]:
     """Recompute stale homographies from their stored corner points."""
@@ -84,6 +93,7 @@ async def detect(
         image_width=w,
         image_height=h,
         points=[(float(x) / w, float(y) / h) for x, y in det.corners],
+        ids=[int(i) for i in det.ids],
         image_jpeg_b64=base64.b64encode(jpeg).decode("ascii"),
     )
 
@@ -117,6 +127,39 @@ async def solve_intrinsics(
     return IntrinsicsSolveOut.model_validate(
         await _call(lambda: _svc(state).solve_intrinsics(camera_id, save))
     )
+
+
+@router.get("/api/calibration/cameras/{camera_id}/intrinsics/quality", response_model=LensQualityOut)
+async def lens_quality(camera_id: str, state: AppState = Depends(get_state)) -> LensQualityOut:
+    """Coverage and fit of the saved lens calibration per image cell (first call detects the corners of the
+    saved views, a few seconds)."""
+    return LensQualityOut.model_validate(await _call(lambda: _svc(state).lens_quality(camera_id)))
+
+
+@router.get(
+    "/api/calibration/cameras/{camera_id}/intrinsics/views/{index}.jpg",
+    response_class=Response,
+    responses={200: {"content": {"image/jpeg": {}}}},
+)
+async def lens_view_image(
+    camera_id: str,
+    index: int,
+    max_width: int = Query(960, ge=64, le=4096),
+    state: AppState = Depends(get_state),
+) -> Response:
+    """One saved view of the current lens calibration (0-based), downscaled."""
+    q = await _call(lambda: _svc(state).lens_quality(camera_id))
+    files = q["files"]
+    if not 0 <= index < len(files) or not q["views_dir"]:
+        raise HTTPException(404, f"no view {index}")
+    path = _svc(state).store.data_dir / q["views_dir"] / files[index]
+    img = await run_in_threadpool(imread, path)
+    if img is None:
+        raise HTTPException(404, f"cannot read {files[index]}")
+    if q["views_rotated"]:  # saved before the camera image was turned: show it the way the camera sees now
+        img = cv2.rotate(img, cv2.ROTATE_180)
+    data = await run_in_threadpool(encode_jpeg, img, 85, max_width)
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
 
 
 @router.post(

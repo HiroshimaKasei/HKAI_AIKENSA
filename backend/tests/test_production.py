@@ -230,6 +230,7 @@ def test_production_cycle(prod_home: Path) -> None:
 
         s = client.put("/api/production/part", json={"recipe_id": "TP1"}).json()
         assert s["state"] == "ready" and s["part"]["bundle_every"] == 2 and s["part"]["pack_every"] == 3
+        # PPMS is optional (user 2026-12-09: it may not be available): every press below runs without it
         s = client.put("/api/production/operator", json={"inspector_id": " 123 ", "ppms": ""}).json()
         assert s["operator"] == {"inspector_id": "123", "ppms": None, "input_status": "no_ppms"}
 
@@ -463,3 +464,25 @@ def test_part_operator_override(prod_home: Path) -> None:
         o = client.put("/api/parts/TP1/operator", json={"kind": "bundle", "every": None}).json()
         assert o["bundle"]["every"] == 2 and o["bundle"]["local"] is False
         assert client.put("/api/parts/NOPE/operator", json={"kind": "pack", "every": 1}).status_code == 404
+
+
+def test_warm_up_on_select_and_start(prod_home: Path) -> None:
+    """Selecting a part, or starting with a remembered part, runs its models once in the background."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    def warmed(rt: Any) -> list[Any]:
+        return [e for e in rt.bus.recent(200) if e.type == "production.warmed"]
+
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        rt = app.state.aikensa.runtime
+        assert warmed(rt) == []
+        client.put("/api/production/part", json={"recipe_id": "TP1"})
+        wait_for(lambda: len(warmed(rt)) == 1)
+        assert warmed(rt)[0].data["part"] == "TP1"
+        assert rt.results.counters("TP1").today.ok == 0  # nothing stored, no counter changed
+    app2 = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app2):
+        rt2 = app2.state.aikensa.runtime
+        wait_for(lambda: len(warmed(rt2)) == 1)  # remembered part warmed at start

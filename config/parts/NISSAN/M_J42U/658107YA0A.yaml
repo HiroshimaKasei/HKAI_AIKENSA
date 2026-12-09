@@ -1,0 +1,80 @@
+# NISSAN J42U SEAL ASSY RAD CORE 658107YA0A - ported from AIKENSA7GO
+#   core/config/parts/NISSAN/M_J42U/P658107Y0A_SEALASSYRADCORE.py (sic: file name lacks the A), widget 43
+#   (glue: core/thread/inspection_thread.py:1656-1744).
+# 6 clips (detector class 0 CLIP), one end keypoint on each side (840 px strips), 8 values:
+#   [l_end->c0, c0->c1 .. c4->c5, c5->r_end, total]. Clip->clip uses int()-truncated clip centres, the end
+#   segments use the float clip centre and the keypoint rounded with int(round()). Total = sum of unrounded
+#   values, then everything rounded to 0.1 mm. Specs verified against 13 816 legacy OK/NG rows (100 % agree).
+# The legacy screen showed the drawing tolerance (+-3.0 / +-2.0, P658107YA0A.ui) while the code judged with
+# +-3.2 / +-2.2 (parts_specifications.yaml:234): display_tol keeps that split.
+# Open: legacy shifted cam2's homography for this widget by (+24, -6) px (part_registry.yaml:532) -> per-part
+# merge adjustment on 7号機 if the new calibration needs it.
+schema: 1
+part_number: 658107YA0A
+name: { ja: シール ASSY ラジエーターコア, en: Seal assy rad core }
+customer: NISSAN
+vehicle: M_J42U
+image:
+  calibration_profile: default
+  rect: [985, 1770, 4790, 420]         # part_registry.yaml:489 widget_crop_points[43] -> bounding rect
+mm_per_px: 0.16                         # parts_specifications.yaml:237 pixelMultiplier (the .py default 0.1650 is overridden)
+models:
+  clip: { alias: 658107YA0A/clip@current, task: detect }           # 0 CLIP
+  end_kp: { alias: 658107YA0A/end-keypoint@current, task: pose }   # 0 WS, kpt_shape [1, 3]
+spec:
+  pitch: [20, 111, 124, 216, 95, 140, 20, 726]
+  tolerance: [3.2, 2.2, 2.2, 2.2, 2.2, 2.2, 3.2, 10.0]
+  tolerance_shown: [3.0, 2.0, 2.0, 2.0, 2.0, 2.0, 3.0, 10.0]
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [497, 1960]
+    overlap: [0.0, 0.2]
+    conf: 0.4                           # models.yaml:152 (SAHI confidence_threshold); image_size: checkpoint's own (1984)
+    postprocess: GREEDYNMM
+    match_metric: IOS
+    match_threshold: 0.005
+    class_agnostic: true
+    standard_pred: true
+  - { id: clips, step: filter_sort, source: clips_raw, keep_classes: [CLIP], sort: x }
+  - { id: l_end, step: keypoint_point, model: end_kp, roi: { strip: left, px: 840 }, conf: 0.5, imgsz: 840, round_px: true }
+  - { id: r_end, step: keypoint_point, model: end_kp, roi: { strip: right, px: 840 }, conf: 0.5, imgsz: 840, round_px: true }
+  - { id: count, step: count_check, source: clips, expect: 6 }
+  - id: pitch
+    step: pitch_chain
+    chain: clips
+    start: l_end
+    end: r_end
+    distance: euclid
+    inner_center: trunc
+    end_center: float
+    total: true
+    decimals: 1
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance, display_tol: tolerance_shown }
+verdict:
+  - { when: missing(l_end) or missing(r_end), reason: PART_NOT_FOUND }
+  - { when: empty(clips), reason: CLIP_NOT_FOUND }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+operator:
+  # inspection_thread.py:1738 -> :4007-4016 -> :3927-3959: every 140 OK = konpou sound (pack), else every 10 OK
+  # = ok_count_10 sound (mixkit-software-interface-remove-2576.wav, 7GO sound.py:17); pack wins; no text.
+  bundle: { every: 10, sound: mixkit-software-interface-remove-2576.wav }
+  pack: { every: 140 }
+legacy:
+  app: AIKENSA7GO
+  module: core/config/parts/NISSAN/M_J42U/P658107Y0A_SEALASSYRADCORE.py
+  widget: 43
+  result_dir: 658107YA0A
+  notes:
+    - "SAHI/keypoint parameters: inspection_thread.py:1695-1727; crop part_registry.yaml:489; cam2 H2 offset (+24, -6) part_registry.yaml:532."
+    - "Right strip: the module maps the right keypoint with x_start = -segmentation_width; parts_specifications.yaml:247 sets 840 (= the 840 px strip of the thread), the .py default 1680 would have been wrong."
+    - "End keypoint missing: legacy fell back to the bbox edge of the first / last detection (P658107Y0A_SEALASSYRADCORE.py:101-104) - an end pitch of about half a clip, always outside 20 +-3.2, NG with no text. Here NG PART_NOT_FOUND. 450 of 2248 legacy NG rows have an end pitch < 10 mm."
+    - "Clip count != 6: legacy pitch table of the wrong length -> all results 0 -> NG with no text; here CLIP_COUNT_MISMATCH."
+    - "No clips but both ends: legacy stored [0.0] and NG. No clips and an end missing: legacy called draw_status_text_PIL, which this module never defines (P658107Y0A_SEALASSYRADCORE.py:119) -> NameError -> inspection thread ended, nothing saved. Here: NG PART_NOT_FOUND."
+    - "idSpec / check_id computed but never judged (P658107Y0A_SEALASSYRADCORE.py:135, :144-146 commented out); not ported."
+    - "Legacy NGreason column was always '' for this widget (inspection_thread.py:1735); the new MySQL row gets the catalogue text."
+    - "Colour: legacy SAHI got InspectionImages_bgr (true BGR read as RGB) and the keypoint model the true-RGB crop read as BGR: both saw R/B swapped. Here both get the correct order (single-class CLIP detector: low risk). Verify on real images."
+    - "Exceptions: legacy SAHI / keypoint calls were not guarded (an error ended the inspection thread); a missing model skipped partcheck and re-counted the previous status. Here: STEP_ERROR NG."
+    - "OPERATOR: legacy drew no text for either prompt and queued silence.wav before the sound (pre_silence)."

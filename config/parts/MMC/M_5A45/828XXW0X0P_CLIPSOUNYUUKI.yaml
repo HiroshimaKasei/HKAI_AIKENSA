@@ -1,9 +1,11 @@
-# MMC 5A45 CTRPLR, CLIPSOUNYUUKI (clip-insertion machine check) - ported from AIKENSA23_GO
+# MMC 5A45 W/STRIP-RR DOOR, CLIPSOUNYUUKI (clip-insertion machine check) - ported from AIKENSA23_GO
 #   parts_config/MMC/M_5A45/P828XXW0X0P_CTRPLR.py, widgets 13-16. No katabu, no trimming, holes are clips of
-#   class 4 in the spec. Every clip->clip pitch is judged.
+#   class 4 in the spec. Only the clip->clip pitches are judged: no strip-end keypoints (the KENGEN
+#   inspection with end points is no longer used, 2026-12-09). 090P / 050P = LH, 080P / 040P = RH.
 schema: 1
 part_number: 82833W090PCLIPSOUNYUUKI
-name: { ja: CTR PLR クリップ挿入機, en: CTR PLR clip insertion machine }
+name: { ja: "W/STRIP-RR DOOR,LH", en: "W/STRIP-RR DOOR,LH" }
+side: LH
 customer: MMC
 vehicle: M_5A45
 image:
@@ -46,6 +48,8 @@ variants:
   "090P": {}
   "080P":
     part_number: 82832W080PCLIPSOUNYUUKI
+    name: { ja: "W/STRIP-RR DOOR,RH", en: "W/STRIP-RR DOOR,RH" }
+    side: RH
     spec:
       pitch: [28, 37, 38, 52, 61, 78, 98, 98, 87]
       clip_ids: [1, 1, 1, 4, 4, 4, 1, 1, 1, 1]
@@ -59,6 +63,8 @@ variants:
     legacy: { widget: 13, result_dir: 82833W050PCLIPSOUNYUUKI }
   "040P":
     part_number: 82832W040PCLIPSOUNYUUKI
+    name: { ja: "W/STRIP-RR DOOR,RH", en: "W/STRIP-RR DOOR,RH" }
+    side: RH
     spec:
       pitch: [103, 113, 78, 98, 98, 87]
       tolerance: [1.8, 1.8, 1.8, 1.8, 1.8, 1.8]

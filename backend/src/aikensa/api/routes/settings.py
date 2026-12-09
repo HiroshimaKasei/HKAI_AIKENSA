@@ -16,6 +16,8 @@ from aikensa.api.schemas import (
     DiscoveredCamera,
     IoTimingIn,
     IoTimingOut,
+    MetricsSettingsIn,
+    MetricsSettingsOut,
     MySqlCheckIn,
     MySqlCheckOut,
     MySqlSettingsIn,
@@ -71,6 +73,10 @@ def camera_settings(state: AppState, moved: list[str] | None = None) -> CameraSe
                 height=st.get("height"),
                 last_error=st.get("last_error"),
                 model=info.get("model"),
+                rotate_180=c.rotate_180,
+                station_rotate_180=base.camera(c.id).rotate_180,
+                hw_rotation=info.get("hw_rotation"),
+                station_fps=base.camera(c.id).fps,
             )
         )
     local = settings_dir(paths, cfg.id) / "cameras.yaml"
@@ -104,7 +110,7 @@ async def put_camera_settings(
     With ``move_calibration`` the lens / homography / adjustment records follow the physical camera."""
 
     def work() -> CameraSettingsOut:
-        moved = state.runtime.assign_cameras(body.cameras, body.move_calibration)
+        moved = state.runtime.assign_cameras(body.cameras, body.move_calibration, body.rotate_180, body.fps)
         state.station = state.runtime.config
         return camera_settings(state, moved)
 
@@ -167,6 +173,23 @@ async def put_io_timing(body: IoTimingIn, state: AppState = Depends(get_state)) 
         return IoTimingOut.model_validate(out)
 
     return await run_in_threadpool(work)
+
+
+# -- production metrics ---------------------------------------------------------------------------
+@router.get("/api/settings/metrics", response_model=MetricsSettingsOut)
+async def get_metrics_settings(state: AppState = Depends(get_state)) -> MetricsSettingsOut:
+    """稼働時間 rule: how long a gap between inspections may be before the line counts as stopped."""
+    return MetricsSettingsOut.model_validate(state.runtime.metrics_settings())
+
+
+@router.put("/api/settings/metrics", response_model=MetricsSettingsOut)
+async def put_metrics_settings(
+    body: MetricsSettingsIn, state: AppState = Depends(get_state)
+) -> MetricsSettingsOut:
+    """Save on this PC (null = station file value); the dashboard uses it at once."""
+    return MetricsSettingsOut.model_validate(
+        await run_in_threadpool(lambda: state.runtime.set_metrics(body.idle_gap_min))
+    )
 
 
 # -- MySQL connection ------------------------------------------------------------------------------

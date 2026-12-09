@@ -13,9 +13,12 @@ import numpy as np
 from aikensa.core.paths import AppPaths
 from aikensa.domain.reasons import ReasonCatalog, load_reasons
 from aikensa.domain.recipe import PartFile, Recipe, load_part_file
+from aikensa.engine import thumbnails
 from aikensa.engine.annotate import annotate
 from aikensa.engine.part_settings import (
+    apply_geometry,
     apply_operator,
+    apply_pitch,
     apply_regions,
     load_regions,
     regions_path,
@@ -40,6 +43,10 @@ class RecipeInfo:
     error: str | None
     models: list[str]
     profile: str | None = None  # calibration profile the part is inspected on
+    thumbnail: str | None = None  # version token of the part picture (None = no picture)
+    thumbnail_source: str | None = None  # recipe / variant / file (engine.thumbnails)
+    side: str | None = None  # LH / RH (recipe ``side:``)
+    kind: str = "part"  # part / daily_check
 
     def to_json(self) -> dict[str, Any]:
         return self.__dict__.copy()
@@ -49,9 +56,30 @@ class PartLibrary:
     """Every ``*.yaml`` under ``config/parts`` (README.md and files starting with ``_`` are ignored).
     File stems must be unique; a recipe id is ``<stem>`` or ``<stem>/<variant>``."""
 
-    def __init__(self, root: Path, reasons: ReasonCatalog | None = None) -> None:
+    def __init__(
+        self, root: Path, reasons: ReasonCatalog | None = None, reasons_file: Path | None = None
+    ) -> None:
+        """``reasons_file``: load the catalogue from it, and again whenever the file changes (an import can
+        add codes while the station runs)."""
         self.root = root
-        self.reasons = reasons
+        self._reasons = reasons
+        self._reasons_file = reasons_file
+        self._reasons_stamp: float | None = None
+
+    @property
+    def reasons(self) -> ReasonCatalog | None:
+        f = self._reasons_file
+        if f is not None:
+            stamp = f.stat().st_mtime if f.is_file() else 0.0
+            if stamp != self._reasons_stamp:
+                self._reasons = _load_catalogue(f)
+                self._reasons_stamp = stamp
+        return self._reasons
+
+    @property
+    def reasons_stamp(self) -> float:
+        _ = self.reasons
+        return self._reasons_stamp or 0.0
 
     def files(self) -> dict[str, PartFile]:
         out: dict[str, PartFile] = {}
@@ -77,19 +105,23 @@ class PartLibrary:
         for fid, pf in self.files().items():
             for rid in pf.recipe_ids():
                 rel = pf.path.relative_to(self.root).as_posix() if pf.path else fid
+                pic, pic_src = thumbnails.find(pf, rid.partition("/")[2] or None)
+                pic_info = {"thumbnail": thumbnails.version(pic), "thumbnail_source": pic_src}
                 try:
                     r = pf.resolve(rid.partition("/")[2] or None)
                     c = compile_recipe(r, self.reasons)
                     out.append(RecipeInfo(
                         rid, rel, r.part_number, {"ja": r.name.ja, "en": r.name.en}, r.customer, r.vehicle,
-                        True, None, c.model_names, r.image.calibration_profile,
+                        True, None, c.model_names, r.image.calibration_profile, **pic_info, side=r.side,
+                        kind=r.kind,
                     ))  # fmt: skip
                 except Exception as exc:
                     raw = pf.raw
                     out.append(RecipeInfo(
                         rid, rel, str(raw.get("part_number", fid)), {"ja": fid, "en": None},
                         raw.get("customer"), raw.get("vehicle"), False, str(exc), [],
-                        (raw.get("image") or {}).get("calibration_profile"),
+                        (raw.get("image") or {}).get("calibration_profile"), **pic_info,
+                        kind=str(raw.get("kind") or "part"),
                     ))  # fmt: skip
         return out
 
@@ -101,12 +133,12 @@ class Inspector:
                  backend: InferenceBackend | None = None, station: str | None = None) -> None:  # fmt: skip
         self.paths = paths
         self.station = station  # machine-local part settings (crop rectangles) are per station
-        self.library = PartLibrary(paths.parts_dir, _catalogue(paths))
+        self.library = PartLibrary(paths.parts_dir, reasons_file=paths.reasons_file)
         self.registry = ModelRegistry(paths.models_dir)
         self.device = device
         self.half = half
         self._backend = backend
-        self._cache: dict[str, tuple[tuple[float, float], CompiledRecipe]] = {}
+        self._cache: dict[str, tuple[tuple[float, float, float], CompiledRecipe]] = {}
         self._lock = threading.Lock()
 
     @property
@@ -129,7 +161,11 @@ class Inspector:
         if pf is None or pf.path is None:
             raise KeyError(f"part '{file_id}' not found")
         local = regions_path(self.paths, self.station, file_id) if self.station else None
-        stamp = (pf.path.stat().st_mtime, local.stat().st_mtime if local and local.is_file() else 0.0)
+        stamp = (
+            pf.path.stat().st_mtime,
+            local.stat().st_mtime if local and local.is_file() else 0.0,
+            self.library.reasons_stamp,
+        )
         hit = self._cache.get(recipe_id)
         if hit and hit[0] == stamp:
             return hit[1]
@@ -138,12 +174,16 @@ class Inspector:
         return c
 
     def recipe(self, recipe_id: str, local: bool = True) -> Recipe:
-        """The resolved recipe; ``local`` adds this station's crop rectangles and 拘束 / 梱包 intervals."""
+        """The resolved recipe; ``local`` adds this station's crop rectangles, tolerances and 拘束 / 梱包
+        intervals."""
         r = self.library.recipe(recipe_id)
         if not local:
             return r
         regions = load_regions(self.paths, self.station, recipe_id.partition("/")[0])
-        r = apply_regions(r, regions.regions.get(variant_key(recipe_id), {}))
+        key = variant_key(recipe_id)
+        r = apply_geometry(r, regions.scale.get(key), regions.image_rect.get(key))
+        r = apply_regions(r, regions.regions.get(key, {}))
+        r = apply_pitch(r, regions.pitch.get(key, {}))
         return apply_operator(r, dict(regions.operator))
 
     def models_for(self, c: CompiledRecipe) -> dict[str, ModelHandle]:
@@ -158,11 +198,11 @@ class Inspector:
         return res, (annotate(c, res, part_image) if with_image else None)
 
 
-def _catalogue(paths: AppPaths) -> ReasonCatalog | None:
+def _load_catalogue(path: Path) -> ReasonCatalog | None:
     """The NG reason catalogue; when it is missing the station still inspects (texts show the code) and
     the problem is logged - ``aikensa parts check`` fails on it."""
     try:
-        return load_reasons(paths.reasons_file)
+        return load_reasons(path)
     except (FileNotFoundError, ValueError) as exc:
         log.error("reason catalogue not loaded: %s", exc)
         return None

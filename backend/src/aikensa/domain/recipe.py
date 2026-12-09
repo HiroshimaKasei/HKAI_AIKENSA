@@ -9,6 +9,8 @@ recipe is compiled, so this module only checks the structure.
 schema: 1
 part_number: 82833W090PKENGEN
 name: { ja: ..., en: ... }
+side: LH                               # optional: LH / RH (colour + LH-RH pairs on the part selection screen)
+thumbnail: 82833W090PKENGEN.jpg        # optional picture on the part selection screen (next to this file)
 image: { rect: [x, y, w, h] }          # or warp: 3x3 canvas->part matrix + size: [w, h]
 mm_per_px: 0.1598
 models:
@@ -149,9 +151,15 @@ class LegacyInfo(_Strict):
     widget: int | None = None
     result_dir: str | None = Field(None, description="Legacy partName / result folder, e.g. 82833W090PKENGEN")
     reasons: dict[str, str] = Field({}, description="Legacy NG reason text -> reason code (parity reports)")
+    delta_pitch: bool = Field(
+        False,
+        description="Write measured - nominal per value (0.1 mm) into the MySQL delta_pitch column (legacy "
+        "7GO did this for P658207LE0A only; any part may). False = the legacy 'None'.",
+    )
     notes: list[str] = []
 
 
+THUMBNAIL_FILE = re.compile(r"^[^/\:*?\"<>|]{1,120}\.(jpg|jpeg|png|webp)$", re.IGNORECASE)
 SOUND_FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(wav|mp3|ogg)$")
 
 
@@ -204,8 +212,29 @@ class Recipe(_Strict):
     name: LocalizedText
     customer: str | None = None
     vehicle: str | None = None
+    kind: Literal["part", "daily_check"] = Field(
+        "part",
+        description="part = a product (品番選択); daily_check = a 日常点検 gauge position "
+        "(日常点検 page only; the variants are the positions, measured in their order)",
+    )
+    side: Literal["LH", "RH"] | None = Field(
+        None,
+        description="Left / right part. The part selection screen colours it and shows an LH and an RH "
+        "variant of the same file side by side. Without it a variant named ...LH / ...RH counts.",
+    )
+    thumbnail: str | None = Field(
+        None,
+        description="Picture on the part selection screen: a file name next to the part file (.jpg / .png / "
+        ".webp). Without it the file <part file>.<variant>.jpg or <part file>.jpg next to it is used, if any "
+        "(that is where a picture uploaded on the 品番・レシピ管理 page goes).",
+    )
     image: ImageSource
-    mm_per_px: float = Field(gt=0, le=10)
+    mm_per_px: float = Field(
+        gt=0,
+        le=10,
+        description="Real length of one part-image pixel. Differs a little per part: a part that lies closer "
+        "to the cameras looks bigger (fewer mm per pixel). Can be adjusted per PC on 品番・レシピ管理.",
+    )
     models: dict[str, ModelRef] = {}
     spec: dict[str, list[Any]] = {}
     pipeline: list[StepConfig] = Field(min_length=1)
@@ -215,6 +244,13 @@ class Recipe(_Strict):
     legacy: LegacyInfo | None = None
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("thumbnail")
+    @classmethod
+    def _thumbnail(cls, v: str | None) -> str | None:
+        if v is not None and not THUMBNAIL_FILE.match(v):
+            raise ValueError(f"thumbnail '{v}': a picture file name next to the part file (.jpg/.png/.webp)")
+        return v
 
     @field_validator("pipeline")
     @classmethod

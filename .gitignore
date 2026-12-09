@@ -6,6 +6,8 @@
 __pycache__/
 *.py[cod]
 .venv/
+# uv-managed Python 3.11 (scripts\setup.ps1 -Python managed)
+/backend/.python/
 venv/
 .pytest_cache/
 .ruff_cache/

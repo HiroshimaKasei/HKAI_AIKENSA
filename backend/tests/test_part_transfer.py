@@ -1,0 +1,406 @@
+"""Part pictures (品番選択), the pitch table (displayed vs judging tolerance) and part packages
+(export on one machine, import on another), through the API with throw-away install roots."""
+
+from __future__ import annotations
+
+import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from aikensa.core.settings import Settings
+from aikensa.inference.registry import ModelRegistry
+from aikensa.transfer.package import PackageError, open_package
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+STATION = """\
+id: st
+name: 転送テスト
+cameras:
+  - { id: cam1, driver: synthetic, resolution: [320, 240], fps: 20 }
+io: { driver: sim, poll_interval_ms: 5, trigger: { input: 0, debounce_ms: 10 } }
+mysql: { enabled: false }
+parts: { enabled: all }
+"""
+
+PART: dict[str, Any] = {
+    "part_number": "TP-RH",
+    "name": {"ja": "テスト部品", "en": "Test part"},
+    "customer": "TEST",
+    "vehicle": "M_T1",
+    "image": {"rect": [0, 0, 200, 60]},
+    "mm_per_px": 0.5,
+    "models": {"clip": {"alias": "TP1/clip@current", "task": "detect"}},
+    "spec": {"pitch": [20.0, 20.0, 40.0], "tol": [0.5, 0.5, 1.0]},
+    "pipeline": [
+        {"id": "raw", "step": "detect_yolo", "model": "clip"},
+        {"id": "clips", "step": "filter_sort", "source": "raw"},
+        {"id": "pitch", "step": "pitch_chain", "chain": "clips", "total": True},
+        {"id": "pitch_ok", "step": "tolerance_check", "source": "pitch", "spec": "pitch", "tol": "tol"},
+    ],
+    "verdict": [
+        {"when": "empty(clips)", "reason": "ZZ_TEST_ONLY"},
+        {"when": "fail(pitch_ok)", "reason": "CLIP_PITCH_NG"},
+    ],
+    "variants": {"RH": {}, "LH": {"part_number": "TP-LH"}},
+}
+
+
+def make_home(root: Path, *, part: dict[str, Any] | None = None, model: bytes = b"fake-model-1") -> Path:
+    (root / "config" / "stations").mkdir(parents=True)
+    (root / "config" / "stations" / "st.yaml").write_text(STATION, encoding="utf-8")
+    for f in ("reasons.yaml", "sounds/sounds.yaml"):
+        (root / "config" / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / "config" / f).write_text((REPO_ROOT / "config" / f).read_text(encoding="utf-8"), "utf-8")
+    if part is not None:
+        d = root / "config" / "parts" / "TEST" / "M_T1"
+        d.mkdir(parents=True)
+        (d / "TP1.yaml").write_text(yaml.safe_dump(part, allow_unicode=True), encoding="utf-8")
+        with (root / "config" / "reasons.yaml").open("a", encoding="utf-8") as f:
+            f.write("  ZZ_TEST_ONLY: { ja: テスト専用, en: Test only }\n")
+        src = root / "tmp-model.pt"
+        src.write_bytes(model)
+        ModelRegistry(root / "data" / "models").add(src, alias="TP1/clip@current", name="tp1_clip.pt")
+        src.unlink()
+    (root / "data").mkdir(exist_ok=True)
+    return root
+
+
+@contextmanager
+def app_client(home: Path) -> Iterator[TestClient]:
+    from aikensa.api.app import create_app
+
+    app = create_app(Settings(station="st", home=home), configure_logging=False)
+    with TestClient(app) as c:
+        yield c
+
+
+def png(color: tuple[int, int, int], size: tuple[int, int] = (900, 300)) -> bytes:
+    img = np.zeros((size[1], size[0], 3), np.uint8)
+    img[:] = color
+    ok, buf = cv2.imencode(".png", img)
+    assert ok
+    return buf.tobytes()
+
+
+def info(c: TestClient, rid: str) -> dict[str, Any]:
+    return next(p for p in c.get("/api/parts").json() if p["id"] == rid)
+
+
+# -- part pictures ----------------------------------------------------------------------------------
+def test_part_pictures(tmp_path: Path) -> None:
+    home = make_home(tmp_path / "a", part=PART)
+    folder = home / "config" / "parts" / "TEST" / "M_T1"
+    with app_client(home) as c:
+        assert info(c, "TP1/RH")["thumbnail"] is None
+        r = c.put("/api/parts/TP1/RH/thumbnail", content=png((0, 0, 255)))
+        assert r.status_code == 200, r.text
+        assert r.json()["thumbnail_source"] == "variant" and r.json()["thumbnail"]
+        assert (folder / "TP1.RH.jpg").is_file()
+        stored = cv2.imread(str(folder / "TP1.RH.jpg"))
+        assert max(stored.shape[:2]) == 640  # shrunk to MAX_SIDE, aspect kept
+        assert info(c, "TP1/LH")["thumbnail"] is None  # a variant picture is that variant's only
+
+        r = c.put("/api/parts/TP1/LH/thumbnail?scope=file", content=png((255, 0, 0), (200, 200)))
+        assert r.json()["thumbnail_source"] == "file"
+        assert info(c, "TP1/RH")["thumbnail_source"] == "variant"  # its own picture still wins
+        img = c.get(f"/api/parts/TP1/LH/thumbnail?v={r.json()['thumbnail']}")
+        assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
+
+        assert c.put("/api/parts/TP1/RH/thumbnail", content=b"not an image").status_code == 422
+        assert c.delete("/api/parts/TP1/RH/thumbnail").json()["thumbnail_source"] == "file"
+        assert c.delete("/api/parts/TP1/RH/thumbnail").status_code == 404
+        assert c.get("/api/parts/NOPE/thumbnail").status_code == 404
+
+    declared = {**PART, "thumbnail": "picture.png"}
+    (folder / "TP1.yaml").write_text(yaml.safe_dump(declared), encoding="utf-8")
+    (folder / "picture.png").write_bytes(png((0, 255, 0)))
+    with app_client(home) as c:
+        assert info(c, "TP1/RH")["thumbnail_source"] == "recipe"
+        assert c.put("/api/parts/TP1/RH/thumbnail", content=png((0, 0, 0))).status_code == 409
+        assert c.get("/api/parts/TP1/RH/thumbnail").headers["content-type"] == "image/png"
+
+
+def test_thumbnail_name_must_stay_next_to_the_part() -> None:
+    from aikensa.domain.recipe import Recipe
+
+    base = {k: v for k, v in PART.items() if k != "variants"}
+    for bad in ("../x.jpg", "sub/x.jpg", "x.gif", "C:x.jpg"):
+        with pytest.raises(ValueError):
+            Recipe.model_validate({**base, "thumbnail": bad})
+
+
+# -- pitch table ------------------------------------------------------------------------------------
+def test_pitch_table_and_tolerances(tmp_path: Path) -> None:
+    home = make_home(tmp_path / "a", part=PART)
+    with app_client(home) as c:
+        r = c.get("/api/parts/TP1/RH/pitch").json()
+        assert r["table"]["labels"] == ["P1", "P2", "TOTAL"]
+        assert r["table"]["tol"] == r["table"]["judge_tol"] == [0.5, 0.5, 1.0]
+        assert r["file_display_tol"] is None and not r["local_display_tol"]
+
+        r = c.put("/api/parts/TP1/RH/pitch", json={"display_tol": [0.3, 0.3, 0.8]}).json()
+        assert r["table"]["tol"] == [0.3, 0.3, 0.8] and r["table"]["judge_tol"] == [0.5, 0.5, 1.0]
+        assert r["local_display_tol"] and not r["local_judge_tol"]
+        r = c.put("/api/parts/TP1/RH/pitch", json={"tol": [0.9, 0.9, 2.0]}).json()
+        assert r["table"]["judge_tol"] == [0.9, 0.9, 2.0] and r["table"]["tol"] == [0.3, 0.3, 0.8]
+        assert c.get("/api/parts/TP1/LH/pitch").json()["table"]["tol"] == [0.5, 0.5, 1.0]  # per variant
+
+        c.put("/api/production/part", json={"recipe_id": "TP1/RH"})
+        part = c.get("/api/production").json()["part"]
+        assert part["pitch"]["tol"] == [0.3, 0.3, 0.8] and part["pitch"]["spec"] == [20.0, 20.0, 40.0]
+
+        assert c.put("/api/parts/TP1/RH/pitch", json={"tol": [1.0]}).status_code == 422
+        assert c.put("/api/parts/TP1/RH/pitch", json={"tol": [1, 1, -1]}).status_code == 422
+        r = c.put("/api/parts/TP1/RH/pitch", json={"tol": None, "display_tol": None}).json()
+        assert not r["local_judge_tol"] and not r["local_display_tol"]
+        assert r["table"]["tol"] == [0.5, 0.5, 1.0]
+
+
+def test_display_tolerance_in_the_recipe(tmp_path: Path) -> None:
+    from aikensa.engine.library import Inspector
+    from aikensa.engine.runner import RecipeError, pitch_spec
+
+    part = {**PART, "spec": {**PART["spec"], "shown": [0.4, 0.4, 0.9]}}
+    part["pipeline"] = [dict(s) for s in PART["pipeline"]]
+    part["pipeline"][3]["display_tol"] = "shown"
+    home = make_home(tmp_path / "a", part=part)
+    insp = Inspector(Settings(station="st", home=home).paths, station="st")
+    sp = pitch_spec(insp.compiled("TP1/RH"))
+    assert sp is not None and sp["tol"] == [0.4, 0.4, 0.9] and sp["judge_tol"] == [0.5, 0.5, 1.0]
+
+    part["spec"]["shown"] = [0.4]
+    (home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml").write_text(yaml.safe_dump(part), "utf-8")
+    with pytest.raises(RecipeError, match="display_tol has 1 values"):
+        insp.compiled("TP1/LH")
+
+
+# -- packages ---------------------------------------------------------------------------------------
+def export(c: TestClient, **params: Any) -> bytes:
+    r = c.get("/api/transfer/export", params=params)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == "application/zip"
+    return r.content
+
+
+def test_export_import_roundtrip(tmp_path: Path) -> None:
+    a = make_home(tmp_path / "a", part=PART)
+    with app_client(a) as c:
+        c.put("/api/parts/TP1/RH/thumbnail", content=png((0, 0, 255)))
+        c.put("/api/parts/TP1/RH/pitch", json={"display_tol": [0.3, 0.3, 0.8]})
+        contents = c.get("/api/transfer/contents").json()
+        assert [p["file_id"] for p in contents["parts"]] == ["TP1"]
+        assert contents["parts"][0]["settings"] and contents["parts"][0]["pictures"] == 1
+        assert [m["name"] for m in contents["models"]] == ["tp1_clip.pt"]
+        assert "ZZ_TEST_ONLY" in contents["reasons"]
+        package = export(c)
+
+    b = make_home(tmp_path / "b")  # another machine: no parts, no models, no ZZ_TEST_ONLY
+    with app_client(b) as c:
+        assert c.get("/api/parts").json() == []
+        up = c.post("/api/transfer/import?filename=pkg.zip", content=package)
+        assert up.status_code == 200, up.text
+        plan = up.json()["plan"]
+        assert [(p["file_id"], p["status"], p["valid"]) for p in plan["parts"]] == [("TP1", "new", True)]
+        assert plan["parts"][0]["settings"] == "new"
+        assert plan["models"][0]["present"] is False
+        assert {r["name"]: r["status"] for r in plan["reasons"]}["ZZ_TEST_ONLY"] == "new"
+
+        res = c.post(f"/api/transfer/import/{up.json()['token']}/apply", json={}).json()
+        assert res["imported"] == ["TP1"] and res["models_added"] == ["tp1_clip.pt"]
+        assert res["aliases_set"] == ["TP1/clip@current"] and res["reasons_added"] == ["ZZ_TEST_ONLY"]
+        assert res["settings_written"] == []  # station settings only when asked
+        assert (Path(res["backup"]) / "config" / "reasons.yaml").is_file()  # changed: kept first
+        assert (b / "config" / "parts" / "TEST" / "M_T1" / "TP1.RH.jpg").is_file()
+        assert {p["id"]: p["valid"] for p in c.get("/api/parts").json()} == {"TP1/RH": True, "TP1/LH": True}
+        assert c.get("/api/parts/TP1/RH/pitch").json()["table"]["tol"] == [0.5, 0.5, 1.0]
+        reg = ModelRegistry(b / "data" / "models")
+        assert (
+            b / "data" / "models" / reg.resolve_alias("TP1/clip@current").file
+        ).read_bytes() == b"fake-model-1"
+        assert "ZZ_TEST_ONLY:" in (b / "config" / "reasons.yaml").read_text(encoding="utf-8")
+        assert c.post(f"/api/transfer/import/{up.json()['token']}/apply", json={}).status_code == 404  # used
+
+        # the same package again: everything is the same; settings on request
+        up = c.post("/api/transfer/import", content=package).json()
+        assert up["plan"]["parts"][0]["status"] == "same"
+        assert all(x["status"] == "same" for x in up["plan"]["aliases"] + up["plan"]["reasons"])
+        res = c.post(f"/api/transfer/import/{up['token']}/apply", json={"settings": True}).json()
+        assert res["settings_written"] == ["TP1"]
+        assert c.get("/api/parts/TP1/RH/pitch").json()["table"]["tol"] == [0.3, 0.3, 0.8]
+
+
+def test_import_never_replaces_without_overwrite(tmp_path: Path) -> None:
+    a = make_home(tmp_path / "a", part=PART, model=b"model-v2")
+    with app_client(a) as c:
+        package = export(c, settings=False)
+    local = {**PART, "part_number": "TP-LOCAL"}
+    b = make_home(tmp_path / "b", part=local, model=b"model-v1")
+    part_file = b / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+    with app_client(b) as c:
+        up = c.post("/api/transfer/import", content=package).json()
+        assert up["plan"]["parts"][0]["status"] == "changed"
+        assert up["plan"]["aliases"][0]["status"] == "changed"
+        res = c.post(f"/api/transfer/import/{up['token']}/apply", json={}).json()
+        assert res["imported"] == [] and "overwrite" in res["skipped"]["TP1"]
+        assert "TP-LOCAL" in part_file.read_text(encoding="utf-8")
+
+        up = c.post("/api/transfer/import", content=package).json()
+        res = c.post(f"/api/transfer/import/{up['token']}/apply", json={"overwrite": True}).json()
+        assert res["imported"] == ["TP1"] and res["backup"]
+        assert "TP-LOCAL" not in part_file.read_text(encoding="utf-8")
+        assert "TP-LOCAL" in (Path(res["backup"]) / "config/parts/TEST/M_T1/TP1.yaml").read_text("utf-8")
+        alias = ModelRegistry(b / "data" / "models").alias_detail("TP1/clip@current")
+        assert len(alias["history"]) == 1  # the previous checkpoint stays for a rollback
+
+        up = c.post("/api/transfer/import", content=package).json()
+        assert c.delete(f"/api/transfer/import/{up['token']}").status_code == 204
+        assert c.get(f"/api/transfer/import/{up['token']}").status_code == 404
+
+
+def test_bad_packages_are_refused(tmp_path: Path) -> None:
+    a = make_home(tmp_path / "a", part=PART)
+    with app_client(a) as c:
+        package = export(c)
+        assert c.post("/api/transfer/import", content=b"not a zip").status_code == 422
+    good = tmp_path / "good.zip"
+    good.write_bytes(package)
+
+    def variant(name: str, edit: Any) -> Path:
+        out = tmp_path / name
+        with zipfile.ZipFile(good) as src, zipfile.ZipFile(out, "w") as dst:
+            for i in src.infolist():
+                data = edit(i.filename, src.read(i))
+                if data is not None:
+                    dst.writestr(i.filename, data)
+        return out
+
+    damaged = variant("damaged.zip", lambda n, d: d + b"x" if n.endswith(".pt") else d)
+    with pytest.raises(PackageError, match="damaged"):
+        open_package(damaged, tmp_path / "x1")
+
+    slip = tmp_path / "slip.zip"
+    with zipfile.ZipFile(good) as src, zipfile.ZipFile(slip, "w") as dst:
+        for i in src.infolist():
+            dst.writestr(i.filename, src.read(i))
+        dst.writestr("../evil.txt", b"x")
+    with pytest.raises(PackageError, match="unsafe"):
+        open_package(slip, tmp_path / "x2")
+    assert not (tmp_path / "evil.txt").exists()
+
+    no_manifest = variant("nomani.zip", lambda n, d: None if n == "manifest.yaml" else d)
+    with pytest.raises(PackageError, match="manifest"):
+        open_package(no_manifest, tmp_path / "x3")
+
+
+# -- scale (mm/px) and canvas crop per PC, 日常点検 -----------------------------------------------------
+GAUGE: dict[str, Any] = {
+    "kind": "daily_check",
+    "part_number": "GAUGE",
+    "name": {"ja": "ゲージ"},
+    "image": {"rect": [0, 0, 300, 100]},
+    "mm_per_px": 0.5,
+    "models": {"gauge": {"alias": "TP1/clip@current", "task": "detect"}},
+    "spec": {"length": [100.0], "tolerance": [1.0]},
+    "pipeline": [
+        {"id": "g", "step": "detect_yolo", "model": "gauge"},
+        {"id": "length", "step": "span", "source": "g"},
+        {"id": "ok", "step": "tolerance_check", "source": "length", "spec": "length", "tol": "tolerance"},
+    ],
+    "verdict": [
+        {"when": "empty(g)", "reason": "GAUGE_NOT_FOUND"},
+        {"when": "fail(ok)", "reason": "GAUGE_LENGTH_NG"},
+    ],
+    "variants": {"1_LEFT": {}, "2_SEAM": {"image": {"rect": [100, 0, 300, 100]}}},
+}
+
+
+def test_part_scale_and_rect_per_pc(tmp_path: Path) -> None:
+    home = make_home(tmp_path / "a", part=PART)
+    d = home / "config" / "parts" / "DAILY" / "G"
+    d.mkdir(parents=True)
+    (d / "GAUGE.yaml").write_text(yaml.safe_dump(GAUGE, allow_unicode=True), encoding="utf-8")
+    with app_client(home) as c:
+        g = c.get("/api/parts/TP1/RH/geometry").json()
+        assert g["file_mm_per_px"] == g["mm_per_px"] == 0.5 and not g["local_mm_per_px"]
+        assert g["rect_mode"] and g["image_rect"] == [0, 0, 200, 60] and g["gauge_mm_per_px"] == 0.5
+        g = c.put("/api/parts/TP1/RH/geometry", json={"mm_per_px": 0.51}).json()
+        assert g["mm_per_px"] == 0.51 and g["local_mm_per_px"] and g["file_mm_per_px"] == 0.5
+        assert c.get("/api/parts/TP1/LH/geometry").json()["mm_per_px"] == 0.5  # per variant
+        g = c.put("/api/parts/TP1/RH/geometry", json={"image_rect": [10, 5, 200, 60]}).json()
+        assert g["image_rect"] == [10, 5, 200, 60] and g["mm_per_px"] == 0.51  # the scale is kept
+        assert c.put("/api/parts/TP1/RH/geometry", json={"image_rect": [0, 0, 0, 60]}).status_code == 422
+        assert c.put("/api/parts/TP1/RH/geometry", json={"mm_per_px": -1}).status_code == 422
+        g = c.put("/api/parts/TP1/RH/geometry", json={"mm_per_px": None, "image_rect": None}).json()
+        assert not g["local_mm_per_px"] and not g["local_image_rect"] and g["image_rect"] == [0, 0, 200, 60]
+
+        # the 日常点検 page: its positions, not on 品番選択
+        dc = c.get("/api/daily-check").json()
+        assert [p["recipe_id"] for p in dc["positions"]] == ["GAUGE/1_LEFT", "GAUGE/2_SEAM"]
+        p = dc["positions"][1]
+        assert p["rect"] == [100, 0, 300, 100] and p["spec_mm"] == 100.0 and p["tol_mm"] == 1.0
+        assert p["today"] is None and dc["problem"] is None
+        kinds = {i["id"]: i["kind"] for i in c.get("/api/production/parts").json()}
+        assert kinds["GAUGE/1_LEFT"] == "daily_check" and kinds["TP1/RH"] == "part"
+        c.put("/api/parts/GAUGE/2_SEAM/geometry", json={"image_rect": [120, 0, 300, 100], "mm_per_px": 0.49})
+        p = c.get("/api/daily-check").json()["positions"][1]
+        assert p["rect"] == [120, 0, 300, 100] and p["mm_per_px"] == 0.49
+
+
+def test_asymmetric_tolerance_per_pc(tmp_path: Path) -> None:
+    home = make_home(tmp_path / "a", part=PART)
+    with app_client(home) as c:
+        r = c.get("/api/parts/TP1/RH/pitch").json()
+        assert r["table"]["judge_tol_minus"] == r["table"]["judge_tol"] == [0.5, 0.5, 1.0]
+        r = c.put(
+            "/api/parts/TP1/RH/pitch", json={"tol": [1.0, 1.0, 2.0], "tol_minus": [0.3, 0.3, 0.6]}
+        ).json()
+        assert r["table"]["judge_tol"] == [1.0, 1.0, 2.0] and r["table"]["judge_tol_minus"] == [0.3, 0.3, 0.6]
+        assert r["table"]["tol_minus"] == [0.3, 0.3, 0.6] and r["local_judge_tol"]  # shown = judged here
+        assert c.put("/api/parts/TP1/RH/pitch", json={"tol_minus": [0.3]}).status_code == 422
+        r = c.put("/api/parts/TP1/RH/pitch", json={"tol": [0.7, 0.7, 0.7], "tol_minus": None}).json()
+        assert r["table"]["judge_tol_minus"] == [0.7, 0.7, 0.7]  # symmetric again
+        r = c.put("/api/parts/TP1/RH/pitch", json={"tol": None}).json()
+        assert not r["local_judge_tol"] and r["table"]["judge_tol_minus"] == [0.5, 0.5, 1.0]
+
+
+def test_nominal_saved_in_part_file(tmp_path: Path) -> None:
+    home = make_home(tmp_path / "a", part=PART)
+    f = home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+    with app_client(home) as c:
+        r = c.get("/api/parts/TP1/RH/pitch").json()
+        assert r["table"]["spec"] == [20.0, 20.0, 40.0] and r["nominal_backups"] == 0
+        assert r["part_file"] == "config/parts/TEST/M_T1/TP1.yaml"
+        # RH and LH share the base list: the change goes into RH only
+        r = c.put("/api/parts/TP1/RH/nominal", json={"spec": [21, 19.5, 40.5]}).json()
+        assert r["table"]["spec"] == [21.0, 19.5, 40.5] and r["nominal_backups"] == 1
+        assert c.get("/api/parts/TP1/LH/pitch").json()["table"]["spec"] == [20.0, 20.0, 40.0]
+        raw = yaml.safe_load(f.read_text(encoding="utf-8"))
+        assert raw["spec"]["pitch"] == [20.0, 20.0, 40.0] and raw["variants"]["RH"]["spec"]["pitch"] == [
+            21,
+            19.5,
+            40.5,
+        ]
+        # second change of RH: edited where it now lives; LH next
+        c.put("/api/parts/TP1/RH/nominal", json={"spec": [22, 19.5, 40.5]})
+        r = c.put("/api/parts/TP1/LH/nominal", json={"spec": [18, 20, 38]}).json()
+        assert r["table"]["spec"] == [18.0, 20.0, 38.0]
+        assert c.get("/api/parts/TP1/RH/pitch").json()["table"]["spec"] == [22.0, 19.5, 40.5]
+        assert c.put("/api/parts/TP1/RH/nominal", json={"spec": [1, 2]}).status_code == 422
+        assert c.put("/api/parts/TP1/RH/nominal", json={"spec": [1, 2, -3]}).status_code == 422
+        # undo walks back, last change first
+        r = c.post("/api/parts/TP1/LH/nominal/undo").json()
+        assert r["table"]["spec"] == [20.0, 20.0, 40.0] and r["nominal_backups"] == 2
+        for _ in range(2):
+            c.post("/api/parts/TP1/RH/nominal/undo")
+        assert c.get("/api/parts/TP1/RH/pitch").json()["table"]["spec"] == [20.0, 20.0, 40.0]
+        assert yaml.safe_load(f.read_text(encoding="utf-8")) == PART
+        assert c.post("/api/parts/TP1/RH/nominal/undo").status_code == 409

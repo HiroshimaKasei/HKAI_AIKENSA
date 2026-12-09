@@ -93,6 +93,8 @@ it). Exact formats per column: `docs/RESULTS_SCHEMA.md`.
 Same table mirrored to MySQL `AIKENSAresults` (credentials in `mysql/id.yaml` — do not copy).
 7GO ≈235k rows (2026-03 → 2026-12), 23GO ≈620k rows (2025-02 → 2026-12).
 
+Checkpoints: `*_old.pt`, `*_old2.pt`, `*_old3.pt` … in the legacy model folders are superseded backups (confirmed by the user, 2026-12-09). They are never mapped in `config/models/legacy.yaml`, and `aikensa models import-legacy` refuses them.
+
 ## 7. SiO protocol (Phase 2 driver)
 
 TCP to the I/O unit; send `@R01\r\n` → reply with 16 input + 16 output bits; write outputs with

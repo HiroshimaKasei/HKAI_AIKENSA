@@ -19,7 +19,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class _Strict(BaseModel):
@@ -120,6 +120,20 @@ class CalibrationConfig(_Strict):
         description="Homography profiles, e.g. 'default' and 'high' (legacy: second mounting height)",
     )
     preview_scale: float = Field(0.2, gt=0, le=1, description="Canvas scale of the live merged preview")
+    reference_views: dict[str, list[tuple[float, float]]] = Field(
+        {},
+        description="Placement guide: where each camera's frame should land on the canvas (4 canvas points "
+        "for the frame corners top-left, top-right, bottom-right, bottom-left), e.g. taken from the legacy "
+        "homographies. Empty = an even split of the board between the merge cameras.",
+    )
+
+    @field_validator("reference_views")
+    @classmethod
+    def _four_points(cls, v: dict[str, list[tuple[float, float]]]) -> dict[str, list[tuple[float, float]]]:
+        bad = [k for k, pts in v.items() if len(pts) != 4]
+        if bad:
+            raise ValueError(f"reference_views needs 4 points per camera: {', '.join(bad)}")
+        return v
 
 
 # --------------------------------------------------------------------------------------------
@@ -139,6 +153,12 @@ class IntrinsicsRecord(_Record):
     source: Source = "calibrated"
     image_size: tuple[int, int] = Field(description="(width, height) of the frames it applies to")
     rotate_180: bool = False
+    views_rotate_180: bool | None = Field(
+        None,
+        description="Orientation of the saved views when it differs from rotate_180 (a record "
+        "converted after the camera image was turned 180 deg); None = same as rotate_180",
+    )
+    converted_from: str | None = Field(None, description="Record id this one was converted from (rotation)")
     camera_key: str | None = Field(None, description="Physical camera it belongs to, e.g. ic4:20520323")
     camera_matrix: list[list[float]]
     dist_coeffs: list[float]
@@ -157,6 +177,7 @@ class HomographyCamera(_Record):
     created_at: datetime
     source: Source = "calibrated"
     camera_key: str | None = Field(None, description="Physical camera it was computed for, e.g. ic4:20520323")
+    rotate_180: bool | None = Field(None, description="Camera image turned 180 deg (None = older record)")
     image_size: tuple[int, int]
     homography: list[list[float]] = Field(description="Undistorted camera px -> canvas px")
     intrinsics_id: str | None = Field(None, description="Intrinsics used to undistort (None = raw px)")

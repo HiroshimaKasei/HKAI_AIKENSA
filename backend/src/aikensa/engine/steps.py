@@ -117,6 +117,17 @@ class KeypointPointParams(StepParams):
     keypoint: int = Field(0, ge=0)
     min_keypoint_conf: float | None = Field(None, ge=0, le=1, description="Empty = no check (legacy)")
     truncate: bool = Field(False, description="int() the coordinates (legacy 7GO)")
+    round_px: bool = Field(
+        False,
+        description="int(round()) the coordinates after the ROI offset (Python half-to-even; legacy 7GO "
+        "roof / rad core / lock). Not together with truncate.",
+    )
+
+    @model_validator(mode="after")
+    def _one_rounding(self) -> KeypointPointParams:
+        if self.truncate and self.round_px:
+            raise ValueError("choose truncate or round_px, not both")
+        return self
 
 
 @register(
@@ -134,6 +145,8 @@ def keypoint_point(ctx: RunContext, p: KeypointPointParams) -> PointValue:
     x, y = x + r.dx, y + r.dy
     if p.truncate:
         x, y = float(int(x)), float(int(y))
+    elif p.round_px:
+        x, y = float(round(x)), float(round(y))  # round() of a float is an int already
     return PointValue(Point(x, y, kc))
 
 
@@ -332,7 +345,16 @@ class PitchChainParams(StepParams):
     exclude_inner: list[int] = Field([], description="Clip->clip segments left out (index, negative ok)")
     trim: tuple[int, int] = Field((0, 0), description="Drop this many segments at the start / end")
     append: list[StepRef] = Field([], description="Scalar measurements appended (e.g. katabu mark pitch)")
+    append_tables: list[StepRef] = Field(
+        [], description="Measurement tables appended after `append` (e.g. clip heights, one value per clip)"
+    )
     total: bool = Field(False, description="Append the sum (of unrounded values)")
+    total_of: Literal["all", "chain"] = Field(
+        "all", description="chain = sum only the end / clip segments, not appended values (legacy 658207LE0A)"
+    )
+    total_from: Literal["raw", "rounded"] = Field(
+        "raw", description="rounded = sum the values rounded to `decimals` (legacy 658207LE0A)"
+    )
     decimals: int | None = Field(1, ge=0, le=4)
     mm_per_px: float | None = Field(None, gt=0)
 
@@ -368,21 +390,80 @@ def pitch_chain(ctx: RunContext, p: PitchChainParams) -> Measurements:
         end_seg(_point(ctx, p.end), chain[-1])
     a, b = p.trim
     segs = segs[a : len(segs) - b] if b else segs[a:]
+    n_chain = len(segs)
     for ref in p.append:
         sc = ctx.output(ref)
         if not isinstance(sc, Scalar):
             raise StepError(f"'{ref}' is not a scalar measurement")
         if sc.value is not None:
             segs.append((sc.value, sc.segment))
-    raw = [s[0] for s in segs]
+    raw: list[float | None] = [s[0] for s in segs]
     geo = [s[1] for s in segs]
+    for ref in p.append_tables:
+        tb = ctx.output(ref)
+        if not isinstance(tb, Measurements):
+            raise StepError(f"'{ref}' is not a measurement table")
+        raw += tb.raw
+        geo += [tb.segments[i] if i < len(tb.segments) else None for i in range(len(tb.raw))]
     labels = [f"P{i + 1}" for i in range(len(raw))]
+
+    def rnd(v: float | None) -> float | None:
+        return None if v is None or p.decimals is None else round(v, p.decimals)
+
     if p.total and raw:
-        raw.append(sum(raw))
+        part = raw[:n_chain] if p.total_of == "chain" else raw
+        if p.total_from == "rounded" and p.decimals is not None:
+            part = [rnd(v) for v in part]
+        raw.append(None if any(v is None for v in part) else sum(v for v in part if v is not None))
         geo.append(None)
         labels.append("TOTAL")
-    values = [round(v, p.decimals) for v in raw] if p.decimals is not None else list(raw)
+    values = [rnd(v) for v in raw] if p.decimals is not None else list(raw)
     return Measurements(values, raw, labels, geo)
+
+
+class ClipKeypointOffsetParams(StepParams):
+    source: StepRef = Field(description="Clip detections (one value per detection, in their order)")
+    model: ModelName = Field(description="Pose model run on a padded crop around each detection")
+    pad: int = Field(84, ge=0, description="px added around the box (floor / ceil), clipped to the image")
+    conf: float = Field(0.2, ge=0, le=1)
+    iou: float | None = None
+    imgsz: int | None = None
+    instance: int = Field(0, ge=0)
+    keypoint: int = Field(0, ge=0)
+    axis: Literal["y", "x"] = Field("y", description="y = vertical offset (clip height), x = horizontal")
+    decimals: int | None = Field(1, ge=0, le=4)
+    mm_per_px: float | None = Field(None, gt=0)
+
+
+@register(
+    "clip_keypoint_offset",
+    ClipKeypointOffsetParams,
+    "measure",
+    "Per clip: distance of a pose keypoint from the centre of the padded clip crop (e.g. clip height)",
+)
+def clip_keypoint_offset(ctx: RunContext, p: ClipKeypointOffsetParams) -> Measurements:
+    k = ctx.mm_per_px(p.mm_per_px)
+    h, w = ctx.image.shape[:2]
+    raw: list[float | None] = []
+    geo: list[tuple[Point, Point] | None] = []
+    for d in _detections(ctx, p.source):
+        x1, y1 = max(math.floor(d.x1) - p.pad, 0), max(math.floor(d.y1) - p.pad, 0)
+        x2, y2 = min(math.ceil(d.x2) + p.pad, w), min(math.ceil(d.y2) + p.pad, h)
+        inst = []
+        if x2 > x1 and y2 > y1:
+            crop = ctx.image[y1:y2, x1:x2]
+            inst = ctx.need_backend().pose(ctx.model(p.model), crop, conf=p.conf, iou=p.iou, imgsz=p.imgsz)
+        if len(inst) <= p.instance or inst[p.instance].keypoints.shape[0] <= p.keypoint:
+            raw.append(None)  # no keypoint: that position is NG (legacy None)
+            geo.append(None)
+            continue
+        kx, ky = (float(v) for v in inst[p.instance].keypoints[p.keypoint][:2])
+        cx, cy = (x2 - x1) / 2, (y2 - y1) / 2
+        raw.append(abs(ky - cy) * k if p.axis == "y" else abs(kx - cx) * k)
+        end = Point(kx + x1, cy + y1) if p.axis == "y" else Point(cx + x1, ky + y1)
+        geo.append((Point(kx + x1, ky + y1), end))
+    values = [None if v is None else round(v, p.decimals) if p.decimals is not None else v for v in raw]
+    return Measurements(values, raw, [f"H{i + 1}" for i in range(len(raw))], geo)
 
 
 class MarkerPitchParams(StepParams):
@@ -434,10 +515,64 @@ def marker_pitch(ctx: RunContext, p: MarkerPitchParams) -> Scalar:
     return Scalar(value, raw, (Point(*a), Point(*b)))
 
 
+class SpanParams(StepParams):
+    source: StepRef = Field(description="Detections (e.g. the two ends of a gauge)")
+    classes: list[ClassKey] = Field([], description="Only these classes (empty = all)")
+    mode: Literal["box_width", "outer_edges", "centers"] = Field(
+        "box_width",
+        description="box_width = width of the one detected box (日常点検 gauge: one box over the gauge; "
+        "any other number of boxes = nothing measured); outer_edges = left edge of the leftmost box to the "
+        "right edge of the rightmost box; centers = first to last box centre",
+    )
+    min_count: int = Field(1, ge=1, description="outer_edges / centers: fewer detections = nothing measured")
+    decimals: int | None = Field(2, ge=0, le=4)
+    column: str = Field("L", description="Name of the value in the result table")
+    mm_per_px: float | None = Field(None, gt=0)
+
+
+@register("span", SpanParams, "measure", "Overall length across the detections (日常点検 gauge)")
+def span(ctx: RunContext, p: SpanParams) -> Measurements:
+    dets = sorted(
+        (d for d in _detections(ctx, p.source) if not p.classes or _matches(d, p.classes)), key=lambda d: d.cx
+    )
+    if (len(dets) != 1) if p.mode == "box_width" else (len(dets) < p.min_count):
+        return Measurements([], [], [], [])
+    a, b = dets[0], dets[-1]
+    y = sum(d.cy for d in dets) / len(dets)
+    if p.mode in ("box_width", "outer_edges"):
+        x0 = min(d.cx - d.w / 2 for d in dets)
+        x1 = max(d.cx + d.w / 2 for d in dets)
+    else:
+        x0, x1 = a.cx, b.cx
+    raw = (x1 - x0) * ctx.mm_per_px(p.mm_per_px)
+    value = round(raw, p.decimals) if p.decimals is not None else raw
+    return Measurements([value], [raw], [p.column], [(Point(x0, y), Point(x1, y))])
+
+
 class ToleranceCheckParams(StepParams):
     source: StepRef = Field(description="Measurements (pitch_chain)")
     spec: SpecValues
-    tol: SpecValues = Field(description="Symmetric tolerance; |spec - measured| <= tol passes")
+    tol: SpecValues = Field(
+        description="Tolerance on the + side, and on the - side too unless tol_minus is given: passes when "
+        "spec - tol_minus <= measured <= spec + tol"
+    )
+    tol_minus: SpecValues | None = Field(
+        None,
+        json_schema_extra={"x-ref": "spec"},
+        description="Tolerance on the - side when it differs from the + side (asymmetric). None = tol.",
+    )
+    display_tol: SpecValues | None = Field(
+        None,
+        json_schema_extra={"x-ref": "spec"},
+        description="Tolerance SHOWN to the operator (pitch table, kekka image), e.g. the drawing tolerance "
+        "while tol is loosened / tightened for the line. Display only: OK / NG always uses tol. None = tol.",
+    )
+    display_tol_minus: SpecValues | None = Field(
+        None,
+        json_schema_extra={"x-ref": "spec"},
+        description="Displayed - side tolerance when it differs. None = display_tol (or the judging - side "
+        "when display_tol is not set either).",
+    )
 
 
 @register("tolerance_check", ToleranceCheckParams, "measure", "Each value within nominal ± tolerance")
@@ -447,9 +582,14 @@ def tolerance_check(ctx: RunContext, p: ToleranceCheckParams) -> Check:
         raise StepError(f"'{p.source}' is not a measurement table")
     spec = [float(v) for v in ctx.spec_values(p.spec)]
     tol = [float(v) for v in ctx.spec_values(p.tol)]
-    if len(spec) != len(tol):
-        raise StepError(f"spec has {len(spec)} values but tolerance {len(tol)}")
+    minus = [float(v) for v in ctx.spec_values(p.tol_minus)] if p.tol_minus is not None else tol
+    if len(spec) != len(tol) or len(spec) != len(minus):
+        raise StepError(f"spec has {len(spec)} values but tolerance {len(tol)} / {len(minus)}")
     count_ok = len(m.values) == len(spec)
-    per = [count_ok and abs(s - v) <= t for s, v, t in zip(spec, m.values, tol, strict=False)]
+    # symmetric: exactly the legacy abs(spec - v) <= tol (same IEEE result on both sides)
+    per = [
+        count_ok and v is not None and (abs(s - v) <= tp if tp == tm else (v - s <= tp and s - v <= tm))
+        for s, v, tp, tm in zip(spec, m.values, tol, minus, strict=False)
+    ]
     per += [False] * (len(spec) - len(per))
     return Check(count_ok and all(per), per, count_ok, spec, list(m.values), p.source)

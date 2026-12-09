@@ -31,6 +31,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from aikensa.results.summary import Insp
+
 SCHEMA_VERSION = 1
 
 _SCHEMA = """
@@ -320,6 +322,26 @@ class ResultStore:
             db.execute(
                 "UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?", (error[:500], oid)
             )
+
+    def day_inspections(self, day: str) -> list[Insp]:
+        """Every inspection of one local day (YYYY-MM-DD), the columns the metrics need (no JSON)."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT ts, recipe_id, part_number, status, reason, duration_ms FROM inspections"
+                " WHERE day = ? ORDER BY ts",
+                (day,),
+            ).fetchall()
+        return [
+            Insp(
+                ts=datetime.fromisoformat(r["ts"]),
+                recipe_id=r["recipe_id"],
+                part_number=r["part_number"],
+                status=r["status"],
+                reason=r["reason"],
+                duration_ms=r["duration_ms"],
+            )
+            for r in rows
+        ]
 
     def outbox_status(self) -> dict[str, Any]:
         with self._lock:

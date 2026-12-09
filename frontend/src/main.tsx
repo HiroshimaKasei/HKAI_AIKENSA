@@ -11,6 +11,8 @@ import { AppLayout } from "@/components/AppLayout";
 import { EventsProvider } from "@/hooks/useEvents";
 import { CalibrationPage } from "@/pages/CalibrationPage";
 import { CamerasPage } from "@/pages/CamerasPage";
+import { AcquisitionPage } from "@/pages/AcquisitionPage";
+import { DailyCheckPage } from "@/pages/DailyCheckPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { InspectionPage } from "@/pages/InspectionPage";
 import { IoPage } from "@/pages/IoPage";
@@ -36,9 +38,12 @@ const queryClient = new QueryClient({
 
 // Future screens (see PROPOSAL.md §7): route exists so navigation and deep links work already.
 const PLANNED: { path: string; titleKey: string; phase: string }[] = [
-  { path: "/daily-check", titleKey: "nav.dailyCheck", phase: "Phase 4" },
   { path: "/results", titleKey: "nav.results", phase: "Phase 3" },
-  { path: "/engineering/detection", titleKey: "nav.detection", phase: "Phase 3" },
+  {
+    path: "/engineering/detection",
+    titleKey: "nav.detection",
+    phase: "Phase 3",
+  },
   { path: "/engineering/crop", titleKey: "nav.crop", phase: "Phase 3" },
 ];
 
@@ -53,15 +58,32 @@ createRoot(document.getElementById("root")!).render(
                 <Route index element={<DashboardPage />} />
                 <Route path="/parts" element={<PartSelectPage />} />
                 <Route path="/inspection" element={<InspectionPage />} />
+                <Route path="/daily-check" element={<DailyCheckPage />} />
+                <Route
+                  path="/engineering/acquisition"
+                  element={<AcquisitionPage />}
+                />
                 <Route path="/cameras" element={<CamerasPage />} />
-                <Route path="/engineering/calibration" element={<CalibrationPage />} />
+                <Route
+                  path="/engineering/calibration"
+                  element={<CalibrationPage />}
+                />
                 <Route path="/io" element={<IoPage />} />
                 <Route path="/system" element={<SystemPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/engineering/models" element={<ModelsPage />} />
-                <Route path="/engineering/parts" element={<PartsEditorPage />} />
+                <Route
+                  path="/engineering/parts"
+                  element={<PartsEditorPage />}
+                />
                 {PLANNED.map((p) => (
-                  <Route key={p.path} path={p.path} element={<PlaceholderPage titleKey={p.titleKey} phase={p.phase} />} />
+                  <Route
+                    key={p.path}
+                    path={p.path}
+                    element={
+                      <PlaceholderPage titleKey={p.titleKey} phase={p.phase} />
+                    }
+                  />
                 ))}
                 <Route path="*" element={<DashboardPage />} />
               </Route>

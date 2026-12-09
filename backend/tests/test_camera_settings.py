@@ -19,7 +19,7 @@ from aikensa.domain.station import (
     StationConfig,
     apply_camera_assignment,
 )
-from aikensa.hardware.cameras.base import CameraDriver, UnsupportedCameraError
+from aikensa.hardware.cameras.base import CameraDriver, CameraError, UnsupportedCameraError
 from aikensa.hardware.cameras.stream import CameraStream
 
 IC4_STATION: dict[str, Any] = {
@@ -49,7 +49,10 @@ def test_station_requires_3072x2048() -> None:
     bad = {**IC4_STATION, "cameras": [one]}
     with pytest.raises(ValidationError, match="3072x2048"):
         StationConfig.model_validate(bad)
-    no_res = {**IC4_STATION, "cameras": [{"id": "cam1", "driver": "opencv", "index": 0}]}
+    webcam = {**IC4_STATION, "cameras": [{"id": "cam1", "driver": "opencv", "index": 0}]}
+    with pytest.raises(ValidationError, match=r"driver 'opencv' is not allowed.*use driver: ic4"):
+        StationConfig.model_validate(webcam)  # every station uses The Imaging Source IC4 driver
+    no_res = {**webcam, "camera_requirements": {"drivers": ["ic4", "opencv"]}}
     with pytest.raises(ValidationError, match="resolution"):
         StationConfig.model_validate(no_res)
     StationConfig.model_validate({**bad, "camera_requirements": {"enforce": False}})
@@ -73,7 +76,14 @@ class _FakeIc4Error(Exception):
     pass
 
 
-def _fake_ic4(model: str, width: int = 3072, height: int = 2048, image: np.ndarray | None = None) -> Any:
+def _fake_ic4(
+    model: str,
+    width: int = 3072,
+    height: int = 2048,
+    image: np.ndarray | None = None,
+    driver: bool = True,
+    devices: list[Any] | None = None,  # [] = driver installed, no camera plugged in
+) -> Any:
     props: dict[str, Any] = {"WIDTH_MAX": width, "HEIGHT_MAX": height, "PIXEL_FORMAT": "BayerRG8"}
     sinks: list[Any] = []
 
@@ -119,8 +129,13 @@ def _fake_ic4(model: str, width: int = 3072, height: int = 2048, image: np.ndarr
 
     names = ["WIDTH", "HEIGHT", "WIDTH_MAX", "HEIGHT_MAX", "PIXEL_FORMAT", "OFFSET_X", "OFFSET_Y"]
     dev = SimpleNamespace(model_name=model, serial="111", unique_name="x")
+    usb3 = [SimpleNamespace(transport_layer_type="USB3VISION")] if driver else []
     return SimpleNamespace(
-        DeviceEnum=SimpleNamespace(devices=lambda: [dev]),
+        DeviceEnum=SimpleNamespace(
+            devices=lambda: (devices if devices is not None else [dev]) if driver else [],
+            interfaces=lambda: usb3,
+        ),
+        TransportLayerType=SimpleNamespace(USB3VISION="USB3VISION"),
         Grabber=Grabber,
         PropId=SimpleNamespace(**{n: n for n in names}),
         PixelFormat=SimpleNamespace(BayerRG8="BayerRG8", BGR8="BGR8"),
@@ -219,6 +234,7 @@ def test_stream_reports_unsupported() -> None:
         while s.status.state != "unsupported" and time.monotonic() < deadline:
             time.sleep(0.02)
         assert s.status.state == "unsupported" and "test reason" in (s.status.last_error or "")
+        assert s.status.error_kind == "unsupported"
         assert s.describe()["max_fps"] == 5.0
     finally:
         s.stop()
@@ -248,3 +264,125 @@ def test_assign_cameras_persists(tmp_path: Path) -> None:
     # a broken local file never stops the station from starting
     (paths.settings_dir / "two" / "cameras.yaml").write_text("cameras: {cam9: '1'}", encoding="utf-8")
     assert load_effective_station(paths, "two").camera("cam1").serial == "111"  # type: ignore[union-attr]
+
+
+def test_rotate_camera_setting(tmp_path: Path) -> None:
+    """The 180 deg rotation is set per camera on this PC; the camera's lens calibration is converted to the
+    turned image (principal point mirrored, tangential terms negated), the previous record goes to history."""
+    from datetime import datetime
+
+    from aikensa.core.events import EventBus
+    from aikensa.core.paths import AppPaths
+    from aikensa.domain.calibration import IntrinsicsRecord
+    from aikensa.runtime.local_settings import load_camera_assignment, load_effective_station
+    from aikensa.runtime.station import StationRuntime
+
+    paths = AppPaths(tmp_path, tmp_path / "data")
+    paths.stations_dir.mkdir(parents=True)
+    (paths.stations_dir / "two.yaml").write_text(yaml.safe_dump(IC4_STATION), encoding="utf-8")
+    rt = StationRuntime(load_effective_station(paths, "two"), paths, EventBus())  # not started: no SDK
+    rec = IntrinsicsRecord(
+        id="r1", camera_id="cam1", created_at=datetime.now(), image_size=(3072, 2048), camera_key="ic4:111",
+        camera_matrix=[[2000, 0, 1500], [0, 2000, 1000], [0, 0, 1]],
+        dist_coeffs=[-0.1, 0.02, 0.001, -0.002, 0],
+    )  # fmt: skip
+    rt.calibration.store.save_intrinsics(rec)
+    assert rt.calibration.intrinsics_problem(rec) is None
+
+    rt.assign_cameras({"cam1": "111", "cam2": "222"}, rotate={"cam1": True, "cam2": False})
+    saved = load_camera_assignment(paths, "two")
+    assert saved is not None and saved.rotate_180 == {"cam1": True}  # only what differs from the file
+    assert load_effective_station(paths, "two").camera("cam1").rotate_180
+    assert rt.config.camera("cam1").rotate_180 and not rt.config.camera("cam2").rotate_180
+    assert "rotation" in (rt.calibration.intrinsics_problem(rec) or "")  # the old record would not fit
+    conv = rt.calibration.store.load_intrinsics("cam1")
+    assert conv is not None and conv.rotate_180 and conv.converted_from == "r1"
+    assert rt.calibration.intrinsics_problem(conv) is None
+    assert conv.camera_matrix[0][2] == 3071 - 1500 and conv.camera_matrix[1][2] == 2047 - 1000
+    assert conv.dist_coeffs == [-0.1, 0.02, -0.001, 0.002, 0]
+
+    rt.assign_cameras({"cam1": "111", "cam2": "222"})  # rotate=None keeps the current rotation
+    assert rt.config.camera("cam1").rotate_180
+    rt.assign_cameras({"cam1": "111", "cam2": "222"}, rotate={"cam1": False})
+    back = rt.calibration.store.load_intrinsics("cam1")
+    assert back is not None and not back.rotate_180 and back.camera_matrix == rec.camera_matrix
+    assert back.dist_coeffs == rec.dist_coeffs
+    with pytest.raises(ValueError, match="unknown camera ids"):
+        rt.assign_cameras({"cam1": "111", "cam2": "222"}, rotate={"cam9": True})
+
+
+def test_fps_camera_setting(tmp_path: Path) -> None:
+    """The requested frame rate is set per camera on this PC (only values that differ from the station file
+    are saved); out-of-range values and unknown cameras are refused."""
+    from aikensa.core.events import EventBus
+    from aikensa.core.paths import AppPaths
+    from aikensa.runtime.local_settings import load_camera_assignment, load_effective_station
+    from aikensa.runtime.station import StationRuntime
+
+    paths = AppPaths(tmp_path, tmp_path / "data")
+    paths.stations_dir.mkdir(parents=True)
+    (paths.stations_dir / "two.yaml").write_text(yaml.safe_dump(IC4_STATION), encoding="utf-8")
+    rt = StationRuntime(load_effective_station(paths, "two"), paths, EventBus())
+    base = rt.config.camera("cam2").fps
+    devs = {"cam1": "111", "cam2": "222"}
+
+    rt.assign_cameras(devs, fps={"cam1": 3.0, "cam2": base})
+    saved = load_camera_assignment(paths, "two")
+    assert saved is not None and saved.fps == {"cam1": 3.0}
+    assert load_effective_station(paths, "two").camera("cam1").fps == 3.0
+    rt.assign_cameras(devs, rotate={"cam1": True})  # fps=None keeps the rate
+    assert rt.config.camera("cam1").fps == 3.0
+    for bad in ({"cam1": 0.0}, {"cam1": 500.0}, {"cam9": 5.0}):
+        with pytest.raises(ValueError):
+            rt.assign_cameras(devs, fps=bad)
+    assert rt.config.camera("cam1").fps == 3.0  # a refused change leaves the settings as they were
+
+
+def test_ic4_driver_and_camera_problems_are_reported(ic4_mod: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Missing USB3 driver, a camera not chosen yet and a camera not connected each give a clear message."""
+    cfg = StationConfig.model_validate(IC4_STATION)
+    req = cfg.camera_requirements
+    monkeypatch.setattr(ic4_mod, "ic4", _fake_ic4("DFK 33UX178", driver=False))
+    assert ic4_mod.sdk_problem() == ic4_mod.DRIVER_MISSING
+    with pytest.raises(ic4_mod.DriverUnavailableError, match="USB3 camera driver is not installed"):
+        ic4_mod.IC4Camera(cfg.camera("cam1"), req).open()
+
+    monkeypatch.setattr(ic4_mod, "ic4", _fake_ic4("DFK 33UX178"))
+    assert ic4_mod.sdk_problem() is None
+    unset = cfg.camera("cam1").model_copy(update={"serial": ""})
+    with pytest.raises(
+        CameraError, match=r"no camera chosen for cam1 \(connected: \['DFK 33UX178 s/n 111'\]\)"
+    ):
+        ic4_mod.IC4Camera(unset, req).open()
+    with pytest.raises(CameraError, match=r"s/n 222 not found.*Settings") as e:
+        ic4_mod.IC4Camera(cfg.camera("cam2"), req).open()
+    assert e.value.kind == "not_found"  # the operator advice: check the cable / choose the camera
+    with pytest.raises(CameraError) as e:
+        ic4_mod.IC4Camera(unset, req).open()
+    assert e.value.kind == "not_chosen"
+
+    monkeypatch.setattr(ic4_mod, "ic4", _fake_ic4("DFK 33UX178", devices=[]))
+    with pytest.raises(CameraError) as e:
+        ic4_mod.IC4Camera(cfg.camera("cam2"), req).open()
+    assert e.value.kind == "none_connected"
+
+
+def test_camera_warnings_in_status(tmp_path: Path, ic4_mod: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from aikensa.core.events import EventBus
+    from aikensa.core.paths import AppPaths
+    from aikensa.runtime.local_settings import load_effective_station
+    from aikensa.runtime.station import StationRuntime
+
+    paths = AppPaths(tmp_path, tmp_path / "data")
+    paths.stations_dir.mkdir(parents=True)
+    (paths.stations_dir / "two.yaml").write_text(yaml.safe_dump(IC4_STATION), encoding="utf-8")
+    rt = StationRuntime(load_effective_station(paths, "two"), paths, EventBus())
+    monkeypatch.setattr(ic4_mod, "ic4", _fake_ic4("DFK 33UX178", driver=False))
+    assert rt.status()["camera_warnings"] == [ic4_mod.DRIVER_MISSING]
+    assert rt.status()["camera_problems"] == [
+        {"camera_id": None, "kind": "driver", "detail": ic4_mod.DRIVER_MISSING}
+    ]
+    monkeypatch.setattr(ic4_mod, "ic4", _fake_ic4("DFK 33UX178"))
+    assert rt.status()["camera_warnings"] == [ic4_mod.DRIVER_MISSING]  # checked at most every 15 s
+    rt._sdk_check = None
+    assert rt.status()["camera_warnings"] == [] and rt.status()["camera_problems"] == []

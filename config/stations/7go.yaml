@@ -39,3 +39,10 @@ mysql:
 
 inference:
   device: cuda:0
+
+# Placement guide for the template board (校正 → ホモグラフィ): where each camera frame landed on the canvas in
+# legacy 7GO (homography_param_cam1/2.yaml, frame corners TL TR BR BL). Guide only, never used for warping.
+calibration:
+  reference_views:
+    cam1: [[55, 1011], [3439, 998], [3435, 3228], [85, 3247]]
+    cam2: [[3292, 957], [6670, 977], [6647, 3203], [3303, 3209]]

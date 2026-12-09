@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 import pytest
 from pydantic import ValidationError
 
 from aikensa.domain.reasons import load_reasons
+from aikensa.domain.recipe import load_part_file
 from aikensa.domain.results import OperatorEntry
 from aikensa.engine.library import PartLibrary
 from aikensa.results.mysql_legacy import (
@@ -172,8 +174,10 @@ def test_recheck_is_written_as_ng_and_timestamps_are_local() -> None:
 def test_reason_texts_from_recipes_and_catalogue() -> None:
     cat = load_reasons(REPO_ROOT / "config" / "reasons.yaml")
     lib = PartLibrary(REPO_ROOT / "config" / "parts", cat)
+    fixtures = Path(__file__).parent / "fixtures" / "parts"
+    kengen_file = load_part_file(fixtures / "MMC" / "M_5A45" / "828XXW0X0P_KENGEN.yaml")
 
-    kengen = lib.recipe("828XXW0X0P_KENGEN/080P")
+    kengen = kengen_file.resolve("080P")
     assert legacy_part_name(kengen) == "82832W080PKENGEN"
     texts = legacy_reason_texts(kengen, cat)
     assert texts["KATABU_NOT_FOUND"] == "KATABU MARKING NOT FOUND"  # recipe legacy.reasons, inverted
@@ -193,9 +197,7 @@ def test_reason_texts_from_recipes_and_catalogue() -> None:
         "CLIP_PITCH_NG": "CLIP PITCH NG",
     }
 
-    rec = _record(
-        NG_23GO, part_name=legacy_part_name(lib.recipe("828XXW0X0P_KENGEN/090P")), reason="KATABU_NOT_FOUND"
-    )
+    rec = _record(NG_23GO, part_name=legacy_part_name(kengen_file.resolve("090P")), reason="KATABU_NOT_FOUND")
     row = build_legacy_row(rec, legacy_reason_texts(kengen, cat), KENGEN_23GO)
     assert (row["partName"], row["NGreason"], row["PPMS"]) == (
         "82833W090PKENGEN",
@@ -218,3 +220,25 @@ def test_row_fits_the_legacy_table() -> None:
         "SELECT typeof(deltaTime), typeof(total_length), typeof(numofPart) FROM inspection_results"
     )
     assert set(types.fetchall()) == {("real", "real", "text")}
+
+
+def test_delta_pitch_is_a_recipe_option() -> None:
+    """legacy.delta_pitch (general; legacy 7GO used it for P658207LE0A): measured - nominal per value, None
+    where nothing was measured, and 'None' when the table does not match the nominal values."""
+    from aikensa.runtime.production import _deltas
+
+    m = {"values": [13.4, 82.0, None, 272.1], "spec": [13, 82, 0.25, 272]}
+    assert _deltas(m) == [0.4, 0.0, None, 0.1]
+    assert _deltas({"values": [13.4], "spec": [13, 82]}) is None and _deltas({}) is None
+
+    rec = LegacyRecord(
+        part_name="P658207LE0A", timestamp=datetime(2026, 12, 9, 10, 0, 0), today=(1, 0), session=(1, 0),
+        operator=OperatorEntry(inspector_id="1"), status="NG", reason="CLIP_PITCH_NG",
+        pitches_mm=m["values"], pitch_ok=[True, True, False, True], pitch_deltas_mm=_deltas(m),
+    )  # fmt: skip
+    plain = build_legacy_row(rec)
+    with_delta = build_legacy_row(rec, None, LegacyRowStyle(delta_pitch="mm"))
+    assert plain["delta_pitch"] == "None"
+    assert with_delta["delta_pitch"] != "None" and "0.4" in with_delta["delta_pitch"]
+    pf = load_part_file(REPO_ROOT / "config" / "parts" / "NISSAN" / "M_P13C" / "658207LE0A.yaml")
+    assert pf.resolve(None).legacy is not None and pf.resolve(None).legacy.delta_pitch

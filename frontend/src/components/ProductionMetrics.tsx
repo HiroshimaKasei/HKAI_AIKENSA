@@ -1,0 +1,356 @@
+// Production metrics (GET /api/production/summary): the dashboard blocks and the 出来高 line of the 検査 page.
+// 稼働時間 is derived from the inspection times on the server (a gap longer than the Settings value = stopped).
+import { Badge, Card, Group, Paper, SimpleGrid, Stack, Table, Text, Tooltip } from "@mantine/core";
+import {
+  IconCamera,
+  IconCheck,
+  IconClipboardCheck,
+  IconDatabase,
+  IconPackage,
+  IconPlugConnected,
+  IconPlayerPause,
+  IconPlayerPlay,
+  IconX,
+} from "@tabler/icons-react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import type { PartRate, Production, ProductionSummary, Status } from "@/api/client";
+import { useNewEvents } from "@/hooks/useProduction";
+
+type Lang = "ja" | "en";
+
+export const fmtHours = (s: number) => (s / 3600).toFixed(1);
+const fmtTime = (iso: string | null | undefined) => (iso ? iso.slice(11, 16) : "—");
+const fmtNum = (v: number | null | undefined, digits = 0) => (v === null || v === undefined ? "—" : v.toFixed(digits));
+
+function fmtAgo(s: number | null | undefined, t: (k: string, o?: Record<string, unknown>) => string): string {
+  if (s === null || s === undefined) return "—";
+  if (s < 60) return t("metrics.agoSec", { n: Math.round(s) });
+  if (s < 3600) return t("metrics.agoMin", { n: Math.floor(s / 60) });
+  return t("metrics.agoHour", { n: (s / 3600).toFixed(1) });
+}
+
+/** Refresh the metrics as soon as an inspection result arrives (the PLC button does not go through the page). */
+export function useRefreshOnResult() {
+  const qc = useQueryClient();
+  useNewEvents((ev) => {
+    if (ev.type === "inspection.result") void qc.invalidateQueries({ queryKey: ["production", "summary"] });
+  });
+}
+
+function Kpi({ label, value, sub, color }: { label: string; value: ReactNode; sub?: ReactNode; color?: string }) {
+  return (
+    <Paper withBorder p="sm" radius="md">
+      <Text size="sm" c="dimmed">
+        {label}
+      </Text>
+      <Text fz={30} fw={800} lh={1.2} c={color}>
+        {value}
+      </Text>
+      {sub !== undefined && (
+        <Text size="xs" c="dimmed">
+          {sub}
+        </Text>
+      )}
+    </Paper>
+  );
+}
+
+/** Current part, running / stopped, operator and lot. */
+export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefined; sum: ProductionSummary; lang: Lang }) {
+  const { t } = useTranslation();
+  const part = prod?.part;
+  const running = sum.running;
+  return (
+    <Card withBorder padding="sm">
+      <Group justify="space-between" wrap="wrap" gap="lg">
+        <Group gap="sm" wrap="nowrap">
+          {running ? <IconPlayerPlay size={28} color="var(--mantine-color-green-6)" /> : <IconPlayerPause size={28} color="var(--mantine-color-gray-6)" />}
+          <div>
+            <Text size="xs" c="dimmed">
+              {t("metrics.currentPart")}
+            </Text>
+            <Text fz={22} fw={700} ff="monospace" lh={1.2}>
+              {part ? part.part_number : t("prod.noPart")}
+              {part && (
+                <Text span fz="md" fw={400} ff="inherit" ml="sm">
+                  {part.name[lang] ?? part.name.ja}
+                </Text>
+              )}
+            </Text>
+          </div>
+        </Group>
+        <div>
+          <Text size="xs" c="dimmed">
+            {t("metrics.state")}
+          </Text>
+          <Badge size="lg" color={running ? "green" : "gray"} variant="light">
+            {running ? t("metrics.running") : t("metrics.stopped")} · {t("metrics.lastInspection")} {fmtAgo(sum.since_last_s, t)}
+          </Badge>
+        </div>
+        <div>
+          <Text size="xs" c="dimmed">
+            {t("metrics.operator")}
+          </Text>
+          <Text>
+            {prod?.operator.inspector_id ?? "—"} / {prod?.operator.ppms ?? "—"}
+          </Text>
+        </div>
+        <div>
+          <Text size="xs" c="dimmed">
+            {t("metrics.lot")}
+          </Text>
+          <Text>
+            OK {prod?.counters?.lot.ok ?? 0} / NG {prod?.counters?.lot.ng ?? 0}
+          </Text>
+        </div>
+      </Group>
+    </Card>
+  );
+}
+
+/** The day's numbers: inspections, 良品率, 稼働時間, 出来高, cycle time. */
+export function KpiRow({ sum }: { sum: ProductionSummary }) {
+  const { t } = useTranslation();
+  const prev = sum.previous;
+  return (
+    <SimpleGrid cols={{ base: 2, sm: 3, lg: 5 }} spacing="sm">
+      <Kpi label={t("metrics.inspected")} value={sum.total} sub={`OK ${sum.ok} · NG ${sum.ng}`} />
+      <Kpi
+        label={t("metrics.yield")}
+        value={sum.yield_pct === null ? "—" : `${sum.yield_pct.toFixed(1)}%`}
+        color={sum.yield_pct !== null && sum.yield_pct < 95 ? "red" : undefined}
+        sub={prev?.yield_pct != null ? t("metrics.previous", { v: `${prev.yield_pct.toFixed(1)}%` }) : t("metrics.noPrevious")}
+      />
+      <Kpi
+        label={t("metrics.activeTime")}
+        value={`${fmtHours(sum.active_s)} h`}
+        sub={t("metrics.stoppedTime", { h: fmtHours(sum.stopped_s) })}
+      />
+      <Kpi
+        label={t("metrics.output")}
+        value={sum.per_hour === null ? "—" : t("metrics.perHourValue", { n: Math.round(sum.per_hour) })}
+        sub={t("metrics.lastHour", { n: sum.last_hour })}
+      />
+      <Kpi
+        label={t("metrics.cycle")}
+        value={sum.avg_cycle_ms === null ? "—" : `${(sum.avg_cycle_ms / 1000).toFixed(1)} s`}
+        sub={t("metrics.cycleHelp")}
+      />
+    </SimpleGrid>
+  );
+}
+
+/** Inspections per hour of the day, NG stacked on top (hours without inspections = stopped). */
+export function HourlyChart({ sum }: { sum: ProductionSummary }) {
+  const { t } = useTranslation();
+  const used = sum.hours.filter((h) => h.ok + h.ng > 0).map((h) => h.hour);
+  const from = Math.min(8, ...used);
+  const to = Math.max(17, ...used);
+  const hours = sum.hours.filter((h) => h.hour >= from && h.hour <= to);
+  const max = Math.max(1, ...hours.map((h) => h.ok + h.ng));
+  const W = 600;
+  const H = 150;
+  const bw = W / hours.length;
+  const y = (v: number) => (v / max) * (H - 24);
+  return (
+    <Card withBorder padding="sm">
+      <Group justify="space-between" mb={4}>
+        <Text fw={600}>{t("metrics.hourly")}</Text>
+        <Text size="xs" c="dimmed">
+          <Text span c="green.6">■</Text> OK <Text span c="red.6">■</Text> NG · {t("metrics.hourlyHelp")}
+        </Text>
+      </Group>
+      <svg viewBox={`0 0 ${W} ${H + 16}`} width="100%" role="img" aria-label={t("metrics.hourly")}>
+        {hours.map((h, i) => {
+          const x = i * bw + 3;
+          const ok = y(h.ok);
+          const ng = y(h.ng);
+          return (
+            <g key={h.hour}>
+              <rect x={x} y={H - ok} width={bw - 6} height={ok} fill="var(--mantine-color-green-6)" rx={2} />
+              <rect x={x} y={H - ok - ng} width={bw - 6} height={ng} fill="var(--mantine-color-red-6)" rx={1} />
+              {h.ok + h.ng > 0 && (
+                <text x={x + (bw - 6) / 2} y={H - ok - ng - 4} textAnchor="middle" fontSize={11} fill="currentColor">
+                  {h.ok + h.ng}
+                </text>
+              )}
+              <text x={x + (bw - 6) / 2} y={H + 13} textAnchor="middle" fontSize={11} fill="var(--mantine-color-dimmed)">
+                {h.hour}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </Card>
+  );
+}
+
+export function ReasonsCard({ sum, lang }: { sum: ProductionSummary; lang: Lang }) {
+  const { t } = useTranslation();
+  return (
+    <Card withBorder padding="sm">
+      <Text fw={600} mb={4}>
+        {t("metrics.reasons")}
+      </Text>
+      {sum.reasons.length === 0 ? (
+        <Text size="sm" c="dimmed">
+          {t("metrics.noNg")}
+        </Text>
+      ) : (
+        <Table striped withRowBorders={false} verticalSpacing={3}>
+          <Table.Tbody>
+            {sum.reasons.slice(0, 8).map((r) => (
+              <Table.Tr key={r.code}>
+                <Table.Td>{r.text[lang] ?? r.text.ja ?? r.code}</Table.Td>
+                <Table.Td ta="right" fw={700}>
+                  {r.count}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      )}
+    </Card>
+  );
+}
+
+export function PartsTable({ sum, lang }: { sum: ProductionSummary; lang: Lang }) {
+  const { t } = useTranslation();
+  return (
+    <Card withBorder padding="sm">
+      <Text fw={600} mb={4}>
+        {t("metrics.byPart")}
+      </Text>
+      {sum.parts.length === 0 ? (
+        <Text size="sm" c="dimmed">
+          {t("metrics.noInspections")}
+        </Text>
+      ) : (
+        <Table.ScrollContainer minWidth={640}>
+          <Table striped verticalSpacing={4}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t("metrics.part")}</Table.Th>
+                <Table.Th ta="right">OK</Table.Th>
+                <Table.Th ta="right">NG</Table.Th>
+                <Table.Th ta="right">{t("metrics.yield")}</Table.Th>
+                <Table.Th ta="right">{t("metrics.activeTime")}</Table.Th>
+                <Table.Th ta="right">{t("metrics.output")}</Table.Th>
+                <Table.Th ta="right">{t("metrics.cycle")}</Table.Th>
+                <Table.Th ta="right">{t("metrics.timeRange")}</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {sum.parts.map((p) => (
+                <Table.Tr key={p.recipe_id}>
+                  <Table.Td>
+                    <Text ff="monospace" size="sm" span>
+                      {p.part_number}
+                    </Text>{" "}
+                    <Text size="xs" c="dimmed" span>
+                      {p.name[lang] ?? p.name.ja ?? ""}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td ta="right">{p.ok}</Table.Td>
+                  <Table.Td ta="right" c={p.ng ? "red" : undefined}>
+                    {p.ng}
+                  </Table.Td>
+                  <Table.Td ta="right">{p.yield_pct === null ? "—" : `${p.yield_pct.toFixed(1)}%`}</Table.Td>
+                  <Table.Td ta="right">{fmtHours(p.active_s)} h</Table.Td>
+                  <Table.Td ta="right">{p.per_hour === null ? "—" : t("metrics.perHourValue", { n: Math.round(p.per_hour) })}</Table.Td>
+                  <Table.Td ta="right">{p.avg_cycle_ms === null ? "—" : `${(p.avg_cycle_ms / 1000).toFixed(1)} s`}</Table.Td>
+                  <Table.Td ta="right">
+                    {fmtTime(p.first_ts)}–{fmtTime(p.last_ts)}
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
+    </Card>
+  );
+}
+
+function Health({ ok, icon, children }: { ok: boolean | null; icon: ReactNode; children: ReactNode }) {
+  const color = ok === null ? "dimmed" : ok ? "green" : "red";
+  return (
+    <Group gap={6} wrap="nowrap">
+      <Text c={color} lh={0}>
+        {icon}
+      </Text>
+      <Text size="sm">{children}</Text>
+    </Group>
+  );
+}
+
+/** Daily check, cameras, PLC, MySQL and the next 梱包 prompt in one line. */
+export function HealthRow({ sum, prod, status }: { sum: ProductionSummary; prod: Production | undefined; status: Status }) {
+  const { t } = useTranslation();
+  const cams = status.cameras.filter((c) => c.state === "running").length;
+  const mysql = prod?.mysql;
+  const pack = prod?.part?.pack_every;
+  const lotOk = prod?.counters?.lot.ok ?? 0;
+  const dc = sum.daily_check;
+  return (
+    <Card withBorder padding="sm">
+      <Group gap="xl" wrap="wrap">
+        <Health ok={dc.done ? dc.ng === 0 : false} icon={dc.done ? <IconClipboardCheck size={18} /> : <IconX size={18} />}>
+          {dc.done ? t("metrics.dailyDone", { time: fmtTime(dc.last_ts), ok: dc.ok, ng: dc.ng }) : t("metrics.dailyNotDone")}
+        </Health>
+        <Health ok={cams === status.cameras.length} icon={<IconCamera size={18} />}>
+          {t("metrics.cameras", { n: cams, of: status.cameras.length })}
+        </Health>
+        {status.io && (
+          <Health ok={status.io.connected} icon={<IconPlugConnected size={18} />}>
+            {status.io.connected ? t("metrics.plcOk") : t("metrics.plcNg")}
+          </Health>
+        )}
+        {mysql && mysql.state !== "disabled" && (
+          <Tooltip label={mysql.last_error ?? ""} disabled={!mysql.last_error}>
+            <div>
+              <Health ok={mysql.state === "ok"} icon={<IconDatabase size={18} />}>
+                {t("metrics.mysql", { n: mysql.pending })}
+              </Health>
+            </div>
+          </Tooltip>
+        )}
+        {pack ? (
+          <Health ok={null} icon={<IconPackage size={18} />}>
+            {t("metrics.nextPack", { n: pack - (lotOk % pack) })}
+          </Health>
+        ) : null}
+        <Health ok={null} icon={<IconCheck size={18} />}>
+          {t("metrics.idleRule", { min: fmtNum(sum.idle_gap_min) })}
+        </Health>
+      </Group>
+    </Card>
+  );
+}
+
+/** 出来高 of the part on the 検査 page: parts per hour of 稼働時間 today, last 60 minutes, running time, cycle. */
+export function PartRateLine({ rate }: { rate: PartRate | undefined }) {
+  const { t } = useTranslation();
+  const cell = (label: string, value: ReactNode, big = false) => (
+    <Stack gap={0} align="center">
+      <Text size="xs" c="dimmed">
+        {label}
+      </Text>
+      <Text fz={big ? 26 : 18} fw={big ? 800 : 600} lh={1.2}>
+        {value}
+      </Text>
+    </Stack>
+  );
+  return (
+    <Card withBorder padding="xs">
+      <SimpleGrid cols={4} spacing={4}>
+        {cell(t("metrics.output"), rate?.per_hour == null ? "—" : t("metrics.perHourValue", { n: Math.round(rate.per_hour) }), true)}
+        {cell(t("metrics.lastHourShort"), t("metrics.pieces", { n: rate?.last_hour ?? 0 }))}
+        {cell(t("metrics.activeTime"), `${fmtHours(rate?.active_s ?? 0)} h`)}
+        {cell(t("metrics.cycle"), rate?.avg_cycle_ms == null ? "—" : `${(rate.avg_cycle_ms / 1000).toFixed(1)} s`)}
+      </SimpleGrid>
+    </Card>
+  );
+}

@@ -1,0 +1,104 @@
+# NISSAN J42U SEAL RR DOOR PARTING LOCK 828387YA1A (RH) / 828397YA1A (LH) - ported from AIKENSA7GO
+#   core/config/parts/NISSAN/M_J42U/P828387YA1A_SEALRRDOORPARTINGLOCK.py, widgets 39 / 40.
+# Five black clips (CLIPBLACK) and one painted marking between two of them: pink (MARKINGPINK) on RH between
+# clips 1 and 2, yellow (MARKINGYELLOW) on LH between clips 4 and 5 (counted from the left). Both strip ends come
+# from one keypoint model (left / right 1080 px strips). Half-insert classifier on every black clip.
+# Measurement vector (7): [left end->c0, c0->c1, c1->c2, c2->c3, c3->c4, c4->right end, total].
+# DRAFT (scratchpad, not in config/): the clip / marking order check is the STRICT one the legacy code was
+# written for. Legacy ran with DEBUG_ACCEPT_ANY_MARKING = True (any marking of either colour passed the order
+# check) - see the port notes, section "legacy-exact verdict", for the rules that reproduce it.
+schema: 1
+part_number: 828387YA1A
+name: { ja: シール RR ドア パーティング ロック (RH), en: Seal RR door parting lock (RH) }
+customer: NISSAN
+vehicle: M_J42U
+image:
+  calibration_profile: default
+  rect: [1497, 1770, 3766, 420]     # 7GO part_registry.yaml:485 widget_crop_points[39] (x 1497-5263, y 1770-2190)
+mm_per_px: 0.1595                   # 7GO parts_specifications.yaml:124 (the .py default 0.1655 is overridden)
+models:
+  clip: { alias: 828387YA1A/clip@current, task: detect }
+  # 0 CLIPBLACK 1 MARKINGYELLOW 2 MARKINGPINK 3 CLIPWHITE 4 CLIPYELLOW 5 CLIPORANGE 6 HOLES
+  end_kp: { alias: 828387YA1A/end-keypoint@current, task: pose }        # 0 WS, kpt_shape [1, 3]
+  hanire: { alias: 828387YA1A/hanire@current, task: classify }          # 0 NG 1 OK
+spec:
+  pitch: [15, 128, 95, 39, 120, 15, 412]
+  tolerance: [3.0, 1.7, 1.7, 1.7, 1.7, 3.0, 10.0]
+  display_tolerance: [3.0, 1.5, 1.5, 1.5, 1.5, 3.0, 10.0]   # legacy screen labels (P828387YA1A.ui)
+  id_sequence: [0, 2, 0, 0, 0, 0]                           # legacy idSpecRH, x order
+pipeline:
+  - id: dets
+    step: detect_sahi
+    model: clip
+    slice: [497, 1960]
+    overlap: [0.0, 0.2]
+    conf: 0.6
+    match_threshold: 0.005
+    standard_pred: true
+  - { id: clips, step: filter_sort, source: dets, keep_classes: [CLIPBLACK], sort: x }
+  - { id: sequence_dets, step: filter_sort, source: dets, keep_classes: [CLIPBLACK, MARKINGYELLOW, MARKINGPINK], sort: x }
+  - { id: mark_expected, step: filter_sort, source: dets, keep_classes: [MARKINGPINK], sort: x }
+  - { id: mark_opposite, step: filter_sort, source: dets, keep_classes: [MARKINGYELLOW], sort: x }
+  - { id: l_end, step: keypoint_point, model: end_kp, roi: { strip: left, px: 1080 }, conf: 0.3, imgsz: 960, round_px: true }
+  - { id: r_end, step: keypoint_point, model: end_kp, roi: { strip: right, px: 1080 }, conf: 0.3, imgsz: 960, round_px: true }
+  - id: hanire
+    step: crop_classify
+    source: clips
+    select: { which: all }
+    crop: { mode: fixed, size: 128, center: round, border: replicate }
+    model: hanire
+    imgsz: 128
+    classes: { OK: OK, NG: NG }
+  - { id: sequence, step: class_sequence_check, source: sequence_dets, expect: id_sequence, mode: exact }
+  - id: pitch
+    step: pitch_chain
+    chain: clips
+    start: l_end
+    end: r_end
+    inner_center: trunc          # legacy draw_bounding_box() returns int(x), int(y)
+    end_center: float            # legacy end segments use the float clip centre
+    total: true
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance, display_tol: display_tolerance }
+verdict:
+  - { when: empty(clips) and missing(l_end) and missing(r_end), reason: PART_NOT_FOUND }
+  - { when: empty(clips), reason: CLIP_NOT_FOUND }
+  - { when: not empty(mark_opposite) and empty(mark_expected), reason: MARKING_COLOR_MISMATCH }   # NEW code
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+  - { when: fail(sequence), reason: CLIP_COLOR_MISMATCH }
+  - { when: ng(hanire), reason: CLIP_HALF_INSERTED }
+operator:   # RH and LH alike (legacy widgets 39 / 40 share one rule); see legacy.notes OPERATOR
+  bundle: { every: 10, sound: mixkit-software-interface-remove-2576.wav }
+  pack: { every: 250 }
+legacy:
+  app: AIKENSA7GO
+  module: core/config/parts/NISSAN/M_J42U/P828387YA1A_SEALRRDOORPARTINGLOCK.py
+  widget: 39
+  result_dir: 828387YA1A
+  reasons:
+    製品は見つかりません: PART_NOT_FOUND
+    検査NG: CLIP_NOT_FOUND
+    端部キーポイント未検出: PART_NOT_FOUND
+    CLIP PITCH NG: CLIP_PITCH_NG
+    マーキング色不良: MARKING_COLOR_MISMATCH
+    CLIP TYPE NG: CLIP_COLOR_MISMATCH
+    CLIP HALF INSERTED: CLIP_HALF_INSERTED
+  notes:
+    - "Legacy ran with DEBUG_ACCEPT_ANY_MARKING = True (module :79, :628-629): with exactly 5 black clips, ANY marking (yellow or pink) made the order check pass, so a wrong-colour marking was only reported when the clip count was also wrong. Here the order check is strict (legacy check_id :1338-1345 without the override), on clip + marking classes only (HOLES / other clip colours are ignored for the order)."
+    - "Legacy fell back to the first / last clip's bbox edge when an end keypoint was missing or lay inside the clip chain (:469-518); the engine has no such fallback: a missing end gives an empty pitch table -> CLIP_PITCH_NG (legacy: almost always CLIP PITCH NG too, from the short fallback segment)."
+    - "Legacy rounded keypoints with int(round()) (:1564); ported as keypoint_point round_px: true."
+    - "Legacy hanire classifier failed open (model None / exception / no probs = OK, :828-830, :921-924, :942-944); here a step error makes the part NG."
+    - "Legacy fed the end-keypoint model the RGB frame as if it were BGR (swapped colours, inspection_thread.py:1612-1626); here every model sees RGB (DECISIONS 2026-12-08). Clip SAHI and hanire classifier saw true RGB in legacy too."
+    - "Legacy shifted cam2's homography per widget by [27, -2] px (part_registry.yaml:528-529); use a per-part merge adjustment on the station instead."
+    - "OPERATOR: 7GO inspection_thread.py:1648 -> _maybe_play_widget_39_40_count_sound :3985-3993 -> :3927-3959: pack every 250 OK = play_konpou_sound (mixkit-software-interface-back-2575.wav), else every 10 OK = play_ok_count_10_sound (mixkit-software-interface-remove-2576.wav); pack wins. Counter = lot OK count current_numofPart[widget][0] after the OK (:2459-2468), OK results only, never reset by the prompt. text=None, pre_silence=True."
+variants:
+  RH: {}
+  LH:
+    part_number: 828397YA1A
+    name: { ja: シール RR ドア パーティング ロック (LH), en: Seal RR door parting lock (LH) }
+    spec:
+      pitch: [15, 120, 39, 95, 128, 15, 412]
+      id_sequence: [0, 0, 0, 0, 1, 0]                     # legacy idSpecLH
+    steps:
+      mark_expected: { keep_classes: [MARKINGYELLOW] }
+      mark_opposite: { keep_classes: [MARKINGPINK] }
+    legacy: { widget: 40, result_dir: 828397YA1A }

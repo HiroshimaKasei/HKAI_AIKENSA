@@ -123,3 +123,132 @@ def calibrate(
         n_views=len(views),
         flags={"fix_k3": fix_k3, "fix_tangential": fix_tangential},
     )
+
+
+# -- quality of a saved lens calibration (calibration page) --------------------------------------
+GOOD_VIEWS = 3  # a cell seen in this many views constrains the distortion there
+
+
+@dataclass(frozen=True)
+class LensQuality:
+    grid: tuple[int, int]  # (cols, rows)
+    views: list[list[int]]  # rows x cols: views with corners in the cell
+    corners: list[list[int]]  # rows x cols: corners in the cell (all views)
+    error_px: list[list[float | None]]  # rows x cols: mean reprojection error, None = no corners
+    level: list[list[str]]  # rows x cols: good / thin / none / poor
+    points: list[tuple[float, float, float]]  # (x, y, error px) of the corners, thinned out
+    view_rms_px: list[float | None]  # per view, re-measured with the saved lens (None = pose failed)
+    covered: float  # share of cells at level "good"
+    edge_shift_px: float  # largest distortion correction along the image border
+    corner_shift_px: list[float]  # correction at the 4 image corners (TL, TR, BR, BL)
+
+
+def lens_quality(
+    views: list[BoardDetection],
+    spec: BoardSpec,
+    lens: Lens,
+    grid: tuple[int, int] = (12, 8),
+    poor_px: float = 1.0,
+    max_points: int = 3000,
+) -> LensQuality:
+    """Where on the image a lens calibration is backed by data and how well it fits there.
+
+    Each view's board pose is solved again with the saved lens; the corners are reprojected and the
+    error is averaged per image cell. A cell with no corners is extrapolated by the lens model (level
+    ``none``), with fewer than ``GOOD_VIEWS`` views it is ``thin``, with a mean error above ``poor_px`` it is
+    ``poor``."""
+    w, h = lens.image_size
+    cols, rows = grid
+    nviews = np.zeros((rows, cols), np.int32)
+    ncorn = np.zeros((rows, cols), np.int32)
+    err_sum = np.zeros((rows, cols), np.float64)
+    pts: list[tuple[float, float, float]] = []
+    view_rms: list[float | None] = []
+    k, d = lens.camera_matrix, lens.dist_coeffs
+    for v in views:
+        if v.count < 4:
+            view_rms.append(None)
+            continue
+        obj, img = view_object_image_points(v, spec)
+        ok, rvec, tvec = cv2.solvePnP(obj, img, k, d)
+        if not ok:
+            view_rms.append(None)
+            continue
+        proj, _ = cv2.projectPoints(obj, rvec, tvec, k, d)
+        p = img.reshape(-1, 2).astype(np.float64)
+        e = np.linalg.norm(proj.reshape(-1, 2) - p, axis=1)
+        view_rms.append(float(np.sqrt(np.mean(e**2))))
+        cx = np.clip((p[:, 0] / w * cols).astype(int), 0, cols - 1)
+        cy = np.clip((p[:, 1] / h * rows).astype(int), 0, rows - 1)
+        hit = np.zeros((rows, cols), bool)
+        hit[cy, cx] = True
+        nviews += hit
+        np.add.at(ncorn, (cy, cx), 1)
+        np.add.at(err_sum, (cy, cx), e)
+        pts.extend(zip(p[:, 0].tolist(), p[:, 1].tolist(), e.tolist(), strict=True))
+    if len(pts) > max_points:
+        step = len(pts) / max_points
+        pts = [pts[int(i * step)] for i in range(max_points)]
+    err = np.where(ncorn > 0, err_sum / np.maximum(ncorn, 1), np.nan)
+    level = np.full((rows, cols), "good", object)
+    level[nviews < GOOD_VIEWS] = "thin"
+    level[(ncorn > 0) & (err > poor_px)] = "poor"
+    level[ncorn == 0] = "none"
+    # distortion correction along the border (how much the lens model moves edge pixels)
+    n = 64
+    xs, ys = np.linspace(0, w - 1, n), np.linspace(0, h - 1, n)
+    border = np.concatenate(
+        [
+            np.c_[xs, np.zeros(n)],
+            np.c_[np.full(n, w - 1), ys],
+            np.c_[xs, np.full(n, h - 1)],
+            np.c_[np.zeros(n), ys],
+        ]
+    )
+    shift = np.linalg.norm(lens.undistort_points(border) - border, axis=1)
+    corners4 = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], np.float64)
+    cshift = np.linalg.norm(lens.undistort_points(corners4) - corners4, axis=1)
+    return LensQuality(
+        grid=grid,
+        views=nviews.tolist(),
+        corners=ncorn.tolist(),
+        error_px=[[None if np.isnan(x) else round(float(x), 3) for x in row] for row in err],
+        level=level.tolist(),
+        points=[(round(x, 1), round(y, 1), round(e, 3)) for x, y, e in pts],
+        view_rms_px=view_rms,
+        covered=float(np.mean(level == "good")),
+        edge_shift_px=float(shift.max()),
+        corner_shift_px=[round(float(x), 2) for x in cshift],
+    )
+
+
+# -- 180 deg image rotation (Settings → カメラ) -------------------------------------------------------
+def rotation_180(image_size: tuple[int, int]) -> np.ndarray:
+    """Pixel map of an image turned 180 deg: (x, y) -> (w-1-x, h-1-y), pixel centres. Its own inverse."""
+    w, h = image_size
+    return np.array([[-1.0, 0.0, w - 1.0], [0.0, -1.0, h - 1.0], [0.0, 0.0, 1.0]])
+
+
+def rotate_lens_180(
+    camera_matrix: np.ndarray, dist_coeffs: np.ndarray, image_size: tuple[int, int]
+) -> tuple[np.ndarray, np.ndarray]:
+    """The same lens seen through an image turned 180 deg - exact, no recalibration.
+
+    Turning the image is x, y -> -x, -y in normalised camera coordinates: the principal point is mirrored,
+    focal lengths, skew and the radial terms stay, and the odd terms of OpenCV's model change sign
+    (tangential p1, p2; thin prism s1..s4; tilt tau_x, tau_y)."""
+    w, h = image_size
+    k = np.asarray(camera_matrix, np.float64).copy()
+    k[0, 2] = (w - 1) - k[0, 2]
+    k[1, 2] = (h - 1) - k[1, 2]
+    d = np.asarray(dist_coeffs, np.float64).reshape(-1).copy()
+    for i in (2, 3, 8, 9, 10, 11, 12, 13):
+        if i < len(d):
+            d[i] = -d[i]
+    return k, d
+
+
+def rotate_points_180(points: np.ndarray, image_size: tuple[int, int]) -> np.ndarray:
+    w, h = image_size
+    p = np.asarray(points, np.float64).reshape(-1, 2)
+    return np.c_[(w - 1) - p[:, 0], (h - 1) - p[:, 1]]

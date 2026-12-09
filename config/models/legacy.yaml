@@ -3,6 +3,10 @@
 #   backend\.venv\Scripts\python.exe -m aikensa models import-legacy ..\AIKENSA23_GO
 #   backend\.venv\Scripts\python.exe -m aikensa models import-legacy ..\AIKENSA7GO
 AIKENSA23_GO:
+  828447UA0A/clip@current: aikensa/models/P828447UA0A_detect.pt
+  828447UA0A/end-keypoint@current: aikensa/models/P808387UA1A_keypoint.pt
+  828447UA0A/end-segment@current: aikensa/models/P828447UA0A_segment.pt
+  828447UA0A/hanire@current: aikensa/models/P828447UA0A_anomaly_classification.pt
   828XXW0X0P/clip@current: aikensa/models/P828XXW0X0P_detect.pt
   828XXW0X0P/katabu@current: aikensa/models/P828XXW0X0P_katabu.pt
   828XXW0X0P/clip-flip@current: aikensa/models/P828XXW0X0P_detect_flip.pt
@@ -10,6 +14,7 @@ AIKENSA23_GO:
   808387UA1A/end-keypoint@current: aikensa/models/P808387UA1A_keypoint.pt
   808387UA1A/end-segment@current: aikensa/models/P808387UA1A_segment.pt
   808387UA1A/hanire@current: aikensa/models/P828447UA0A_anomaly_classification.pt
+  DAILY_CHECK/gauge@current: aikensa/models/AIKENSA23GO_NICHIJOU_TENKEN.pt   # 日常点検 100 mm gauge ends
   # 5902A509 / 5902A510 (branch origin/v0.1.0, 1号機 install): these files are NOT on this PC - uncomment
   # once they are copied into ..\AIKENSA23_GO\aikensa\models (a missing file makes import-legacy fail).
   # 5902A509/clip@current: aikensa/models/P5902A509_CLIP.pt
@@ -28,3 +33,22 @@ AIKENSA7GO:
   5819A107/end-segment@current: aikensa/core/checkpoints/MMC/5A45/P5819A107_SEGMENT.pt
   8462284S00/clip@current: aikensa/core/checkpoints/SUZUKI/YT3/P8462284S00_detect.pt
   8462284S00/end-keypoint@current: aikensa/core/checkpoints/SUZUKI/YT3/P8462284S00_KEYPOINT.pt
+  808387YA0A/clip@current: aikensa/core/checkpoints/NISSAN/J42U/P808387UA0A_828387YA0A_detect.pt
+  808387YA0A/end-keypoint@current: aikensa/core/checkpoints/NISSAN/J42U/P808387UA0A_828387YA0A_keypoint.pt
+  808387YA0A/hanire@current: aikensa/core/checkpoints/NISSAN/J42U/P808387UA0A_828387YA0A_hanire_clip.pt
+  828387YA1A/clip@current: aikensa/core/checkpoints/NISSAN/J42U/P828387YA1A_detect.pt
+  828387YA1A/end-keypoint@current: aikensa/core/checkpoints/NISSAN/J42U/P828387YA1A_keypoint.pt
+  828387YA1A/hanire@current: aikensa/core/checkpoints/NISSAN/J42U/P828387YA1A_detect_hanire_clip.pt
+  731957YA0A/clip@current: aikensa/core/checkpoints/NISSAN/J42U/P731957YA0A_detect.pt
+  731957YA0A/end-keypoint@current: aikensa/core/checkpoints/NISSAN/J42U/P731957YA0A_keypoint.pt
+  658107YA0A/clip@current: aikensa/core/checkpoints/NISSAN/J42U/P658107YA0A_detect.pt
+  658107YA0A/end-keypoint@current: aikensa/core/checkpoints/NISSAN/J42U/P658107YA0A_keypoint.pt
+  # 6582x7 hood seals (23GO branch origin/v0.1.0 widgets 9-12; 7GO pages 30-34 never ran)
+  6582X7UX0A/clip@current: aikensa/core/checkpoints/P658217UA0A_CLIP.pt
+  6582X7UX0A/hanire@current: aikensa/core/checkpoints/P658217UA0A_HANIRE.pt
+  6582X7UX0A/end-segment@current: aikensa/core/checkpoints/P658217UA0A_SEGMENT.pt
+  6582X7UX0A/end-keypoint-ua0a@current: aikensa/core/checkpoints/P658217UA0A_KEYPOINT.pt
+  6582X7UX0A/end-keypoint-uj0a@current: aikensa/core/checkpoints/P658217UJ0A_KEYPOINT.pt
+  658207LE0A/clip@current: aikensa/core/checkpoints/NISSAN/P13C/P658207LE0A_CLIP.pt
+  658207LE0A/end-keypoint@current: aikensa/core/checkpoints/NISSAN/P13C/P658207LE0A_KEYPOINT.pt
+  658207LE0A/clip-height@current: aikensa/core/checkpoints/NISSAN/P13C/P658207LE0A_CLIPHEIGHT.pt

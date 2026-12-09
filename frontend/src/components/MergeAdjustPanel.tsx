@@ -2,6 +2,7 @@
 // the whole calibration profile or for one part on top of it. The preview shows the unsaved draft.
 import {
   ActionIcon,
+  Loader,
   Alert,
   Badge,
   Box,
@@ -33,6 +34,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { CalibrationNotReady, type CalibTab } from "@/components/CalibrationNotReady";
 import { api, type CalibrationStatus, type CanvasRect, type MergeAdjust, mergeSnapshotUrl } from "@/api/client";
 
 type Target = "profile" | "part";
@@ -68,9 +70,10 @@ interface Props {
   crop: CanvasRect;
   part: string | null;
   onPartChange: (part: string | null) => void;
+  onGo?: (tab: CalibTab) => void;
 }
 
-export function MergeAdjustPanel({ status, profile, crop, part, onPartChange }: Props) {
+export function MergeAdjustPanel({ status, profile, crop, part, onPartChange, onGo }: Props) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const cams = status.merge_cameras;
@@ -112,12 +115,45 @@ export function MergeAdjustPanel({ status, profile, crop, part, onPartChange }: 
       }),
     [profile, scale, crop, part, blocked, target, cam, draft],
   );
+  // fetched (not <img src>) so a refused preview shows the server's reason instead of a broken image
   const [shown, setShown] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   useEffect(() => {
-    const id = window.setTimeout(() => setShown(url), 250);
-    return () => window.clearTimeout(id);
-  }, [url]);
+    let blobUrl: string | null = null;
+    const ctl = new AbortController();
+    const id = window.setTimeout(() => {
+      setLoading(true);
+      fetch(url, { signal: ctl.signal })
+        .then(async (res) => {
+          if (!res.ok) {
+            let detail = res.statusText;
+            try {
+              const body = (await res.json()) as { detail?: unknown };
+              if (body.detail) detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+            } catch {
+              /* not JSON */
+            }
+            throw new Error(detail || t("calib.adjPreviewError"));
+          }
+          blobUrl = URL.createObjectURL(await res.blob());
+          setShown(blobUrl);
+          setPreviewError(null);
+        })
+        .catch((e: unknown) => {
+          if (!ctl.signal.aborted) {
+            setShown(null);
+            setPreviewError(e instanceof Error ? e.message : String(e));
+          }
+        })
+        .finally(() => !ctl.signal.aborted && setLoading(false));
+    }, 250);
+    return () => {
+      window.clearTimeout(id);
+      ctl.abort();
+      if (blobUrl) window.setTimeout(() => URL.revokeObjectURL(blobUrl!), 2000);
+    };
+  }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useMutation({
     mutationFn: () => api.setMergeAdjust(profile, cam, draft, partFor),
@@ -268,21 +304,21 @@ export function MergeAdjustPanel({ status, profile, crop, part, onPartChange }: 
         <Text size="xs" c="dimmed">
           {t("calib.adjPreview")}
         </Text>
-        <Box bg="dark.8" style={{ borderRadius: 8, overflow: "hidden", minHeight: 80 }}>
-          {shown && (
-            <img
-              src={shown}
-              alt="adjust preview"
-              onLoad={() => setPreviewError(null)}
-              onError={() => setPreviewError(t("calib.adjPreviewError"))}
-              style={{ width: "100%", maxHeight: 420, objectFit: "contain", display: "block" }}
-            />
-          )}
-        </Box>
-        {previewError && (
-          <Text size="sm" c="red">
-            {previewError}
-          </Text>
+        {previewError ? (
+          <CalibrationNotReady profile={profile} message={previewError} status={status} onGo={onGo} compact />
+        ) : (
+          <Box bg="dark.8" style={{ borderRadius: 8, overflow: "hidden", minHeight: 80, position: "relative" }}>
+            {shown && (
+              <img
+                src={shown}
+                alt={t("calib.adjPreview")}
+                style={{ width: "100%", maxHeight: 420, objectFit: "contain", display: "block" }}
+              />
+            )}
+            {loading && (
+              <Loader size="xs" color="gray" style={{ position: "absolute", top: 8, right: 8 }} />
+            )}
+          </Box>
         )}
       </Stack>
     </Card>

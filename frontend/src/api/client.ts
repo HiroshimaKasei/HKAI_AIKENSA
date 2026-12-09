@@ -11,6 +11,7 @@ export type AikensaEvent = Schemas["EventOut"];
 export type Discover = Schemas["DiscoverOut"];
 export type CalibrationStatus = Schemas["CalibrationStatusOut"];
 export type Detection = Schemas["DetectionOut"];
+export type CalibrationLayout = Schemas["CalibrationLayoutOut"];
 export type Views = Schemas["ViewsOut"];
 export type AddView = Schemas["AddViewOut"];
 export type IntrinsicsSolve = Schemas["IntrinsicsSolveOut"];
@@ -40,12 +41,34 @@ export type Counters = Schemas["CountersOut"];
 export type ResultRow = Schemas["ResultRowOut"];
 export type ResultDetail = Schemas["ResultDetailOut"];
 export type IoTiming = Schemas["IoTimingOut"];
+export type MetricsSettings = Schemas["MetricsSettingsOut"];
+export type ProductionSummary = Schemas["ProductionSummaryOut"];
+export type PartRate = Schemas["PartRateOut"];
 export type IoTimingIn = Schemas["IoTimingIn"];
 export type MySqlSettings = Schemas["MySqlSettingsOut"];
 export type MySqlSettingsIn = Schemas["MySqlSettingsIn"];
 export type MySqlCheck = Schemas["MySqlCheckOut"];
 export type PartOperator = Schemas["PartOperatorOut"];
 export type PartOperatorIn = Schemas["PartOperatorIn"];
+export type PitchSpec = Schemas["PitchSpecOut"];
+export type LensQuality = Schemas["LensQualityOut"];
+export type PartPitch = Schemas["PartPitchOut"];
+export type PartPitchIn = Schemas["PartPitchIn"];
+export type PartGeometry = Schemas["PartGeometryOut"];
+export type PartGeometryIn = Schemas["PartGeometryIn"];
+export type DailyCheck = Schemas["DailyCheckOut"];
+export type Acquisition = Schemas["AcquisitionOut"];
+export type AcquisitionSettings = Schemas["AcquisitionSettings"];
+export type AcquisitionCapture = Schemas["AcquisitionCaptureOut"];
+export type AcquisitionFile = Schemas["AcquisitionFileOut"];
+export type AcquisitionFolder = Schemas["AcquisitionFolderOut"];
+export type DailyPosition = Schemas["DailyPositionOut"];
+export type ExportContents = Schemas["ExportContentsOut"];
+export type ImportUpload = Schemas["ImportUploadOut"];
+export type ImportPlan = Schemas["ImportPlan"];
+export type ImportChoice = Schemas["ImportChoice"];
+export type ImportResult = Schemas["ImportResult"];
+export type PictureScope = "variant" | "file";
 /** Unsaved adjustment previewed on the merged canvas. */
 export interface AdjustDraft extends MergeAdjust {
   target: "profile" | "part";
@@ -71,7 +94,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = res.statusText;
     try {
       const body = (await res.json()) as { detail?: unknown };
-      if (body.detail) detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      if (body.detail)
+        detail =
+          typeof body.detail === "string"
+            ? body.detail
+            : JSON.stringify(body.detail);
     } catch {
       /* not JSON */
     }
@@ -87,47 +114,87 @@ export const api = {
   discoverCameras: () => request<Discover>("/api/cameras/discover"),
   trigger: () => request<{ count: number }>("/api/trigger", { method: "POST" }),
   setSimInput: (bit: number, value: boolean) =>
-    request<void>(`/api/io/sim/inputs/${bit}`, { method: "POST", body: JSON.stringify({ value }) }),
+    request<void>(`/api/io/sim/inputs/${bit}`, {
+      method: "POST",
+      body: JSON.stringify({ value }),
+    }),
   pulseSimInput: (bit: number, pulse_ms = 200) =>
-    request<void>(`/api/io/sim/inputs/${bit}`, { method: "POST", body: JSON.stringify({ pulse_ms }) }),
+    request<void>(`/api/io/sim/inputs/${bit}`, {
+      method: "POST",
+      body: JSON.stringify({ pulse_ms }),
+    }),
 
   // calibration
   calibration: () => request<CalibrationStatus>("/api/calibration"),
-  calibrationRefresh: () => request<string[]>("/api/calibration/refresh", { method: "POST" }),
+  calibrationLayout: (profile: string) =>
+    request<CalibrationLayout>(`/api/calibration/layout/${enc(profile)}`),
+  calibrationRefresh: () =>
+    request<string[]>("/api/calibration/refresh", { method: "POST" }),
   detect: (cam: string, board: BoardKind) =>
-    request<Detection>(`/api/calibration/cameras/${enc(cam)}/detect?board=${board}`, { method: "POST" }),
-  views: (cam: string) => request<Views>(`/api/calibration/cameras/${enc(cam)}/views`),
-  addView: (cam: string) => request<AddView>(`/api/calibration/cameras/${enc(cam)}/views`, { method: "POST" }),
-  clearViews: (cam: string) => request<Views>(`/api/calibration/cameras/${enc(cam)}/views`, { method: "DELETE" }),
+    request<Detection>(
+      `/api/calibration/cameras/${enc(cam)}/detect?board=${board}`,
+      { method: "POST" },
+    ),
+  views: (cam: string) =>
+    request<Views>(`/api/calibration/cameras/${enc(cam)}/views`),
+  addView: (cam: string) =>
+    request<AddView>(`/api/calibration/cameras/${enc(cam)}/views`, {
+      method: "POST",
+    }),
+  clearViews: (cam: string) =>
+    request<Views>(`/api/calibration/cameras/${enc(cam)}/views`, {
+      method: "DELETE",
+    }),
   removeView: (cam: string, index: number) =>
-    request<Views>(`/api/calibration/cameras/${enc(cam)}/views/${index}`, { method: "DELETE" }),
+    request<Views>(`/api/calibration/cameras/${enc(cam)}/views/${index}`, {
+      method: "DELETE",
+    }),
+  lensQuality: (cam: string) =>
+    request<LensQuality>(
+      `/api/calibration/cameras/${enc(cam)}/intrinsics/quality`,
+    ),
   solveIntrinsics: (cam: string, save: boolean) =>
-    request<IntrinsicsSolve>(`/api/calibration/cameras/${enc(cam)}/intrinsics?save=${save}`, { method: "POST" }),
+    request<IntrinsicsSolve>(
+      `/api/calibration/cameras/${enc(cam)}/intrinsics?save=${save}`,
+      { method: "POST" },
+    ),
   homography: (profile: string, cam: string, save: boolean) =>
     request<HomographyResult>(
       `/api/calibration/profiles/${enc(profile)}/cameras/${enc(cam)}/homography?save=${save}`,
       { method: "POST" },
     ),
   mergeInfo: (profile: string, part?: string | null) =>
-    request<MergeInfo>(`/api/merge/${enc(profile)}${part ? `?part=${enc(part)}` : ""}`),
+    request<MergeInfo>(
+      `/api/merge/${enc(profile)}${part ? `?part=${enc(part)}` : ""}`,
+    ),
   mergeAdjust: (profile: string, part?: string | null) =>
-    request<MergeAdjustInfo>(`/api/merge/${enc(profile)}/adjust${part ? `?part=${enc(part)}` : ""}`),
-  setMergeAdjust: (profile: string, cam: string, adjust: MergeAdjust, part?: string | null) =>
+    request<MergeAdjustInfo>(
+      `/api/merge/${enc(profile)}/adjust${part ? `?part=${enc(part)}` : ""}`,
+    ),
+  setMergeAdjust: (
+    profile: string,
+    cam: string,
+    adjust: MergeAdjust,
+    part?: string | null,
+  ) =>
     request<MergeAdjustInfo>(
       `/api/merge/${enc(profile)}/adjust/${enc(cam)}${part ? `?part=${enc(part)}` : ""}`,
       { method: "PUT", body: JSON.stringify(adjust) },
     ),
   parts: () => request<RecipeInfo[]>("/api/parts"),
   // a recipe id has a variant part ("828387YA6A/RH"): keep the slash, encode the pieces
-  partModels: (id: string) => request<PartModels>(`/api/parts/${partPath(id)}/models`),
-  partRegions: (id: string) => request<PartRegions>(`/api/parts/${partPath(id)}/regions`),
+  partModels: (id: string) =>
+    request<PartModels>(`/api/parts/${partPath(id)}/models`),
+  partRegions: (id: string) =>
+    request<PartRegions>(`/api/parts/${partPath(id)}/regions`),
   setPartRegion: (id: string, step: string, rect: Rect4 | null) =>
     request<PartRegions>(`/api/parts/${partPath(id)}/regions/${enc(step)}`, {
       method: "PUT",
       body: JSON.stringify({ rect }),
     }),
   models: () => request<ModelAlias[]>("/api/models"),
-  modelDetail: (alias: string) => request<ModelDetail>(`/api/models/detail?alias=${enc(alias)}`),
+  modelDetail: (alias: string) =>
+    request<ModelDetail>(`/api/models/detail?alias=${enc(alias)}`),
   allCheckpoints: () => request<ModelDetail[]>("/api/models/all"),
   /** Upload a .pt checkpoint (raw body; the server stores it by SHA-256 and reads its classes). */
   importModel: (file: File) =>
@@ -137,62 +204,214 @@ export const api = {
       headers: { "Content-Type": "application/octet-stream" },
     }),
   assignModel: (body: AssignIn) =>
-    request<AssignOut>("/api/models/assign", { method: "POST", body: JSON.stringify(body) }),
-  aliasDetail: (alias: string) => request<AliasDetail>(`/api/models/alias?alias=${enc(alias)}`),
+    request<AssignOut>("/api/models/assign", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  aliasDetail: (alias: string) =>
+    request<AliasDetail>(`/api/models/alias?alias=${enc(alias)}`),
 
   // settings
   cameraSettings: () => request<CameraSettings>("/api/settings/cameras"),
   setCameraSettings: (body: CameraAssign) =>
-    request<CameraSettings>("/api/settings/cameras", { method: "PUT", body: JSON.stringify(body) }),
-  cameraControls: (cameraId: string) => request<CameraControlsInfo>(`/api/settings/cameras/${enc(cameraId)}/controls`),
-  setCameraControls: (cameraId: string, body: CameraControlsIn) =>
-    request<CameraControlsInfo>(`/api/settings/cameras/${enc(cameraId)}/controls`, {
+    request<CameraSettings>("/api/settings/cameras", {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  cameraControls: (cameraId: string) =>
+    request<CameraControlsInfo>(
+      `/api/settings/cameras/${enc(cameraId)}/controls`,
+    ),
+  setCameraControls: (cameraId: string, body: CameraControlsIn) =>
+    request<CameraControlsInfo>(
+      `/api/settings/cameras/${enc(cameraId)}/controls`,
+      {
+        method: "PUT",
+        body: JSON.stringify(body),
+      },
+    ),
+  metricsSettings: () => request<MetricsSettings>("/api/settings/metrics"),
+  setMetricsSettings: (idle_gap_min: number | null) =>
+    request<MetricsSettings>("/api/settings/metrics", {
+      method: "PUT",
+      body: JSON.stringify({ idle_gap_min }),
+    }),
   ioTiming: () => request<IoTiming>("/api/settings/io"),
-  setIoTiming: (body: IoTimingIn) => request<IoTiming>("/api/settings/io", { method: "PUT", body: JSON.stringify(body) }),
+  setIoTiming: (body: IoTimingIn) =>
+    request<IoTiming>("/api/settings/io", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   mysqlSettings: () => request<MySqlSettings>("/api/settings/mysql"),
   setMysqlSettings: (body: MySqlSettingsIn) =>
-    request<MySqlSettings>("/api/settings/mysql", { method: "PUT", body: JSON.stringify(body) }),
+    request<MySqlSettings>("/api/settings/mysql", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   checkMysql: (body: Schemas["MySqlCheckIn"]) =>
-    request<MySqlCheck>("/api/settings/mysql/check", { method: "POST", body: JSON.stringify(body) }),
-  partOperator: (recipeId: string) => request<PartOperator>(`/api/parts/${partPath(recipeId)}/operator`),
+    request<MySqlCheck>("/api/settings/mysql/check", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  setPartPicture: (recipeId: string, file: File, scope: PictureScope) =>
+    request<RecipeInfo>(
+      `/api/parts/${partPath(recipeId)}/thumbnail?scope=${scope}`,
+      {
+        method: "PUT",
+        body: file,
+        headers: { "Content-Type": "application/octet-stream" },
+      },
+    ),
+  deletePartPicture: (recipeId: string, scope: PictureScope) =>
+    request<RecipeInfo>(
+      `/api/parts/${partPath(recipeId)}/thumbnail?scope=${scope}`,
+      { method: "DELETE" },
+    ),
+  partPitch: (recipeId: string) =>
+    request<PartPitch>(`/api/parts/${partPath(recipeId)}/pitch`),
+  setPartPitch: (recipeId: string, body: PartPitchIn) =>
+    request<PartPitch>(`/api/parts/${partPath(recipeId)}/pitch`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  /** Nominal values, saved into the part file (every station). */
+  setPartNominal: (recipeId: string, spec: number[]) =>
+    request<PartPitch>(`/api/parts/${partPath(recipeId)}/nominal`, {
+      method: "PUT",
+      body: JSON.stringify({ spec }),
+    }),
+  undoPartNominal: (recipeId: string) =>
+    request<PartPitch>(`/api/parts/${partPath(recipeId)}/nominal/undo`, { method: "POST" }),
+  partGeometry: (recipeId: string) =>
+    request<PartGeometry>(`/api/parts/${partPath(recipeId)}/geometry`),
+  setPartGeometry: (recipeId: string, body: PartGeometryIn) =>
+    request<PartGeometry>(`/api/parts/${partPath(recipeId)}/geometry`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  dailyCheck: () => request<DailyCheck>("/api/daily-check"),
+  acquisition: () => request<Acquisition>("/api/acquisition"),
+  setAcquisition: (body: AcquisitionSettings) =>
+    request<Acquisition>("/api/acquisition/settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  acquire: () =>
+    request<AcquisitionCapture>("/api/acquisition/capture", { method: "POST" }),
+  armAcquisition: (on: boolean) =>
+    request<Schemas["AcquisitionArmOut"]>("/api/acquisition/arm", {
+      method: "POST",
+      body: JSON.stringify({ on }),
+    }),
+  acquisitionRecent: (limit = 24) =>
+    request<AcquisitionFile[]>(`/api/acquisition/recent?limit=${limit}`),
+  acquisitionFolders: () =>
+    request<AcquisitionFolder[]>("/api/acquisition/folders"),
+  transferContents: (q: ExportQuery) =>
+    request<ExportContents>(`/api/transfer/contents?${exportQuery(q)}`),
+  uploadPackage: (file: File) =>
+    request<ImportUpload>(`/api/transfer/import?filename=${enc(file.name)}`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": "application/octet-stream" },
+    }),
+  applyPackage: (token: string, body: ImportChoice) =>
+    request<ImportResult>(`/api/transfer/import/${enc(token)}/apply`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  discardPackage: (token: string) =>
+    request<void>(`/api/transfer/import/${enc(token)}`, { method: "DELETE" }),
+  partOperator: (recipeId: string) =>
+    request<PartOperator>(`/api/parts/${partPath(recipeId)}/operator`),
   setPartOperator: (recipeId: string, body: PartOperatorIn) =>
-    request<PartOperator>(`/api/parts/${partPath(recipeId)}/operator`, { method: "PUT", body: JSON.stringify(body) }),
-  mergeCapture: (profile: string) => request<MergeCapture>(`/api/merge/${enc(profile)}/capture`, { method: "POST" }),
+    request<PartOperator>(`/api/parts/${partPath(recipeId)}/operator`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  mergeCapture: (profile: string) =>
+    request<MergeCapture>(`/api/merge/${enc(profile)}/capture`, {
+      method: "POST",
+    }),
 
   // production (operator screen)
   production: () => request<Production>("/api/production"),
   productionParts: () => request<RecipeInfo[]>("/api/production/parts"),
+  productionSummary: (day?: string) =>
+    request<ProductionSummary>(`/api/production/summary${day ? `?day=${encodeURIComponent(day)}` : ""}`),
   selectPart: (recipe_id: string | null) =>
-    request<Production>("/api/production/part", { method: "PUT", body: JSON.stringify({ recipe_id }) }),
+    request<Production>("/api/production/part", {
+      method: "PUT",
+      body: JSON.stringify({ recipe_id }),
+    }),
   setOperator: (inspector_id: string | null, ppms: string | null) =>
-    request<Production>("/api/production/operator", { method: "PUT", body: JSON.stringify({ inspector_id, ppms }) }),
-  inspect: () => request<Schemas["TriggerOut"]>("/api/production/trigger", { method: "POST" }),
+    request<Production>("/api/production/operator", {
+      method: "PUT",
+      body: JSON.stringify({ inspector_id, ppms }),
+    }),
+  inspect: () =>
+    request<Schemas["TriggerOut"]>("/api/production/trigger", {
+      method: "POST",
+    }),
   adjustCounters: (ok_delta: number, ng_delta: number) =>
     request<Counters>("/api/production/counters", {
       method: "POST",
       body: JSON.stringify({ action: "adjust", ok_delta, ng_delta }),
     }),
   resetLot: () =>
-    request<Counters>("/api/production/counters", { method: "POST", body: JSON.stringify({ action: "reset" }) }),
-  results: (q: { limit?: number; recipe_id?: string; day?: string; status?: string } = {}) => {
+    request<Counters>("/api/production/counters", {
+      method: "POST",
+      body: JSON.stringify({ action: "reset" }),
+    }),
+  results: (
+    q: {
+      limit?: number;
+      recipe_id?: string;
+      day?: string;
+      status?: string;
+    } = {},
+  ) => {
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
+    for (const [k, v] of Object.entries(q))
+      if (v !== undefined && v !== "") p.set(k, String(v));
     return request<ResultRow[]>(`/api/results?${p.toString()}`);
   },
   result: (id: number) => request<ResultDetail>(`/api/results/${id}`),
 };
 
 /** The last result image (annotated); ``key`` busts the browser cache per result. */
-export const lastResultUrl = (key: number | string) => `/api/production/last.jpg?k=${key}`;
-export const resultImageUrl = (id: number, kind: "nama" | "kekka") => `/api/results/${id}/${kind}.jpg`;
-export const soundUrl = (name: string) => `/api/sounds/${encodeURIComponent(name)}`;
+export const lastResultUrl = (key: number | string) =>
+  `/api/production/last.jpg?k=${key}`;
+export const resultImageUrl = (id: number, kind: "nama" | "kekka") =>
+  `/api/results/${id}/${kind}.jpg`;
+/** An image of the data acquisition folder; ``folder`` only keeps the browser cache apart per folder. */
+export const acquisitionImageUrl = (name: string, folder: string, w = 320) =>
+  `/api/acquisition/image/${encodeURIComponent(name)}?w=${w}&f=${encodeURIComponent(folder)}`;
+export const soundUrl = (name: string) =>
+  `/api/sounds/${encodeURIComponent(name)}`;
 
 const enc = encodeURIComponent;
 /** A recipe id keeps its variant slash ("828387YA6A/RH"); each piece is encoded. */
 const partPath = (id: string) => id.split("/").map(enc).join("/");
+
+/** Picture of a part on the selection screen (``v`` = version, so a new picture is not cached). */
+export const partPictureUrl = (id: string, version: string) =>
+  `/api/parts/${partPath(id)}/thumbnail?v=${enc(version)}`;
+
+export interface ExportQuery {
+  parts: string[];
+  models: boolean;
+  settings: boolean;
+}
+const exportQuery = (q: ExportQuery) =>
+  [
+    ...q.parts.map((p) => `parts=${enc(p)}`),
+    `models=${q.models}`,
+    `settings=${q.settings}`,
+  ].join("&");
+/** Download link of a part package (the browser saves the .zip). */
+export const exportPackageUrl = (q: ExportQuery) =>
+  `/api/transfer/export?${exportQuery(q)}`;
 
 /** The part image cut from the live merged canvas (coordinates = part-image px after scaling back). */
 export const partImageUrl = (id: string, maxWidth = 4096) =>
@@ -213,7 +432,8 @@ export const mergeSnapshotUrl = (
 ) => {
   const q = new URLSearchParams();
   if (scale) q.set("scale", String(scale));
-  if (crop) for (const [k, v] of Object.entries(crop)) q.set(k, String(Math.round(v)));
+  if (crop)
+    for (const [k, v] of Object.entries(crop)) q.set(k, String(Math.round(v)));
   if (opts?.part) q.set("part", opts.part);
   if (opts?.draft) q.set("draft", JSON.stringify(opts.draft));
   q.set("t", String(Date.now()));
@@ -225,6 +445,15 @@ export function wsUrl(path: string): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}${path}`;
 }
+
+/** One saved view of the current lens calibration (0-based). */
+export const lensViewUrl = (
+  cameraId: string,
+  index: number,
+  recordId: string,
+  maxWidth = 1280,
+) =>
+  `/api/calibration/cameras/${enc(cameraId)}/intrinsics/views/${index}.jpg?max_width=${maxWidth}&r=${enc(recordId)}`;
 
 export const snapshotUrl = (cameraId: string, maxWidth?: number) =>
   `/api/cameras/${encodeURIComponent(cameraId)}/snapshot.jpg${maxWidth ? `?max_width=${maxWidth}` : ""}`;

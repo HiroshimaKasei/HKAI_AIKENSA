@@ -15,6 +15,7 @@ import {
   IconCamera,
   IconChecklist,
   IconCpu,
+  IconCameraPlus,
   IconCrop,
   IconFocus2,
   IconGauge,
@@ -32,6 +33,7 @@ import { useTranslation } from "react-i18next";
 import { NavLink as RouterLink, Outlet, useLocation } from "react-router-dom";
 import { StateBadge } from "./StateBadge";
 import { CompanyLogo, Wordmark } from "@/components/Brand";
+import { CameraProblems } from "@/components/CameraProblems";
 import { useEvents } from "@/hooks/useEvents";
 import { useStatus } from "@/hooks/useStatus";
 import { setLanguage } from "@/i18n";
@@ -47,16 +49,40 @@ const PRODUCTION: NavItem[] = [
   { to: "/", key: "dashboard", icon: <IconGauge size={18} /> },
   { to: "/parts", key: "parts", icon: <IconListDetails size={18} /> },
   { to: "/inspection", key: "inspection", icon: <IconScan size={18} /> },
-  { to: "/daily-check", key: "dailyCheck", icon: <IconChecklist size={18} />, phase: "P4" },
-  { to: "/results", key: "results", icon: <IconHistory size={18} />, phase: "P3" },
+  { to: "/daily-check", key: "dailyCheck", icon: <IconChecklist size={18} /> },
+  {
+    to: "/results",
+    key: "results",
+    icon: <IconHistory size={18} />,
+    phase: "P3",
+  },
 ];
 
 const ENGINEERING: NavItem[] = [
   { to: "/engineering/parts", key: "partsEditor", icon: <IconBox size={18} /> },
   { to: "/engineering/models", key: "models", icon: <IconCpu size={18} /> },
-  { to: "/engineering/detection", key: "detection", icon: <IconFocus2 size={18} />, phase: "P3" },
-  { to: "/engineering/crop", key: "crop", icon: <IconCrop size={18} />, phase: "P3" },
-  { to: "/engineering/calibration", key: "calibration", icon: <IconAdjustments size={18} /> },
+  {
+    to: "/engineering/detection",
+    key: "detection",
+    icon: <IconFocus2 size={18} />,
+    phase: "P3",
+  },
+  {
+    to: "/engineering/crop",
+    key: "crop",
+    icon: <IconCrop size={18} />,
+    phase: "P3",
+  },
+  {
+    to: "/engineering/acquisition",
+    key: "acquisition",
+    icon: <IconCameraPlus size={18} />,
+  },
+  {
+    to: "/engineering/calibration",
+    key: "calibration",
+    icon: <IconAdjustments size={18} />,
+  },
   { to: "/cameras", key: "cameras", icon: <IconCamera size={18} /> },
   { to: "/io", key: "io", icon: <IconPlugConnected size={18} /> },
   { to: "/settings", key: "settings", icon: <IconSettings size={18} /> },
@@ -100,7 +126,11 @@ export function AppLayout() {
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
 
   return (
-    <AppShell header={{ height: 56 }} navbar={{ width: 240, breakpoint: "sm" }} padding="md">
+    <AppShell
+      header={{ height: 56 }}
+      navbar={{ width: 240, breakpoint: "sm" }}
+      padding="md"
+    >
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="sm" wrap="nowrap">
@@ -108,7 +138,10 @@ export function AppLayout() {
             <Text fw={600}>{status?.station.name ?? "…"}</Text>
           </Group>
           <Group gap="sm" wrap="nowrap">
-            <StateBadge state={wsState} label={`${t("app.backend")}: ${t(`state.${wsState}`)}`} />
+            <StateBadge
+              state={wsState}
+              label={`${t("app.backend")}: ${t(`state.${wsState}`)}`}
+            />
             {status?.io && (
               <StateBadge
                 state={status.io.connected ? "connected" : "disconnected"}
@@ -116,7 +149,11 @@ export function AppLayout() {
               />
             )}
             {status?.cameras.map((c) => (
-              <StateBadge key={c.camera_id} state={c.state} label={`${c.camera_id}: ${t(`state.${c.state}`)}`} />
+              <StateBadge
+                key={c.camera_id}
+                state={c.state}
+                label={`${c.camera_id}: ${t(`state.${c.state}`)}`}
+              />
             ))}
             <SegmentedControl
               size="xs"
@@ -127,8 +164,16 @@ export function AppLayout() {
                 { label: "EN", value: "en" },
               ]}
             />
-            <ActionIcon variant="default" onClick={toggleColorScheme} aria-label={t("common.theme")}>
-              {colorScheme === "dark" ? <IconSun size={16} /> : <IconMoon size={16} />}
+            <ActionIcon
+              variant="default"
+              onClick={toggleColorScheme}
+              aria-label={t("common.theme")}
+            >
+              {colorScheme === "dark" ? (
+                <IconSun size={16} />
+              ) : (
+                <IconMoon size={16} />
+              )}
             </ActionIcon>
           </Group>
         </Group>
@@ -139,12 +184,18 @@ export function AppLayout() {
           <NavSection title={t("nav.production")} items={PRODUCTION} />
           <NavSection title={t("nav.engineering")} items={ENGINEERING} />
         </AppShell.Section>
-        <AppShell.Section pt="sm" pb={4} px="sm" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
+        <AppShell.Section
+          pt="sm"
+          pb={4}
+          px="sm"
+          style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}
+        >
           <CompanyLogo height={22} />
         </AppShell.Section>
       </AppShell.Navbar>
 
       <AppShell.Main>
+        <CameraProblems problems={status?.camera_problems ?? []} />
         <Outlet />
       </AppShell.Main>
     </AppShell>

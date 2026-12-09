@@ -1,0 +1,152 @@
+# DRAFT (scratchpad, not in config/) - target: config/parts/NISSAN/M_JC2D/6582X7UX0A.yaml
+# NISSAN JC2D (433A) SEAL ASSY-HOOD, FR: 658217UA0A (LH) / 658207UA0A (RH) / 658217UJ0A (LH) / 658207UJ0A (RH).
+# The only WORKING legacy inspection is in AIKENSA23_GO git branch origin/v0.1.0 (2cd1a6e, 2025-09-03; the
+# 1号機 app): aikensa/parts_config/P658217UA0A.py (widgets 9 = 658217UA0A, 10 = 658207UA0A) and
+# P658217UJ0A.py (widgets 11 = 658217UJ0A, 12 = 658207UJ0A), called from aikensa/inspection_thread.py:985-1334.
+# 7GO widgets 30-34 never worked (AttributeError self.H2_high; wrong check function / spec / crop / models).
+# Legacy: SAHI clips (0 CLIPORANGE = LH, 1 CLIPWHITE = RH, 2 HOLE = air hole), the HOLE must be seen (else
+# "air hole facing the wrong way"), half-insert classifier on 84 px crops of every clip, exactly 4 clips of the
+# side's colour, end segmentation on the strips x 256-768 from each side (+512 px white pad), ends found by
+# scanning the mask outward along the clip row, pitch [end->c1, c1->c2, c2->c3, c3->c4, c4->end, total].
+# Here (like 5902A509, decided 2026-12-08) the ends come from the end-keypoint models that exist for this family
+# (7GO core/checkpoints/P658217UA0A_KEYPOINT.pt / P658217UJ0A_KEYPOINT.pt, 2025-10, the code that used them is in
+# no repository). TODO before this part can run:
+#   - verify l_end / r_end (strip position, conf, imgsz) on real images - they are NOT from legacy code;
+#     or implement the mask_edge_point step (port/JC2D_ENGINE_GAPS.md) for exact legacy parity;
+#   - the warp is the 1号機 planarizeTransform_narrow; re-measure on the station that will run this family, and
+#     redo the legacy per-part cam2 hand corrections (UA0A: H2 x +8 px; UJ0A: H2 x-scale 1.04, x +20 px) as a
+#     part merge adjustment;
+#   - add reason code AIR_HOLE_DIRECTION_NG to config/reasons.yaml.
+schema: 1
+part_number: 658217UA0A
+name: { ja: "SEAL ASSY-HOOD, FR LH", en: "SEAL ASSY-HOOD, FR LH" }
+customer: NISSAN
+vehicle: M_JC2D
+side: LH
+image:
+  calibration_profile: default
+  # legacy planarizeTransform_narrow.yaml (origin/v0.1.0, 7519962 2024-12-25) -> 2644 x 512 (:164, :1054)
+  warp:
+    - [0.9784131722067085, -0.009687259130759338, -1372.1808813538205]
+    - [-0.0003798834206888014, 0.9987135129911706, -2071.789965349039]
+    - [-5.2071544710080625e-06, -2.9103358657700363e-06, 1.0]
+  size: [2644, 512]
+mm_per_px: 0.1585   # P658217UA0A.py:39 (UJ0A: 0.1592)
+models:
+  clip: { alias: 6582X7UX0A/clip@current, task: detect }                 # P658217UA0A_CLIP.pt: 0 CLIPORANGE, 1 CLIPWHITE, 2 HOLE
+  hanire: { alias: 6582X7UX0A/hanire@current, task: classify }           # P658217UA0A_HANIRE.pt: 0 NG, 1 OK (imgsz 96)
+  end_seg: { alias: 6582X7UX0A/end-segment@current, task: segment }      # P658217UA0A_SEGMENT.pt: 0 WS
+  end_kp: { alias: 6582X7UX0A/end-keypoint-ua0a@current, task: pose }    # P658217UA0A_KEYPOINT.pt: 1 kpt TIP (imgsz 512)
+spec:
+  pitch: [15, 88, 117, 76, 15, 311]           # pitchSpecLH (P658217UA0A.py:25)
+  tolerance: [3.0, 2.0, 2.0, 2.0, 3.0, 10.0]  # pitchTolerance (:31)
+  clip_ids: [0, 0, 0, 0]                      # idSpecLH (:28): 4 x CLIPORANGE
+pipeline:
+  - id: dets
+    step: detect_sahi
+    model: clip
+    slice: [512, 1920]          # inspection_thread.py:1068
+    overlap: [0.0, 0.2]
+    conf: 0.4                   # :1720-1724 confidence_threshold=0.4 (UJ0A model load: 0.6, :1728-1732)
+    match_threshold: 0.05       # :1071
+  - { id: holes, step: filter_sort, source: dets, keep_classes: [HOLE], sort: x }
+  - { id: clips, step: filter_sort, source: dets, drop_classes: [HOLE], sort: x }
+  # part presence: segmentation on x 256-768 / w-768..w-256, padded 512 px white (:1078-1081, :1087-1088)
+  - { id: seg_l, step: segment_presence, model: end_seg, roi: { rect: [256, 0, 512, 512], pad: 512 }, conf: 0.5, imgsz: 1600, retina_masks: true }
+  - { id: seg_r, step: segment_presence, model: end_seg, roi: { rect: [1876, 0, 512, 512], pad: 512 }, conf: 0.5, imgsz: 1600, retina_masks: true }
+  # ends: NOT legacy (see header). Same windows as the legacy segmentation; conf / imgsz as the JC2D end keypoints.
+  - { id: l_end, step: keypoint_point, model: end_kp, roi: { rect: [256, 0, 512, 512] }, conf: 0.6, imgsz: 512 }
+  - { id: r_end, step: keypoint_point, model: end_kp, roi: { rect: [1876, 0, 512, 512] }, conf: 0.6, imgsz: 512 }
+  - id: hanire
+    step: crop_classify
+    source: clips               # HOLE boxes are not classified (P658217UA0A.py:155)
+    crop: { mode: fixed, size: 84, center: trunc }   # detected_cropped_size 84 (:44), int(x -/+ 42) (:304-308)
+    model: hanire
+    classes: { NG: NG, OK: OK } # argmax 0 (NG) = half inserted (:172)
+  - { id: count, step: count_check, source: clips, expect_len_of: clip_ids }
+  - { id: colour, step: class_sequence_check, source: clips, expect: clip_ids }
+  - id: pitch
+    step: pitch_chain
+    chain: clips
+    start: l_end
+    end: r_end
+    inner_center: trunc         # draw_bounding_box int() centres (:168, :176-179)
+    end_center: float           # get_center() float centre (:189-199)
+    end_point_y: clip           # the end point keeps the clip centre's y (find_edge_point_mask returns (x_edge, y))
+    total: true                 # sum of unrounded values, then round (:213-215)
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  # legacy order (P658217UA0A.py): seg L / seg R (:110-143) > HOLE (:221-231) > half insert (:233-243) >
+  # count (:246-256) > clip ids (:258-268) > pitch (:270-274). missing(l_end / r_end) has no legacy twin (the mask
+  # scan always returned a point); it sits with the presence check like 808387UA1A.
+  - { when: missing(seg_l) or missing(seg_r) or missing(l_end) or missing(r_end), reason: PART_NOT_FOUND }
+  - { when: empty(holes), reason: AIR_HOLE_DIRECTION_NG }
+  - { when: ng(hanire), reason: CLIP_HALF_INSERTED }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: fail(colour), reason: CLIP_COLOR_MISMATCH }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }
+operator:   # inspection_thread.py:1130-1149 (UA0A) / :1303-1322 (UJ0A); see legacy.notes OPERATOR
+  bundle: { every: 20, text: { ja: 束ねてください, en: Bundle the parts } }
+  pack: { every: 290, text: { ja: ケースを変えてください, en: Change the case } }
+legacy:
+  app: AIKENSA23_GO
+  module: parts_config/P658217UA0A.py (git branch origin/v0.1.0)
+  widget: 9
+  result_dir: 658217UA0A
+  reasons:
+    PART IS NOT FOUND: PART_NOT_FOUND                       # 製品は見つかりません
+    HOLE NOT FACING RIGHT DIRECTION: AIR_HOLE_DIRECTION_NG  # エアー穴の向き不良
+    CLIP HALF INSERTED: CLIP_HALF_INSERTED                  # クリップ半入れ不良
+    NUMBER OF CLIP MISMATCH: CLIP_COUNT_MISMATCH            # クリップ数不足
+    CLIP ID NG: CLIP_COLOR_MISMATCH                         # クリップ類不良
+    CLIP PITCH NG: CLIP_PITCH_NG                            # クリップピッチ不良
+  notes:
+    - "Source: AIKENSA23_GO branch origin/v0.1.0 (2cd1a6e). P658217UA0A.py: specs :25-31, mm/px :39, strips :41-46, spec by widget :85-91, presence :95-143, clip loop (HOLE = class 2 excluded, half insert) :153-183, ends :188-208, total :213-215, verdicts :221-274, check_hanire :292-318, find_edge_point_mask :495-515. P658217UJ0A.py: same code; specs :22-28, mm/px :36, edge scan row y-80 :197-198."
+    - "Image and models: inspection_thread.py:212-220 (widget -> result dir), :1047-1054 / :1224-1231 (remap, rotate 180, H1 + H2_NISSAN_7UA0A / H2_NISSAN_7UJ0A, planarizeTransform_narrow 2644 x 512), :1065-1076 / :1242-1253 (SAHI slice 512 x 1920, overlap 0 / 0.2, IOS 0.05, GREEDYNMM, class agnostic, on the RGB copy), :1078-1088 / :1255-1261 (segmentation strips, imgsz 1600 / 1680), :1688-1694 + :1720-1738 (checkpoints: UA0A and UJ0A both load P658217UA0A_CLIP.pt (conf 0.4 / 0.6), P658217UA0A_SEGMENT.pt and P658217UA0A_HANIRE.pt; *.pt never committed - the 7GO copies in core/checkpoints/ match the branch dates)."
+    - "Per-part cam2 homographies (origin/v0.1.0 aikensa/cameracalibration): homography_param_cam2_NISSAN_7UA0A.yaml (08e48a6) = cam2 H2 with tx +8 px; ..._7UJ0A.yaml (1bc762d) = H2 with H[0][0] 1.0507 -> 1.04 and tx +20 px. Hand corrections: redo as a part merge adjustment on the running station."
+    - "ENDS: legacy find_edge_point_mask (P658217UA0A.py:495-515): masks.xyn polygons rasterised (int) on the padded strip shape, union, pad removed, placed at x 256-768 and w-768..w-256 of an otherwise black full-width mask; from the outermost clip centre (float x) step 1 px outward on row int(cy + Yoffset) (UA0A 0, UJ0A -80) until mask == 0 -> end = (that x, cy); none found -> x 0 / w-1. Replaced here by keypoint_point (unverified). Exact parity needs the mask_edge_point step (JC2D_ENGINE_GAPS.md)."
+    - "Half insert: legacy returned 0 (= half inserted -> NG) when the 84 px crop leaves the image (P658217UA0A.py:300-311); the engine pads the crop (replicate) and classifies it. Clips are never that close to the 512 px image border in this jig."
+    - "OPERATOR: every 20 OK (lot OK counter current_numofPart[widget][0], OK results only) '束ねてください' + play_keisoku_sound (mixkit-bell-notification-933.wav); every 290 OK (UA0A) / 215 OK (UJ0A) 'ケースを変えてください' + play_konpou_sound (mixkit-software-interface-back-2575.wav). Two independent ifs (both would fire together, first at 580 / 860); never resets the counter. Text drawn on the result image."
+    - "Legacy wrote zeros as the measured pitch on every early NG; here measured values are kept (rule 6)."
+    - "7GO widgets 30-34 (inspection_thread.py:935-1323): AttributeError on self.H2_high (never assigned since 803f669 2026-06-12, and before that only if param/camera/homography_param_cam2_high.yaml existed - it does not), so no inspection ever ran (0 rows in the 7GO DB). Even without that they ran P828447UA0A_check (8-value 828447UA0A spec -> always NUMBER OF CLIP MISMATCH for 4 clips), the JC2D door-seal end keypoint model, the wide-canvas crop 985-5775 x 1770-2190, and for 658207UA0A / 658207UJ0A the P13C P658207LE0A_CLIP.pt (one class CLIPBLACK)."
+variants:
+  UA0A_LH: {}
+  UA0A_RH:
+    part_number: 658207UA0A
+    name: { ja: "SEAL ASSY-HOOD, FR RH", en: "SEAL ASSY-HOOD, FR RH" }
+    side: RH
+    spec:
+      pitch: [15, 76, 88, 117, 15, 311]   # pitchSpecRH (P658217UA0A.py:26)
+      clip_ids: [1, 1, 1, 1]              # idSpecRH (:29): 4 x CLIPWHITE
+    legacy: { widget: 10, result_dir: 658207UA0A }
+  UJ0A_LH:
+    part_number: 658217UJ0A
+    mm_per_px: 0.1592                     # P658217UJ0A.py:36
+    models:
+      end_kp: { alias: 6582X7UX0A/end-keypoint-uj0a@current, task: pose }   # P658217UJ0A_KEYPOINT.pt
+    spec:
+      pitch: [15, 71, 88, 54, 15, 243]    # pitchSpecLH (P658217UJ0A.py:22)
+    steps:
+      dets: { conf: 0.6 }                 # inspection_thread.py:1728-1732
+      seg_l: { imgsz: 1680 }              # :1260
+      seg_r: { imgsz: 1680 }              # :1261
+    operator:
+      pack: { every: 215 }                # :1314
+    legacy: { module: parts_config/P658217UJ0A.py (git branch origin/v0.1.0), widget: 11, result_dir: 658217UJ0A }
+  UJ0A_RH:
+    part_number: 658207UJ0A
+    name: { ja: "SEAL ASSY-HOOD, FR RH", en: "SEAL ASSY-HOOD, FR RH" }
+    side: RH
+    mm_per_px: 0.1592
+    models:
+      end_kp: { alias: 6582X7UX0A/end-keypoint-uj0a@current, task: pose }
+    spec:
+      pitch: [15, 27, 115, 71, 15, 243]   # pitchSpecRH (P658217UJ0A.py:23)
+      clip_ids: [1, 1, 1, 1]              # idSpecRH (:26)
+    steps:
+      dets: { conf: 0.6 }
+      seg_l: { imgsz: 1680 }
+      seg_r: { imgsz: 1680 }
+    operator:
+      pack: { every: 215 }
+    legacy: { module: parts_config/P658217UJ0A.py (git branch origin/v0.1.0), widget: 12, result_dir: 658207UJ0A }

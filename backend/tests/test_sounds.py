@@ -201,7 +201,7 @@ def test_shipped_recipes_sounds_and_legacy_intervals() -> None:
         assert o.bundle is not None and o.pack is not None, rid
         assert (o.bundle.every, o.pack.every) == (bundle, pack), rid
     assert lib.recipe("828387YA6A/LH").operator.bundle.sound == "mixkit-software-interface-remove-2576.wav"  # type: ignore[union-attr]
-    for rid in ("828XXW0X0P_KENGEN/090P", "828XXW0X0P_CLIPSOUNYUUKI/040P", "808387UA1A", "8462284S00"):
+    for rid in ("828XXW0X0P_CLIPSOUNYUUKI/090P", "828XXW0X0P_CLIPSOUNYUUKI/040P", "808387UA1A", "8462284S00"):
         o = lib.recipe(rid).operator
         assert o.bundle is None and o.pack is None, rid  # no legacy prompt found
 

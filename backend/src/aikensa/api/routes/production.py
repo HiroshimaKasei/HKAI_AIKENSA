@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -14,6 +15,8 @@ from aikensa.api.schemas import (
     CountersOut,
     OperatorIn,
     ProductionStatusOut,
+    ProductionSummaryOut,
+    RateOut,
     RecipeInfoOut,
     ResultDetailOut,
     ResultRowOut,
@@ -34,6 +37,29 @@ def _status(state: AppState) -> dict[str, Any]:
 @router.get("/api/production", response_model=ProductionStatusOut)
 def production_status(state: AppState = Depends(get_state)) -> dict[str, Any]:
     return _status(state)
+
+
+@router.get("/api/production/summary", response_model=ProductionSummaryOut)
+async def production_summary(
+    day: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD; default today"),
+    state: AppState = Depends(get_state),
+) -> ProductionSummaryOut:
+    """Dashboard / 出来高 metrics of one day: counts, 良品率, 稼働時間, parts per hour, per hour, NG reasons,
+    per part, daily check, and the day before for comparison."""
+
+    def work() -> ProductionSummaryOut:
+        rt = state.runtime
+        try:
+            d = date.fromisoformat(day) if day else date.today()
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        out = rt.production_summary(d)
+        prev = rt.production_summary(d - timedelta(days=1))
+        keys = RateOut.model_fields.keys()
+        out["previous"] = {k: prev[k] for k in keys} if prev["total"] else None
+        return ProductionSummaryOut.model_validate(out)
+
+    return await run_in_threadpool(work)
 
 
 @router.get("/api/production/parts", response_model=list[RecipeInfoOut])

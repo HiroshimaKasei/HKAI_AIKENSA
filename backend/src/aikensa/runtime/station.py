@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from datetime import datetime
+import time
+from datetime import date, datetime
 from typing import Any, Literal
 
 import numpy as np
@@ -26,6 +27,7 @@ from aikensa.domain.station import (
     CameraControlsFile,
     IC4CameraConfig,
     IoTimingFile,
+    MetricsFile,
     MySqlConnectionFile,
     StationConfig,
     apply_camera_assignment,
@@ -40,13 +42,17 @@ from aikensa.hardware.io.monitor import IoMonitor
 from aikensa.hardware.io.sim import SimIo
 from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter, resolve_credentials
 from aikensa.results.store import ResultStore
+from aikensa.results.summary import summarize
+from aikensa.runtime.acquisition import AcquisitionService
 from aikensa.runtime.local_settings import (
     load_camera_controls,
     load_io_timing,
+    load_metrics,
     load_mysql_connection,
     save_camera_assignment,
     save_camera_controls,
     save_io_timing,
+    save_metrics,
     save_mysql_connection,
     with_local_controls,
 )
@@ -72,6 +78,7 @@ class StationRuntime:
         self.io: IoMonitor | None = None
         self._lock = threading.Lock()
         self._trigger_count = 0
+        self._sdk_check: tuple[float, str | None] | None = None  # (when, IC4 SDK / driver problem)
         self._started = False
         self.calibration = CalibrationService(config, paths, self._frame, bus)
         self.inspector = Inspector(paths, config.inference.device, config.inference.half, station=config.id)
@@ -81,6 +88,7 @@ class StationRuntime:
         creds = self._apply_mysql_local()
         self.mysql = MySqlWriter(self.results, self.config.mysql, creds)
         self.production = ProductionController(self, self.results, self.images_root)
+        self.acquisition = AcquisitionService(self)
 
     # -- lifecycle -------------------------------------------------------------------------------
     def start(self) -> None:
@@ -104,6 +112,8 @@ class StationRuntime:
             io.start()
             self.cameras, self.io, self._started = cams, io, True
         self.mysql.start()
+        if self.production.part:  # the part remembered from the last run
+            self.production.warm_up(self.production.part)
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
         self.bus.publish("station.started", station=self.config.id)
 
@@ -116,6 +126,7 @@ class StationRuntime:
             for s in self.cameras.values():
                 s.stop()
             self._started = False
+        self.acquisition.close()
         self.mysql.stop()
         log.info("station '%s' stopped", self.config.id)
         self.bus.publish("station.stopped", station=self.config.id)
@@ -125,14 +136,37 @@ class StationRuntime:
         return CameraStream(drv, c.driver, c.fps, c.rotate_180, self.bus)
 
     # -- camera roles (Settings page) ------------------------------------------------------------
-    def assign_cameras(self, devices: dict[str, str], move_calibration: bool = True) -> list[str]:
-        """Choose which physical camera (IC4 serial / OpenCV index) is each camera id, save it on this
-        machine and restart the cameras that changed. Returns what calibration moved along."""
+    def assign_cameras(
+        self,
+        devices: dict[str, str],
+        move_calibration: bool = True,
+        rotate: dict[str, bool] | None = None,
+        fps: dict[str, float] | None = None,
+    ) -> list[str]:
+        """Choose which physical camera (IC4 serial / OpenCV index) is each camera id, whether its image
+        is turned 180 deg (``rotate`` None = keep) and its requested frame rate (``fps`` None = keep), save it
+        on this machine and restart the cameras that changed. Returns what calibration moved along.
+
+        A rotation change converts that camera's lens and homography records to the turned image (exact, no
+        recalibration; the previous records go to history)."""
         base = load_station(self.paths.stations_dir, self.config.id)
-        assign = CameraAssignment(cameras=devices, updated_at=datetime.now())
+        if rotate is None:
+            rotate = {c.id: c.rotate_180 for c in self.config.cameras}
+        ids = {c.id for c in base.cameras}  # unknown ids pass on: apply_camera_assignment names them
+        rot = {cid: v for cid, v in rotate.items() if cid not in ids or v != base.camera(cid).rotate_180}
+        if fps is None:
+            fps = {c.id: c.fps for c in self.config.cameras}
+        rate = {cid: v for cid, v in fps.items() if cid not in ids or abs(v - base.camera(cid).fps) > 1e-9}
+        assign = CameraAssignment(cameras=devices, rotate_180=rot, fps=rate, updated_at=datetime.now())
         new_cfg = apply_camera_assignment(base, assign)  # validates (unknown ids, duplicates)
         new_cfg = with_local_controls(self.paths, new_cfg)  # controls belong to the role (cam1 / cam2)
-        changed = [c.id for c in new_cfg.cameras if camera_key(c) != camera_key(self.config.camera(c.id))]
+        changed = [
+            c.id
+            for c in new_cfg.cameras
+            if camera_key(c) != camera_key(self.config.camera(c.id))
+            or c.rotate_180 != self.config.camera(c.id).rotate_180  # restart with the new rotation
+            or c.fps != self.config.camera(c.id).fps  # and the new frame rate
+        ]
         save_camera_assignment(self.paths, self.config.id, assign)
         with self._lock:
             old = {cid: self.cameras[cid] for cid in changed if cid in self.cameras}
@@ -200,6 +234,10 @@ class StationRuntime:
         with self._lock:
             self._trigger_count += 1
             n = self._trigger_count
+        if source == "io" and self.acquisition.armed():  # データ収集 page open: the button captures
+            self.bus.publish("acquisition.trigger", source=source, count=n)
+            accepted, why = self.acquisition.trigger(source)
+            return n, accepted, why
         self.bus.publish("inspection.trigger", source=source, count=n)
         accepted, why = self.production.trigger(source)
         return n, accepted, why
@@ -218,6 +256,35 @@ class StationRuntime:
         )
         creds, self._mysql_sources = resolve_credentials(self._env_mysql, local)
         return creds
+
+    # -- production metrics ----------------------------------------------------------------------
+    def metrics_settings(self) -> dict[str, Any]:
+        local = load_metrics(self.paths, self.config.id)
+        station = self.config.metrics.idle_gap_min
+        mine = local.idle_gap_min if local else None
+        return {"idle_gap_min": mine or station, "station_idle_gap_min": station, "local": mine is not None}
+
+    def set_metrics(self, idle_gap_min: float | None) -> dict[str, Any]:
+        """Save on this PC (None = back to the station file)."""
+        save_metrics(self.paths, self.config.id, MetricsFile(idle_gap_min=idle_gap_min))
+        return self.metrics_settings()
+
+    def production_summary(self, day: date | None = None, now: datetime | None = None) -> dict[str, Any]:
+        """Dashboard / 出来高 metrics of one day (default today), see ``results.summary``."""
+        now = now or datetime.now()
+        d = (day or now.date()).isoformat()
+        lib = self.inspector.library
+        infos = {i.id: i for i in lib.infos()}
+        reasons = lib.reasons
+        return summarize(
+            self.results.day_inspections(d),
+            day=d,
+            now=now,
+            idle_gap_s=float(self.metrics_settings()["idle_gap_min"]) * 60.0,
+            is_daily_check=lambda rid: rid in infos and infos[rid].kind == "daily_check",
+            reason_text=reasons.text,
+            part_name=lambda rid: infos[rid].name if rid in infos else {"ja": None, "en": None},
+        )
 
     def mysql_settings(self) -> dict[str, Any]:
         """What the Settings page shows. Never the password itself, only whether one is set."""
@@ -313,6 +380,10 @@ class StationRuntime:
         drv = self.io.driver if self.io else None
         return drv if isinstance(drv, SimIo) else None
 
+    def frame(self, camera_id: str, fresh: bool = True) -> np.ndarray | None:
+        """Latest frame of a camera (read-only array); ``fresh`` waits for a new one."""
+        return self._frame(camera_id, fresh)
+
     def _frame(self, camera_id: str, fresh: bool) -> np.ndarray | None:
         """Latest frame of a camera; ``fresh`` waits for one captured after this call."""
         stream = self.cameras.get(camera_id)
@@ -338,4 +409,40 @@ class StationRuntime:
             "cameras": [s.describe() for s in self.cameras.values()],
             "io": self.io.describe() if self.io else None,
             "production": self.production.state,
+            "camera_warnings": self.camera_warnings(),
+            "camera_problems": self.camera_problems(),
         }
+
+    def camera_problems(self) -> list[dict[str, str | None]]:
+        """The same problems, typed for the operator screen: ``kind`` picks the advice shown (what to check
+        and do), ``detail`` is the technical message. ``camera_id`` None = affects every IC4 camera."""
+        out: list[dict[str, str | None]] = []
+        if any(c.driver == "ic4" for c in self.config.cameras):
+            self.camera_warnings()  # refreshes the (rate-limited) SDK / driver check
+            if self._sdk_check is not None and self._sdk_check[1] is not None:
+                out.append({"camera_id": None, "kind": "driver", "detail": self._sdk_check[1]})
+        if self._started and not out:  # without the driver every camera fails the same way: one message
+            for cid, s in self.cameras.items():
+                st = s.status
+                if st.state in ("error", "unsupported") and st.last_error:
+                    out.append({"camera_id": cid, "kind": st.error_kind or "error", "detail": st.last_error})
+        return out
+
+    def camera_warnings(self) -> list[str]:
+        """Problems the operator must see: IC4 SDK / USB3 driver missing, cameras that do not run (not
+        connected, a different camera model, wrong resolution). Shown as a banner on every screen."""
+        out: list[str] = []
+        if any(c.driver == "ic4" for c in self.config.cameras):
+            now = time.monotonic()
+            if self._sdk_check is None or now - self._sdk_check[0] > 15.0:  # status is polled: check rarely
+                from aikensa.hardware.cameras.ic4_cam import sdk_problem
+
+                self._sdk_check = (now, sdk_problem())
+            if self._sdk_check[1] is not None:
+                out.append(self._sdk_check[1])
+        if self._started:
+            for cid, s in self.cameras.items():
+                st = s.status
+                if st.state in ("error", "unsupported") and st.last_error and st.last_error not in out:
+                    out.append(f"{cid}: {st.last_error}")
+        return out

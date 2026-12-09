@@ -26,11 +26,21 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { api, lastResultUrl, type AikensaEvent, type LastResult, type Production } from "@/api/client";
+import {
+  api,
+  lastResultUrl,
+  type AikensaEvent,
+  type LastResult,
+  type PitchSpec,
+  type Production,
+} from "@/api/client";
+import { spanText } from "@/components/pitchSpan";
 import { LivePreview } from "@/components/LivePreview";
 import { MergePreview } from "@/components/MergePreview";
-import { playSound, useNewEvents, useProduction } from "@/hooks/useProduction";
+import { PartRateLine, useRefreshOnResult } from "@/components/ProductionMetrics";
+import { playSound, useNewEvents, useProduction, useProductionSummary } from "@/hooks/useProduction";
 import { useStatus } from "@/hooks/useStatus";
+import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
 
 type Lang = "ja" | "en";
 const VERDICT_COLOR: Record<string, string> = { OK: "green", NG: "red", RECHECK: "orange" };
@@ -41,6 +51,7 @@ interface PitchTable {
   results?: boolean[];
   spec?: (number | null)[];
   tol?: number[];
+  tol_minus?: number[];
 }
 
 export function InspectionPage() {
@@ -97,7 +108,7 @@ export function InspectionPage() {
             {prod.part.part_number}
           </Title>
           <Text size="xl">{prod.part.name[lang] ?? prod.part.name.ja}</Text>
-          {prod.part.id.includes("/") && <Badge size="lg">{prod.part.id.split("/")[1]}</Badge>}
+          <SideBadges partId={prod.part.id} side={prod.part.side} />
         </Group>
         <Group gap="xs" wrap="nowrap">
           <MySqlBadge prod={prod} />
@@ -150,7 +161,7 @@ export function InspectionPage() {
               )}
             </Box>
           </Card>
-          <PitchStrip m={(last?.measurements ?? {}) as PitchTable} />
+          <PitchStrip spec={prod.part.pitch} m={(last?.measurements ?? {}) as PitchTable} />
         </Grid.Col>
 
         <Grid.Col span={{ base: 12, lg: 4 }}>
@@ -167,6 +178,7 @@ export function InspectionPage() {
               {t("prod.inspect")}
             </Button>
             <CounterCard prod={prod} />
+            <PartRate partId={prod.part.id} />
           </Stack>
         </Grid.Col>
       </Grid>
@@ -215,20 +227,42 @@ function ResultImage({ last }: { last: LastResult | null | undefined }) {
 
 const VIEW_H = "min(56vh, 620px)";
 
-/** Both cameras merged into one canvas (the part's calibration profile, its own adjustment applied). Stations
- * without a calibration profile fall back to the single camera images side by side. */
+/** Both cameras merged into one canvas (the part's calibration profile, its own adjustment applied). Without a
+ * calibration profile, or while the merge is not possible (e.g. not calibrated yet), the single camera images are
+ * shown side by side. */
 function LiveView({ profile, part }: { profile: string | null; part: string }) {
-  if (profile) return <MergePreview profile={profile} part={part} fps={6} height={VIEW_H} />;
-  return <LiveCameras />;
+  const { t } = useTranslation();
+  if (!profile) return <LiveCameras />;
+  return (
+    <MergePreview
+      profile={profile}
+      part={part}
+      fps={6}
+      height={VIEW_H}
+      fallback={(error) => (
+        <Stack gap={6}>
+          <Alert color="yellow" variant="light" py={6} icon={<IconAlertTriangle size={18} />}>
+            <Text size="sm" fw={600}>
+              {t("prod.mergeUnavailable")}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {error}
+            </Text>
+          </Alert>
+          <LiveCameras height={`calc(${VIEW_H} - 70px)`} />
+        </Stack>
+      )}
+    />
+  );
 }
 
-function LiveCameras() {
+function LiveCameras({ height = VIEW_H }: { height?: string }) {
   const { data: status } = useStatus();
   const cams = status?.cameras ?? [];
   return (
     <SimpleGrid cols={Math.min(cams.length, 2) || 1} spacing="xs">
       {cams.map((c) => (
-        <LivePreview key={c.camera_id} cameraId={c.camera_id} height={VIEW_H} maxWidth={1280} fps={8} />
+        <LivePreview key={c.camera_id} cameraId={c.camera_id} height={height} maxWidth={1280} fps={8} />
       ))}
     </SimpleGrid>
   );
@@ -268,7 +302,6 @@ function OperatorInputs({ prod }: { prod: Production }) {
   });
   const dirty = inspector !== (prod.operator.inspector_id ?? "") || ppms !== (prod.operator.ppms ?? "");
   const commit = () => dirty && save.mutate();
-  const status = prod.operator.input_status;
   const onKey = (e: React.KeyboardEvent) => e.key === "Enter" && commit();
   return (
     <Card withBorder padding="xs">
@@ -291,11 +324,12 @@ function OperatorInputs({ prod }: { prod: Production }) {
           onKeyDown={onKey}
           size="md"
           w={260}
-          error={!prod.operator.ppms}
+          placeholder={t("prod.ppmsOptional")}
         />
-        {status !== "complete" && (
+        {/* PPMS is optional (it may not be available): only a missing inspector number is flagged */}
+        {!prod.operator.inspector_id && (
           <Badge color="yellow" size="lg" leftSection={<IconAlertTriangle size={14} />} mb={6}>
-            {t(`prod.input.${status as "missing" | "no_inspector" | "no_ppms"}`)}
+            {t("prod.input.no_inspector")}
           </Badge>
         )}
         {save.isPending && <Loader size="sm" mb={8} />}
@@ -307,6 +341,13 @@ function OperatorInputs({ prod }: { prod: Production }) {
       </Group>
     </Card>
   );
+}
+
+/** 出来高 of this part today (parts per hour of 稼働時間), refreshed after every result. */
+function PartRate({ partId }: { partId: string }) {
+  const { data } = useProductionSummary();
+  useRefreshOnResult();
+  return <PartRateLine rate={data?.parts.find((p) => p.recipe_id === partId)} />;
 }
 
 function CounterCard({ prod }: { prod: Production }) {
@@ -394,71 +435,115 @@ function CounterCard({ prod }: { prod: Production }) {
 }
 
 /** Pitch values of the last result, one column per pitch, under the image so they are always in view. */
-function PitchStrip({ m }: { m: PitchTable }) {
+/** The pitch table: the part's nominal values and displayed tolerance (from the part settings, always shown) and
+ * the measured values of the last inspection (red cell = out of the judging tolerance). */
+function PitchStrip({ spec, m }: { spec: PitchSpec | null | undefined; m: PitchTable }) {
   const { t } = useTranslation();
   const values = m.values ?? [];
+  const nominal = spec?.spec ?? m.spec ?? [];
+  const tol = spec?.tol ?? m.tol ?? [];
+  const tolMinus = spec?.tol_minus?.length ? spec.tol_minus : (m.tol_minus ?? tol);
+  const labels = (values.length ? m.labels : spec?.labels) ?? spec?.labels ?? [];
+  const n = Math.max(nominal.length, values.length);
   const fmt = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toFixed(1));
-  if (values.length === 0) {
+  if (n === 0) {
     return (
       <Card withBorder padding="xs" mt="sm">
         <Text c="dimmed" ta="center">
-          {t("prod.pitchWaiting")}
+          {t("prod.noPitch")}
         </Text>
       </Card>
     );
   }
+  const cols = [...Array(n).keys()];
+  const head = (label: string) => (
+    <Table.Td ta="left" c="dimmed" fz="sm" style={{ whiteSpace: "nowrap" }}>
+      {label}
+    </Table.Td>
+  );
   return (
     <Card withBorder padding="xs" mt="sm">
-      <Table.ScrollContainer minWidth={values.length * 72}>
-        <Table withColumnBorders withRowBorders={false} ta="center" verticalSpacing={2}>
+      <Table.ScrollContainer minWidth={n * 76 + 120}>
+        <Table withColumnBorders withRowBorders ta="center" verticalSpacing={2}>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th ta="left" w={110}>
+              <Table.Th ta="left" w={120}>
                 {t("prod.pitch")}
               </Table.Th>
-              {values.map((_, i) => (
+              {cols.map((i) => (
                 <Table.Th key={i} ta="center">
-                  {m.labels?.[i] ?? `P${i + 1}`}
+                  {labels[i] ?? `P${i + 1}`}
+                  <Text size="xs" c="dimmed" fw={400} style={{ whiteSpace: "nowrap" }}>
+                    {spanText(t, spec?.spans?.[i])}
+                  </Text>
                 </Table.Th>
               ))}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             <Table.Tr>
-              <Table.Td ta="left">{t("prod.measured")}</Table.Td>
-              {values.map((v, i) => {
-                const ok = m.results?.[i];
+              {head(t("prod.spec"))}
+              {cols.map((i) => (
+                <Table.Td key={i} ff="monospace" fz="md" fw={600}>
+                  {fmt(nominal[i])}
+                </Table.Td>
+              ))}
+            </Table.Tr>
+            <Table.Tr>
+              {head(t("prod.tolerance"))}
+              {cols.map((i) => (
+                <Table.Td key={i} ff="monospace" fz="sm" c="dimmed">
+                  {tol[i] === undefined
+                    ? "—"
+                    : tolMinus[i] !== undefined && Math.abs(tolMinus[i]! - tol[i]!) > 1e-9
+                      ? `+${fmt(tol[i])} / −${fmt(tolMinus[i])}`
+                      : `±${fmt(tol[i])}`}
+                </Table.Td>
+              ))}
+            </Table.Tr>
+            <Table.Tr>
+              {head(t("prod.measured"))}
+              {cols.map((i) => {
+                const ok = values.length ? m.results?.[i] : undefined;
                 return (
                   <Table.Td
                     key={i}
                     fz={22}
                     fw={800}
                     ff="monospace"
-                    c={ok === undefined ? undefined : ok ? "green" : "white"}
+                    c={ok === undefined ? "dimmed" : ok ? "green" : "white"}
                     bg={ok === false ? "var(--mantine-color-red-filled)" : undefined}
                   >
-                    {fmt(v)}
+                    {values.length ? fmt(values[i]) : "—"}
                   </Table.Td>
                 );
               })}
             </Table.Tr>
-            {m.spec && (
-              <Table.Tr>
-                <Table.Td ta="left" c="dimmed">
-                  {t("prod.spec")}
-                </Table.Td>
-                {values.map((_, i) => (
-                  <Table.Td key={i} c="dimmed" ff="monospace" fz="sm">
-                    {fmt(m.spec?.[i])}
-                    {m.tol?.[i] !== undefined ? ` ±${fmt(m.tol?.[i])}` : ""}
-                  </Table.Td>
-                ))}
-              </Table.Tr>
-            )}
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
     </Card>
+  );
+}
+
+/** LH / RH (recipe side, else the variant name) in its colour, plus the variant name when it says more. */
+function SideBadges({ partId, side }: { partId: string; side?: Side | null }) {
+  const { t } = useTranslation();
+  const variant = variantOf(partId);
+  const s = side ?? sideOf(variant);
+  return (
+    <>
+      {s && (
+        <Badge size="xl" color={SIDE_COLOR[s]}>
+          {t(`parts.side.${s}`)}
+        </Badge>
+      )}
+      {variant && sideOf(variant) !== s && (
+        <Badge size="xl" variant="light" color="gray">
+          {variant}
+        </Badge>
+      )}
+    </>
   );
 }
 

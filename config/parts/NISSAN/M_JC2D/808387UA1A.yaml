@@ -41,7 +41,7 @@ pipeline:
     source: clips
     crop: { mode: fixed, size: 84, center: trunc }
     model: hanire
-    classes: { "0": NG, "1": OK }
+    classes: { NG: NG, OK: OK }
   - { id: count, step: count_check, source: clips, expect_len_of: clip_ids }
   - id: pitch
     step: pitch_chain

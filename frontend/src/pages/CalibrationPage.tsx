@@ -32,7 +32,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   api,
@@ -43,6 +43,9 @@ import {
   mergeSnapshotUrl,
 } from "@/api/client";
 import { PointsOverlay, PolygonsOverlay } from "@/components/ImageOverlay";
+import { BoardOutlineOverlay, CAMERA_COLORS, TemplateGuideCard } from "@/components/TemplateGuide";
+import type { CalibTab } from "@/components/CalibrationNotReady";
+import { LensQualityCard } from "@/components/LensQualityCard";
 import { LivePreview } from "@/components/LivePreview";
 import { MergeAdjustPanel } from "@/components/MergeAdjustPanel";
 import { MergePreview } from "@/components/MergePreview";
@@ -64,11 +67,25 @@ function ErrorText({ error }: { error: unknown }) {
 }
 
 /** Live camera view; "detect board" freezes the frame it ran on with the detected corners drawn on top. */
-function DetectPreview({ cameraId, board }: { cameraId: string; board: BoardKind }) {
+function DetectPreview({
+  cameraId,
+  board,
+  overlay,
+  onDetected,
+}: {
+  cameraId: string;
+  board: BoardKind;
+  overlay?: ReactNode;
+  onDetected?: (d: Detection | null) => void;
+}) {
   const { t } = useTranslation();
-  const [det, setDet] = useState<Detection | null>(null);
+  const [det, setDetState] = useState<Detection | null>(null);
+  const setDet = (d: Detection | null) => {
+    setDetState(d);
+    onDetected?.(d);
+  };
   const detect = useMutation({ mutationFn: () => api.detect(cameraId, board), onSuccess: setDet });
-  useEffect(() => setDet(null), [cameraId, board]);
+  useEffect(() => setDet(null), [cameraId, board]); // eslint-disable-line react-hooks/exhaustive-deps
   const ok = det ? det.corners >= det.min_corners : false;
 
   return (
@@ -80,13 +97,14 @@ function DetectPreview({ cameraId, board }: { cameraId: string; board: BoardKind
             alt={cameraId}
             style={{ width: "100%", height: "100%", objectFit: "contain" }}
           />
+          {overlay}
           <PointsOverlay width={det.image_width} height={det.image_height} points={det.points} />
           <Badge pos="absolute" top={8} left={8} color="gray" variant="filled">
             {t("calib.frozen")}
           </Badge>
         </Box>
       ) : (
-        <LivePreview cameraId={cameraId} height={420} maxWidth={1280} fps={5} />
+        <LivePreview cameraId={cameraId} height={420} maxWidth={1280} fps={5} overlay={overlay} />
       )}
       <Group>
         <Button
@@ -151,6 +169,7 @@ function IntrinsicsTab({ status }: { status: CalibrationStatus }) {
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["views", cam] });
     void qc.invalidateQueries({ queryKey: ["calibration"] });
+    void qc.invalidateQueries({ queryKey: ["lens-quality", cam] });
   };
   const add = useMutation({
     mutationFn: () => api.addView(cam),
@@ -314,6 +333,7 @@ function IntrinsicsTab({ status }: { status: CalibrationStatus }) {
           </Card>
         </Stack>
       </SimpleGrid>
+      {current?.intrinsics && <LensQualityCard key={`${cam}-${current.intrinsics.id}`} cameraId={cam} />}
     </Stack>
   );
 }
@@ -361,7 +381,17 @@ function ProfileTable({ status, profile }: { status: CalibrationStatus; profile:
   );
 }
 
-function HomographyCard({ profile, cameraId }: { profile: string; cameraId: string }) {
+function HomographyCard({
+  profile,
+  cameraId,
+  overlay,
+  onDetected,
+}: {
+  profile: string;
+  cameraId: string;
+  overlay?: ReactNode;
+  onDetected?: (d: Detection | null) => void;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const run = useMutation({
@@ -375,7 +405,7 @@ function HomographyCard({ profile, cameraId }: { profile: string; cameraId: stri
       <Title order={4} mb="xs">
         {cameraId}
       </Title>
-      <DetectPreview cameraId={cameraId} board="template" />
+      <DetectPreview cameraId={cameraId} board="template" overlay={overlay} onDetected={onDetected} />
       <Group mt="sm">
         <Button variant="light" leftSection={<IconMathFunction size={16} />} loading={run.isPending && !run.variables} onClick={() => run.mutate(false)}>
           {t("calib.compute")}
@@ -400,6 +430,9 @@ function HomographyCard({ profile, cameraId }: { profile: string; cameraId: stri
 function HomographyTab({ status }: { status: CalibrationStatus }) {
   const { t } = useTranslation();
   const [profile, setProfile] = useState(status.profiles[0]?.name ?? "default");
+  const layout = useQuery({ queryKey: ["calibration", "layout", profile], queryFn: () => api.calibrationLayout(profile) });
+  const [dets, setDets] = useState<Record<string, Detection | null>>({});
+  useEffect(() => setDets({}), [profile]);
   return (
     <Stack>
       <Group justify="space-between">
@@ -411,18 +444,28 @@ function HomographyTab({ status }: { status: CalibrationStatus }) {
           })}
         </Text>
       </Group>
+      {layout.data && <TemplateGuideCard layout={layout.data} detections={dets} />}
       <ProfileTable status={status} profile={profile} />
       <SimpleGrid cols={{ base: 1, lg: 2 }}>
-        {status.merge_cameras.map((c) => (
-          <HomographyCard key={c} profile={profile} cameraId={c} />
-        ))}
+        {status.merge_cameras.map((c, i) => {
+          const cam = layout.data?.cameras.find((x) => x.camera_id === c);
+          return (
+            <HomographyCard
+              key={c}
+              profile={profile}
+              cameraId={c}
+              overlay={cam ? <BoardOutlineOverlay camera={cam} color={CAMERA_COLORS[i % 4]!} /> : undefined}
+              onDetected={(d) => setDets((s) => ({ ...s, [c]: d }))}
+            />
+          );
+        })}
       </SimpleGrid>
     </Stack>
   );
 }
 
 // -------------------------------------------------------------------------------------------------
-function MergeTab({ status }: { status: CalibrationStatus }) {
+function MergeTab({ status, onGo }: { status: CalibrationStatus; onGo: (tab: CalibTab) => void }) {
   const { t } = useTranslation();
   const readyProfiles = status.profiles.filter((p) => p.cameras.some((c) => c.present));
   const [profile, setProfile] = useState(readyProfiles[0]?.name ?? status.profiles[0]?.name ?? "default");
@@ -485,6 +528,7 @@ function MergeTab({ status }: { status: CalibrationStatus }) {
         </Text>
       )}
       <MergePreview
+        onGo={onGo}
         profile={profile}
         part={part}
         height={460}
@@ -517,7 +561,7 @@ function MergeTab({ status }: { status: CalibrationStatus }) {
           />
         )}
       </Card>
-      <MergeAdjustPanel status={status} profile={profile} crop={crop} part={part} onPartChange={setPart} />
+      <MergeAdjustPanel status={status} profile={profile} crop={crop} part={part} onPartChange={setPart} onGo={onGo} />
     </Stack>
   );
 }
@@ -525,12 +569,13 @@ function MergeTab({ status }: { status: CalibrationStatus }) {
 export function CalibrationPage() {
   const { t } = useTranslation();
   const { data: status, error } = useCalibration();
+  const [tab, setTab] = useState<string>("intrinsics");
   return (
     <Stack>
       <Title order={2}>{t("nav.calibration")}</Title>
       <ErrorText error={error} />
       {status && (
-        <Tabs defaultValue="intrinsics" keepMounted={false}>
+        <Tabs value={tab} onChange={(v) => setTab(v ?? "intrinsics")} keepMounted={false}>
           <Tabs.List mb="md">
             <Tabs.Tab value="intrinsics">1. {t("calib.tabLens")}</Tabs.Tab>
             <Tabs.Tab value="homography">2. {t("calib.tabHomography")}</Tabs.Tab>
@@ -543,7 +588,7 @@ export function CalibrationPage() {
             <HomographyTab status={status} />
           </Tabs.Panel>
           <Tabs.Panel value="merge">
-            <MergeTab status={status} />
+            <MergeTab status={status} onGo={(x) => setTab(x)} />
           </Tabs.Panel>
         </Tabs>
       )}

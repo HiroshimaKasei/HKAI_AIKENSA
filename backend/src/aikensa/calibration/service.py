@@ -13,6 +13,8 @@ Safeguards (the legacy app had none of these):
 
 from __future__ import annotations
 
+import itertools
+import json
 import logging
 import threading
 from collections.abc import Callable
@@ -35,7 +37,7 @@ from aikensa.domain.calibration import (
     PartAdjust,
 )
 from aikensa.domain.station import StationConfig, camera_key
-from aikensa.imageio import imwrite
+from aikensa.imageio import imread, imwrite
 from aikensa.vision import boards, homography, intrinsics
 from aikensa.vision.boards import BoardDetection, BoardError
 from aikensa.vision.intrinsics import Lens
@@ -100,6 +102,10 @@ class CalibrationService:
         self._lock = threading.RLock()
         self._sessions: dict[str, _ViewSession] = {}
         self._mergers: dict[tuple[Any, ...], CanvasMerger] = {}
+        try:  # a rotation changed while the program was not running (e.g. in the station file)
+            self._convert_rotation(station)
+        except Exception:  # never stop the station for this; the records stay reported out of date
+            log.exception("could not convert the calibration for a camera rotation")
 
     # -- helpers ---------------------------------------------------------------------------------
     def board(self, kind: BoardKind) -> BoardSpec:
@@ -156,6 +162,127 @@ class CalibrationService:
             np.asarray(rec.dist_coeffs, np.float64),
             (int(rec.image_size[0]), int(rec.image_size[1])),
         ), rec
+
+    # -- quality of the saved lens calibration ----------------------------------------------------
+    def lens_quality(self, camera_id: str) -> dict[str, Any]:
+        """Where the saved lens calibration of a camera is backed by board corners and how well it fits
+        there (calibration page). The corners are detected once from the saved views and cached in the
+        views folder (``corners.json``)."""
+        self._check_camera(camera_id)
+        rec = self.store.load_intrinsics(camera_id)
+        if rec is None:
+            raise CalibrationError(f"{camera_id} has no lens calibration")
+        out: dict[str, Any] = {
+            "camera_id": camera_id,
+            "record_id": rec.id,
+            "image_size": rec.image_size,
+            "problem": self.intrinsics_problem(rec),
+            "rms_px": rec.rms_px,
+            "max_rms_px": self.cfg.intrinsics.max_rms_px,
+            "camera_matrix": rec.camera_matrix,
+            "dist_coeffs": rec.dist_coeffs,
+            "std_fx_fy_cx_cy": rec.std_fx_fy_cx_cy,
+            "views_dir": rec.views_dir,
+            "views_rotated": self.views_rotated(rec),
+            "converted_from": rec.converted_from,
+            "files": [],
+            "quality": None,
+            "error": None,
+        }
+        lens = Lens(
+            np.asarray(rec.camera_matrix, np.float64),
+            np.asarray(rec.dist_coeffs, np.float64),
+            (int(rec.image_size[0]), int(rec.image_size[1])),
+        )
+        spec = rec.board or self.cfg.intrinsic_board
+        try:
+            files, views = self._saved_views(rec.views_dir, spec)
+        except CalibrationError as exc:
+            out["error"] = str(exc)
+            files, views = [], []
+        out["files"] = files
+        if views and out["views_rotated"]:  # views saved before the image was turned: turn their corners
+            size = (int(rec.image_size[0]), int(rec.image_size[1]))
+            views = [
+                BoardDetection(
+                    intrinsics.rotate_points_180(v.corners, size).astype(np.float32).reshape(v.corners.shape),
+                    v.ids,
+                    v.marker_count,
+                    v.image_size,
+                )
+                for v in views
+            ]
+        if views:
+            q = intrinsics.lens_quality(views, spec, lens, poor_px=self.cfg.intrinsics.max_rms_px)
+            out["quality"] = {
+                "grid": q.grid,
+                "views": q.views,
+                "corners": q.corners,
+                "error_px": q.error_px,
+                "level": q.level,
+                "points": q.points,
+                "view_rms_px": q.view_rms_px,
+                "covered": q.covered,
+                "edge_shift_px": q.edge_shift_px,
+                "corner_shift_px": q.corner_shift_px,
+                "good_views": intrinsics.GOOD_VIEWS,
+            }
+        return out
+
+    @staticmethod
+    def views_rotated(rec: IntrinsicsRecord) -> bool:
+        """The saved views of a lens record were taken with the image the other way round (converted)."""
+        return rec.views_rotate_180 is not None and rec.views_rotate_180 != rec.rotate_180
+
+    def _saved_views(self, views_dir: str | None, spec: BoardSpec) -> tuple[list[str], list[BoardDetection]]:
+        if not views_dir:
+            raise CalibrationError("no views were kept with this calibration (imported or older record)")
+        folder = self.store.data_dir / views_dir
+        files = sorted(folder.glob("view_*.png")) if folder.is_dir() else []
+        if not files:
+            raise CalibrationError(f"the saved views are missing ({views_dir})")
+        cache = folder / "corners.json"
+        key = spec.model_dump(mode="json")
+        names = [f.name for f in files]
+        if cache.is_file():
+            try:
+                data = json.loads(cache.read_text(encoding="utf-8"))
+                if data.get("board") == key and [v["file"] for v in data["views"]] == names:
+                    return names, [
+                        BoardDetection(
+                            np.asarray(v["corners"], np.float32).reshape(-1, 2),
+                            np.asarray(v["ids"], np.int32),
+                            int(v["markers"]),
+                            (int(v["size"][0]), int(v["size"][1])),
+                        )
+                        for v in data["views"]
+                    ]
+            except (OSError, ValueError, KeyError, TypeError):
+                log.warning("ignoring unreadable %s", cache)
+        views: list[BoardDetection] = []
+        for f in files:
+            img = imread(f)
+            if img is None:
+                raise CalibrationError(f"cannot read {f.name}")
+            views.append(boards.detect(img, spec))
+        data = {
+            "board": key,
+            "views": [
+                {
+                    "file": n,
+                    "corners": v.corners.reshape(-1, 2).tolist(),  # exact float32 values
+                    "ids": v.ids.tolist(),
+                    "markers": v.marker_count,
+                    "size": list(v.image_size),
+                }
+                for n, v in zip(names, views, strict=True)
+            ],
+        }
+        try:
+            cache.write_text(json.dumps(data), encoding="utf-8")
+        except OSError as exc:
+            log.warning("cannot write %s: %s", cache, exc)
+        return names, views
 
     # -- detection -------------------------------------------------------------------------------
     def detect(self, camera_id: str, kind: BoardKind) -> tuple[BoardDetection, np.ndarray]:
@@ -299,6 +426,7 @@ class CalibrationService:
         res, lens_rec = self._estimate(camera_id, det.corners, det.ids, det.image_size)
         now = datetime.now()
         entry = HomographyCamera(
+            rotate_180=self.station.camera(camera_id).rotate_180,
             camera_id=camera_id,
             created_at=now,
             camera_key=camera_key(self.station.camera(camera_id)),
@@ -353,6 +481,11 @@ class CalibrationService:
             return "canvas spec changed"
         if prof.template_board is not None and prof.template_board != self.cfg.template_board:
             return "template board changed"
+        if (
+            entry.rotate_180 is not None
+            and entry.rotate_180 != self.station.camera(entry.camera_id).rotate_180
+        ):
+            return "camera rotation changed since calibration"
         lens, rec = self.lens(entry.camera_id)
         current = rec.id if (rec is not None and lens is not None) else None
         if entry.intrinsics_id != current:
@@ -561,6 +694,87 @@ class CalibrationService:
         imwrite(path, canvas)
         return {"path": self.store.relative(path), "width": canvas.shape[1], "height": canvas.shape[0]}
 
+    # -- 180 deg rotation ------------------------------------------------------------------------
+    def _convert_rotation(self, station: StationConfig) -> list[str]:
+        """Bring the lens and homography records of every camera whose image is now turned the other way
+        (Settings → カメラ) to the new orientation. Exact: turning the image is a pixel mapping, so nothing
+        has to be calibrated again. The previous records go to history. Records of another physical camera,
+        or of another frame size, are left alone (they stay reported). Caller holds the lock."""
+        done: list[str] = []
+        new_lens: dict[str, tuple[str, str]] = {}  # camera id -> (old record id, new record id)
+        for cam in station.cameras:
+            rec = self.store.load_intrinsics(cam.id)
+            if rec is None or rec.rotate_180 == cam.rotate_180:
+                continue
+            if rec.camera_key is not None and rec.camera_key != camera_key(cam):
+                continue
+            size = (int(rec.image_size[0]), int(rec.image_size[1]))
+            k, d = intrinsics.rotate_lens_180(
+                np.asarray(rec.camera_matrix), np.asarray(rec.dist_coeffs), size
+            )
+            now = datetime.now()
+            conv = rec.model_copy(
+                update={
+                    "id": new_id(now),
+                    "created_at": now,
+                    "rotate_180": cam.rotate_180,
+                    "views_rotate_180": rec.views_rotate_180
+                    if rec.views_rotate_180 is not None
+                    else rec.rotate_180,
+                    "converted_from": rec.id,
+                    "camera_matrix": k.tolist(),
+                    "dist_coeffs": d.tolist(),
+                    "note": f"converted from {rec.id}: camera image turned 180 deg",
+                }
+            )
+            if conv.views_rotate_180 == conv.rotate_180:
+                conv.views_rotate_180 = None  # turned back: the saved views match again
+            self.store.save_intrinsics(conv)
+            new_lens[cam.id] = (rec.id, conv.id)
+            done.append(f"lens {cam.id} converted (180°)")
+        for name in self.store.list_profiles():
+            prof = self.store.load_profile(name)
+            if prof is None:
+                continue
+            cams = dict(prof.cameras)
+            for cid, e in prof.cameras.items():
+                if cid not in {c.id for c in station.cameras}:
+                    continue
+                cam = station.camera(cid)
+                if e.camera_key is not None and e.camera_key != camera_key(cam):
+                    continue
+                was = e.rotate_180
+                if was is None:  # older record: only a lens conversion tells it was made the other way round
+                    was = (
+                        not cam.rotate_180
+                        if cid in new_lens and e.intrinsics_id == new_lens[cid][0]
+                        else None
+                    )
+                if was is None or was == cam.rotate_180:
+                    continue
+                size = (int(e.image_size[0]), int(e.image_size[1]))
+                r = intrinsics.rotation_180(size)
+                upd: dict[str, Any] = {
+                    "homography": (np.asarray(e.homography, np.float64) @ r).tolist(),
+                    "rotate_180": cam.rotate_180,
+                }
+                if e.image_points is not None:
+                    upd["image_points"] = [
+                        tuple(p)
+                        for p in intrinsics.rotate_points_180(np.asarray(e.image_points), size).tolist()
+                    ]
+                if cid in new_lens and e.intrinsics_id == new_lens[cid][0]:
+                    upd["intrinsics_id"] = new_lens[cid][1]
+                cams[cid] = e.model_copy(update=upd)
+                done.append(f"homography {name}/{cid} converted (180°)")
+            if cams != prof.cameras:
+                self.store.save_profile(
+                    prof.model_copy(update={"cameras": cams, "updated_at": datetime.now()})
+                )
+        if done:
+            log.info("calibration converted for the 180 deg rotation: %s", done)
+        return done
+
     # -- camera roles ----------------------------------------------------------------------------
     def rebind_cameras(self, new_station: StationConfig, move_calibration: bool = True) -> list[str]:
         """Switch to a station config whose camera ids point at other physical cameras (Settings page).
@@ -618,8 +832,12 @@ class CalibrationService:
                     if pc != pa.cameras:
                         self.store.save_part_adjust(pa.model_copy(update={"cameras": pc}))
                         moved.append(f"part adjustment {pa.recipe_id}")
+            moved += self._convert_rotation(new_station)
             for cid in changed:
                 self._sessions.pop(cid, None)  # captured views belong to the old camera
+            for c in new_station.cameras:
+                if c.id in old_keys and c.rotate_180 != self.station.camera(c.id).rotate_180:
+                    self._sessions.pop(c.id, None)  # views captured the other way round
             self.station = new_station
             self._invalidate()
         if changed:
@@ -628,6 +846,117 @@ class CalibrationService:
         return moved
 
     # -- status ----------------------------------------------------------------------------------
+    # -- placement guide -------------------------------------------------------------------------
+    def _frame_size(self, camera_id: str, entry: Any) -> tuple[int, int]:
+        if entry is not None:
+            return tuple(entry.image_size)  # type: ignore[return-value]
+        rec = self.store.load_intrinsics(camera_id)
+        if rec is not None:
+            return tuple(rec.image_size)  # type: ignore[return-value]
+        res = getattr(self.station.camera(camera_id), "resolution", None)
+        return tuple(res) if res else (3072, 2048)  # type: ignore[return-value]
+
+    def _default_reference(
+        self, cams: list[str], size: tuple[int, int]
+    ) -> dict[str, list[tuple[float, float]]]:
+        """Even split: each camera sees its share of the canvas width plus one square of overlap, centred on
+        the board vertically, with the camera's aspect ratio."""
+        cv = self.cfg.canvas
+        bh = self.cfg.template_board.squares[1] * cv.square_px
+        cy = cv.board_origin_px[1] + bh / 2
+        n = max(1, len(cams))
+        out = {}
+        for i, cam in enumerate(cams):
+            # its share of the canvas width, half a square more on each inner side (1 square of overlap)
+            x0 = max(cv.width * i / n - cv.square_px / 2, 0.0)
+            x1 = min(cv.width * (i + 1) / n + cv.square_px / 2, float(cv.width))
+            h = (x1 - x0) * size[1] / size[0]
+            out[cam] = [(x0, cy - h / 2), (x1, cy - h / 2), (x1, cy + h / 2), (x0, cy + h / 2)]
+        return out
+
+    def layout(self, profile: str) -> dict[str, Any]:
+        """Placement guide for the template board: the board on the canvas, where each camera should see
+        it (reference) and where it sees it now (saved homography), and the board outline in each camera
+        image."""
+        import cv2
+
+        check_name(profile)
+        cv, tb = self.cfg.canvas, self.cfg.template_board
+        sq = cv.square_px
+        bx, by = cv.board_origin_px
+        bw, bh = tb.squares[0] * sq, tb.squares[1] * sq
+        board = [(bx, by), (bx + bw, by), (bx + bw, by + bh), (bx, by + bh)]
+        prof = self.store.load_profile(profile)
+        cams = self.station.merge_camera_ids
+        sizes = {c: self._frame_size(c, prof.cameras.get(c) if prof else None) for c in cams}
+        ref = dict(self.cfg.reference_views) or self._default_reference(
+            cams, sizes[cams[0]] if cams else (3072, 2048)
+        )
+
+        def frame(size: tuple[int, int]) -> np.ndarray:
+            w, h = size
+            return np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float64)
+
+        def project(hm: np.ndarray, pts: Any) -> list[tuple[float, float]]:
+            a = np.asarray(pts, np.float64).reshape(-1, 1, 2)
+            return [(float(x), float(y)) for x, y in cv2.perspectiveTransform(a, hm).reshape(-1, 2)]
+
+        def visible(poly: list[tuple[float, float]]) -> dict[str, int] | None:
+            xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+            x0, x1 = max(min(xs), bx), min(max(xs), bx + bw)
+            y0, y1 = max(min(ys), by), min(max(ys), by + bh)
+            if x1 <= x0 or y1 <= y0:
+                return None
+            cols, rows = tb.squares
+            eps = 1e-6  # x1 == board edge must not round up to one column more
+            c0, c1 = int((x0 - bx) // sq) + 1, min(int(-(-(x1 - bx - eps) // sq)), cols)
+            r0, r1 = int((y0 - by) // sq) + 1, min(int(-(-(y1 - by - eps) // sq)), rows)
+            return {"col_from": c0, "col_to": c1, "row_from": r0, "row_to": r1}
+
+        out = []
+        for cam in cams:
+            size = sizes[cam]
+            entry = prof.cameras.get(cam) if prof else None
+            r_poly = ref.get(cam)
+            r_h = (
+                cv2.getPerspectiveTransform(frame(size).astype(np.float32), np.asarray(r_poly, np.float32))
+                if r_poly
+                else None
+            )
+            c_h = np.asarray(entry.homography, np.float64) if entry is not None else None
+            out.append(
+                {
+                    "camera_id": cam,
+                    "image_size": size,
+                    "reference": r_poly,
+                    "reference_board": project(np.linalg.inv(r_h), board) if r_h is not None else None,
+                    "reference_visible": visible(r_poly) if r_poly else None,
+                    "current": project(c_h, frame(size)) if c_h is not None else None,
+                    "current_board": project(np.linalg.inv(c_h), board) if c_h is not None else None,
+                    "current_visible": visible(project(c_h, frame(size))) if c_h is not None else None,
+                }
+            )
+        overlaps = []
+        for a, b in itertools.pairwise(out):
+            pa, pb = a["reference"], b["reference"]
+            if pa and pb:
+                px = min(p[0] for p in pa[1:3]) - max(p[0] for p in (pb[0], pb[3]))
+                overlaps.append({"cameras": [a["camera_id"], b["camera_id"]], "px": px, "squares": px / sq})
+        mm = self.mm_per_canvas_px
+        return {
+            "profile": profile,
+            "canvas": {"width": cv.width, "height": cv.height},
+            "board": {
+                "rect": (bx, by, bw, bh),
+                "squares": tb.squares,
+                "square_px": sq,
+                "dictionary": tb.dictionary,
+            },
+            "reference_source": "station" if self.cfg.reference_views else "default",
+            "cameras": out,
+            "overlaps": [{**o, "mm": None if mm is None else o["px"] * mm} for o in overlaps],
+        }
+
     def status(self) -> dict[str, Any]:
         cams = []
         for c in self.station.cameras:

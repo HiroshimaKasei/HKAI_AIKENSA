@@ -8,9 +8,14 @@ reasons:
   CLIP_NOT_FOUND:      { ja: クリップ未検出,         en: No clips detected }
   CLIP_COUNT_MISMATCH: { ja: クリップ数不良,         en: Wrong number of clips }
   CLIP_COLOR_MISMATCH: { ja: クリップ入れ間違い,     en: Wrong clip colour / order }
+  MARKING_COLOR_MISMATCH: { ja: マーキング色不良, en: Wrong marking colour }
+  AIR_HOLE_DIRECTION_NG: { ja: エアー穴の向き不良, en: Air hole facing the wrong way }
   CLIP_PITCH_NG:       { ja: クリップピッチ不良,     en: Clip pitch out of tolerance }
   CLIP_HALF_INSERTED:  { ja: クリップ半入れ不良,     en: Clip half inserted }
   KATABU_NOT_FOUND:    { ja: 型部マーキング認識不良, en: Katabu marking not found }
   KATABU_CLIP_FLIPPED: { ja: 型部クリップ向き不良,   en: Katabu clip flipped }
+  GAUGE_NOT_FOUND:     { ja: 校正ゲージ認識不良,     en: Gauge not found }
+  GAUGE_COUNT_MISMATCH: { ja: 校正ゲージ検出数不良,   en: Gauge found more than once }
+  GAUGE_LENGTH_NG:     { ja: 校正不良,               en: Gauge length out of tolerance }
   # set by the engine itself (never written in a recipe)
   STEP_ERROR:          { ja: 検査処理エラー,         en: Inspection step failed, builtin: true }

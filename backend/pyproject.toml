@@ -12,14 +12,17 @@ dependencies = [
   "numpy>=1.26,<3",
   "opencv-python-headless>=4.9",
   "typer>=0.12",
+  "ruamel-yaml>=0.18",
 ]
 
 [project.optional-dependencies]
 # Inference stack. Combine with exactly one PyTorch build below; scripts\setup.ps1 picks it from the
 # NVIDIA driver (GPU by default). The legacy checkpoints were made with ultralytics 8.3.195 / 8.4.28.
 ml = ["ultralytics>=8.4.28,<8.5", "sahi>=0.11"]
-# PyTorch builds (mutually exclusive). cu126: driver >= 560.76. cu118 (torch 2.7, the last cu118 release):
-# driver >= 452.39, e.g. the T1000 on driver 473.81 (CUDA 11.4). cpu: no usable NVIDIA GPU.
+# PyTorch builds (mutually exclusive). cu128: driver >= 570.65, required for RTX 50xx (Blackwell, sm_120).
+# cu126: driver >= 560.76. cu118 (torch 2.7, the last cu118 release): driver >= 452.39, e.g. the T1000 on
+# driver 473.81 (CUDA 11.4). cpu: no usable NVIDIA GPU.
+torch-cu128 = ["torch>=2.7", "torchvision>=0.22"]
 torch-cu126 = ["torch>=2.6", "torchvision>=0.21"]
 torch-cu118 = ["torch>=2.6,<2.8", "torchvision>=0.21,<0.23"]
 torch-cpu = ["torch>=2.6", "torchvision>=0.21"]
@@ -47,22 +50,29 @@ build-backend = "hatchling.build"
 [tool.uv]
 # Windows station PCs (Linux only for CI / tools).
 environments = ["sys_platform == 'win32'", "sys_platform == 'linux'"]
-conflicts = [[{ extra = "torch-cu126" }, { extra = "torch-cu118" }, { extra = "torch-cpu" }]]
+conflicts = [[{ extra = "torch-cu128" }, { extra = "torch-cu126" }, { extra = "torch-cu118" }, { extra = "torch-cpu" }]]
 # ultralytics / sahi require opencv-python (GUI build); we use opencv-python-headless, which provides the
 # same cv2 module. Installing both makes them overwrite each other's files, so drop opencv-python.
 override-dependencies = ["opencv-python; sys_platform == 'never'"]
 
 [tool.uv.sources]
 torch = [
+  { index = "pytorch-cu128", extra = "torch-cu128" },
   { index = "pytorch-cu126", extra = "torch-cu126" },
   { index = "pytorch-cu118", extra = "torch-cu118" },
   { index = "pytorch-cpu", extra = "torch-cpu" },
 ]
 torchvision = [
+  { index = "pytorch-cu128", extra = "torch-cu128" },
   { index = "pytorch-cu126", extra = "torch-cu126" },
   { index = "pytorch-cu118", extra = "torch-cu118" },
   { index = "pytorch-cpu", extra = "torch-cpu" },
 ]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
 
 [[tool.uv.index]]
 name = "pytorch-cu126"

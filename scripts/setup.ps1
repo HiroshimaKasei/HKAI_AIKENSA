@@ -7,14 +7,20 @@
   .\scripts\setup.ps1 -SamplesFrom "C:\Users\me\Documents\HK_AIKENSA\新しいフォルダー (2)\OK"
   .\scripts\setup.ps1 -Extras ic4,desktop,ml,mysql
   .\scripts\setup.ps1 -Torch cpu        # PC without a supported NVIDIA GPU
+  .\scripts\setup.ps1 -Python system   # use an installed Python 3.11 instead of uv's own (see -Python)
 
 .PARAMETER Extras
   Optional backend feature sets: ic4 (camera SDK), desktop (full-screen window), ml (YOLO/SAHI + PyTorch),
   mysql (central MySQL results DB). Default: ic4, desktop, ml, mysql.
 .PARAMETER Torch
   PyTorch build for the ml extra. auto (default): detect the NVIDIA GPU + driver and install the matching CUDA
-  build (cu126 for driver >= 560.76, cu118 for >= 452.39); if no supported GPU is found, ask before installing
-  the CPU build. cu126 / cu118 / cpu force a build.
+  build (cu128 for driver >= 570.65 - needed by RTX 50xx -, cu126 for >= 560.76, cu118 for >= 452.39); if no
+  supported GPU is found, ask before installing the CPU build. cu128 / cu126 / cu118 / cpu force a build.
+.PARAMETER Python
+  Interpreter for backend\.venv. managed (default): uv's own CPython 3.11, downloaded once into backend\.python
+  (gitignored). Every station gets the same interpreter, and the venv is rebuilt on it if it used another one.
+  system: an installed Python 3.11. A path: that python.exe. Avoid Anaconda / Miniconda base Pythons: their old
+  msvcp140.dll stops torch >= 2.8 from loading (`aikensa ml check` prints a hint).
 .PARAMETER SamplesFrom
   Folder of images to copy into data\samples\cam1 for the 'dev' station's replay camera.
 .PARAMETER SkipFrontend
@@ -22,7 +28,8 @@
 #>
 param(
     [string[]]$Extras = @('ic4', 'desktop', 'ml', 'mysql'),
-    [ValidateSet('auto', 'cu126', 'cu118', 'cpu')][string]$Torch = 'auto',
+    [ValidateSet('auto', 'cu128', 'cu126', 'cu118', 'cpu')][string]$Torch = 'auto',
+    [string]$Python = 'managed',
     [string]$SamplesFrom,
     [int]$SampleCount = 30,
     [switch]$SkipFrontend
@@ -50,8 +57,17 @@ if ($withMl) {
     }
 }
 
+if ($Python -eq 'managed') {
+    $UvPythonDownloads = 'automatic'
+    # inside the install root (gitignored), not %APPDATA%: one self-contained folder per station PC, and no
+    # surprises when a packaged (MSIX) app redirects AppData writes
+    if (-not $env:UV_PYTHON_INSTALL_DIR) { $env:UV_PYTHON_INSTALL_DIR = Join-Path $Backend '.python' }
+}
+
 function Sync-Backend([string]$TorchBuild) {
     $syncArgs = @('sync')
+    if ($Python -eq 'managed') { $syncArgs += @('--python', '3.11', '--managed-python') }
+    elseif ($Python -and $Python -ne 'system') { $syncArgs += @('--python', $Python) }
     foreach ($e in $Extras) { if ($e) { $syncArgs += @('--extra', $e) } }
     if ($TorchBuild) { $syncArgs += @('--extra', "torch-$TorchBuild") }
     Invoke-Uv @syncArgs
@@ -67,6 +83,11 @@ if ($withMl) {
     try { $report = & $VenvPy -m aikensa ml check @requireGpu 2>&1 | ForEach-Object { "$_" }; $code = $LASTEXITCODE }
     finally { $ErrorActionPreference = $eap }
     $report | ForEach-Object { Write-Host "  $_" }
+    $hint = ($report | Where-Object { $_ -like 'hint*' -and $_ -notmatch '^hint\s+None$' } | Select-Object -First 1)
+    if ($code -eq 2 -and "$hint" -match 'msvcp140') {
+        # torch cannot even load: a CPU build would fail the same way, so do not offer it
+        throw "Setup stopped: $hint"
+    }
     if ($code -eq 2) {
         $err = ($report | Where-Object { $_ -like 'error*' } | Select-Object -First 1)
         if (Confirm-CpuTorch "the CUDA build does not run on this GPU ($err)") {

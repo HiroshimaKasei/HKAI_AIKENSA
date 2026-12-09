@@ -21,6 +21,7 @@ import cv2
 
 from aikensa.core.events import EventBus
 from aikensa.hardware.cameras.base import CameraDriver, CameraError, Frame, UnsupportedCameraError
+from aikensa.hardware.errors import DriverUnavailableError
 
 log = logging.getLogger(__name__)
 UNSUPPORTED_RETRY_S = 10.0
@@ -36,11 +37,20 @@ class CameraStatus:
     fps: float = 0.0  # measured capture rate (frames actually delivered per second)
     max_fps: float = 0.0  # configured limit
     last_error: str | None = None
+    # what kind of problem last_error is (operator advice): driver | none_connected | not_found |
+    # not_chosen | unsupported | lost (stopped while running) | error
+    error_kind: str | None = None
     width: int | None = None
     height: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
+
+
+def _error_kind(exc: BaseException) -> str:
+    if isinstance(exc, DriverUnavailableError):
+        return "driver"
+    return str(getattr(exc, "kind", "error"))
 
 
 class CameraStream:
@@ -145,10 +155,11 @@ class CameraStream:
         return d
 
     # -- capture thread --------------------------------------------------------------------------
-    def _set_state(self, state: str, error: str | None = None) -> None:
+    def _set_state(self, state: str, error: str | None = None, kind: str | None = None) -> None:
         changed = state != self.status.state or error != self.status.last_error
         self.status.state = state
         self.status.last_error = error
+        self.status.error_kind = (kind or "error") if error else None
         if changed and self.bus:
             self.bus.publish("camera.state", camera_id=self.camera_id, state=state, error=error)
 
@@ -163,14 +174,14 @@ class CameraStream:
                 self.driver.open()
             except UnsupportedCameraError as exc:
                 log.error("camera %s: %s", self.camera_id, exc)
-                self._set_state("unsupported", str(exc))
+                self._set_state("unsupported", str(exc), "unsupported")
                 with contextlib.suppress(Exception):
                     self.driver.close()
                 self._stop.wait(UNSUPPORTED_RETRY_S)  # check again later: the camera may be replaced
                 continue
             except Exception as exc:
                 log.warning("camera %s open failed: %s", self.camera_id, exc)
-                self._set_state("error", str(exc))
+                self._set_state("error", str(exc), _error_kind(exc))
                 self._stop.wait(backoff)
                 backoff = min(backoff * 2, 10.0)
                 continue
@@ -202,7 +213,7 @@ class CameraStream:
                     self._wake.clear()
             except Exception as exc:
                 log.warning("camera %s capture error: %s", self.camera_id, exc)
-                self._set_state("error", str(exc))
+                self._set_state("error", str(exc), "lost")  # it was running: unplugged, cable, power
                 self._stop.wait(backoff)
                 backoff = min(backoff * 2, 10.0)
             finally:

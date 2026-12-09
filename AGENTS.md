@@ -27,8 +27,9 @@ How the legacy apps work (parts, algorithms, calibration, PLC protocol, known bu
 local results DB (SQLite) + images + MySQL outbox, SiO driver: done and tested on simulated hardware (devcalib). Not yet
 verified on a real SiO unit or a real MySQL server. Settings page: PLC button timing and the MySQL connection;
 part page: 拘束 / 梱包 intervals per station. Phases 1a/1b done (calibration on simulated boards, recipe engine with
-legacy parity). Next (details in docs/STATUS.md): inspection test after this PC's GPU swap, real MySQL check (user enters the
-login in Settings → MySQL), results history screen, real-hardware run on a station, then Phase 1c (part editor).**
+legacy parity). This PC now has an RTX 5060 (torch cu128 on uv's own Python 3.11): verified on real KENGEN images. Next (details
+in docs/STATUS.md): real-camera inspection on `lab`, real MySQL check (user enters the login in Settings → MySQL),
+results history screen, real-hardware run on a station, then Phase 1c (part editor).**
 
 ## 2. Glossary (Japanese terms used in code, UI and data)
 
@@ -44,7 +45,7 @@ login in Settings → MySQL), results history screen, real-hardware run on a sta
 | 型部 katabu | side marking on the part (presence + distance checked) |
 | 半入れ hanire | half-inserted clip (classifier) |
 | 梱包 konpō | packing (prompt every N OK parts) |
-| KENGEN / クリップ挿入機 CLIPSOUNYUUKI | MMC 5A45 inspection variants (inspection / clip-insertion machine) |
+| KENGEN / クリップ挿入機 CLIPSOUNYUUKI | MMC 5A45 W/STRIP-RR DOOR checks: KENGEN (with strip ends, retired 2026-12-09) / clip-insertion machine (clip→clip pitches only) |
 | PPMS | lot / production management number entered by the operator |
 | nama / kekka | raw image / annotated result image |
 
@@ -54,29 +55,36 @@ login in Settings → MySQL), results history screen, real-hardware run on a sta
 backend/src/aikensa/
   cli.py            `aikensa serve | supervise | app | config check | openapi | version`
   api/              FastAPI app factory, routers (system, cameras, io, calibration, parts, settings, sounds,
-                    production = operator screen + /api/results), schemas, deps
+                    production = operator screen + /api/results, daily_check, acquisition = データ収集), schemas, deps
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
-                    secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page)
+                    secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
+                    single_instance (one server / supervisor / station window per PC: named mutexes)
   domain/           Pydantic schemas: station.py (config/stations/*.yaml), recipe.py (part files), calibration.py,
                     reasons.py (config/reasons.yaml), results.py (inspector / PPMS / input status)
   hardware/cameras/ base (driver + Frame), stream (capture thread), sim (file/synthetic), opencv_cam, ic4_cam
   hardware/io/      base, sim (virtual I/O), sio (SiO Ethernet unit), monitor (poll + debounce + trigger)
   runtime/          station.py: owns hardware + results store + MySQL writer, hands triggers to production;
                     production.py: the inspection cycle (no_part / ready / busy), counters, prompts, PLC outputs;
+                    acquisition.py: データ収集 = save images only (raw cameras / merged / part region) into a folder
+                    for training; settings per PC in data/settings/<station>/acquisition.yaml, default folder
+                    data/datasets; the page can lease the PLC button (captures instead of inspecting, 20 s lease);
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
-                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, parts/<part>.yaml = crop rectangles + 拘束 / 梱包 intervals;
+                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, metrics.yaml = 稼働時間 stop gap, parts/<part>.yaml = crop rectangles, mm/px, canvas crop, −/+ tolerances, 拘束 / 梱包 intervals;
                     data/settings/mysql.yaml = MySQL connection of this PC)
   vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import
   engine/           recipe engine: registry (step types), steps, runner (compile, run, verdict), annotate,
                     library (PartLibrary + Inspector), part_image, regions, parity (legacy replay),
-                    part_settings (local crops), model_check (class ids vs models), model_assign (link a model)
+                    part_settings (local crops / tolerances), model_check (class ids vs models),
+                    model_assign (link a model), thumbnails (part pictures)
+  transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings)
   results/          store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
-                    kekka files), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer
+                    kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer
   inference/        backend interface + FakeBackend, ultralytics/SAHI backend, model registry, environment (GPU)
   desktop.py        full-screen station window (pywebview / WebView2)
   imageio.py        unicode-safe imread/imwrite/encode_jpeg
-backend/tests/      pytest (uses temp install roots; no hardware needed)
+backend/tests/      pytest (uses temp install roots; no hardware needed); fixtures/parts = retired recipes kept as
+                    legacy-parity references (KENGEN)
 frontend/src/       api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en)
 config/stations/    dev.yaml (simulated), devcalib.yaml (simulated calibration boards), lab.yaml (this PC: 2 real
                     IC4 cameras), 7go.yaml, 23go.yaml
@@ -105,12 +113,18 @@ backend\.venv\Scripts\python.exe -m aikensa calib import-legacy <legacy param\ca
 backend\.venv\Scripts\python.exe -m aikensa ml check                    # torch build + does the GPU really run?
 backend\.venv\Scripts\python.exe -m aikensa models import-legacy ..\AIKENSA23_GO   # checkpoints -> data/models
 backend\.venv\Scripts\python.exe -m aikensa parts check                 # validate every recipe
-backend\.venv\Scripts\python.exe -m aikensa parts run 828XXW0X0P_KENGEN/080P img.png -s 23go --out kekka.png
-backend\.venv\Scripts\python.exe -m aikensa parts replay 828XXW0X0P_KENGEN <folder> -s 23go --legacy-db <db> --report r.csv
+backend\.venv\Scripts\python.exe -m aikensa parts run 828XXW0X0P_CLIPSOUNYUUKI/080P img.png -s 23go --out kekka.png
+backend\.venv\Scripts\python.exe -m aikensa parts replay 828XXW0X0P_CLIPSOUNYUUKI/090P <folder> -s 23go --legacy-db <db> --report r.csv
+backend\.venv\Scripts\python.exe -m aikensa parts export --out parts.zip -s lab      # parts + models + PC settings
+backend\.venv\Scripts\python.exe -m aikensa parts import parts.zip -s lab           # dry run; --apply [--overwrite]
 ```
 
-`setup.ps1` installs the `ml` extra with the PyTorch build matching the NVIDIA driver (`-Torch cpu|cu118|cu126` to
-force; it asks before falling back to CPU). Never run a bare `uv sync`: it removes the torch build.
+`setup.ps1` installs the `ml` extra with the PyTorch build matching the NVIDIA driver: cu128 (driver ≥ 570.65,
+needed by RTX 50xx), cu126, or cu118. Use `-Torch cpu|cu118|cu126|cu128` to force a build; setup asks before falling
+back to CPU. Never run a bare `uv sync`: it removes the torch build.
+The venv runs on uv's own CPython 3.11 (`setup.ps1 -Python managed`, the default; installed in `backend\.python`,
+gitignored), so every station has the same interpreter. Do not build it on an Anaconda / Miniconda base Python:
+their old msvcp140.dll stops torch ≥ 2.8 from loading. `aikensa ml check` prints a `hint` when that happens.
 
 Direct backend commands use the venv interpreter: `backend\.venv\Scripts\python.exe -m aikensa …`.
 **Never use a bare `python`** — on this PC it resolves to Inkscape's interpreter.
@@ -187,8 +201,9 @@ sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be tra
 - **Cameras:** The Imaging Source DFK 33UX178 (USB3 Vision), IC4 SDK (`imagingcontrol4`, extra `ic4`),
   3072×2048 BayerRG8 → BGR. The IC4 library is initialised once per process and never torn down while
   objects exist. 7号機 serials 21520069 / 20520997; this lab PC 20520323 / 20520325.
-  2号機 / 3号機 (legacy `AIKENSA23_GO`, station `23go`) used DirectShow (`opencv` driver, MJPG). Only DFK 33UX178 at 3072×2048 is accepted
-  (`camera_requirements`); which serial is cam1 / cam2 is set on the Settings page (machine-local).
+  Every station uses the IC4 driver (`camera_requirements.drivers`); 2号機 / 3号機 (station `23go`) moved from the
+  legacy DirectShow setup. Only DFK 33UX178 at 3072×2048 is accepted (`camera_requirements`); which serial is
+  cam1 / cam2, 180° rotation and fps are set on the Settings page (machine-local).
 - **I/O:** "SiO" Ethernet I/O unit, ASCII over TCP 192.168.0.100:40001 (`@R01` read, `@W04…` write).
   Input 0 = inspect button; a press must last poll interval + debounce (default 50 + 40 ms; Settings → PLC入力,
   saved per PC in `data/settings/<station>/io.yaml`). Driver
@@ -196,6 +211,8 @@ sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be tra
   `io.outputs` (legacy drove none).
 - **Two-camera merge:** both images are warped by per-camera homographies onto one canvas (the printed
   template board, 6751×3638 px) and each part is cropped from it. Details: `docs/LEGACY_NOTES.md` §3.
+- **One instance per PC:** a second `aikensa serve` exits with code 75 (the supervisor then waits 30 s), a second
+  `aikensa app` focuses the open window. `AIKENSA_SINGLE_INSTANCE=0` disables it (development only).
 - **Auto-start:** Task Scheduler at logon → `scripts\update.ps1` (git fast-forward, always exits 0), then
   `aikensa supervise` (restarts the server if it dies) and
   `aikensa app` (WebView2 full-screen window that waits for the server).

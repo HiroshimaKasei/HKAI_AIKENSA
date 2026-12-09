@@ -1,6 +1,6 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-09**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-09** (evening). Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
@@ -21,21 +21,94 @@ Last updated **2026-12-09**. Read this first when you pick the work up again, th
   - **品番・レシピ管理 page** (`/engineering/parts`): 拘束 / 梱包 interval per part per station (0 = none).
   - Dashboard: cam1 / cam2 side by side.
   - `mysql-connector-python` installed; `mysql` is now a default extra of `setup.ps1`.
-- `.\scripts\check.ps1`: **all checks passed** on 2026-12-09 (lint, format, pytest, configs, API types, UI build).
+- **This PC's GPU is now an RTX 5060** (8 GB, driver 621.47, compute 12.0, Blackwell):
+  - The venv was rebuilt on uv's own CPython 3.11.18 (`backend\.python`) with torch 2.11 + cu128.
+  - `aikensa ml check`: `gpu_ok True`. The cu128 kernels cover sm_75 / 80 / 86 / 90 / 100 / 120. RTX 30 (sm_86)
+    runs natively and RTX 40 (sm_89) runs the sm_86 kernels. Only the RTX 5060 was tested physically.
+  - Real KENGEN images on this GPU (`parts replay` vs the legacy DB): 387/387 OK and 26/26 NG agree, NG reasons
+    included. Pitch tables are identical on 353/387; the max difference is 0.2 mm. Mean time is 0.37 s per part.
+  - Stations `lab` and `devcalib` now run inference on `cuda:0`. A station on cuda without a GPU refuses to
+    inspect with a clear error and never falls back to CPU silently.
+  - **Warm-up:** the part's models are loaded and run once when the part is selected and at station start. The
+    first press then takes 0.52 s instead of 32 s (cold CUDA start + model loading).
+- **Done on 2026-12-09 (later), verified in the browser on `lab`:**
+  - 品番選択: part pictures; LH / RH colours and pairs (recipe `side:`). The 5A45 CLIPSOUNYUUKI variants are
+    renamed W/STRIP-RR DOOR,LH / RH, and KENGEN is removed (its recipe is now a test fixture).
+  - 検査: the pitch table always shows nominal and the displayed ± tolerance; measured values fill in after an
+    inspection.
+  - 品番・レシピ管理:
+    - picture card;
+    - pitch card (judging vs displayed tolerance per PC);
+    - エクスポート / インポート tab (part packages, also `aikensa parts export / import`).
+  - Settings → カメラ: 180° rotation and requested fps per camera (tested live: cam2 at 3 fps, then back to 5).
+    Turning a camera converts its lens and template calibration (exact, no recalibration; tested on simulated
+    boards, not yet on a real camera).
+  - キャリブレーション:
+    - lens calibration map (cam1 on lab: 81 % well covered, no data top-left, views #5 / #8 about 0.6 px);
+    - a "not ready" panel with a per-camera checklist instead of bare errors, in the merged preview and the
+      adjust preview.
+  - IC4 on every station: 23go switched from DirectShow; other drivers are refused; a missing SDK or driver and a
+    wrong / missing camera show a red banner on every screen.
+  - Proposals for review: `docs/PROPOSALS_2026-12-09.md` (long-press redo + MySQL rows, MCP permissions, recipe
+    editor). Questions: docs/DECISIONS.md "Open" 11, 13–16.
+- **Done on 2026-12-09 (night):**
+  - **日常点検 page** (`/daily-check`): one page, the merged live view with the 3 gauge positions (① left camera,
+    ② seam, ③ right camera), a 100 mm ruler + tolerance window drawn at each, a 測定 button under each, a zoom of
+    the current position, its result, and a completion card when all 3 pass. Part file
+    `config/parts/DAILY_CHECK/GAUGE/GAUGE_100MM.yaml`, one detection measured by its box width (step `span`).
+    Checked in the browser on lab (no calibration there: positions and rulers drawn, measuring fails cleanly with
+    "no homographies"). **Not run on real gauge images** (none in the legacy repos).
+  - 品番・レシピ管理 → **スケール (mm/px)** per part per PC, with an explanation and a calculator; the 日常点検 page
+    can move a position's frame per PC.
+  - **Asymmetric −/+ tolerances** (engine, per-PC pitch card switch, 検査 pitch strip).
+  - **One instance per PC** (`core/single_instance.py`): verified on lab, a second server is refused.
+  - **Nominal values editable** on the pitch card, saved in the part file (byte-exact list edit, backup + undo);
+    pitch columns labelled with what they measure (左端→C1, C1→C2 …). Checked in the browser on lab (not saved).
+  - **7GO parts ported** (DECISIONS.md 2026-12-09): 808387YA0A / 828387YA0A, 828387YA1A / 828397YA1A, 731957YA0A,
+    658107YA0A, KATABU_NASHI, 658207LE0A (P13C), JC2D 828447UA0A + 6582x7 hood seals, plain 5A45 (w5–8); models
+    imported on this PC. Not run on real images of these parts. The plain 5A45 hand picking-order interlock is
+    dropped (user).
+  - **PPMS optional** on the 検査 page (inspection never needed it).
+  - **Template placement guide** on 校正 → ホモグラフィ (board diagram + expected outline on each live camera);
+    checked on devcalib. Not yet used with the real board on lab.
+  - **Dashboard metrics** (counts, 良品率, 稼働時間, 出来高, hourly chart, NG reasons, per part, health) and
+    **出来高** on the 検査 page; stop gap in Settings → 稼働時間. Tested with unit / API tests and on devcalib;
+    not yet seen with a full day of real production.
+  - **Camera problem banner** explains each problem kind and what to do (driver, none connected, not found,
+    not assigned, wrong model, lost). Checked with tests; not yet seen with a camera really unplugged.
+  - **Settings → 検査領域 → 部品の切り出し範囲**: the canvas area of every part and of the three 日常点検 gauge
+    positions, drawn on the live merged canvas (click to move, x / y / w / h, back to the part file value), per PC.
+    Checked in the browser on devcalib (nothing saved).
+  - **This PC's `.env` now starts station `lab`** (was `dev`): AIKENSA.bat had been opening the simulated station,
+    so the camera serials, 180° rotation and lens calibration saved on `lab` were not used. The template (canvas)
+    calibration of `lab` is still not done.
+  - **データ収集 page** (`/engineering/acquisition`, `runtime/acquisition.py`): saves images only (no verdict,
+    counters, results or MySQL) for training. Source: raw camera frames, the merged canvas, or a part's region.
+    Folder per PC (base folder default `data/datasets`, any full path allowed, sub-folder such as `NEWPART/OK`),
+    file-name prefix (OK_ / NG_), PNG / JPEG, single shot or a timed series, recent thumbnails. A switch lets the
+    PLC inspect button capture instead of inspecting while the page is open (20 s lease renewed by the page, so a
+    closed page never stops production). Tested with simulated cameras and the simulated button.
+- `.\scripts\check.ps1`: **all checks passed** on 2026-12-09 (night).
 
 ## Next steps, in order
 
-1. **After the GPU replacement on this PC** (was an NVIDIA T1000 4 GB, driver 473.81, torch `cu118`):
-   1. Install the NVIDIA driver for the new card.
-   2. Run `.\scripts\setup.ps1`. It detects the driver and picks `cu126` (driver ≥ 560.76) or `cu118`.
-   3. Run `backend\.venv\Scripts\python.exe -m aikensa ml check`: `gpu_ok True` with the new card name.
-   4. **Inspection test** (the user asked to wait for the new GPU). Start the `aikensa-devcalib` preview from
-      `.claude/launch.json` (port 8011). Select a part, enter 社員番号 / PPMS, and press 検査. Check:
-      - the verdict, the kekka image and the pitch strip (values / red NG cells were not yet seen with a real
-        result);
-      - the cycle time (CPU was 5.9 s per part on the T1000 PC);
-      - a PLC trigger from the I/O page.
-      Then try the station `lab` with the two real IC4 cameras.
+1. **Inspection with the real cameras** (station `lab`, two IC4 cameras, RTX 5060). Show a real part. Check the
+   verdict, the kekka image and the **pitch strip with real values**: the simulated boards only give
+   PART_NOT_FOUND, so values and red NG cells have not been seen in the UI yet. Also check a PLC trigger from the
+   I/O page.
+   - On each station PC: run `.\scripts\setup.ps1` (managed Python + the matching torch build), then
+     `aikensa ml check`.
+   - State on 2026-12-09: both lab cameras (20520323 / 20520325) run at 5 fps on `lab`. But they point at a wall
+     and a desk mat, not at a jig. Neither calibration board is detected, and `lab` has **no calibration** (no
+     intrinsics, no homography). Before an inspection can run:
+     1. Mount the cameras over the jig.
+     2. Calibrate on キャリブレーション: lens with the intrinsic board in several poses, then the template board
+        in both cameras.
+     3. Set the part crops on 切り出しツール.
+   - Without calibration, 検査 fails cleanly: "no homographies yet", nothing stored, counters unchanged. The
+     inspection page then shows both cameras side by side with a note. The merged view comes back on its own
+     once calibration is saved.
+   - The MySQL server 10.1.6.253:3306 is reachable from this PC (TCP check, no login).
 2. **Real MySQL check (waiting for the user).** The user types the server, user ID and password in Settings →
    MySQL, chooses ON and presses 保存. Claude must not type passwords and must not copy anything from the legacy
    `mysql/id.yaml`. Then:
@@ -48,7 +121,12 @@ Last updated **2026-12-09**. Read this first when you pick the work up again, th
       station.
 3. Results history screen (`/results`; the API `/api/results` already exists).
 4. Real-hardware run on a production station (7号機 / 2・3号機): real SiO unit, real cameras, PLC button timing.
-5. Phase 1c: part / recipe editor (the 品番・レシピ管理 page is its start).
+5. Phase 1c: part / recipe editor (design: `docs/PROPOSALS_2026-12-09.md` §3). First the pitch tab: nominal values,
+   TOTAL on / off, add / remove a clip, strip ends (none / keypoint / bbox).
+6. Long-press redo (§1) and the MCP server (§2), once the open questions are answered (13 b/c + the server
+   column choice, 14).
+7. 日常点検: test with a real 100 mm gauge on a calibrated station; link `DAILY_CHECK/gauge@current` on each PC
+   (Models page) and set the scale of each part from the gauge result.
 
 ## Not verified yet (say so when reporting)
 
@@ -59,9 +137,8 @@ Last updated **2026-12-09**. Read this first when you pick the work up again, th
 
 ## Open questions for the user (docs/DECISIONS.md "Open")
 
-- 6: can 2号機 / 3号機 move from DirectShow to IC4?
-- 7: MCP permissions.
-- 11: MySQL details (RECHECK on the dashboard, deltaTime / total_length, placeholders, English reason texts).
+- 11: MySQL details. 13: long-press redo (b, c, and the optional server columns). 14: MCP details.
+  17: 日常点検 model on 7号機.
 
 ## Local state on this PC (not in git)
 

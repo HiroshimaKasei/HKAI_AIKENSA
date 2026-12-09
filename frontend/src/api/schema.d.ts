@@ -217,6 +217,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calibration/layout/{profile}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calibration Layout
+         * @description Placement guide: where the template board should be in each camera, and where it is now.
+         */
+        get: operations["calibration_layout_api_calibration_layout__profile__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calibration/refresh": {
         parameters: {
             query?: never;
@@ -307,6 +327,47 @@ export interface paths {
          * @description Calibrate the lens from the captured views; ``save=true`` stores it (old one goes to history).
          */
         post: operations["solve_intrinsics_api_calibration_cameras__camera_id__intrinsics_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calibration/cameras/{camera_id}/intrinsics/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lens Quality
+         * @description Coverage and fit of the saved lens calibration per image cell (first call detects the corners of the
+         *     saved views, a few seconds).
+         */
+        get: operations["lens_quality_api_calibration_cameras__camera_id__intrinsics_quality_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calibration/cameras/{camera_id}/intrinsics/views/{index}.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lens View Image
+         * @description One saved view of the current lens calibration (0-based), downscaled.
+         */
+        get: operations["lens_view_image_api_calibration_cameras__camera_id__intrinsics_views__index__jpg_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -686,6 +747,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/nominal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Part Nominal
+         * @description Change the nominal values of one variant **in the part file** (every station that uses this file).
+         *     Only that list changes in the file; the previous file is kept for undo (data/parts/<file>/history/).
+         */
+        put: operations["set_part_nominal_api_parts__recipe_id__nominal_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/{recipe_id}/nominal/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Part Nominal
+         * @description Put the previous version of the part file back (its last change, whichever variant it was).
+         */
+        post: operations["undo_part_nominal_api_parts__recipe_id__nominal_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/{recipe_id}/pitch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Part Pitch
+         * @description Pitch table of a part: nominal values, judging and displayed tolerance (part file and this station).
+         */
+        get: operations["part_pitch_api_parts__recipe_id__pitch_get"];
+        /**
+         * Set Part Pitch
+         * @description Set this station's tolerances for one variant: ``tol`` decides OK / NG, ``display_tol`` is only
+         *     shown to the operator (pitch table, kekka image). A field left out is kept; null = back to the part
+         *     file.
+         */
+        put: operations["set_part_pitch_api_parts__recipe_id__pitch_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/{recipe_id}/geometry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Part Geometry
+         * @description Scale (mm per pixel) and canvas crop of a part: part file and this station.
+         */
+        get: operations["part_geometry_api_parts__recipe_id__geometry_get"];
+        /**
+         * Set Part Geometry
+         * @description Set this station's scale / canvas crop for one variant. A field left out is kept; null = back to the
+         *     part file's value.
+         */
+        put: operations["set_part_geometry_api_parts__recipe_id__geometry_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/image.jpg": {
         parameters: {
             query?: never;
@@ -701,6 +854,36 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/{recipe_id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Part Thumbnail
+         * @description The part's picture (see ``engine/thumbnails.py``: thumbnail: in the part file, or an uploaded one).
+         */
+        get: operations["part_thumbnail_api_parts__recipe_id__thumbnail_get"];
+        /**
+         * Set Part Thumbnail
+         * @description Upload a picture (raw file body: .jpg / .png / .webp / .bmp). It is stored as a JPEG of at most 640 px
+         *     next to the part file (<file>.<variant>.jpg, or <file>.jpg for every variant). A ``thumbnail:`` written
+         *     in the part file wins and cannot be replaced here.
+         */
+        put: operations["set_part_thumbnail_api_parts__recipe_id__thumbnail_put"];
+        post?: never;
+        /**
+         * Delete Part Thumbnail
+         * @description Remove the uploaded picture of this variant (or of the whole part file).
+         */
+        delete: operations["delete_part_thumbnail_api_parts__recipe_id__thumbnail_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -817,6 +1000,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Metrics Settings
+         * @description 稼働時間 rule: how long a gap between inspections may be before the line counts as stopped.
+         */
+        get: operations["get_metrics_settings_api_settings_metrics_get"];
+        /**
+         * Put Metrics Settings
+         * @description Save on this PC (null = station file value); the dashboard uses it at once.
+         */
+        put: operations["put_metrics_settings_api_settings_metrics_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/mysql": {
         parameters: {
             query?: never;
@@ -897,6 +1104,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/transfer/contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Contents
+         * @description What an export would contain (nothing is written).
+         */
+        get: operations["export_contents_api_transfer_contents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/transfer/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Package
+         * @description Download a part package (.zip): built on the server, sent, then the server copy is removed.
+         */
+        get: operations["export_package_api_transfer_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/transfer/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Package
+         * @description Upload a part package (raw .zip body). It is checked (every file's SHA-256) and extracted; nothing is
+         *     changed yet. The plan lists what applying it would add or replace.
+         */
+        post: operations["upload_package_api_transfer_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/transfer/import/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Import Plan
+         * @description The plan of an uploaded package again (e.g. after changing something on this machine).
+         */
+        get: operations["import_plan_api_transfer_import__token__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Discard Package
+         * @description Throw away an uploaded package without importing it.
+         */
+        delete: operations["discard_package_api_transfer_import__token__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/transfer/import/{token}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Package
+         * @description Import the chosen parts. Replaced files are backed up first (``backup`` in the answer).
+         */
+        post: operations["apply_package_api_transfer_import__token__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/production": {
         parameters: {
             query?: never;
@@ -906,6 +1218,27 @@ export interface paths {
         };
         /** Production Status */
         get: operations["production_status_api_production_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/production/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Production Summary
+         * @description Dashboard / 出来高 metrics of one day: counts, 良品率, 稼働時間, parts per hour, per hour, NG reasons,
+         *     per part, daily check, and the day before for comparison.
+         */
+        get: operations["production_summary_api_production_summary_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1077,10 +1410,326 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/daily-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Daily Check
+         * @description The 日常点検 positions of this station (gauge length, tolerance, scale, canvas crop) and today's
+         *     latest measurement at each.
+         */
+        get: operations["get_daily_check_api_daily_check_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acquisition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Acquisition
+         * @description This PC's data acquisition settings, the target folder and whether the PLC button captures.
+         */
+        get: operations["acquisition_api_acquisition_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acquisition/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Acquisition
+         * @description Save where and what to capture (per PC).
+         */
+        put: operations["set_acquisition_api_acquisition_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acquisition/capture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Capture
+         * @description Take one shot now and save it into the target folder.
+         */
+        post: operations["capture_api_acquisition_capture_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acquisition/arm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Arm
+         * @description While armed (a lease the page renews) the PLC inspect button captures instead of inspecting.
+         */
+        post: operations["arm_api_acquisition_arm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acquisition/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recent
+         * @description The newest images of the target folder.
+         */
+        get: operations["recent_api_acquisition_recent_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acquisition/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Folders
+         * @description Folders under the base folder (two levels) with their image counts.
+         */
+        get: operations["folders_api_acquisition_folders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/acquisition/image/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Image
+         * @description A thumbnail of an image in the target folder (by file name only).
+         */
+        get: operations["image_api_acquisition_image__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcquisitionArmIn */
+        AcquisitionArmIn: {
+            /** On */
+            on: boolean;
+        };
+        /** AcquisitionArmOut */
+        AcquisitionArmOut: {
+            /** Armed */
+            armed: boolean;
+            /** Left S */
+            left_s: number;
+        };
+        /** AcquisitionCaptureOut */
+        AcquisitionCaptureOut: {
+            /** Folder */
+            folder: string;
+            /** Files */
+            files: string[];
+            /**
+             * Size
+             * @description Width, height of the (first) image
+             */
+            size: [
+                number,
+                number
+            ];
+            /**
+             * Total
+             * @description Images in the folder after this capture
+             */
+            total: number;
+            /** Source */
+            source: string;
+        };
+        /** AcquisitionFileOut */
+        AcquisitionFileOut: {
+            /** Name */
+            name: string;
+            /** Bytes */
+            bytes: number;
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+        };
+        /** AcquisitionFolderOut */
+        AcquisitionFolderOut: {
+            /** Folder */
+            folder: string;
+            /** Images */
+            images: number;
+        };
+        /** AcquisitionOut */
+        AcquisitionOut: {
+            settings: components["schemas"]["AcquisitionSettings"];
+            /**
+             * Root
+             * @description Effective base folder
+             */
+            root: string;
+            /**
+             * Default Root
+             * @description Base folder when none is set (data/datasets)
+             */
+            default_root: string;
+            /**
+             * Target
+             * @description Folder the next capture goes to
+             */
+            target: string;
+            /**
+             * Target Images
+             * @description Images already in that folder
+             */
+            target_images: number;
+            /**
+             * Armed
+             * @description The PLC inspect button captures instead of inspecting
+             */
+            armed: boolean;
+            /** Armed Left S */
+            armed_left_s: number;
+            /**
+             * Count
+             * @description Captures since the server started
+             */
+            count: number;
+            /** Cameras */
+            cameras: string[];
+            /**
+             * Profiles
+             * @description Calibration profiles (for the merged image)
+             */
+            profiles: string[];
+        };
+        /**
+         * AcquisitionSettings
+         * @description Where and what the データ収集 page saves. Missing file = these defaults.
+         */
+        AcquisitionSettings: {
+            /**
+             * Root
+             * @description Base folder (full path); None = data/datasets
+             */
+            root?: string | null;
+            /**
+             * Folder
+             * @description Sub-folder of root the images go to (may contain '/')
+             * @default dataset
+             */
+            folder: string;
+            /**
+             * Source
+             * @description cameras = raw frame of each camera; merged = the calibrated two-camera canvas; part = the canvas cut to a part's image region (what its models see)
+             * @default cameras
+             * @enum {string}
+             */
+            source: "cameras" | "merged" | "part";
+            /**
+             * Cameras
+             * @description Cameras saved for source 'cameras'; empty = all
+             * @default []
+             */
+            cameras: string[];
+            /**
+             * Profile
+             * @description Calibration profile for source 'merged'
+             * @default default
+             */
+            profile: string;
+            /**
+             * Part
+             * @description Recipe id for source 'part'
+             */
+            part?: string | null;
+            /**
+             * Format
+             * @description png = lossless (recommended for training)
+             * @default png
+             * @enum {string}
+             */
+            format: "png" | "jpg";
+            /**
+             * Jpeg Quality
+             * @default 95
+             */
+            jpeg_quality: number;
+            /**
+             * Prefix
+             * @description Put in front of every file name (e.g. OK_, NG_HANIRE_)
+             * @default
+             */
+            prefix: string;
+        };
         /** AddViewOut */
         AddViewOut: {
             /** Camera Id */
@@ -1141,6 +1790,20 @@ export interface components {
             /** File */
             file?: string | null;
         };
+        /** AliasPlan */
+        AliasPlan: {
+            /** Alias */
+            alias: string;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "same" | "changed";
+            /** Current */
+            current?: string | null;
+        };
         /** AssignIn */
         AssignIn: {
             /** Recipe Id */
@@ -1199,6 +1862,20 @@ export interface components {
              */
             applied: boolean;
         };
+        /**
+         * BoardRange
+         * @description Board squares inside a camera's view (1-based, inclusive).
+         */
+        BoardRange: {
+            /** Col From */
+            col_from: number;
+            /** Col To */
+            col_to: number;
+            /** Row From */
+            row_from: number;
+            /** Row To */
+            row_to: number;
+        };
         /** BoardSpec */
         BoardSpec: {
             /**
@@ -1242,6 +1919,28 @@ export interface components {
              */
             min_corners: number;
         };
+        /**
+         * CalibrationLayoutOut
+         * @description Placement guide for the template board across the merge cameras.
+         */
+        CalibrationLayoutOut: {
+            /** Profile */
+            profile: string;
+            /** Canvas */
+            canvas: {
+                [key: string]: number;
+            };
+            board: components["schemas"]["LayoutBoardOut"];
+            /**
+             * Reference Source
+             * @enum {string}
+             */
+            reference_source: "station" | "default";
+            /** Cameras */
+            cameras: components["schemas"]["LayoutCameraOut"][];
+            /** Overlaps */
+            overlaps: components["schemas"]["LayoutOverlapOut"][];
+        };
         /** CalibrationStatusOut */
         CalibrationStatusOut: {
             intrinsic_board: components["schemas"]["BoardSpec"];
@@ -1273,6 +1972,20 @@ export interface components {
              * @default true
              */
             move_calibration: boolean;
+            /**
+             * Rotate 180
+             * @description camera id -> turn the image 180 deg (omitted = keep the current setting)
+             */
+            rotate_180?: {
+                [key: string]: boolean;
+            } | null;
+            /**
+             * Fps
+             * @description camera id -> requested frame rate, 0 < fps <= 120 (omitted = keep)
+             */
+            fps?: {
+                [key: string]: number;
+            } | null;
         };
         /** CameraCalibrationOut */
         CameraCalibrationOut: {
@@ -1387,6 +2100,21 @@ export interface components {
              */
             failed: string[];
         };
+        /** CameraProblemOut */
+        CameraProblemOut: {
+            /**
+             * Camera Id
+             * @description None = every IC4 camera (driver / SDK missing)
+             */
+            camera_id: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "driver" | "none_connected" | "not_found" | "not_chosen" | "unsupported" | "lost" | "error";
+            /** Detail */
+            detail: string;
+        };
         /** CameraRequirementsOut */
         CameraRequirementsOut: {
             /** Enforce */
@@ -1427,6 +2155,29 @@ export interface components {
             last_error: string | null;
             /** Model */
             model?: string | null;
+            /**
+             * Rotate 180
+             * @description Image turned 180 deg (in use)
+             * @default false
+             */
+            rotate_180: boolean;
+            /**
+             * Station Rotate 180
+             * @description Value in the station file
+             * @default false
+             */
+            station_rotate_180: boolean;
+            /**
+             * Hw Rotation
+             * @description The camera turns the image itself (IC4 sensor flip)
+             */
+            hw_rotation?: boolean | null;
+            /**
+             * Station Fps
+             * @description Requested frame rate in the station file (max_fps = in use)
+             * @default 0
+             */
+            station_fps: number;
         };
         /** CameraSettingsOut */
         CameraSettingsOut: {
@@ -1466,6 +2217,8 @@ export interface components {
             max_fps: number;
             /** Last Error */
             last_error?: string | null;
+            /** Error Kind */
+            error_kind?: string | null;
             /** Width */
             width?: number | null;
             /** Height */
@@ -1556,6 +2309,86 @@ export interface components {
             /** Ng */
             ng: number;
         };
+        /** DailyCheckDoneOut */
+        DailyCheckDoneOut: {
+            /** Done */
+            done: boolean;
+            /** Ok */
+            ok: number;
+            /** Ng */
+            ng: number;
+            /** Last Ts */
+            last_ts: string | null;
+        };
+        /** DailyCheckOut */
+        DailyCheckOut: {
+            /**
+             * File
+             * @description Part file of the 日常点検 (kind: daily_check)
+             */
+            file?: string | null;
+            /** Profile */
+            profile?: string | null;
+            /** Canvas Size */
+            canvas_size: [
+                number,
+                number
+            ];
+            /**
+             * Positions
+             * @default []
+             */
+            positions: components["schemas"]["DailyPositionOut"][];
+            /** Problem */
+            problem?: string | null;
+        };
+        /** DailyLastOut */
+        DailyLastOut: {
+            /** Id */
+            id: number;
+            /** Ts */
+            ts: string;
+            /** Status */
+            status: string;
+            /** Value Mm */
+            value_mm?: number | null;
+        };
+        /** DailyPositionOut */
+        DailyPositionOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /** Name */
+            name: {
+                [key: string]: string | null;
+            };
+            /** Rect */
+            rect: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /** Mm Per Px */
+            mm_per_px: number;
+            /** Spec Mm */
+            spec_mm?: number | null;
+            /**
+             * Tol Mm
+             * @description Judging tolerance
+             */
+            tol_mm?: number | null;
+            /** Display Tol Mm */
+            display_tol_mm?: number | null;
+            /**
+             * Valid
+             * @default true
+             */
+            valid: boolean;
+            /** Error */
+            error?: string | null;
+            /** @description Latest measurement today */
+            today?: components["schemas"]["DailyLastOut"] | null;
+        };
         /** DetectionOut */
         DetectionOut: {
             /** Camera Id */
@@ -1579,6 +2412,12 @@ export interface components {
                 number,
                 number
             ][];
+            /**
+             * Ids
+             * @description ChArUco corner id of each point (board position)
+             * @default []
+             */
+            ids: number[];
             /** Image Jpeg B64 */
             image_jpeg_b64: string;
         };
@@ -1618,6 +2457,48 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** ExportContentsOut */
+        ExportContentsOut: {
+            /** Parts */
+            parts: components["schemas"]["ExportPartOut"][];
+            /** Models */
+            models: components["schemas"]["ExportModelOut"][];
+            /** Reasons */
+            reasons: string[];
+            /** Sounds */
+            sounds: string[];
+            /** Warnings */
+            warnings: string[];
+            /** Total Bytes */
+            total_bytes: number;
+            /** File Name */
+            file_name: string;
+        };
+        /** ExportModelOut */
+        ExportModelOut: {
+            /** Name */
+            name: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+        };
+        /** ExportPartOut */
+        ExportPartOut: {
+            /** File Id */
+            file_id: string;
+            /** Recipes */
+            recipes: string[];
+            /** Pictures */
+            pictures: number;
+            /** Aliases */
+            aliases: string[];
+            /**
+             * Settings
+             * @description This station's settings for the part are included
+             */
+            settings: boolean;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1652,6 +2533,11 @@ export interface components {
              * @description Physical camera it was computed for, e.g. ic4:20520323
              */
             camera_key?: string | null;
+            /**
+             * Rotate 180
+             * @description Camera image turned 180 deg (None = older record)
+             */
+            rotate_180?: boolean | null;
             /** Image Size */
             image_size: [
                 number,
@@ -1708,6 +2594,113 @@ export interface components {
                 number
             ][];
             record: components["schemas"]["HomographyCamera"];
+        };
+        /** HourCountOut */
+        HourCountOut: {
+            /** Hour */
+            hour: number;
+            /** Ok */
+            ok: number;
+            /** Ng */
+            ng: number;
+        };
+        /** ImportChoice */
+        ImportChoice: {
+            /**
+             * Parts
+             * @description Part files to import (None = all)
+             */
+            parts?: string[] | null;
+            /**
+             * Overwrite
+             * @description Replace parts that differ from this machine's
+             * @default false
+             */
+            overwrite: boolean;
+            /**
+             * Settings
+             * @description Also write the exported station settings for this station
+             * @default false
+             */
+            settings: boolean;
+        };
+        /** ImportPlan */
+        ImportPlan: {
+            /** Created At */
+            created_at: string;
+            /** Station */
+            station: string | null;
+            /** App Version */
+            app_version: string;
+            /** Parts */
+            parts: components["schemas"]["PartPlan"][];
+            /** Models */
+            models: components["schemas"]["ModelPlan"][];
+            /** Aliases */
+            aliases: components["schemas"]["AliasPlan"][];
+            /** Reasons */
+            reasons: components["schemas"]["NamedPlan"][];
+            /** Sounds */
+            sounds: components["schemas"]["NamedPlan"][];
+            /** Warnings */
+            warnings: string[];
+        };
+        /** ImportResult */
+        ImportResult: {
+            /**
+             * Imported
+             * @default []
+             */
+            imported: string[];
+            /**
+             * Skipped
+             * @description part file -> why it was not imported
+             * @default {}
+             */
+            skipped: {
+                [key: string]: string;
+            };
+            /**
+             * Models Added
+             * @default []
+             */
+            models_added: string[];
+            /**
+             * Aliases Set
+             * @default []
+             */
+            aliases_set: string[];
+            /**
+             * Reasons Added
+             * @default []
+             */
+            reasons_added: string[];
+            /**
+             * Sounds Added
+             * @default []
+             */
+            sounds_added: string[];
+            /**
+             * Settings Written
+             * @default []
+             */
+            settings_written: string[];
+            /**
+             * Backup
+             * @description Folder with the files that were replaced
+             */
+            backup?: string | null;
+        };
+        /** ImportUploadOut */
+        ImportUploadOut: {
+            /**
+             * Token
+             * @description Pass to /api/transfer/import/{token}/apply
+             */
+            token: string;
+            /** File Name */
+            file_name: string;
+            plan: components["schemas"]["ImportPlan"];
         };
         /** InputChange */
         InputChange: {
@@ -1789,6 +2782,16 @@ export interface components {
              * @default false
              */
             rotate_180: boolean;
+            /**
+             * Views Rotate 180
+             * @description Orientation of the saved views when it differs from rotate_180 (a record converted after the camera image was turned 180 deg); None = same as rotate_180
+             */
+            views_rotate_180?: boolean | null;
+            /**
+             * Converted From
+             * @description Record id this one was converted from (rotation)
+             */
+            converted_from?: string | null;
             /**
              * Camera Key
              * @description Physical camera it belongs to, e.g. ic4:20520323
@@ -1958,6 +2961,184 @@ export interface components {
             /** Input Status */
             input_status: string;
         };
+        /** LayoutBoardOut */
+        LayoutBoardOut: {
+            /**
+             * Rect
+             * @description x, y, w, h on the canvas
+             */
+            rect: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Squares */
+            squares: [
+                number,
+                number
+            ];
+            /** Square Px */
+            square_px: number;
+            /** Dictionary */
+            dictionary: string;
+        };
+        /** LayoutCameraOut */
+        LayoutCameraOut: {
+            /** Camera Id */
+            camera_id: string;
+            /** Image Size */
+            image_size: [
+                number,
+                number
+            ];
+            /**
+             * Reference
+             * @description Where the frame should land on the canvas (TL TR BR BL)
+             */
+            reference?: [
+                number,
+                number
+            ][] | null;
+            /**
+             * Reference Board
+             * @description Board outline in the camera image (px), reference
+             */
+            reference_board?: [
+                number,
+                number
+            ][] | null;
+            reference_visible?: components["schemas"]["BoardRange"] | null;
+            /**
+             * Current
+             * @description Where the frame lands now (saved homography)
+             */
+            current?: [
+                number,
+                number
+            ][] | null;
+            /**
+             * Current Board
+             * @description Board outline in the camera image, saved homography
+             */
+            current_board?: [
+                number,
+                number
+            ][] | null;
+            current_visible?: components["schemas"]["BoardRange"] | null;
+        };
+        /** LayoutOverlapOut */
+        LayoutOverlapOut: {
+            /** Cameras */
+            cameras: string[];
+            /** Px */
+            px: number;
+            /** Squares */
+            squares: number;
+            /** Mm */
+            mm?: number | null;
+        };
+        /** LensQualityGrid */
+        LensQualityGrid: {
+            /**
+             * Grid
+             * @description (cols, rows) of the image cells
+             */
+            grid: [
+                number,
+                number
+            ];
+            /**
+             * Views
+             * @description rows x cols: views with board corners in the cell
+             */
+            views: number[][];
+            /** Corners */
+            corners: number[][];
+            /**
+             * Error Px
+             * @description Mean reprojection error per cell (None = no corners)
+             */
+            error_px: (number | null)[][];
+            /** Level */
+            level: ("good" | "thin" | "none" | "poor")[][];
+            /**
+             * Points
+             * @description (x, y, error px) of the corners, thinned out
+             */
+            points: [
+                number,
+                number,
+                number
+            ][];
+            /** View Rms Px */
+            view_rms_px: (number | null)[];
+            /**
+             * Covered
+             * @description Share of the image at level good
+             */
+            covered: number;
+            /**
+             * Edge Shift Px
+             * @description Largest distortion correction along the image border
+             */
+            edge_shift_px: number;
+            /**
+             * Corner Shift Px
+             * @description Correction at the image corners TL, TR, BR, BL
+             */
+            corner_shift_px: number[];
+            /** Good Views */
+            good_views: number;
+        };
+        /** LensQualityOut */
+        LensQualityOut: {
+            /**
+             * Views Rotated
+             * @description Saved views were taken before the image was turned 180 deg (shown turned)
+             * @default false
+             */
+            views_rotated: boolean;
+            /**
+             * Converted From
+             * @description Lens record this one was converted from (rotation)
+             */
+            converted_from?: string | null;
+            /** Camera Id */
+            camera_id: string;
+            /** Record Id */
+            record_id: string;
+            /** Image Size */
+            image_size: [
+                number,
+                number
+            ];
+            /**
+             * Problem
+             * @description Why the calibration is not used (None = in use)
+             */
+            problem: string | null;
+            /** Rms Px */
+            rms_px: number | null;
+            /** Max Rms Px */
+            max_rms_px: number;
+            /** Camera Matrix */
+            camera_matrix: number[][];
+            /** Dist Coeffs */
+            dist_coeffs: number[];
+            /** Std Fx Fy Cx Cy */
+            std_fx_fy_cx_cy: number[] | null;
+            /** Views Dir */
+            views_dir: string | null;
+            /** Files */
+            files: string[];
+            quality: components["schemas"]["LensQualityGrid"] | null;
+            /**
+             * Error
+             * @description Why there is no coverage map (e.g. no views kept)
+             */
+            error: string | null;
+        };
         /**
          * MergeAdjust
          * @description Small manual correction of one camera's mapping onto the canvas, in full-canvas px.
@@ -2051,6 +3232,29 @@ export interface components {
                 ][];
             };
         };
+        /** MetricsSettingsIn */
+        MetricsSettingsIn: {
+            /**
+             * Idle Gap Min
+             * @description None = the station file's value
+             */
+            idle_gap_min?: number | null;
+        };
+        /** MetricsSettingsOut */
+        MetricsSettingsOut: {
+            /**
+             * Idle Gap Min
+             * @description A gap between inspections longer than this = stopped (minutes)
+             */
+            idle_gap_min: number;
+            /** Station Idle Gap Min */
+            station_idle_gap_min: number;
+            /**
+             * Local
+             * @description True when this PC overrides the station file
+             */
+            local: boolean;
+        };
         /** ModelAliasOut */
         ModelAliasOut: {
             /** Alias */
@@ -2120,6 +3324,17 @@ export interface components {
              * @default []
              */
             blocking: string[];
+        };
+        /** ModelPlan */
+        ModelPlan: {
+            /** Sha256 */
+            sha256: string;
+            /** Name */
+            name: string;
+            /** Size */
+            size: number;
+            /** Present */
+            present: boolean;
         };
         /** ModelReportOut */
         ModelReportOut: {
@@ -2234,6 +3449,16 @@ export interface components {
             /** Oldest */
             oldest: string | null;
         };
+        /** NamedPlan */
+        NamedPlan: {
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "same" | "different";
+        };
         /** OperatorIn */
         OperatorIn: {
             /** Inspector Id */
@@ -2250,6 +3475,91 @@ export interface components {
             /** Input Status */
             input_status: string;
         };
+        /**
+         * PartGeometryIn
+         * @description Leave a field out to keep it; null = back to the part file's value.
+         */
+        PartGeometryIn: {
+            /** Mm Per Px */
+            mm_per_px?: number | null;
+            /** Image Rect */
+            image_rect?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+        };
+        /**
+         * PartGeometryOut
+         * @description Scale (mm per pixel) and canvas crop of a part: the part file's value and this station's.
+         */
+        PartGeometryOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /**
+             * Kind
+             * @default part
+             * @enum {string}
+             */
+            kind: "part" | "daily_check";
+            /** File Mm Per Px */
+            file_mm_per_px: number;
+            /**
+             * Mm Per Px
+             * @description Used on this station
+             */
+            mm_per_px: number;
+            /**
+             * Local Mm Per Px
+             * @description This station overrides the part file's value
+             */
+            local_mm_per_px: boolean;
+            /**
+             * Rect Mode
+             * @description The part image is a rectangle of the canvas (else a warp)
+             */
+            rect_mode: boolean;
+            /** File Image Rect */
+            file_image_rect?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /** Image Rect */
+            image_rect?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /**
+             * Local Image Rect
+             * @default false
+             */
+            local_image_rect: boolean;
+            /** Part Image Size */
+            part_image_size?: [
+                number,
+                number
+            ] | null;
+            /** Canvas Size */
+            canvas_size: [
+                number,
+                number
+            ];
+            /**
+             * Gauge Mm Per Px
+             * @description Scale of this station's 日常点検 gauge (reference the part value is compared to)
+             */
+            gauge_mm_per_px?: number | null;
+            /**
+             * File
+             * @description Settings file of this PC, if any
+             */
+            file?: string | null;
+        };
         /** PartModelsOut */
         PartModelsOut: {
             /** Recipe Id */
@@ -2258,6 +3568,17 @@ export interface components {
             models: components["schemas"]["ModelReportOut"][];
             /** Classes */
             classes: components["schemas"]["ClassCheckOut"][];
+        };
+        /**
+         * PartNominalIn
+         * @description Nominal values of the pitch table (mm), saved into the part file (every station).
+         */
+        PartNominalIn: {
+            /**
+             * Spec
+             * @description One value per column, TOTAL included
+             */
+            spec: number[];
         };
         /** PartOperatorIn */
         PartOperatorIn: {
@@ -2283,6 +3604,176 @@ export interface components {
             /** File */
             file: string | null;
         };
+        /**
+         * PartPitchIn
+         * @description Leave a field out to keep it; null = back to the part file's value.
+         */
+        PartPitchIn: {
+            /**
+             * Tol
+             * @description Judging tolerance per pitch (mm), + side (and - side)
+             */
+            tol?: number[] | null;
+            /**
+             * Tol Minus
+             * @description Judging - side when different (asymmetric)
+             */
+            tol_minus?: number[] | null;
+            /**
+             * Display Tol
+             * @description Displayed tolerance per pitch (mm)
+             */
+            display_tol?: number[] | null;
+            /**
+             * Display Tol Minus
+             * @description Displayed - side when different
+             */
+            display_tol_minus?: number[] | null;
+        };
+        /** PartPitchOut */
+        PartPitchOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /** @description Effective on this station; None = no pitch check */
+            table?: components["schemas"]["PitchSpecOut"] | null;
+            /**
+             * File Judge Tol
+             * @description tol in the part file
+             * @default []
+             */
+            file_judge_tol: number[];
+            /**
+             * File Judge Tol Minus
+             * @description - side in the part file (= tol: symmetric)
+             * @default []
+             */
+            file_judge_tol_minus: number[];
+            /**
+             * File Display Tol
+             * @description display_tol in the part file (None = unset)
+             */
+            file_display_tol?: number[] | null;
+            /** File Display Tol Minus */
+            file_display_tol_minus?: number[] | null;
+            /**
+             * Local Judge Tol
+             * @description This station overrides the judging tolerance
+             * @default false
+             */
+            local_judge_tol: boolean;
+            /**
+             * Local Display Tol
+             * @description This station overrides the displayed tolerance
+             * @default false
+             */
+            local_display_tol: boolean;
+            /**
+             * File
+             * @description The station's settings file, if any
+             */
+            file?: string | null;
+            /**
+             * Part File
+             * @description The part file the nominal values are saved in
+             */
+            part_file?: string | null;
+            /**
+             * Nominal Backups
+             * @description Earlier versions of the part file kept for undo
+             * @default 0
+             */
+            nominal_backups: number;
+        };
+        /** PartPlan */
+        PartPlan: {
+            /** File Id */
+            file_id: string;
+            /**
+             * Target
+             * @description Where the part file goes, relative to config/parts
+             */
+            target: string;
+            /** Recipes */
+            recipes: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "same" | "changed";
+            /**
+             * Changed Files
+             * @description Files that differ from this machine's
+             * @default []
+             */
+            changed_files: string[];
+            /** Valid */
+            valid: boolean;
+            /** Error */
+            error?: string | null;
+            /**
+             * Models Missing
+             * @description Aliases neither in the package nor on this machine
+             * @default []
+             */
+            models_missing: string[];
+            /**
+             * Settings
+             * @description Station settings in the package vs this station
+             */
+            settings?: ("new" | "same" | "changed") | null;
+            /**
+             * Not Enabled
+             * @description Recipes this station does not inspect (parts.enabled)
+             * @default []
+             */
+            not_enabled: string[];
+        };
+        /** PartRateOut */
+        PartRateOut: {
+            /** Ok */
+            ok: number;
+            /**
+             * Ng
+             * @description NG + RECHECK
+             */
+            ng: number;
+            /** Total */
+            total: number;
+            /** Yield Pct */
+            yield_pct: number | null;
+            /**
+             * Active S
+             * @description 稼働時間: running time derived from the inspection times (s)
+             */
+            active_s: number;
+            /**
+             * Per Hour
+             * @description 出来高: inspections per hour of 稼働時間 (None below 1 min)
+             */
+            per_hour: number | null;
+            /**
+             * Last Hour
+             * @description Inspections in the 60 minutes before now
+             */
+            last_hour: number;
+            /**
+             * Avg Cycle Ms
+             * @description Mean time from the trigger to the verdict
+             */
+            avg_cycle_ms: number | null;
+            /** First Ts */
+            first_ts: string | null;
+            /** Last Ts */
+            last_ts: string | null;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Part Number */
+            part_number: string;
+            /** Name */
+            name: {
+                [key: string]: string | null;
+            };
+        };
         /** PartRegionsOut */
         PartRegionsOut: {
             /** Recipe Id */
@@ -2305,6 +3796,55 @@ export interface components {
              */
             file: string | null;
         };
+        /**
+         * PitchSpecOut
+         * @description The operator's pitch table of a part before any inspection.
+         */
+        PitchSpecOut: {
+            /**
+             * Step
+             * @description The tolerance_check step the table comes from
+             */
+            step: string;
+            /** Labels */
+            labels: string[];
+            /**
+             * Spec
+             * @description Nominal values (mm)
+             */
+            spec: number[];
+            /**
+             * Tol
+             * @description Tolerance shown to the operator (display_tol, else judge_tol), + side
+             */
+            tol: number[];
+            /**
+             * Tol Minus
+             * @description Shown - side (equal to tol when symmetric)
+             * @default []
+             */
+            tol_minus: number[];
+            /**
+             * Judge Tol
+             * @description Tolerance that decides OK / NG, + side
+             */
+            judge_tol: number[];
+            /**
+             * Judge Tol Minus
+             * @description - side that decides OK / NG (= judge_tol: symmetric)
+             * @default []
+             */
+            judge_tol_minus: number[];
+            /**
+             * Spans
+             * @description What each column measures: (from, to); L / R = left / right rubber end, C<k> = clip k, an appended step id with '', or ('TOTAL', ''). Empty = unknown
+             * @default []
+             */
+            spans: [
+                string,
+                string
+            ][];
+        };
         /** ProductionPartOut */
         ProductionPartOut: {
             /** Id */
@@ -2324,6 +3864,10 @@ export interface components {
              * @description Calibration profile whose merged canvas the part is cut from
              */
             profile?: string | null;
+            /** @description Pitch table spec, shown before the first result */
+            pitch?: components["schemas"]["PitchSpecOut"] | null;
+            /** Side */
+            side?: ("LH" | "RH") | null;
             /** Error */
             error?: string | null;
         };
@@ -2339,6 +3883,72 @@ export interface components {
             counters: components["schemas"]["CountersOut"] | null;
             last: components["schemas"]["LastResultOut"] | null;
             mysql: components["schemas"]["MySqlStatusOut"];
+        };
+        /**
+         * ProductionSummaryOut
+         * @description Production metrics of one day (daily-check measurements excluded, reported apart).
+         */
+        ProductionSummaryOut: {
+            /** Ok */
+            ok: number;
+            /**
+             * Ng
+             * @description NG + RECHECK
+             */
+            ng: number;
+            /** Total */
+            total: number;
+            /** Yield Pct */
+            yield_pct: number | null;
+            /**
+             * Active S
+             * @description 稼働時間: running time derived from the inspection times (s)
+             */
+            active_s: number;
+            /**
+             * Per Hour
+             * @description 出来高: inspections per hour of 稼働時間 (None below 1 min)
+             */
+            per_hour: number | null;
+            /**
+             * Last Hour
+             * @description Inspections in the 60 minutes before now
+             */
+            last_hour: number;
+            /**
+             * Avg Cycle Ms
+             * @description Mean time from the trigger to the verdict
+             */
+            avg_cycle_ms: number | null;
+            /** First Ts */
+            first_ts: string | null;
+            /** Last Ts */
+            last_ts: string | null;
+            /** Day */
+            day: string;
+            /** Idle Gap Min */
+            idle_gap_min: number;
+            /**
+             * Stopped S
+             * @description Gaps longer than idle_gap_min (today: also since the last inspection)
+             */
+            stopped_s: number;
+            /**
+             * Running
+             * @description Today, and the last inspection is less than idle_gap_min ago
+             */
+            running: boolean;
+            /** Since Last S */
+            since_last_s: number | null;
+            /** Hours */
+            hours: components["schemas"]["HourCountOut"][];
+            /** Reasons */
+            reasons: components["schemas"]["ReasonCountOut"][];
+            /** Parts */
+            parts: components["schemas"]["PartRateOut"][];
+            daily_check: components["schemas"]["DailyCheckDoneOut"];
+            /** @description The day before (same rules) */
+            previous?: components["schemas"]["RateOut"] | null;
         };
         /** ProfileCameraOut */
         ProfileCameraOut: {
@@ -2417,6 +4027,55 @@ export interface components {
              */
             local: boolean;
         };
+        /** RateOut */
+        RateOut: {
+            /** Ok */
+            ok: number;
+            /**
+             * Ng
+             * @description NG + RECHECK
+             */
+            ng: number;
+            /** Total */
+            total: number;
+            /** Yield Pct */
+            yield_pct: number | null;
+            /**
+             * Active S
+             * @description 稼働時間: running time derived from the inspection times (s)
+             */
+            active_s: number;
+            /**
+             * Per Hour
+             * @description 出来高: inspections per hour of 稼働時間 (None below 1 min)
+             */
+            per_hour: number | null;
+            /**
+             * Last Hour
+             * @description Inspections in the 60 minutes before now
+             */
+            last_hour: number;
+            /**
+             * Avg Cycle Ms
+             * @description Mean time from the trigger to the verdict
+             */
+            avg_cycle_ms: number | null;
+            /** First Ts */
+            first_ts: string | null;
+            /** Last Ts */
+            last_ts: string | null;
+        };
+        /** ReasonCountOut */
+        ReasonCountOut: {
+            /** Code */
+            code: string;
+            /** Text */
+            text: {
+                [key: string]: string | null;
+            };
+            /** Count */
+            count: number;
+        };
         /** RecipeDetailOut */
         RecipeDetailOut: {
             info: components["schemas"]["RecipeInfoOut"];
@@ -2449,6 +4108,28 @@ export interface components {
             models: string[];
             /** Profile */
             profile?: string | null;
+            /**
+             * Thumbnail
+             * @description Version of the part picture (GET /api/parts/{id}/thumbnail?v=...); None = none
+             */
+            thumbnail?: string | null;
+            /**
+             * Thumbnail Source
+             * @description recipe = thumbnail: in the part file; variant / file = an uploaded <file>[.<variant>].jpg
+             */
+            thumbnail_source?: ("recipe" | "variant" | "file") | null;
+            /**
+             * Side
+             * @description Recipe side: (LH / RH), None = not set
+             */
+            side?: ("LH" | "RH") | null;
+            /**
+             * Kind
+             * @description part = product; daily_check = 日常点検
+             * @default part
+             * @enum {string}
+             */
+            kind: "part" | "daily_check";
         };
         /** RegionIn */
         RegionIn: {
@@ -2650,6 +4331,18 @@ export interface components {
             /** Cameras */
             cameras: components["schemas"]["CameraStatusOut"][];
             io: components["schemas"]["IoStatusOut"] | null;
+            /**
+             * Camera Warnings
+             * @description Camera problems to show on every screen (driver missing, wrong / missing camera)
+             * @default []
+             */
+            camera_warnings: string[];
+            /**
+             * Camera Problems
+             * @description The same problems, typed: the screen shows what to check and do for each kind
+             * @default []
+             */
+            camera_problems: components["schemas"]["CameraProblemOut"][];
         };
         /** StepTypeOut */
         StepTypeOut: {
@@ -3042,6 +4735,37 @@ export interface operations {
             };
         };
     };
+    calibration_layout_api_calibration_layout__profile__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrationLayoutOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     refresh_api_calibration_refresh_post: {
         parameters: {
             query?: never;
@@ -3240,6 +4964,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IntrinsicsSolveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lens_quality_api_calibration_cameras__camera_id__intrinsics_quality_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                camera_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LensQualityOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lens_view_image_api_calibration_cameras__camera_id__intrinsics_views__index__jpg_get: {
+        parameters: {
+            query?: {
+                max_width?: number;
+            };
+            header?: never;
+            path: {
+                camera_id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
                 };
             };
             /** @description Validation Error */
@@ -3869,6 +5658,204 @@ export interface operations {
             };
         };
     };
+    set_part_nominal_api_parts__recipe_id__nominal_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartNominalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartPitchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_part_nominal_api_parts__recipe_id__nominal_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartPitchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    part_pitch_api_parts__recipe_id__pitch_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartPitchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_part_pitch_api_parts__recipe_id__pitch_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartPitchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartPitchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    part_geometry_api_parts__recipe_id__geometry_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartGeometryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_part_geometry_api_parts__recipe_id__geometry_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartGeometryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartGeometryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     part_image_api_parts__recipe_id__image_jpg_get: {
         parameters: {
             query?: {
@@ -3888,6 +5875,103 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    part_thumbnail_api_parts__recipe_id__thumbnail_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_part_thumbnail_api_parts__recipe_id__thumbnail_put: {
+        parameters: {
+            query?: {
+                /** @description variant = this variant only; file = every variant of the part file */
+                scope?: "variant" | "file";
+            };
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeInfoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_part_thumbnail_api_parts__recipe_id__thumbnail_delete: {
+        parameters: {
+            query?: {
+                /** @description variant = this variant only; file = every variant of the part file */
+                scope?: "variant" | "file";
+            };
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeInfoOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -4141,6 +6225,59 @@ export interface operations {
             };
         };
     };
+    get_metrics_settings_api_settings_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricsSettingsOut"];
+                };
+            };
+        };
+    };
+    put_metrics_settings_api_settings_metrics_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetricsSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricsSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_mysql_settings_api_settings_mysql_get: {
         parameters: {
             query?: never;
@@ -4280,6 +6417,203 @@ export interface operations {
             };
         };
     };
+    export_contents_api_transfer_contents_get: {
+        parameters: {
+            query?: {
+                /** @description Part files (file ids) to export; none = every part */
+                parts?: string[] | null;
+                /** @description Include the model checkpoints */
+                models?: boolean;
+                /** @description Include this station's settings (crops, tolerances, prompts) */
+                settings?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportContentsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_package_api_transfer_export_get: {
+        parameters: {
+            query?: {
+                /** @description Part files (file ids) to export; none = every part */
+                parts?: string[] | null;
+                /** @description Include the model checkpoints */
+                models?: boolean;
+                /** @description Include this station's settings (crops, tolerances, prompts) */
+                settings?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_package_api_transfer_import_post: {
+        parameters: {
+            query?: {
+                /** @description Original file name (shown back) */
+                filename?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportUploadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_plan_api_transfer_import__token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_package_api_transfer_import__token__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_package_api_transfer_import__token__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     production_status_api_production_get: {
         parameters: {
             query?: never;
@@ -4296,6 +6630,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductionStatusOut"];
+                };
+            };
+        };
+    };
+    production_summary_api_production_summary_get: {
+        parameters: {
+            query?: {
+                /** @description YYYY-MM-DD; default today */
+                day?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionSummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4540,6 +6906,218 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_daily_check_api_daily_check_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyCheckOut"];
+                };
+            };
+        };
+    };
+    acquisition_api_acquisition_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcquisitionOut"];
+                };
+            };
+        };
+    };
+    set_acquisition_api_acquisition_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcquisitionSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcquisitionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capture_api_acquisition_capture_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcquisitionCaptureOut"];
+                };
+            };
+        };
+    };
+    arm_api_acquisition_arm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcquisitionArmIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcquisitionArmOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recent_api_acquisition_recent_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcquisitionFileOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    folders_api_acquisition_folders_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcquisitionFolderOut"][];
+                };
+            };
+        };
+    };
+    image_api_acquisition_image__name__get: {
+        parameters: {
+            query?: {
+                /** @description Width of the JPEG */
+                w?: number;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/jpeg": unknown;
+                };
             };
             /** @description Validation Error */
             422: {

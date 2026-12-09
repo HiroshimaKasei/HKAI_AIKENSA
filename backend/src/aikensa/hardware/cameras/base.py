@@ -19,12 +19,31 @@ import numpy as np
 
 
 class CameraError(RuntimeError):
-    """Recoverable capture failure; the stream will retry."""
+    """Recoverable capture failure; the stream will retry. ``kind`` tells the operator screen which advice
+    to show (see ``CameraStatus.error_kind``)."""
+
+    kind = "error"
 
 
 class UnsupportedCameraError(CameraError):
     """The connected camera is not one the station can inspect with (model / resolution). The message says
     why; the stream shows it and checks again slowly (the camera may be replaced)."""
+
+    kind = "unsupported"
+
+
+class CameraNotFoundError(CameraError):
+    """The configured camera is not connected (``none_connected``: no camera at all is connected)."""
+
+    def __init__(self, message: str, *, none_connected: bool = False) -> None:
+        super().__init__(message)
+        self.kind = "none_connected" if none_connected else "not_found"
+
+
+class CameraNotChosenError(CameraError):
+    """No camera (serial) is assigned to this role yet."""
+
+    kind = "not_chosen"
 
 
 @dataclass(frozen=True)

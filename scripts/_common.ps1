@@ -61,11 +61,14 @@ function Invoke-Native {
     if ($code -ne 0) { throw "$Exe $($Arguments -join ' ') failed (exit $code)" }
 }
 
+$UvPythonDownloads = 'never'
+
 function Invoke-Uv {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$UvArgs)
     $uv = @(Get-UvCommand)   # @() - PowerShell unrolls a 1-element array returned from a function
     $pre = @(); if ($uv.Count -gt 1) { $pre = $uv[1..($uv.Count - 1)] }
-    $env:UV_PYTHON_DOWNLOADS = 'never'   # use the installed Python 3.11, never download one
+    # use the installed Python 3.11 and never download one, unless setup.ps1 -Python managed asked for it
+    $env:UV_PYTHON_DOWNLOADS = $UvPythonDownloads
     Invoke-Native $Backend $uv[0] (@($pre) + @($UvArgs))
 }
 
@@ -86,7 +89,8 @@ function Assert-Venv {
 # --- GPU / PyTorch build selection (used by setup.ps1) ---------------------------------------------
 # Minimum NVIDIA (Windows) driver per PyTorch build. CUDA 11.x runs on >= 452.39 (minor-version
 # compatibility); the cu126 build is used only with a driver that natively supports CUDA 12.6.
-$TorchBuilds = [ordered]@{ 'cu126' = [version]'560.76'; 'cu118' = [version]'452.39' }
+# Newest first: the first build the driver supports wins. cu128 is the first with RTX 50xx (Blackwell, sm_120).
+$TorchBuilds = [ordered]@{ 'cu128' = [version]'570.65'; 'cu126' = [version]'560.76'; 'cu118' = [version]'452.39' }
 
 function Find-NvidiaSmi {
     $cmd = Get-Command nvidia-smi -ErrorAction SilentlyContinue

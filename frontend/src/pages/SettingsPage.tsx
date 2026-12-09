@@ -12,6 +12,7 @@ import {
   Select,
   SimpleGrid,
   Stack,
+  Switch,
   Table,
   Tabs,
   Text,
@@ -25,26 +26,39 @@ import { api, type CameraSettings } from "@/api/client";
 import { CameraControlsCard } from "@/components/CameraControlsCard";
 import { FpsText } from "@/components/FpsText";
 import { LivePreview } from "@/components/LivePreview";
+import { PartAreaCard } from "@/components/PartAreaCard";
 import { PartRegionsCard } from "@/components/PartRegionsCard";
 import { StateBadge } from "@/components/StateBadge";
-import { MySqlSettingsCard, PlcTimingCard } from "@/components/StationSettingsCards";
+import { MetricsCard, MySqlSettingsCard, PlcTimingCard } from "@/components/StationSettingsCards";
 
 function CameraRoles({ data }: { data: CameraSettings }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const assignable = data.cameras.filter((c) => c.device != null);
   const initial = Object.fromEntries(assignable.map((c) => [c.id, c.device ?? ""]));
+  const initialRot = Object.fromEntries(data.cameras.map((c) => [c.id, c.rotate_180]));
+  const initialFps = Object.fromEntries(data.cameras.map((c) => [c.id, c.max_fps]));
   const [draft, setDraft] = useState<Record<string, string>>(initial);
+  const [rot, setRot] = useState<Record<string, boolean>>(initialRot);
+  const [rate, setRate] = useState<Record<string, number>>(initialFps);
   const [move, setMove] = useState(true);
-  const initialKey = JSON.stringify(initial);
+  const initialKey = JSON.stringify([initial, initialRot, initialFps]);
+  const revert = () => {
+    const [d, r, f] = JSON.parse(initialKey) as [Record<string, string>, Record<string, boolean>, Record<string, number>];
+    setDraft(d);
+    setRot(r);
+    setRate(f);
+  };
   // reset the draft only when the saved assignment changes
-  useEffect(() => setDraft(JSON.parse(initialKey) as Record<string, string>), [initialKey]);
-  const dirty = JSON.stringify(draft) !== initialKey;
+  useEffect(revert, [initialKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dirty = JSON.stringify([draft, rot, rate]) !== initialKey;
+  const rotChanged = data.cameras.filter((c) => rot[c.id] !== c.rotate_180).map((c) => c.id);
+  const badFps = Object.values(rate).some((v) => !(v > 0 && v <= 120));
   const values = Object.values(draft);
   const duplicate = values.some((v, i) => v !== "" && values.indexOf(v) !== i);
 
   const save = useMutation({
-    mutationFn: () => api.setCameraSettings({ cameras: draft, move_calibration: move }),
+    mutationFn: () => api.setCameraSettings({ cameras: draft, move_calibration: move, rotate_180: rot, fps: rate }),
     onSuccess: (out) => {
       qc.setQueryData(["cameraSettings"], out);
       void qc.invalidateQueries({ queryKey: ["status"] });
@@ -117,6 +131,35 @@ function CameraRoles({ data }: { data: CameraSettings }) {
                       {t("settings.simulated")}
                     </Text>
                   )}
+                  <Group align="flex-end" gap="lg">
+                    <NumberInput
+                      label={t("settings.fpsRequest")}
+                      description={t("settings.fpsStation", { v: c.station_fps })}
+                      w={190}
+                      min={0.5}
+                      max={120}
+                      step={1}
+                      decimalScale={1}
+                      value={rate[c.id] ?? c.max_fps}
+                      onChange={(v) => setRate((r) => ({ ...r, [c.id]: Number(v) || 0 }))}
+                      error={!((rate[c.id] ?? 0) > 0 && (rate[c.id] ?? 0) <= 120) ? "0 < fps ≤ 120" : undefined}
+                    />
+                    <Switch
+                      mb={6}
+                      size="md"
+                      label={t("settings.rotate180")}
+                      description={
+                        !c.rotate_180 || c.hw_rotation == null
+                          ? undefined
+                          : t(c.hw_rotation ? "settings.rotateHw" : "settings.rotateSw")
+                      }
+                      checked={rot[c.id] ?? false}
+                      onChange={(e) => {
+                        const v = e.currentTarget.checked;
+                        setRot((r) => ({ ...r, [c.id]: v }));
+                      }}
+                    />
+                  </Group>
                   {c.station_device != null && c.station_device !== c.device && (
                     <Text size="xs" c="dimmed">
                       {t("settings.stationValue", { value: c.station_device })}
@@ -132,6 +175,11 @@ function CameraRoles({ data }: { data: CameraSettings }) {
             );
           })}
         </SimpleGrid>
+        {rotChanged.length > 0 && (
+          <Alert color="blue" variant="light">
+            {t("settings.rotateWarning", { list: rotChanged.join(", ") })}
+          </Alert>
+        )}
         <Checkbox
           checked={move}
           onChange={(e) => setMove(e.currentTarget.checked)}
@@ -141,7 +189,7 @@ function CameraRoles({ data }: { data: CameraSettings }) {
         <Group>
           <Button
             leftSection={<IconDeviceFloppy size={16} />}
-            disabled={!dirty || duplicate}
+            disabled={!dirty || duplicate || badFps}
             loading={save.isPending}
             onClick={() => save.mutate()}
           >
@@ -152,7 +200,7 @@ function CameraRoles({ data }: { data: CameraSettings }) {
               {t("settings.swap", { a: assignable[0]?.id, b: assignable[1]?.id })}
             </Button>
           )}
-          <Button variant="default" disabled={!dirty} onClick={() => setDraft(JSON.parse(initialKey) as Record<string, string>)}>
+          <Button variant="default" disabled={!dirty} onClick={revert}>
             {t("calib.adjRevert")}
           </Button>
         </Group>
@@ -257,6 +305,7 @@ export function SettingsPage() {
           <Tabs.Tab value="image">{t("settings.tabImage")}</Tabs.Tab>
           <Tabs.Tab value="regions">{t("settings.tabRegions")}</Tabs.Tab>
           <Tabs.Tab value="plc">{t("settings.tabPlc")}</Tabs.Tab>
+          <Tabs.Tab value="metrics">{t("settings.tabMetrics")}</Tabs.Tab>
           <Tabs.Tab value="mysql">{t("settings.tabMysql")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="cameras">
@@ -269,10 +318,16 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="image">{q.data && <CameraControlsCard cameraIds={q.data.cameras.map((c) => c.id)} />}</Tabs.Panel>
         <Tabs.Panel value="regions">
-          <PartRegionsCard />
+          <Stack>
+            <PartAreaCard />
+            <PartRegionsCard />
+          </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="plc">
           <PlcTimingCard />
+        </Tabs.Panel>
+        <Tabs.Panel value="metrics">
+          <MetricsCard />
         </Tabs.Panel>
         <Tabs.Panel value="mysql">
           <MySqlSettingsCard />
