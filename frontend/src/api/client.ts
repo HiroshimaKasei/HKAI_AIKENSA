@@ -7,6 +7,7 @@ export type Status = Schemas["StatusOut"];
 export type CameraStatus = Schemas["CameraStatusOut"];
 export type IoStatus = Schemas["IoStatusOut"];
 export type SystemInfo = Schemas["SystemInfo"];
+export type QuitInfo = Schemas["QuitInfo"];
 export type AikensaEvent = Schemas["EventOut"];
 export type Discover = Schemas["DiscoverOut"];
 export type CalibrationStatus = Schemas["CalibrationStatusOut"];
@@ -113,6 +114,8 @@ export const boardImageUrl = (board: BoardKind, px = 24) => `/api/calibration/bo
 export const api = {
   status: () => request<Status>("/api/status"),
   systemInfo: () => request<SystemInfo>("/api/system/info"),
+  quitInfo: () => request<QuitInfo>("/api/system/quit"),
+  quit: () => request<QuitInfo>("/api/system/quit", { method: "POST" }),
   station: () => request<Record<string, unknown>>("/api/station"),
   discoverCameras: () => request<Discover>("/api/cameras/discover"),
   trigger: () => request<{ count: number }>("/api/trigger", { method: "POST" }),

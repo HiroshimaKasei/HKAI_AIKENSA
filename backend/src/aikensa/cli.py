@@ -70,15 +70,33 @@ def serve(
         raise typer.Exit(si.ALREADY_RUNNING_EXIT)
     _export_env(station=station, host=host, port=port)
     settings = load_settings()
-    uvicorn.run(
+    if reload:  # development: uvicorn's reloader owns the process, the UI's 終了 button is not available
+        uvicorn.run(
+            "aikensa.api.app:create_app",
+            factory=True,
+            host=settings.host,
+            port=settings.port,
+            reload=True,
+            reload_dirs=[str(Path(__file__).parent)],
+            log_config=None,
+        )
+        return
+
+    from aikensa.core import lifecycle
+
+    config = uvicorn.Config(
         "aikensa.api.app:create_app",
         factory=True,
         host=settings.host,
         port=settings.port,
-        reload=reload,
-        reload_dirs=[str(Path(__file__).parent)] if reload else None,
         log_config=None,  # our own logging setup (aikensa.core.log_setup)
     )
+    server = uvicorn.Server(config)
+    lifecycle.set_quit_handler(lambda: setattr(server, "should_exit", True))
+    server.run()
+    if lifecycle.quit_requested():
+        typer.echo("AIKENSA was quit from the UI. / AIKENSA を終了しました。")
+        raise typer.Exit(lifecycle.QUIT_EXIT)
 
 
 @app.command()
@@ -96,6 +114,7 @@ def supervise(
     import time
 
     from aikensa.core import single_instance as si
+    from aikensa.core.lifecycle import QUIT_EXIT
     from aikensa.core.settings import load_settings
 
     settings = load_settings(station=station)
@@ -122,6 +141,11 @@ def supervise(
         except KeyboardInterrupt:
             return
         ran = time.monotonic() - started
+        if code == QUIT_EXIT:  # the operator pressed 終了: stop for good (next logon starts again)
+            with open(log_path, "a", encoding="utf-8") as f:
+                stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+                f.write(f"{stamp} quit from the UI after {ran:.0f}s; supervisor stops\n")
+            return
         delay = 2.0 if ran > 60 else min(delay * 2, 60.0)  # back off if it keeps crashing at startup
         if code == si.ALREADY_RUNNING_EXIT:  # a server started by hand: wait until it is closed
             delay = 30.0

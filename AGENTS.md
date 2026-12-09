@@ -219,3 +219,7 @@ sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be tra
 - **Auto-start:** Task Scheduler at logon → `scripts\update.ps1` (git fast-forward, always exits 0), then
   `aikensa supervise` (restarts the server if it dies) and
   `aikensa app` (WebView2 full-screen window that waits for the server).
+- **Quit (終了 button, header):** `POST /api/system/quit` (`core/lifecycle.py`) stops the server cleanly and it
+  exits with code 76: the supervisor stops too (no restart until the next logon / shortcut), `run.ps1` closes its
+  console, the station window closes itself (`window.pywebview.api.close()`). Only from the station PC itself
+  (loopback; the button is hidden on LAN PCs and with `serve --reload`), refused while an inspection is busy.

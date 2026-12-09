@@ -92,6 +92,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/quit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quit Info */
+        get: operations["quit_info_api_system_quit_get"];
+        put?: never;
+        /**
+         * Quit App
+         * @description Stop AIKENSA (the 終了 button): only from the station PC itself, never during an inspection.
+         *     The server shuts down cleanly and the auto-start supervisor does not restart it.
+         */
+        post: operations["quit_app_api_system_quit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cameras": {
         parameters: {
             query?: never;
@@ -4064,6 +4086,16 @@ export interface components {
              */
             local: boolean;
         };
+        /**
+         * QuitInfo
+         * @description Can this screen quit AIKENSA? ``reason``: ok | remote (a PC on the LAN) | dev (serve --reload).
+         */
+        QuitInfo: {
+            /** Available */
+            available: boolean;
+            /** Reason */
+            reason: string;
+        };
         /** RateOut */
         RateOut: {
             /** Ok */
@@ -4601,6 +4633,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quit_info_api_system_quit_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuitInfo"];
+                };
+            };
+        };
+    };
+    quit_app_api_system_quit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuitInfo"];
                 };
             };
         };

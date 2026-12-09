@@ -53,7 +53,9 @@ AIKENSA logo) on the Desktop; double-clicking that shortcut starts AIKENSA and o
 Shortcuts made before the launchers moved into `bat\` (2026-12-09) point to the old place: run
 `create-desktop-shortcut.bat` again.
 
-The console window that opens is the server: closing it stops AIKENSA. If AIKENSA already runs (autostart), the
+The console window that opens is the server: closing it stops AIKENSA. To stop AIKENSA from the full-screen
+window, press **終了** (top right) and confirm: cameras and PLC are released, the window and the console close,
+and auto-start does not restart it until the next logon. If AIKENSA already runs (autostart), the
 launchers only open the window. Same from PowerShell: `.\scripts\create-shortcuts.ps1 -Station 7go -WhatIf`.
 
 ## Start automatically with Windows

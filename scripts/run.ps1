@@ -92,3 +92,6 @@ Open-Ui
 Write-Step "AIKENSA on http://${BindHost}:$Port  (Ctrl+C to stop)"
 Set-Location $Root
 & $VenvPy @serveArgs
+# 76 = quit with the 終了 button in the UI (aikensa.core.lifecycle): a wanted stop, close this window
+if ($LASTEXITCODE -eq 76) { Write-Step 'AIKENSA was quit from the UI / 終了しました'; exit 0 }
+exit $LASTEXITCODE

@@ -71,6 +71,8 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
   - **PPMS optional** on the 検査 page (inspection never needed it).
   - **Template placement guide** on 校正 → ホモグラフィ (board diagram + expected outline on each live camera);
     checked on devcalib. Not yet used with the real board on lab.
+  - **終了 button** (quit): checked on the simulated station (supervisor stops, exit 76, done screen).
+    The real WebView2 window closing itself is not yet seen (the user's lab window was running).
   - **Board orientation** drawn on the detected camera image + 180° warning; guide shows the real board.
     Checked on devcalib; not yet with the real board on lab.
   - **AIKENSA logo** (tab icon, header, shortcut icon) and launchers in `bat\` with

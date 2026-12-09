@@ -33,6 +33,7 @@ import { useTranslation } from "react-i18next";
 import { NavLink as RouterLink, Outlet, useLocation } from "react-router-dom";
 import { StateBadge } from "./StateBadge";
 import { AikensaLogo, CompanyLogo } from "@/components/Brand";
+import { QuitButton } from "@/components/QuitButton";
 import { CameraProblems } from "@/components/CameraProblems";
 import { useEvents } from "@/hooks/useEvents";
 import { useStatus } from "@/hooks/useStatus";
@@ -175,6 +176,7 @@ export function AppLayout() {
                 <IconMoon size={16} />
               )}
             </ActionIcon>
+            <QuitButton />
           </Group>
         </Group>
       </AppShell.Header>

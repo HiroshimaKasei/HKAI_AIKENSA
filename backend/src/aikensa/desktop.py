@@ -44,6 +44,18 @@ def wait_html(logo_file: Path | None = None) -> str:
     return _WAIT_HTML.replace("{logo}", logo)
 
 
+class WindowApi:
+    """Called from the page as ``window.pywebview.api.<name>()`` (private attributes are not exposed)."""
+
+    def __init__(self) -> None:
+        self._window: object | None = None
+
+    def close(self) -> None:
+        window = self._window
+        if window is not None:
+            window.destroy()  # type: ignore[attr-defined]
+
+
 def run_desktop(
     url: str, fullscreen: bool = True, wait_s: float = 120.0, logo_file: Path | None = None
 ) -> int:
@@ -55,6 +67,7 @@ def run_desktop(
 
     from aikensa.core.single_instance import WINDOW_TITLE
 
+    api = WindowApi()
     window = webview.create_window(
         WINDOW_TITLE,  # found by title when a second start brings it to the front
         html=wait_html(logo_file),
@@ -62,7 +75,9 @@ def run_desktop(
         width=1920,
         height=1080,
         background_color="#101418",
+        js_api=api,  # window.pywebview.api.close() — the UI closes the window after 終了
     )
+    api._window = window
 
     def navigate_when_ready() -> None:
         deadline = time.monotonic() + wait_s
