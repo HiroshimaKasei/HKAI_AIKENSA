@@ -12,6 +12,8 @@ import { EventsProvider } from "@/hooks/useEvents";
 import { CalibrationPage } from "@/pages/CalibrationPage";
 import { CamerasPage } from "@/pages/CamerasPage";
 import { AcquisitionPage } from "@/pages/AcquisitionPage";
+import { CropToolPage } from "@/pages/CropToolPage";
+import { ResultsPage } from "@/pages/ResultsPage";
 import { DailyCheckPage } from "@/pages/DailyCheckPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { InspectionPage } from "@/pages/InspectionPage";
@@ -38,13 +40,11 @@ const queryClient = new QueryClient({
 
 // Future screens (see PROPOSAL.md §7): route exists so navigation and deep links work already.
 const PLANNED: { path: string; titleKey: string; phase: string }[] = [
-  { path: "/results", titleKey: "nav.results", phase: "Phase 3" },
   {
     path: "/engineering/detection",
     titleKey: "nav.detection",
     phase: "Phase 3",
   },
-  { path: "/engineering/crop", titleKey: "nav.crop", phase: "Phase 3" },
 ];
 
 createRoot(document.getElementById("root")!).render(
@@ -72,6 +72,8 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="/system" element={<SystemPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/engineering/models" element={<ModelsPage />} />
+                <Route path="/engineering/crop" element={<CropToolPage />} />
+                <Route path="/results" element={<ResultsPage />} />
                 <Route
                   path="/engineering/parts"
                   element={<PartsEditorPage />}

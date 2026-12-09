@@ -9,7 +9,8 @@ const en: Translation = {
   camProblem: {
     openSettings: "Open Settings → Cameras",
     openCameras: "Show camera images",
-    footer: "No inspection until the camera is back. This message disappears by itself once it is fixed.",
+    footer:
+      "No inspection until the camera is back. This message disappears by itself once it is fixed.",
     driver: {
       title: "The camera driver is not installed",
       steps:
@@ -27,11 +28,13 @@ const en: Translation = {
     },
     not_chosen: {
       title: "No camera is assigned to {{cam}}",
-      steps: "In Settings → Cameras, choose the connected camera (serial number) for {{cam}} and save.\nCheck left / right on the camera images.",
+      steps:
+        "In Settings → Cameras, choose the connected camera (serial number) for {{cam}} and save.\nCheck left / right on the camera images.",
     },
     unsupported: {
       title: "{{cam}}: this camera cannot be used",
-      steps: "Connect the specified model (DFK 33UX178, 3072×2048).\nAssign the right camera to {{cam}} in Settings → Cameras.",
+      steps:
+        "Connect the specified model (DFK 33UX178, 3072×2048).\nAssign the right camera to {{cam}} in Settings → Cameras.",
     },
     lost: {
       title: "Camera {{cam}} was disconnected",
@@ -40,7 +43,8 @@ const en: Translation = {
     },
     error: {
       title: "Camera {{cam}} has an error",
-      steps: "Wait a few seconds (it retries by itself).\nIf it continues, replug the cable and restart AIKENSA.\nGive the detail below to an engineer.",
+      steps:
+        "Wait a few seconds (it retries by itself).\nIf it continues, replug the cable and restart AIKENSA.\nGive the detail below to an engineer.",
     },
   },
   metrics: {
@@ -246,8 +250,10 @@ const en: Translation = {
     templateHelp:
       "Large template board ({{squares}}, {{dict}}) lying still on the jig",
     guideTitle: "Template board placement guide",
-    guideRefStation: "Dashed = this station's reference (what each camera saw in the legacy system), solid = current calibration. Board columns and rows are counted from the top left.",
-    guideRefDefault: "Dashed = suggestion (each camera sees half of the board, about one square of overlap in the middle), solid = current calibration.",
+    guideRefStation:
+      "Dashed = this station's reference (what each camera saw in the legacy system), solid = current calibration. Board columns and rows are counted from the top left.",
+    guideRefDefault:
+      "Dashed = suggestion (each camera sees half of the board, about one square of overlap in the middle), solid = current calibration.",
     guideBoth: "Both",
     guideReference: "Reference",
     guideCurrent: "Current",
@@ -257,20 +263,26 @@ const en: Translation = {
     guideNow: "Now",
     guideDetected: "Detection test: {{n}} corners (dots on the board)",
     guideOverlap: "{{a}} / {{b}} overlap: about {{sq}} squares{{mm}}",
-    guideStep0: "Board orientation: put the red square (origin = column 1 / row 1) at the top left, as in the drawing. A board turned 180° swaps left and right in the merged image.",
+    guideStep0:
+      "Board orientation: put the red square (origin = column 1 / row 1) at the top left, as in the drawing. A board turned 180° swaps left and right in the merged image.",
     boardOrigin: "Origin (column 1 / row 1)",
     axisCol: "Columns →",
     axisRow: "Rows ↓",
     orientTurnedTitle: "The board is turned round (180°)",
-    orientTurned: "The origin (red square, column 1 / row 1) is on the wrong side. Turn the board 180°, put it back and press Board detection test again.",
+    orientTurned:
+      "The origin (red square, column 1 / row 1) is on the wrong side. Turn the board 180°, put it back and press Board detection test again.",
     orientOk: "Board orientation OK.",
     orientUnknown: "Detected board:",
     orientSees: "Seen: columns {{c0}}–{{c1}}, rows {{r0}}–{{r1}}.",
     orientShould: "(expected: columns {{c0}}–{{c1}})",
-    guideStep1: "Lay the board flat on the jig, without creases or lifted corners.",
-    guideStep2: "In each camera's live image, line the board's outer edge up with the yellow dashed outline (parts of the outline outside the image are not visible, that is fine).",
-    guideStep3: "Check that the middle columns are seen by both cameras (the overlap). Board detection shows where the found corners are on the board.",
-    guideStep4: "Without moving the board, run 'compute and save' for both cameras.",
+    guideStep1:
+      "Lay the board flat on the jig, without creases or lifted corners.",
+    guideStep2:
+      "In each camera's live image, line the board's outer edge up with the yellow dashed outline (parts of the outline outside the image are not visible, that is fine).",
+    guideStep3:
+      "Check that the middle columns are seen by both cameras (the overlap). Board detection shows where the found corners are on the board.",
+    guideStep4:
+      "Without moving the board, run 'compute and save' for both cameras.",
     views: "Views",
     addView: "Add view",
     clearViews: "Clear all",
@@ -347,7 +359,8 @@ const en: Translation = {
     tabMysql: "MySQL",
     tabMetrics: "Running time",
     metricsTitle: "Running time rule",
-    metricsHelp: "Running time is worked out from the inspection times. When two inspections are further apart than this, the time between them counts as stopped (breaks, changeovers …). Output (pcs/h) = inspections ÷ running time.",
+    metricsHelp:
+      "Running time is worked out from the inspection times. When two inspections are further apart than this, the time between them counts as stopped (breaks, changeovers …). Output (pcs/h) = inspections ÷ running time.",
     metricsGap: "Gap that counts as stopped",
     minutes: " min",
     metricsStation: "Station file value: {{min}} min",
@@ -363,6 +376,13 @@ const en: Translation = {
     plcReset: "Back to the station file",
     save: "Save",
     saved: "Saved.",
+    mysqlMachine: "Machine number (this PC)",
+    mysqlMachineHelp:
+      "Goes into the MySQL column machineNo (e.g. 7, 2, 3). Empty = NULL",
+    mysqlMachineColumn:
+      "machineNo column: present (the machine number is sent)",
+    mysqlNoMachineColumn:
+      "machineNo column: not there yet, the machine number is not sent (add it with aikensa mysql add-columns --apply)",
     mysqlTitle: "MySQL (central server) connection",
     mysqlHelp:
       "Results are sent to the central MySQL table {{db}}.{{table}}. Server, user and password are stored on this PC only; the password is encrypted for this Windows user. While the server cannot be reached, results wait on this PC and are sent in order later.",
@@ -432,15 +452,45 @@ const en: Translation = {
       "Where each part and each daily-check gauge position is cut from the merged two-camera canvas. Click the canvas to move the area there, or type x / y / w / h. Saved on this PC only; the part file keeps its value.",
     areaDaily: "Daily check (gauge positions)",
     areaPart: "Part",
-    areaWarp: "This part is cut with a warp, not a rectangle: it cannot be changed here",
-    areaNoCanvas: "No merged image (template calibration not done, or the cameras are stopped). You can still enter the numbers.",
-    areaClick: "Canvas {{w}} × {{h}} px. Click to move the centre of the area. Blue = current area, yellow = unsaved, grey dashed = part file value",
+    areaNoCanvas:
+      "No merged image (template calibration not done, or the cameras are stopped). You can still enter the numbers.",
+    areaClick:
+      "Canvas {{w}} × {{h}} px. Click to move the centre of the area. Blue = current area, yellow = unsaved, grey dashed = part file value",
     areaBack: "Back to the part file value",
     areaRefresh: "Refresh images",
     areaLocal: "This PC's setting",
     areaFile: "Part file value",
     areaFileValue: "Part file",
-    areaResult: "Cut result (saved area, live image)",
+    areaResult: "Cut result (saved area)",
+    sourceLabel: "Image used for cropping",
+    sourceLive: "Live (the cameras now)",
+    sourceSaved: "Saved merged image",
+    sourceHelp:
+      "With a saved merged image you can set areas without parts or cameras. A part's own merge adjustment is not applied to a saved image.",
+    sourceNone:
+      "No saved merged image yet. Make one with Calibration → Merge → Save merged image.",
+    regionSaved: "Merged image",
+    copyButton: "Copy to other parts",
+    copyTitle: "Copy the crop area to other parts",
+    copyFrom: "From",
+    copyRect: "Crop area",
+    copyTo: "To parts",
+    copySameVehicle: "Select {{v}} parts of the same size ({{n}})",
+    copySameSize: "Select all parts of the same image size ({{n}})",
+    copyOtherSize: "other image size ({{s}})",
+    areaQuadClick:
+      "Canvas {{w}} × {{h}} px. This part is cut with 4 corners (perspective) into a {{pw}} × {{ph}} px part image. Click to move all 4 corners together (the size stays, so mm/px stays). Blue = current, yellow = unsaved, grey dashed = part file value",
+    areaQuadCorner: "top-left corner",
+    areaRotation: "Rotation",
+    areaRotationHelp:
+      "+ = clockwise. Turns the crop frame around its centre so the part comes out level when the template board is slightly tilted (size and mm/px stay)",
+    areaQuadCorners: "4 corners (TL, TR, BR, BL)",
+    copyAll: "Select all ({{n}})",
+    copyHelp:
+      'Copies the saved values (this PC only). A crop area is copied only to parts with the same part image size (another size would change mm/px or the part image). To undo, use "Back to the part file\'s value" on each part.',
+    copyDone: "Copied to {{n}} part(s)",
+    copyRun: "Copy to {{n}}",
+    copyClose: "Close",
     regionLocal: "Changed on this PC",
     regionDefault: "Part file value",
     regionLive: "Live image",
@@ -595,9 +645,12 @@ const en: Translation = {
     saveNominal: "Save nominal to the part file",
     discard: "Discard",
     nominalUndo: "Back to the previous version ({{n}})",
-    nominalWhere: "Saved in: {{file}} (shared by every station; earlier versions kept in data/parts/)",
-    nominalConfirm: "Save the nominal values into the part file {{file}}? Every station using this file will judge with them.",
-    nominalUndoConfirm: "Put the previous version of the part file back (undo its last change)?",
+    nominalWhere:
+      "Saved in: {{file}} (shared by every station; earlier versions kept in data/parts/)",
+    nominalConfirm:
+      "Save the nominal values into the part file {{file}}? Every station using this file will judge with them.",
+    nominalUndoConfirm:
+      "Put the previous version of the part file back (undo its last change)?",
     saveTol: "Save tolerances (this PC)",
     judgeTol: "Judging ±",
     judgeTolPlus: "Judging +",
@@ -663,6 +716,40 @@ const en: Translation = {
     modelsAdded: "Models added: {{list}}",
     settingsWritten: "PC settings written for: {{list}}",
     backup: "Backup of replaced files: {{dir}}",
+  },
+  results: {
+    title: "Results",
+    help: "Inspections stored on this PC, newest first. Click a row for the result image, pitch values and models used. The CSV keeps the current filter and opens in Excel.",
+    from: "From",
+    to: "To",
+    today: "Today",
+    yesterday: "Yesterday",
+    week: "7 days",
+    all: "All",
+    part: "Part",
+    allParts: "All parts",
+    recheck: "Recheck",
+    search: "Search",
+    searchHint: "Part number, inspector, PPMS",
+    csv: "Download CSV",
+    shown: "{{n}} rows",
+    none: "No inspections match",
+    time: "Time",
+    verdict: "Verdict",
+    reason: "Reason",
+    inspector: "Inspector",
+    pitch: "Pitch (mm)",
+    cycle: "Cycle",
+    more: "Show more",
+    input: "Input",
+    trigger: "Trigger",
+    noImage: "No result image stored",
+    rawImage: "Open the raw image (nama)",
+    label: "Position",
+    spec: "Spec",
+    measured: "Measured",
+    models: "Models used",
+    stepErrors: "Step errors",
   },
   prod: {
     noPitch: "This part has no pitch table",
@@ -770,6 +857,56 @@ const en: Translation = {
     unsaved: "Unsaved changes (saved automatically when you capture).",
     noPartImage:
       "Cannot make the part image (calibration not done, or a camera stopped).",
+  },
+  crop: {
+    title: "Crop tool",
+    help: "Check and adjust the windows of steps that look at only part of the part image (e.g. the 828387YA6A katabu detector sees only a 480 × 240 px window near the katabu clip). Move a window and press Test: the recipe runs up to that step and shows what the model finds in the window.",
+    part: "Part",
+    reload: "Reload image",
+    noWindows: "This part has no step with a model or a window",
+    imageTitle: "Part image ({{w}} × {{h}} px) and each step's window",
+    noImage:
+      "No part image (cameras stopped or the template calibration is not done). Pick a saved merged image to try it.",
+    imageHelp:
+      "Frame = what a step looks at (dashed = left / right strip). Click a frame to select it; click the image to move the selected window there. Yellow = unsaved, grey dashed = part file value.",
+    windows: "Steps and windows",
+    step: "Step",
+    model: "Model",
+    area: "Looks at",
+    disabled: "disabled",
+    strip: "{{side}} strip {{px}} px",
+    side: { left: "left", right: "right" },
+    full: "whole part image",
+    around: "{{px}} px around each {{source}} detection",
+    aroundHelp:
+      "A classifier crops a small square around each clip another step found and judges it (size: crop: { size } in the part file). Test shows the verdict of each crop.",
+    savePc: "Save on this PC",
+    backToFile: "Back to the part file value",
+    localValue: "this PC's value",
+    fileValue: "part file value",
+    fileRect: "Part file",
+    recipeTitle: "To write it in the part file (recipe)",
+    recipeHelp:
+      "A window is the step's roi: { rect: [x, y, w, h] } (part image px). Same for every variant: in the pipeline step; different for RH / LH: under variants.<V>.steps. A PC-only adjustment: Save on this PC (data/settings/<station>/parts/).",
+    recipeAll: "every variant (pipeline step)",
+    recipeVariant: "{{v}} only (variants.{{v}}.steps)",
+    copy: "Copy",
+    copied: "Copied",
+    stripHelp:
+      "A left / right strip has only a width (px); change it in the part file roi: { strip, px }.",
+    fullHelp:
+      "This step looks at the whole part image. To give it a window, add roi: { rect: [x, y, w, h] } to the step in the part file.",
+    testTitle: "Test (detection in the window)",
+    test: "Test",
+    testDraft: "Test this window (unsaved)",
+    testHelp:
+      "Runs the recipe up to this step on the chosen image. Nothing is saved, judged or sent to the PLC.",
+    testError: "Step error",
+    testWindow: "Window [{{r}}] (part image px) · {{ms}} ms",
+    nothing: "Nothing found",
+    found: "Found",
+    conf: "Confidence",
+    where: "Where (window px)",
   },
   daily: {
     title: "Daily check",

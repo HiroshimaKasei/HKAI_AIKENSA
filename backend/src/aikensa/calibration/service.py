@@ -16,6 +16,7 @@ from __future__ import annotations
 import itertools
 import json
 import logging
+import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -23,6 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import cv2
 import numpy as np
 
 from aikensa.calibration.store import CalibrationStore, check_name, new_id
@@ -44,6 +46,8 @@ from aikensa.vision.intrinsics import Lens
 from aikensa.vision.merge import CameraWarp, CanvasMerger, MergeError
 
 log = logging.getLogger(__name__)
+
+_SAMPLE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.png")
 
 BoardKind = Literal["intrinsic", "template"]
 FrameGetter = Callable[[str, bool], np.ndarray | None]  # (camera_id, fresh) -> BGR frame
@@ -100,6 +104,8 @@ class CalibrationService:
         self._get_frame = get_frame
         self.bus = bus
         self._lock = threading.RLock()
+        self._sample_lock = threading.Lock()
+        self._sample_cache: tuple[tuple[str, int], np.ndarray] | None = None  # last saved canvas read
         self._sessions: dict[str, _ViewSession] = {}
         self._mergers: dict[tuple[Any, ...], CanvasMerger] = {}
         try:  # a rotation changed while the program was not running (e.g. in the station file)
@@ -693,6 +699,45 @@ class CalibrationService:
         path: Path = self.paths.samples_dir / "merged" / profile / f"{new_id()}.png"
         imwrite(path, canvas)
         return {"path": self.store.relative(path), "width": canvas.shape[1], "height": canvas.shape[0]}
+
+    # -- saved merged canvases (設定 → 領域: set crops without parts / cameras) ----------------------
+    def merged_samples(self, profile: str) -> list[dict[str, Any]]:
+        """Saved merged canvases of a profile (``capture_merged``), newest first."""
+        self._check_profile(profile)
+        folder = self.paths.samples_dir / "merged" / profile
+        files = (
+            sorted(folder.glob("*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if folder.is_dir()
+            else []
+        )
+        return [{"name": p.name, "saved_at": datetime.fromtimestamp(p.stat().st_mtime)} for p in files]
+
+    def merged_sample(self, profile: str, name: str, scale: float = 1.0) -> np.ndarray:
+        """One saved merged canvas, scaled like ``merge``. It must have this station's canvas size. It shows
+        the canvas as merged when it was saved: a part's own merge adjustment is not applied to it."""
+        self._check_profile(profile)
+        if not _SAMPLE_NAME.fullmatch(name):
+            raise CalibrationError(f"invalid image name '{name}'")
+        path = self.paths.samples_dir / "merged" / profile / name
+        if not path.is_file():
+            raise KeyError(f"saved merged image '{name}' not found")
+        key = (str(path), path.stat().st_mtime_ns)
+        with self._sample_lock:
+            if self._sample_cache is None or self._sample_cache[0] != key:
+                img = imread(path)
+                if img is None:
+                    raise CalibrationError(f"cannot read {name}")
+                self._sample_cache = (key, img)
+            img = self._sample_cache[1]
+        want = (self.cfg.canvas.width, self.cfg.canvas.height)
+        if (img.shape[1], img.shape[0]) != want:
+            raise CalibrationError(
+                f"{name} is {img.shape[1]}x{img.shape[0]} px, this station's canvas is {want[0]}x{want[1]}"
+            )
+        if scale == 1.0:
+            return img
+        size = (max(1, round(want[0] * scale)), max(1, round(want[1] * scale)))
+        return cv2.resize(img, size, interpolation=cv2.INTER_AREA)
 
     # -- 180 deg rotation ------------------------------------------------------------------------
     def _convert_rotation(self, station: StationConfig) -> list[str]:

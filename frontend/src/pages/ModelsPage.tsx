@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type ModelInfo } from "@/api/client";
 import { ModelImportPanel } from "@/components/ModelImportPanel";
+import { partOptions } from "@/partLabel";
 
 const STATUS_COLOR: Record<string, string> = {
   ok: "green",
@@ -183,7 +184,7 @@ function PartCheck() {
         maw={420}
         value={part}
         onChange={setPart}
-        data={(parts.data ?? []).filter((p) => p.valid).map((p) => ({ value: p.id, label: `${p.id}  (${p.part_number})` }))}
+        data={partOptions((parts.data ?? []).filter((p) => p.valid))}
       />
       {report.error && <Alert color="red">{String(report.error)}</Alert>}
       {report.data && (

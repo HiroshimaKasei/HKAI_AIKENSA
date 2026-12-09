@@ -118,15 +118,83 @@ def last_image(state: AppState = Depends(get_state)) -> Response:
 
 
 # -- results DB ---------------------------------------------------------------------------------
+_DAY = r"^\d{4}-\d{2}-\d{2}$"
+_CSV_HEADER = [
+    "id", "time", "station", "recipe", "part_number", "status", "reason", "reason_text",
+    "inspector", "ppms", "input_status", "cycle_ms", "labels", "values_mm", "results",
+]  # fmt: skip
+
+
+class _ResultQuery:
+    """Filters shared by the list and the CSV export."""
+
+    def __init__(
+        self,
+        recipe_id: str | None = None,
+        day: str | None = Query(None, pattern=_DAY),
+        status: str | None = Query(None, pattern="^(OK|NG|RECHECK)$"),
+        day_from: str | None = Query(None, pattern=_DAY, description="First day (YYYY-MM-DD), inclusive"),
+        day_to: str | None = Query(None, pattern=_DAY, description="Last day (YYYY-MM-DD), inclusive"),
+        q: str | None = Query(None, max_length=64, description="Part number, inspector or PPMS contains"),
+    ) -> None:
+        self.kw: dict[str, Any] = {
+            "recipe_id": recipe_id, "day": day, "status": status,
+            "day_from": day_from, "day_to": day_to, "q": q,
+        }  # fmt: skip
+
+
 @router.get("/api/results", response_model=list[ResultRowOut])
 async def results(
     state: AppState = Depends(get_state),
+    f: _ResultQuery = Depends(),
     limit: int = Query(50, ge=1, le=1000),
-    recipe_id: str | None = None,
-    day: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
-    status: str | None = Query(None, pattern="^(OK|NG|RECHECK)$"),
+    before_id: int | None = Query(None, ge=1, description="Only rows older than this id (next page)"),
 ) -> list[dict[str, Any]]:
-    return await run_in_threadpool(state.runtime.results.recent, limit, recipe_id, day, status)
+    """Inspections of this station, newest first."""
+    return await run_in_threadpool(lambda: state.runtime.results.recent(limit, before_id=before_id, **f.kw))
+
+
+@router.get("/api/results.csv", response_class=Response)
+async def results_csv(
+    state: AppState = Depends(get_state),
+    f: _ResultQuery = Depends(),
+    lang: str = Query("ja", pattern="^(ja|en)$"),
+) -> Response:
+    """The filtered inspections as CSV (UTF-8 with BOM so Excel reads Japanese), at most 100 000 rows."""
+    import csv
+    import io
+
+    def work() -> bytes:
+        rows = state.runtime.results.recent(100_000, **f.kw)
+        reasons = state.runtime.inspector.library.reasons
+        out = io.StringIO()
+        w = csv.writer(out, lineterminator="\r\n")
+        w.writerow(_CSV_HEADER)
+        for r in rows:
+            m = r.get("measurements") or {}
+            text = ""
+            if r["reason"] and reasons is not None:
+                try:
+                    text = reasons.text(r["reason"]).get(lang) or ""
+                except Exception:
+                    text = ""
+            w.writerow([
+                r["id"], r["ts"], r["station"], r["recipe_id"], r["part_number"], r["status"],
+                r["reason"] or "", text, r["inspector_id"] or "", r["ppms"] or "", r["input_status"],
+                "" if r["duration_ms"] is None else round(r["duration_ms"]),
+                " ".join(str(x) for x in m.get("labels") or []),
+                " ".join("" if v is None else f"{v:.2f}" for v in m.get("values") or []),
+                " ".join("1" if v else "0" for v in m.get("results") or []),
+            ])  # fmt: skip
+        return out.getvalue().encode("utf-8-sig")  # BOM: Excel then reads the Japanese text
+
+    data = await run_in_threadpool(work)
+    name = f"aikensa_{state.runtime.config.id}_{f.kw['day'] or f.kw['day_from'] or 'all'}.csv"
+    return Response(
+        data,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @router.get("/api/results/{rid}", response_model=ResultDetailOut)

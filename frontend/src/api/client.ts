@@ -19,6 +19,7 @@ export type IntrinsicsSolve = Schemas["IntrinsicsSolveOut"];
 export type HomographyResult = Schemas["HomographyOut"];
 export type MergeInfo = Schemas["MergeInfoOut"];
 export type MergeCapture = Schemas["MergeCaptureOut"];
+export type MergedSample = Schemas["MergedSampleOut"];
 export type MergeAdjust = Schemas["MergeAdjust"];
 export type MergeAdjustInfo = Schemas["MergeAdjustOut"];
 export type RecipeInfo = Schemas["RecipeInfoOut"];
@@ -29,6 +30,8 @@ export type ModelDetail = Schemas["ModelDetailOut"];
 export type ModelInfo = Schemas["ModelInfoOut"];
 export type PartModels = Schemas["PartModelsOut"];
 export type PartRegions = Schemas["PartRegionsOut"];
+export type WindowStep = Schemas["WindowStepOut"];
+export type RegionTest = Schemas["RegionTestOut"];
 export type Rect4 = [number, number, number, number];
 export type CameraControlsInfo = Schemas["CameraControlsOut"];
 export type CameraControl = Schemas["CameraControlOut"];
@@ -57,6 +60,8 @@ export type PartPitch = Schemas["PartPitchOut"];
 export type PartPitchIn = Schemas["PartPitchIn"];
 export type PartGeometry = Schemas["PartGeometryOut"];
 export type PartGeometryIn = Schemas["PartGeometryIn"];
+export type GeometryCopyIn = Schemas["GeometryCopyIn"];
+export type GeometryCopy = Schemas["GeometryCopyOut"];
 export type DailyCheck = Schemas["DailyCheckOut"];
 export type Acquisition = Schemas["AcquisitionOut"];
 export type AcquisitionSettings = Schemas["AcquisitionSettings"];
@@ -109,7 +114,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** The calibration board as printed (gray PNG), ``px`` pixels per square. */
-export const boardImageUrl = (board: BoardKind, px = 24) => `/api/calibration/board/${board}.png?px=${px}`;
+export const boardImageUrl = (board: BoardKind, px = 24) =>
+  `/api/calibration/board/${board}.png?px=${px}`;
 
 export const api = {
   status: () => request<Status>("/api/status"),
@@ -198,6 +204,16 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ rect }),
     }),
+  testRegion: (
+    id: string,
+    step: string,
+    rect: Rect4 | null,
+    sample?: string | null,
+  ) =>
+    request<RegionTest>(
+      `/api/parts/${partPath(id)}/regions/${enc(step)}/test${sample ? `?sample=${enc(sample)}` : ""}`,
+      { method: "POST", body: JSON.stringify({ rect }) },
+    ),
   models: () => request<ModelAlias[]>("/api/models"),
   modelDetail: (alias: string) =>
     request<ModelDetail>(`/api/models/detail?alias=${enc(alias)}`),
@@ -287,9 +303,16 @@ export const api = {
       body: JSON.stringify({ spec }),
     }),
   undoPartNominal: (recipeId: string) =>
-    request<PartPitch>(`/api/parts/${partPath(recipeId)}/nominal/undo`, { method: "POST" }),
+    request<PartPitch>(`/api/parts/${partPath(recipeId)}/nominal/undo`, {
+      method: "POST",
+    }),
   partGeometry: (recipeId: string) =>
     request<PartGeometry>(`/api/parts/${partPath(recipeId)}/geometry`),
+  copyPartGeometry: (recipeId: string, body: GeometryCopyIn) =>
+    request<GeometryCopy[]>(`/api/parts/${partPath(recipeId)}/geometry/copy`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   setPartGeometry: (recipeId: string, body: PartGeometryIn) =>
     request<PartGeometry>(`/api/parts/${partPath(recipeId)}/geometry`, {
       method: "PUT",
@@ -335,6 +358,8 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  mergeSamples: (profile: string) =>
+    request<MergedSample[]>(`/api/merge/${enc(profile)}/samples`),
   mergeCapture: (profile: string) =>
     request<MergeCapture>(`/api/merge/${enc(profile)}/capture`, {
       method: "POST",
@@ -344,7 +369,9 @@ export const api = {
   production: () => request<Production>("/api/production"),
   productionParts: () => request<RecipeInfo[]>("/api/production/parts"),
   productionSummary: (day?: string) =>
-    request<ProductionSummary>(`/api/production/summary${day ? `?day=${encodeURIComponent(day)}` : ""}`),
+    request<ProductionSummary>(
+      `/api/production/summary${day ? `?day=${encodeURIComponent(day)}` : ""}`,
+    ),
   selectPart: (recipe_id: string | null) =>
     request<Production>("/api/production/part", {
       method: "PUT",
@@ -369,20 +396,38 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ action: "reset" }),
     }),
-  results: (
-    q: {
-      limit?: number;
-      recipe_id?: string;
-      day?: string;
-      status?: string;
-    } = {},
-  ) => {
+  results: (q: ResultQuery = {}) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(q))
       if (v !== undefined && v !== "") p.set(k, String(v));
     return request<ResultRow[]>(`/api/results?${p.toString()}`);
   },
   result: (id: number) => request<ResultDetail>(`/api/results/${id}`),
+  reasons: () =>
+    request<Record<string, { ja?: string | null; en?: string | null }>>(
+      "/api/reasons",
+    ),
+};
+
+/** Filters of the 検査結果 page (list and CSV). */
+export interface ResultQuery {
+  limit?: number;
+  recipe_id?: string;
+  day?: string;
+  status?: string;
+  day_from?: string;
+  day_to?: string;
+  q?: string;
+  before_id?: number;
+}
+
+/** The filtered results as a CSV file (UTF-8 with BOM, opens in Excel). */
+export const resultsCsvUrl = (q: ResultQuery, lang: string) => {
+  const p = new URLSearchParams({ lang });
+  for (const [k, v] of Object.entries(q))
+    if (v !== undefined && v !== "" && k !== "limit" && k !== "before_id")
+      p.set(k, String(v));
+  return `/api/results.csv?${p.toString()}`;
 };
 
 /** The last result image (annotated); ``key`` busts the browser cache per result. */
@@ -419,9 +464,13 @@ const exportQuery = (q: ExportQuery) =>
 export const exportPackageUrl = (q: ExportQuery) =>
   `/api/transfer/export?${exportQuery(q)}`;
 
-/** The part image cut from the live merged canvas (coordinates = part-image px after scaling back). */
-export const partImageUrl = (id: string, maxWidth = 4096) =>
-  `/api/parts/${partPath(id)}/image.jpg?max_width=${maxWidth}&t=${Date.now()}`;
+/** The part image cut from the live merged canvas, or from a saved one (``sample``, file name). */
+export const partImageUrl = (
+  id: string,
+  maxWidth = 4096,
+  sample?: string | null,
+) =>
+  `/api/parts/${partPath(id)}/image.jpg?max_width=${maxWidth}${sample ? `&sample=${enc(sample)}` : ""}&t=${Date.now()}`;
 
 export interface CanvasRect {
   x: number;
@@ -434,7 +483,11 @@ export const mergeSnapshotUrl = (
   profile: string,
   scale?: number,
   crop?: CanvasRect,
-  opts?: { part?: string | null; draft?: AdjustDraft | null },
+  opts?: {
+    part?: string | null;
+    draft?: AdjustDraft | null;
+    sample?: string | null;
+  },
 ) => {
   const q = new URLSearchParams();
   if (scale) q.set("scale", String(scale));
@@ -442,6 +495,7 @@ export const mergeSnapshotUrl = (
     for (const [k, v] of Object.entries(crop)) q.set(k, String(Math.round(v)));
   if (opts?.part) q.set("part", opts.part);
   if (opts?.draft) q.set("draft", JSON.stringify(opts.draft));
+  if (opts?.sample) q.set("sample", opts.sample);
   q.set("t", String(Date.now()));
   return `/api/merge/${enc(profile)}/snapshot.jpg?${q.toString()}`;
 };

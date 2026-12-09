@@ -41,6 +41,7 @@ import { PartRateLine, useRefreshOnResult } from "@/components/ProductionMetrics
 import { playSound, useNewEvents, useProduction, useProductionSummary } from "@/hooks/useProduction";
 import { useStatus } from "@/hooks/useStatus";
 import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
+import { partNumber, usePartInfo } from "@/partLabel";
 
 type Lang = "ja" | "en";
 const VERDICT_COLOR: Record<string, string> = { OK: "green", NG: "red", RECHECK: "orange" };
@@ -58,6 +59,7 @@ export function InspectionPage() {
   const { t, i18n } = useTranslation();
   const lang: Lang = i18n.language.startsWith("en") ? "en" : "ja";
   const { data: prod } = useProduction();
+  const partInfo = usePartInfo();
   const [view, setView] = useState<"result" | "live">("live");
   const [prompt, setPrompt] = useState<LastResult["prompt"]>(null);
   const [notice, setNotice] = useState<{ color: string; text: string } | null>(null);
@@ -105,8 +107,13 @@ export function InspectionPage() {
       <Group justify="space-between" wrap="nowrap">
         <Group gap="md" wrap="nowrap">
           <Title order={2} ff="monospace">
-            {prod.part.part_number}
+            {partNumber(partInfo(prod.part.id) ?? prod.part)}
           </Title>
+          {partInfo(prod.part.id)?.vehicle_code && (
+            <Badge size="xl" variant="light" color="gray">
+              {partInfo(prod.part.id)?.vehicle_code}
+            </Badge>
+          )}
           <Text size="xl">{prod.part.name[lang] ?? prod.part.name.ja}</Text>
           <SideBadges partId={prod.part.id} side={prod.part.side} />
         </Group>

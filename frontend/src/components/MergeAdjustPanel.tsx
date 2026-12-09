@@ -36,6 +36,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CalibrationNotReady, type CalibTab } from "@/components/CalibrationNotReady";
 import { api, type CalibrationStatus, type CanvasRect, type MergeAdjust, mergeSnapshotUrl } from "@/api/client";
+import { partOptions } from "@/partLabel";
 
 type Target = "profile" | "part";
 type Step = "fine" | "coarse";
@@ -74,7 +75,7 @@ interface Props {
 }
 
 export function MergeAdjustPanel({ status, profile, crop, part, onPartChange, onGo }: Props) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const cams = status.merge_cameras;
   const [target, setTarget] = useState<Target>(part ? "part" : "profile");
@@ -83,12 +84,7 @@ export function MergeAdjustPanel({ status, profile, crop, part, onPartChange, on
   const partFor = target === "part" ? part : null;
 
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts, staleTime: 30000 });
-  const partOptions = (parts.data ?? [])
-    .filter((p) => p.valid && p.profile === profile)
-    .map((p) => ({
-      value: p.id,
-      label: `${p.id} — ${(i18n.language.startsWith("en") ? p.name.en : null) ?? p.name.ja ?? ""}`,
-    }));
+  const partChoices = partOptions((parts.data ?? []).filter((p) => p.valid && p.profile === profile));
   const info = useQuery({
     queryKey: ["mergeAdjust", profile, part],
     queryFn: () => api.mergeAdjust(profile, part),
@@ -212,7 +208,7 @@ export function MergeAdjustPanel({ status, profile, crop, part, onPartChange, on
               searchable
               placeholder={t("calib.adjPartPlaceholder")}
               nothingFoundMessage={t("calib.adjNoParts", { profile })}
-              data={partOptions}
+              data={partChoices}
               value={part}
               onChange={onPartChange}
             />

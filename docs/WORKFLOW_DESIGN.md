@@ -216,6 +216,47 @@ keeps the legacy model as the rollback target.
 
 ---
 
+### 5.3 Windows (sub-crops) of the part image — 切り出しツール
+
+**Legacy (7GO, 828387YA6A 型部 / katabu).** The part registry gives each katabu part a `katabu_crop:
+[x, y, w, h, w_out, h_out]` (widget 41: `[5350, 70, 480, 240, 480, 240]`, 42: `[560, 70, 480, 240, …]`;
+parts without one fall back to the hard-coded `[4800, 360, 320, 160, 320, 160]` / `[620, …]`). The
+inspection thread cuts that window from the planarised part image (`frameCrop`: slice, then resize to
+`w_out × h_out`), runs the katabu YOLO model (`conf 0.3, iou 0.5`) on the window only, and the part check
+measures clip → marking inside it (`marker_pitch`). The end keypoint model likewise sees only a left / right
+strip of `keypoint_crop_px` (1260 / 1360 px). Small windows make small objects large for the model and keep
+look-alikes elsewhere on the part out of it.
+
+**Here.** Any step can look at a window of the part image with `roi:` (engine `regions.Region`):
+
+```yaml
+pipeline:
+  - { id: katabu_det, step: detect_yolo, model: katabu, roi: { rect: [5350, 70, 480, 240] }, conf: 0.3, iou: 0.5 }
+  - { id: end, step: keypoint_point, model: end_kp, roi: { strip: left, px: 1260 } }
+variants:
+  LH:
+    steps:
+      katabu_det: { roi: { rect: [560, 70, 480, 240] } }   # another window for one variant
+```
+
+* `rect: [x, y, w, h]` in **part-image px** (after the canvas crop / warp); `strip: left|right` + `px`;
+  optional `pad` (constant border). Results come back in part-image coordinates (the step shifts them), so
+  later steps and the annotation never see window coordinates. Legacy's resize (`w_out × h_out`) was always
+  1:1 for these parts and is not ported; the model's own `imgsz` does the scaling.
+* `crop_classify` is the other kind of sub-crop: a small square around **each detection** of another step
+  (`crop: { size: 128 }`), see §5.2.
+* **Per PC:** the part file holds the value; a machine whose camera / template sits a little differently
+  stores its own rectangle in `data/settings/<station>/parts/<file>.yaml` (`regions:`), which wins.
+
+**切り出しツール (`/engineering/crop`)** is where windows are designed:
+pick the part and the image (live canvas or a saved merged canvas), see every step's window on the part
+image (rect, strips, "around each detection"), click / type to move or resize a rectangle, and **Test**:
+the recipe runs up to that step on the window being tried (`POST /api/parts/{id}/regions/{step}/test`,
+`runner.run(until=…)`, nothing stored) and the window comes back with the model's boxes / points and
+confidences. Then **Save on this PC**, or copy the `roi:` line shown for the part file (all variants or one
+variant). Adding a window to a step that has none, and editing strips, is done in the part file (Phase 1c
+part editor will do it on screen).
+
 ## 6. Settings page
 
 ### 6.1 Where settings live

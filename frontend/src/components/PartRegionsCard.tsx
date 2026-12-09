@@ -22,10 +22,11 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, partImageUrl, type Rect4 } from "@/api/client";
 import { normalizeRect, RoiEditor } from "@/components/RoiEditor";
+import { partOptions } from "@/partLabel";
 
 const same = (a: Rect4, b: Rect4) => a.every((v, i) => v === b[i]);
 
-export function PartRegionsCard() {
+export function PartRegionsCard({ sample = null }: { sample?: string | null }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts });
@@ -54,9 +55,9 @@ export function PartRegionsCard() {
   useEffect(() => {
     if (part) {
       setImgError(false);
-      setLiveUrl(partImageUrl(part, 4096));
+      setLiveUrl(partImageUrl(part, 4096, sample));
     }
-  }, [part]);
+  }, [part, sample]);
   useEffect(() => () => (fileUrl ? URL.revokeObjectURL(fileUrl) : undefined), [fileUrl]);
 
   const rect = draft ?? saved;
@@ -97,7 +98,7 @@ export function PartRegionsCard() {
               setPart(v);
               setStepId(null);
             }}
-            data={(parts.data ?? []).filter((p) => p.valid).map((p) => ({ value: p.id, label: `${p.id}  (${p.part_number})` }))}
+            data={partOptions((parts.data ?? []).filter((p) => p.valid))}
           />
           {steps.length > 1 && (
             <SegmentedControl
@@ -128,7 +129,7 @@ export function PartRegionsCard() {
                   value={source}
                   onChange={(v) => setSource(v as "live" | "file")}
                   data={[
-                    { value: "live", label: t("settings.regionLive") },
+                    { value: "live", label: sample ? t("settings.regionSaved") : t("settings.regionLive") },
                     { value: "file", label: t("settings.regionFile") },
                   ]}
                 />
@@ -139,7 +140,7 @@ export function PartRegionsCard() {
                     leftSection={<IconRefresh size={14} />}
                     onClick={() => {
                       setImgError(false);
-                      setLiveUrl(partImageUrl(part ?? "", 4096));
+                      setLiveUrl(partImageUrl(part ?? "", 4096, sample));
                     }}
                   >
                     {t("common.refresh")}

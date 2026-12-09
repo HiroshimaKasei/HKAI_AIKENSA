@@ -55,7 +55,6 @@ const PRODUCTION: NavItem[] = [
     to: "/results",
     key: "results",
     icon: <IconHistory size={18} />,
-    phase: "P3",
   },
 ];
 
@@ -72,7 +71,6 @@ const ENGINEERING: NavItem[] = [
     to: "/engineering/crop",
     key: "crop",
     icon: <IconCrop size={18} />,
-    phase: "P3",
   },
   {
     to: "/engineering/acquisition",

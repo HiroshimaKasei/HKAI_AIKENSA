@@ -1,12 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
     <linearGradient id="aikensa-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#6D97B2"/>
-      <stop offset="1" stop-color="#2B4556"/>
+      <stop offset="0" stop-color="#4FA8DE"/><stop offset="1" stop-color="#1D5A88"/>
     </linearGradient>
+    <radialGradient id="aikensa-iris" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#D9FBFF"/><stop offset="0.5" stop-color="#2CC2F2"/><stop offset="1" stop-color="#0D4A70"/>
+    </radialGradient>
+    <radialGradient id="aikensa-core" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFE3E5"/><stop offset="0.45" stop-color="#FF4655"/><stop offset="1" stop-color="#8A1420"/>
+    </radialGradient>
+    <filter id="aikensa-glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="1.4"/>
+    </filter>
   </defs>
   <rect width="64" height="64" rx="14" fill="url(#aikensa-bg)"/>
-  <path d="M10 21V15a5 5 0 0 1 5-5h6M43 10h6a5 5 0 0 1 5 5v6M54 43v6a5 5 0 0 1-5 5h-6M21 54h-6a5 5 0 0 1-5-5v-6" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="32" cy="32" r="14" fill="#fff"/>
-  <path d="M24.5 32.5l5.2 5.2 10-10.4" fill="none" stroke="#C8464E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.3" fill="none" stroke="#FFFFFF" stroke-opacity=".35" stroke-width="1.5"/>
+  <path d="M2.5 32h4M57.5 32h4" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" opacity=".75"/>
+  <path d="M7 32C14 10 50 10 57 32C50 54 14 54 7 32Z" fill="none" stroke="#BDF2FF" stroke-width="3.2" filter="url(#aikensa-glow)" opacity=".8"/>
+  <path d="M7 32C14 10 50 10 57 32C50 54 14 54 7 32Z" fill="#0A1B29" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round"/>
+  <circle cx="32" cy="32" r="14" fill="none" stroke="#7FE3FF" stroke-width="1.7" stroke-dasharray="5.03 2.3" opacity=".9"/>
+  <circle cx="32" cy="32" r="11" fill="url(#aikensa-iris)"/>
+  <circle cx="32" cy="32" r="7.8" fill="none" stroke="#06283D" stroke-width="0.9" opacity=".7"/>
+  <circle cx="32" cy="32" r="5" fill="#04070B"/>
+  <circle cx="32" cy="32" r="3.2" fill="#FF4655" filter="url(#aikensa-glow)" opacity=".9"/>
+  <circle cx="32" cy="32" r="2.6" fill="url(#aikensa-core)"/>
+  <circle cx="27.6" cy="27.6" r="1.9" fill="#fff" opacity=".9"/>
 </svg>

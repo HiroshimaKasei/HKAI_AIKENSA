@@ -335,6 +335,8 @@ class ProductionController:
         m = _jsonable(res.measurements)
         paths = image_paths(ts, part, res.status)
         before = self.store.counters(part)
+        prev = self.store.last_inspection_ts()  # deltaTime: seconds since the previous inspection here
+        delta_s = round((ts - prev).total_seconds(), 3) if prev is not None and ts > prev else None
         is_ok = res.status == "OK"
         after_lot = (before.lot.ok + is_ok, before.lot.ng + (not is_ok))
         after_today = (before.today.ok + is_ok, before.today.ng + (not is_ok))
@@ -349,6 +351,7 @@ class ProductionController:
             pitches_mm=[None if v is None else float(v) for v in (m.get("values") or [])],
             pitch_ok=[bool(v) for v in (m.get("results") or [])],
             pitch_deltas_mm=_deltas(m),
+            delta_time_s=delta_s,
         )
         row = InspectionRow(
             ts=ts,

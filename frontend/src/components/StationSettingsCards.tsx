@@ -177,13 +177,17 @@ export function MySqlSettingsCard() {
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
   const [enabled, setEnabled] = useState<EnabledChoice>("station");
-  const loadedKey = q.data ? JSON.stringify([q.data.host, q.data.port, q.data.user, q.data.enabled_override]) : "";
+  const [machine, setMachine] = useState<number | "">("");
+  const loadedKey = q.data
+    ? JSON.stringify([q.data.host, q.data.port, q.data.user, q.data.enabled_override, q.data.machine_no])
+    : "";
   useEffect(() => {
     if (!q.data) return;
     setHost(q.data.host ?? "");
     setPort(q.data.port);
     setUser(q.data.user ?? "");
     setEnabled(q.data.enabled_override === null ? "station" : q.data.enabled_override ? "on" : "off");
+    setMachine(q.data.machine_no ?? "");
   }, [loadedKey]);
 
   const onSaved = (d: MySqlSettings) => {
@@ -198,6 +202,7 @@ export function MySqlSettingsCard() {
         host,
         port,
         user,
+        machine_no: machine === "" ? null : machine,
         ...(password ? { password } : {}),
       }),
     onSuccess: onSaved,
@@ -215,6 +220,7 @@ export function MySqlSettingsCard() {
     port !== d.port ||
     user !== (d.user ?? "") ||
     password !== "" ||
+    machine !== (d.machine_no ?? "") ||
     enabled !== (d.enabled_override === null ? "station" : d.enabled_override ? "on" : "off");
   const st = d.status;
   const stColor = st.state === "ok" ? (st.pending ? "yellow" : "green") : st.state === "disabled" ? "gray" : "red";
@@ -282,6 +288,16 @@ export function MySqlSettingsCard() {
             onChange={(e) => setPassword(e.currentTarget.value)}
             autoComplete="new-password"
           />
+          <NumberInput
+            label={t("settings.mysqlMachine")}
+            description={t("settings.mysqlMachineHelp")}
+            value={machine}
+            min={0}
+            max={9999}
+            allowDecimal={false}
+            placeholder="—"
+            onChange={(v) => setMachine(v === "" ? "" : Number(v))}
+          />
         </SimpleGrid>
         <Group>
           <Button
@@ -317,6 +333,13 @@ export function MySqlSettingsCard() {
                   ? t("settings.mysqlTestOk", { server: r.server, table: `${d.database}.${d.table}`, rows: r.row_count })
                   : t("settings.mysqlTestFail", { error: r.error })}
               </Text>
+              {r.table_exists && (
+                <Text size="sm">
+                  {r.missing_added_columns.length
+                    ? t("settings.mysqlNoMachineColumn")
+                    : t("settings.mysqlMachineColumn")}
+                </Text>
+              )}
               {d.part_name_override && r.override_rows !== null && (
                 <Text size="sm">{t("settings.mysqlOverrideRows", { name: d.part_name_override, n: r.override_rows })}</Text>
               )}

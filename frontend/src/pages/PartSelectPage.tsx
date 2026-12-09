@@ -23,13 +23,14 @@ import { useNavigate } from "react-router-dom";
 import { api, partPictureUrl, type RecipeInfo } from "@/api/client";
 import { useProduction } from "@/hooks/useProduction";
 import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
+import { partNumber } from "@/partLabel";
 
 type Row = { kind: "single"; part: RecipeInfo } | { kind: "pair"; lh: RecipeInfo; rh: RecipeInfo };
 
 function groupParts(parts: RecipeInfo[]) {
   const groups = new Map<string, RecipeInfo[]>();
   for (const p of parts) {
-    const key = [p.customer, p.vehicle].filter(Boolean).join(" / ") || "—";
+    const key = [p.customer, p.vehicle_code].filter(Boolean).join(" / ") || "—";
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
@@ -163,7 +164,7 @@ function PartCard({ p, lang, active, disabled, pending, onSelect }: CardProps) {
         <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
           <Stack gap={4} style={{ minWidth: 0 }}>
             <Text fw={800} size="xl" ff="monospace" style={{ wordBreak: "break-all" }}>
-              {p.part_number}
+              {partNumber(p)}
             </Text>
             <Text size="md" lineClamp={2}>
               {p.name[lang] ?? p.name.ja}

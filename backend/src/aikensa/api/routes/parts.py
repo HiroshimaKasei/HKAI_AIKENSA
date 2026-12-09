@@ -7,7 +7,7 @@ import logging
 import re
 import uuid
 from collections.abc import Callable
-from typing import Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
 import cv2
 import numpy as np
@@ -20,6 +20,8 @@ from aikensa.api.schemas import (
     AliasDetailOut,
     AssignIn,
     AssignOut,
+    GeometryCopyIn,
+    GeometryCopyOut,
     InspectionOut,
     ModelAliasOut,
     ModelDetailOut,
@@ -36,6 +38,8 @@ from aikensa.api.schemas import (
     RecipeDetailOut,
     RecipeInfoOut,
     RegionIn,
+    RegionTestIn,
+    RegionTestOut,
     StepTypeOut,
 )
 from aikensa.calibration.service import CalibrationError
@@ -50,15 +54,22 @@ from aikensa.engine.part_image import make_part_image
 from aikensa.engine.part_settings import (
     PitchOverride,
     PromptOverride,
+    apply_regions,
+    check_image_quad,
     check_image_rect,
     check_rect,
     check_tolerances,
     load_regions,
     part_image_size,
+    quad_rect,
+    rect_quad,
     rect_steps,
     regions_path,
+    rotate_quad,
     save_regions,
     variant_key,
+    warp_quad,
+    window_steps,
 )
 from aikensa.engine.registry import catalogue
 from aikensa.engine.runner import RecipeError, compile_recipe, main_check, pitch_spec
@@ -300,6 +311,7 @@ def _regions(state: AppState, recipe_id: str) -> PartRegionsOut:
             "recipe_id": recipe_id,
             "image_size": part_image_size(base),
             "steps": steps,
+            "windows": window_steps(insp.recipe(recipe_id)),
             "siblings": siblings,
             "file": str(path) if path.is_file() else None,
         }
@@ -359,6 +371,102 @@ def _operator(state: AppState, recipe_id: str) -> PartOperatorOut:
     path = regions_path(insp.paths, station, file_id)
     out["file"] = str(path) if path.is_file() else None
     return PartOperatorOut.model_validate(out)
+
+
+def _part_source_image(state: AppState, recipe: Any, recipe_id: str, sample: str | None) -> np.ndarray:
+    """The part image cut from a saved merged canvas (``sample``) or from the live cameras."""
+    calib = state.runtime.calibration
+    profile = recipe.image.calibration_profile
+    if sample:
+        canvas = calib.merged_sample(profile, sample)
+    else:
+        canvas, missing = calib.merge(profile, 1.0, fresh=True, part=recipe_id)
+        if missing:
+            raise CalibrationError(f"no frame from {missing}")
+    return make_part_image(canvas, recipe.image)
+
+
+_DRAW_COLORS = [(0, 200, 255), (80, 220, 80), (255, 140, 60), (220, 80, 220), (60, 60, 255), (255, 255, 0)]
+
+
+@router.post("/api/parts/{recipe_id:path}/regions/{step_id}/test", response_model=RegionTestOut)
+async def test_region(
+    recipe_id: str,
+    step_id: str,
+    body: RegionTestIn,
+    state: AppState = Depends(get_state),
+    sample: str | None = Query(None, description="Cut from this saved merged canvas instead of the cameras"),
+) -> RegionTestOut:
+    """切り出しツール: run the recipe up to one step (with a window being tried, not saved) and return the
+    window with what the step found. Nothing is stored or signalled."""
+    from aikensa.engine.regions import Region, cut
+
+    insp = _insp(state)
+
+    def work() -> RegionTestOut:
+        recipe = insp.recipe(recipe_id)
+        if body.rect is not None:
+            check_rect(recipe, step_id, body.rect)
+            recipe = apply_regions(recipe, {step_id: body.rect})
+        step = next((s for s in recipe.pipeline if s.id == step_id), None)
+        if step is None:
+            raise KeyError(f"step '{step_id}' is not in {recipe_id}")
+        img = _part_source_image(state, recipe, recipe_id, sample)
+        _, res = insp.trial(recipe, img, until=step_id)
+        roi = step.params.get("roi")
+        win = cut(img, Region.model_validate(roi) if isinstance(roi, dict) else None)
+        x0, y0 = round(win.dx), round(win.dy)
+        crop = np.ascontiguousarray(win.image).copy()
+        out = res.outputs.get(step_id)
+        dets: list[dict[str, Any]] = []
+        items = getattr(out, "items", None)
+        if items is not None:  # Detections / Classified
+            for it in items:
+                d = getattr(it, "detection", it)
+                label = getattr(it, "label", None)
+                dets.append(
+                    {"name": d.name, "conf": getattr(it, "conf", None) if label is not None else d.conf,
+                     "box": (d.x1 - x0, d.y1 - y0, d.x2 - x0, d.y2 - y0), "label": label}
+                )  # fmt: skip
+        pt = getattr(out, "point", None)
+        if pt is not None:
+            dets.append({"name": step.params.get("model") or step_id, "conf": pt.conf,
+                         "point": (pt.x - x0, pt.y - y0)})  # fmt: skip
+        # draw: boxes / points with class name and confidence (line width follows the window size)
+        lw = max(1, round(max(crop.shape[:2]) / 400))
+        names = sorted({d["name"] for d in dets})
+        for d in dets:
+            col = _DRAW_COLORS[names.index(d["name"]) % len(_DRAW_COLORS)]
+            text = f"{d['label'] or d['name']} {d['conf']:.2f}" if d["conf"] is not None else d["name"]
+            if d.get("box"):
+                bx1, by1, bx2, by2 = (round(v) for v in d["box"])
+                cv2.rectangle(crop, (bx1, by1), (bx2, by2), col, lw)
+                anchor_pt = (bx1, max(12 * lw, by1 - 4))
+            else:
+                px, py = (round(v) for v in d["point"])
+                cv2.drawMarker(crop, (px, py), col, cv2.MARKER_CROSS, 24 * lw, 2 * lw)
+                anchor_pt = (px + 6 * lw, max(12 * lw, py - 6 * lw))
+            cv2.putText(crop, text, anchor_pt, cv2.FONT_HERSHEY_SIMPLEX, 0.45 * lw, (0, 0, 0), 3 * lw)
+            cv2.putText(crop, text, anchor_pt, cv2.FONT_HERSHEY_SIMPLEX, 0.45 * lw, col, lw)
+        if crop.shape[1] > 2400:
+            f = 2400 / crop.shape[1]
+            crop = cv2.resize(crop, (2400, max(1, round(crop.shape[0] * f))), interpolation=cv2.INTER_AREA)
+        err = next((f"{e.id}: {e.error}" for e in res.trace if e.error), None)
+        h, w = win.image.shape[:2]
+        return RegionTestOut.model_validate(
+            {
+                "step": step_id,
+                "step_type": step.step,
+                "region": (x0, y0, w, h),
+                "image_size": (img.shape[1], img.shape[0]),
+                "detections": dets,
+                "error": err,
+                "ms": res.duration_ms,
+                "image_jpeg_b64": base64.b64encode(encode_jpeg(crop, 88)).decode("ascii"),
+            }
+        )
+
+    return await _call(work)
 
 
 @router.get("/api/parts/{recipe_id:path}/operator", response_model=PartOperatorOut)
@@ -544,6 +652,8 @@ def _geometry(state: AppState, recipe_id: str) -> PartGeometryOut:
     key = variant_key(recipe_id)
     canvas = state.runtime.calibration.cfg.canvas
     path = regions_path(insp.paths, station, file_id)
+    rect, quad, rotation = _crop_of(base, data, key)
+    corners = quad if quad is not None else (rect_quad(rect) if rect is not None else None)
     return PartGeometryOut(
         recipe_id=recipe_id,
         kind=base.kind,
@@ -552,8 +662,13 @@ def _geometry(state: AppState, recipe_id: str) -> PartGeometryOut:
         local_mm_per_px=key in data.scale,
         rect_mode=base.image.rect is not None,
         file_image_rect=base.image.rect,
-        image_rect=eff.image.rect,
+        image_rect=rect,
         local_image_rect=key in data.image_rect and base.image.rect is not None,
+        file_warp_quad=_quad_out(warp_quad(base.image)),
+        warp_quad=_quad_out(quad),
+        local_warp_quad=key in data.image_quad and base.image.warp is not None,
+        rotation_deg=rotation,
+        outline=_quad_out(rotate_quad(corners, rotation)) if corners is not None else None,
         part_image_size=part_image_size(eff),
         canvas_size=(canvas.width, canvas.height),
         gauge_mm_per_px=gauge_scale(state),
@@ -567,36 +682,125 @@ async def part_geometry(recipe_id: str, state: AppState = Depends(get_state)) ->
     return await _call(lambda: _geometry(state, recipe_id))
 
 
+def _crop_of(base: Any, data: Any, key: str) -> tuple[Any, Any, float]:
+    """This station's rectangle / 4 corners (before rotation) and rotation of a part."""
+    rect = (data.image_rect.get(key) or base.image.rect) if base.image.rect is not None else None
+    quad = None
+    if base.image.warp is not None:
+        quad = data.image_quad.get(key) or warp_quad(base.image)
+    return rect, quad, float(data.rotation.get(key, 0.0))
+
+
+def _quad_out(q: Any) -> list[tuple[float, float]] | None:
+    return None if q is None else [(round(x, 1), round(y, 1)) for x, y in q]
+
+
+def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> None:
+    insp = _insp(state)
+    station = state.runtime.config.id
+    file_id = recipe_id.partition("/")[0]
+    base = insp.recipe(recipe_id, local=False)
+    data = load_regions(insp.paths, station, file_id)
+    key = variant_key(recipe_id)
+    scale, rects, quads = dict(data.scale), dict(data.image_rect), dict(data.image_quad)
+    rotation = dict(data.rotation)
+    if "rotation_deg" in body.model_fields_set:
+        if not body.rotation_deg:  # null or 0
+            rotation.pop(key, None)
+        else:
+            rotation[key] = round(float(body.rotation_deg), 3)
+    if "mm_per_px" in body.model_fields_set:
+        if body.mm_per_px is None or abs(body.mm_per_px - base.mm_per_px) < 1e-12:
+            scale.pop(key, None)
+        else:
+            scale[key] = body.mm_per_px
+    if "image_rect" in body.model_fields_set:
+        canvas = state.runtime.calibration.cfg.canvas
+        if body.image_rect is None or tuple(body.image_rect) == base.image.rect:
+            rects.pop(key, None)
+        else:
+            check_image_rect(base, body.image_rect, (canvas.width, canvas.height))
+            rects[key] = body.image_rect
+    if "warp_quad" in body.model_fields_set:
+        canvas = state.runtime.calibration.cfg.canvas
+        fq = warp_quad(base.image)
+        q = body.warp_quad
+        if q is None or (
+            fq is not None
+            and max(abs(a - b) for p, r in zip(q, fq, strict=True) for a, b in zip(p, r, strict=True)) < 0.5
+        ):
+            quads.pop(key, None)
+        else:
+            quad = tuple((float(x), float(y)) for x, y in q)
+            check_image_quad(base, quad, (canvas.width, canvas.height))  # type: ignore[arg-type]
+            quads[key] = quad  # type: ignore[assignment]
+    new = data.model_copy(
+        update={"scale": scale, "image_rect": rects, "image_quad": quads, "rotation": rotation}
+    )
+    save_regions(insp.paths, station, file_id, new)
+    state.runtime.bus.publish("production.settings", part=recipe_id)
+
+
+def _area_for(src: PartGeometryOut, tg: PartGeometryOut) -> dict[str, Any]:
+    """The source's crop area in the target's form. Only between parts with the same part image size:
+    another size would change the target's mm per pixel (warp) or its part image (rectangle)."""
+    if src.part_image_size != tg.part_image_size:
+        s, t = src.part_image_size or (0, 0), tg.part_image_size or (0, 0)
+        raise ValueError(f"part image size {t[0]}x{t[1]} differs from {s[0]}x{s[1]}")
+    turn = {"rotation_deg": src.rotation_deg or None}  # the crop's angle goes with it
+    src_quad = src.warp_quad if src.warp_quad is not None else rect_quad(src.image_rect)  # type: ignore[arg-type]
+    if not tg.rect_mode:
+        return {"warp_quad": [list(p) for p in src_quad], **turn}
+    if src.rect_mode:
+        return {"image_rect": src.image_rect, **turn}
+    rect = quad_rect(tuple(tuple(p) for p in src_quad))  # type: ignore[arg-type]
+    if rect is None:
+        raise ValueError("the source's 4 corners are tilted: a rectangle part cannot take them")
+    return {"image_rect": rect, **turn}
+
+
+@router.post("/api/parts/{recipe_id:path}/geometry/copy", response_model=list[GeometryCopyOut])
+async def copy_part_geometry(
+    recipe_id: str, body: GeometryCopyIn, state: AppState = Depends(get_state)
+) -> list[GeometryCopyOut]:
+    """Give other parts this part's crop area (and / or mm per pixel) on this station. Each target is
+    saved on its own: one that cannot take it (a warped part image, a crop too large) is reported."""
+
+    def work() -> list[GeometryCopyOut]:
+        if not body.area and not body.mm_per_px:
+            raise ValueError("choose what to copy (crop area / mm per pixel)")
+        src = _geometry(state, recipe_id)
+        if body.area and src.image_rect is None and src.warp_quad is None:
+            raise ValueError(f"{recipe_id} has no crop area to copy")
+        out: list[GeometryCopyOut] = []
+        for target in dict.fromkeys(body.targets):
+            if target == recipe_id:
+                continue
+            try:
+                fields: dict[str, Any] = {}
+                if body.area:
+                    fields.update(_area_for(src, _geometry(state, target)))
+                if body.mm_per_px:
+                    fields["mm_per_px"] = src.mm_per_px
+                _apply_geometry(state, target, PartGeometryIn(**fields))
+                out.append(GeometryCopyOut(recipe_id=target, ok=True))
+            except (KeyError, ValueError, RecipeError) as exc:
+                out.append(GeometryCopyOut(recipe_id=target, ok=False, error=str(exc).strip("'\"")))
+        log.info("geometry of %s copied to %s: %s", recipe_id, [o.recipe_id for o in out if o.ok], fields)
+        return out
+
+    return await _call(work)
+
+
 @router.put("/api/parts/{recipe_id:path}/geometry", response_model=PartGeometryOut)
 async def set_part_geometry(
     recipe_id: str, body: PartGeometryIn, state: AppState = Depends(get_state)
 ) -> PartGeometryOut:
     """Set this station's scale / canvas crop for one variant. A field left out is kept; null = back to the
     part file's value."""
-    insp = _insp(state)
-    station = state.runtime.config.id
-    file_id = recipe_id.partition("/")[0]
 
     def work() -> PartGeometryOut:
-        base = insp.recipe(recipe_id, local=False)
-        data = load_regions(insp.paths, station, file_id)
-        key = variant_key(recipe_id)
-        scale, rects = dict(data.scale), dict(data.image_rect)
-        if "mm_per_px" in body.model_fields_set:
-            if body.mm_per_px is None or abs(body.mm_per_px - base.mm_per_px) < 1e-12:
-                scale.pop(key, None)
-            else:
-                scale[key] = body.mm_per_px
-        if "image_rect" in body.model_fields_set:
-            canvas = state.runtime.calibration.cfg.canvas
-            if body.image_rect is None or tuple(body.image_rect) == base.image.rect:
-                rects.pop(key, None)
-            else:
-                check_image_rect(base, body.image_rect, (canvas.width, canvas.height))
-                rects[key] = body.image_rect
-        new = data.model_copy(update={"scale": scale, "image_rect": rects})
-        save_regions(insp.paths, station, file_id, new)
-        state.runtime.bus.publish("production.settings", part=recipe_id)
+        _apply_geometry(state, recipe_id, body)
         return _geometry(state, recipe_id)
 
     return await _call(work)
@@ -607,17 +811,22 @@ async def part_image(
     recipe_id: str,
     state: AppState = Depends(get_state),
     max_width: int = Query(4096, ge=64, le=8192),
+    sample: str | None = Query(None, description="Cut from this saved merged canvas instead of the cameras"),
 ) -> Response:
-    """The part image cut from the live merged canvas (this station's merge adjustments applied)."""
+    """The part image cut from the live merged canvas (this station's merge adjustments applied), or from
+    a saved merged canvas."""
     insp = _insp(state)
 
     def work() -> bytes:
         recipe = insp.recipe(recipe_id)  # this station's crop
-        canvas, missing = state.runtime.calibration.merge(
-            recipe.image.calibration_profile, 1.0, fresh=True, part=recipe_id
-        )
-        if missing:
-            raise CalibrationError(f"no frame from {missing}")
+        calib = state.runtime.calibration
+        profile = recipe.image.calibration_profile
+        if sample:
+            canvas = calib.merged_sample(profile, sample)
+        else:
+            canvas, missing = calib.merge(profile, 1.0, fresh=True, part=recipe_id)
+            if missing:
+                raise CalibrationError(f"no frame from {missing}")
         img = make_part_image(canvas, recipe.image)
         if img.shape[1] > max_width:
             f = max_width / img.shape[1]

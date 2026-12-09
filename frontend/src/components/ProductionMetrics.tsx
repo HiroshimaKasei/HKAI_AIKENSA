@@ -17,6 +17,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PartRate, Production, ProductionSummary, Status } from "@/api/client";
 import { useNewEvents } from "@/hooks/useProduction";
+import { partNumber, usePartInfo } from "@/partLabel";
 
 type Lang = "ja" | "en";
 
@@ -60,6 +61,7 @@ function Kpi({ label, value, sub, color }: { label: string; value: ReactNode; su
 /** Current part, running / stopped, operator and lot. */
 export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefined; sum: ProductionSummary; lang: Lang }) {
   const { t } = useTranslation();
+  const partInfo = usePartInfo();
   const part = prod?.part;
   const running = sum.running;
   return (
@@ -72,7 +74,12 @@ export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefin
               {t("metrics.currentPart")}
             </Text>
             <Text fz={22} fw={700} ff="monospace" lh={1.2}>
-              {part ? part.part_number : t("prod.noPart")}
+              {part ? partNumber(partInfo(part.id) ?? part) : t("prod.noPart")}
+              {part && partInfo(part.id)?.vehicle_code && (
+                <Badge ml="sm" variant="light" color="gray" style={{ verticalAlign: "middle" }}>
+                  {partInfo(part.id)?.vehicle_code}
+                </Badge>
+              )}
               {part && (
                 <Text span fz="md" fw={400} ff="inherit" ml="sm">
                   {part.name[lang] ?? part.name.ja}
@@ -218,6 +225,7 @@ export function ReasonsCard({ sum, lang }: { sum: ProductionSummary; lang: Lang 
 
 export function PartsTable({ sum, lang }: { sum: ProductionSummary; lang: Lang }) {
   const { t } = useTranslation();
+  const partInfo = usePartInfo();
   return (
     <Card withBorder padding="sm">
       <Text fw={600} mb={4}>
@@ -247,8 +255,13 @@ export function PartsTable({ sum, lang }: { sum: ProductionSummary; lang: Lang }
                 <Table.Tr key={p.recipe_id}>
                   <Table.Td>
                     <Text ff="monospace" size="sm" span>
-                      {p.part_number}
+                      {partNumber(partInfo(p.recipe_id) ?? p)}
                     </Text>{" "}
+                    {partInfo(p.recipe_id)?.vehicle_code && (
+                      <Badge size="xs" variant="light" color="gray">
+                        {partInfo(p.recipe_id)?.vehicle_code}
+                      </Badge>
+                    )}{" "}
                     <Text size="xs" c="dimmed" span>
                       {p.name[lang] ?? p.name.ja ?? ""}
                     </Text>

@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import types
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,7 @@ from fastapi.testclient import TestClient
 from aikensa.domain.station import MySqlConfig
 from aikensa.inference.backend import Detection, FakeBackend
 from aikensa.results.mysql_legacy import INSERT_COLUMNS
-from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter
+from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter, add_columns
 from aikensa.results.store import InspectionRow, ResultStore
 from aikensa.runtime.production import ProductionError
 
@@ -130,11 +131,24 @@ def test_store_rolls_back_with_outbox(tmp_path: Path) -> None:
 class FakeCursor:
     def __init__(self, conn: FakeConn) -> None:
         self.conn = conn
+        self.result: list[tuple[Any, ...]] = []
 
-    def execute(self, sql: str, params: tuple[Any, ...]) -> None:
+    def execute(self, sql: str, params: tuple[Any, ...] = ()) -> None:
         if self.conn.fail:
             raise RuntimeError("server gone")
+        if "information_schema.COLUMNS" in sql:
+            self.result = [(c,) for c in self.conn.columns]
+            return
+        if sql.startswith("SELECT VERSION"):
+            self.result = [("8.0.36",)]
+            return
         self.conn.pending.append((sql, params))
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return self.result
+
+    def fetchone(self) -> tuple[Any, ...]:
+        return self.result[0]
 
     def close(self) -> None:
         pass
@@ -145,6 +159,7 @@ class FakeConn:
         self.fail = False
         self.pending: list[tuple[str, tuple[Any, ...]]] = []
         self.committed: list[tuple[str, tuple[Any, ...]]] = []
+        self.columns: list[str] = ["id", *INSERT_COLUMNS, "ClipInsertionMachine"]
 
     def cursor(self) -> FakeCursor:
         return FakeCursor(self)
@@ -197,6 +212,29 @@ def test_mysql_writer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     off = MySqlWriter(st, MySqlConfig(enabled=True), MySqlCredentials(None, None, None))
     off.start()
     assert off.status()["state"] == "not_configured"
+
+    # machineNo goes along only once the server table has the column
+    w.machine_no = 7
+    st.add_inspection(row(datetime.now()), outbox=payload)
+    assert w.send_pending() == 1
+    assert "machineNo" not in conn.committed[-1][0] and len(conn.committed[-1][1]) == len(INSERT_COLUMNS)
+    cfg, creds = MySqlConfig(enabled=True, table="t_x"), MySqlCredentials("h", "u", "pw")
+    dry = add_columns(cfg, creds)
+    assert dry == {"server": "8.0.36", "missing": ["machineNo"], "applied": False,
+                   "sql": "ALTER TABLE `t_x` ADD COLUMN `machineNo` INT NULL DEFAULT NULL"}  # fmt: skip
+    assert not any("ALTER" in s for s, _ in conn.committed + conn.pending)  # dry run: nothing sent
+    assert add_columns(cfg, creds, apply=True)["applied"]
+    assert conn.committed[-1][0].startswith("ALTER TABLE `t_x` ADD COLUMN `machineNo`")
+    conn.columns.append("machineNo")
+    assert add_columns(cfg, creds) == {"server": "8.0.36", "missing": [], "sql": None, "applied": False}
+    w._close()  # a new connection reads the columns again
+    st.add_inspection(row(datetime.now()), outbox=payload)
+    assert w.send_pending() == 1
+    sql, params = conn.committed[-1]
+    assert sql.endswith("PPMS, machineNo) VALUES (" + ", ".join(["%s"] * 15) + ")") and params[-1] == 7
+    w.machine_no = None
+    st.add_inspection(row(datetime.now()), outbox=payload)
+    assert w.send_pending() == 1 and conn.committed[-1][1][-1] is None  # no number on this PC: NULL
 
 
 # -- production cycle through the API ------------------------------------------------------------
@@ -306,6 +344,13 @@ def test_production_cycle(prod_home: Path) -> None:
         assert out[0]["numofPart"] == "[1, 0]" and out[2]["NGreason"]
         assert out[4]["currentnumofPart"] == "[0, 0]" and out[5]["currentnumofPart"] == "[10, 0]"
         assert out[6]["currentnumofPart"] == "[0, 0]"
+        # deltaTime = seconds since the previous inspection on this machine (first one: 0.0)
+        ts = [datetime.fromisoformat(r["ts"]) for r in reversed(rows)]
+        assert out[0]["deltaTime"] == 0.0
+        for i in (1, 2, 3):
+            assert out[i]["deltaTime"] == pytest.approx((ts[i] - ts[i - 1]).total_seconds(), abs=0.002)
+            assert out[i]["deltaTime"] > 0
+        assert out[4]["deltaTime"] == out[5]["deltaTime"] == 0.0  # counter rows
 
         # a capture failure stores nothing
         n = len(rows)
@@ -423,6 +468,11 @@ def test_mysql_settings(prod_home: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         assert "s3cret" not in saved and "dpapi:" in saved  # encrypted on disk
         rt = app.state.aikensa.runtime
         assert rt.mysql.creds.password == "s3cret" and rt.mysql.creds.port == 3307
+        # 号機 number of this PC (MySQL machineNo)
+        assert m["machine_no"] is None and rt.mysql.machine_no is None
+        m = client.put("/api/settings/mysql", json={"machine_no": 3}).json()
+        assert m["machine_no"] == 3 and rt.mysql.machine_no == 3 and m["host"] == "db.local"
+        assert client.put("/api/settings/mysql", json={"machine_no": -1}).status_code == 422
         # check() without the driver says so (and writes nothing)
         c = client.post("/api/settings/mysql/check", json={}).json()
         assert c["ok"] is False and "not installed" in c["error"]
@@ -439,6 +489,7 @@ def test_mysql_settings(prod_home: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         assert payload["partName"] == "ZZTEST"
     app2 = create_app(env, configure_logging=False)
     assert app2.state.aikensa.runtime.mysql.creds.host == "db.local"  # kept after a restart
+    assert app2.state.aikensa.runtime.mysql.machine_no == 3
 
 
 def test_part_operator_override(prod_home: Path) -> None:
@@ -486,3 +537,38 @@ def test_warm_up_on_select_and_start(prod_home: Path) -> None:
     with TestClient(app2):
         rt2 = app2.state.aikensa.runtime
         wait_for(lambda: len(warmed(rt2)) == 1)  # remembered part warmed at start
+
+
+def test_results_history_filters_paging_csv(prod_home: Path) -> None:
+    """検査結果 page: newest first, paging back with before_id, day range, text search, CSV export."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        st = app.state.aikensa.runtime.results
+        base = datetime(2026, 12, 8, 9, 0, 0)
+        for i in range(5):  # 8 Dec: 5 rows, every second one NG
+            r = row(base + timedelta(minutes=i), "NG" if i % 2 else "OK", "TP1")
+            st.add_inspection(replace(r, inspector_id="10819" if i < 3 else "20001", ppms=f"LOT_{i}"))
+        st.add_inspection(replace(row(base + timedelta(days=1), "OK", "TP1"), reason=None))  # 9 Dec
+
+        page1 = client.get("/api/results", params={"limit": 4}).json()
+        assert len(page1) == 4 and page1[0]["day"] == "2026-12-09"
+        page2 = client.get("/api/results", params={"limit": 4, "before_id": page1[-1]["id"]}).json()
+        assert [r["id"] for r in page2] == [page1[-1]["id"] - 1, page1[-1]["id"] - 2]  # the rest, in order
+        day8 = {"day_from": "2026-12-08", "day_to": "2026-12-08"}
+        assert len(client.get("/api/results", params=day8).json()) == 5
+        assert len(client.get("/api/results", params={**day8, "status": "NG"}).json()) == 2
+        assert len(client.get("/api/results", params={"q": "2000"}).json()) == 2  # inspector contains
+        assert len(client.get("/api/results", params={"q": "lot_4"}).json()) == 1  # PPMS, case ignored
+        assert client.get("/api/results", params={"q": "%"}).json() == []  # % is a plain character
+        assert client.get("/api/results", params={"day_from": "8 Dec"}).status_code == 422
+
+        r = client.get("/api/results.csv", params={**day8, "status": "NG"})
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+        assert r.content.startswith(b"\xef\xbb\xbf")  # BOM for Excel
+        lines = r.content.decode("utf-8-sig").splitlines()
+        assert lines[0].startswith("id,time,station,recipe,part_number,status") and len(lines) == 3
+        assert ",NG," in lines[1] and "LOT_3" in lines[1]
+        assert "aikensa_prod_2026-12-08.csv" in r.headers["content-disposition"]

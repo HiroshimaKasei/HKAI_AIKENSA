@@ -16,6 +16,10 @@ the value is stored for this station only, layered on top of the recipe::
         LH: { pitch_ok: { tol: [1.0, ...], tol_minus: [0.5, ...] } }            # asymmetric: +1.0 / -0.5
       scale: { RH: 0.1601 }                      # variant -> mm per part-image pixel (missing = part file's)
       image_rect: { 1_LEFT: [880, 1500, 1600, 1000] }  # variant -> canvas crop [x, y, w, h] (rect only)
+      image_quad: { RH: [[505, 1328], [6177, 1328], [6177, 2670], [505, 2670]] }  # variant -> canvas
+                                                 # corners TL, TR, BR, BL of a warp-cut part (warp only)
+      rotation: { RH: 0.4 }                      # variant -> degrees (+ = clockwise on screen): the crop
+                                                 # frame turns around its centre (a tilted template board)
 
 Crops depend on where the part sits on this station's canvas, so they are local like the calibration (and
 a ``git pull`` of the part library never conflicts with them). Every save keeps the previous file in
@@ -29,13 +33,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
+import cv2
+import numpy as np
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from aikensa.core.paths import AppPaths
-from aikensa.domain.recipe import CountPrompt, Recipe
+from aikensa.domain.recipe import CountPrompt, ImageSource, Recipe
 
 Rect = tuple[int, int, int, int]
+Point = tuple[float, float]
+Quad = tuple[Point, Point, Point, Point]  # canvas corners TL, TR, BR, BL of the part image
+MAX_ROTATION = 45.0  # degrees a crop frame can be turned
 
 
 class PromptOverride(BaseModel):
@@ -79,6 +88,8 @@ class PartRegions(BaseModel):
     pitch: dict[str, dict[str, PitchOverride]] = {}
     scale: dict[str, Annotated[float, Field(gt=0, le=10)]] = {}
     image_rect: dict[str, Rect] = {}
+    image_quad: dict[str, Quad] = {}
+    rotation: dict[str, Annotated[float, Field(ge=-MAX_ROTATION, le=MAX_ROTATION)]] = {}
 
 
 def regions_path(paths: AppPaths, station: str, file_id: str) -> Path:
@@ -105,6 +116,7 @@ def save_regions(paths: AppPaths, station: str, file_id: str, data: PartRegions)
     data = data.model_copy(update={"updated_at": datetime.now().isoformat(timespec="seconds")})
     body = data.model_dump(mode="json", by_alias=True, exclude_none=True)
     body["image_rect"] = {v: list(r) for v, r in data.image_rect.items()}
+    body["image_quad"] = {v: [list(p) for p in q] for v, q in data.image_quad.items()}
     body["regions"] = {
         v: {s: list(r) for s, r in steps.items()} for v, steps in data.regions.items() if steps
     }
@@ -145,6 +157,30 @@ def rect_steps(recipe: Recipe) -> list[dict[str, Any]]:
     return out
 
 
+def window_steps(recipe: Recipe) -> list[dict[str, Any]]:
+    """Every step that looks at the part image with a model or a window, and which part of the image:
+    ``rect`` (a window [x, y, w, h], editable), ``strip`` (a left / right strip ``px`` wide), ``around``
+    (a small crop around each detection of another step: ``crop_classify``) or ``full``."""
+    out = []
+    for s in recipe.pipeline:
+        roi = s.params.get("roi")
+        model = s.params.get("model")
+        if not isinstance(roi, dict) and model is None:
+            continue
+        item: dict[str, Any] = {"step": s.id, "step_type": s.step, "model": model, "enabled": s.enabled,
+                                "kind": "full", "rect": None, "strip": None, "px": None,
+                                "source": None}  # fmt: skip
+        if isinstance(roi, dict) and roi.get("rect") is not None:
+            item.update(kind="rect", rect=tuple(int(v) for v in roi["rect"]))
+        elif isinstance(roi, dict) and roi.get("strip") is not None:
+            item.update(kind="strip", strip=roi["strip"], px=int(roi.get("px") or 0))
+        elif s.step == "crop_classify":
+            crop = s.params.get("crop") or {}
+            item.update(kind="around", px=crop.get("size"), source=s.params.get("source"))
+        out.append(item)
+    return out
+
+
 def check_rect(recipe: Recipe, step_id: str, rect: Rect) -> None:
     if step_id not in {s["step"] for s in rect_steps(recipe)}:
         raise KeyError(f"step '{step_id}' has no rectangle crop in {recipe.id}")
@@ -182,14 +218,89 @@ def check_image_rect(recipe: Recipe, rect: Rect, canvas: tuple[int, int] | None 
         raise ValueError(f"image rect {list(rect)} goes outside the {canvas[0]}x{canvas[1]} canvas")
 
 
-def apply_geometry(recipe: Recipe, mm_per_px: float | None, rect: Rect | None) -> Recipe:
-    """The recipe with this station's scale (mm per pixel) and canvas crop (only for a recipe cut with a
-    rectangle; a rectangle for a warp recipe is ignored)."""
+def warp_quad(src: ImageSource) -> Quad | None:
+    """Canvas corners (TL, TR, BR, BL) of a warp-cut part image; None for a rectangle."""
+    if src.warp is None or src.size is None:
+        return None
+    w, h = src.size
+    out = np.array([[[0, 0], [w, 0], [w, h], [0, h]]], np.float64)
+    pts = cv2.perspectiveTransform(out, np.linalg.inv(np.asarray(src.warp, np.float64)))[0]
+    return tuple((round(float(x), 2), round(float(y), 2)) for x, y in pts)  # type: ignore[return-value]
+
+
+def rect_quad(rect: Rect) -> Quad:
+    x, y, w, h = rect
+    return ((x, y), (x + w, y), (x + w, y + h), (x, y + h))
+
+
+def quad_rect(quad: Quad, tol: float = 0.5) -> Rect | None:
+    """The rectangle a quad is, when its sides are parallel to the canvas (else None)."""
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = quad
+    if max(abs(y0 - y1), abs(x1 - x2), abs(y2 - y3), abs(x3 - x0)) > tol:
+        return None
+    return (round(x0), round(y0), round(x1 - x0), round(y3 - y0))
+
+
+def rotate_quad(quad: Quad, degrees: float) -> Quad:
+    """The quad turned around its centre (+ = clockwise on screen: image y points down)."""
+    if not degrees:
+        return quad
+    a = np.deg2rad(degrees)
+    c, s = float(np.cos(a)), float(np.sin(a))
+    cx = sum(p[0] for p in quad) / 4
+    cy = sum(p[1] for p in quad) / 4
+    return tuple((cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c) for x, y in quad)  # type: ignore[return-value]
+
+
+def quad_warp(quad: Quad, size: tuple[int, int]) -> list[list[float]]:
+    w, h = size
+    dst = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+    return cv2.getPerspectiveTransform(np.float32(quad), dst).tolist()  # type: ignore[no-any-return]
+
+
+def check_image_quad(recipe: Recipe, quad: Quad, canvas: tuple[int, int] | None = None) -> None:
+    if recipe.image.warp is None:
+        raise ValueError(f"{recipe.id} is cut from the canvas with a rectangle, not a warp")
+    pts = np.asarray(quad, np.float64)
+    if pts.shape != (4, 2) or not np.isfinite(pts).all():
+        raise ValueError("a 4-corner crop needs 4 points [x, y]")
+    if canvas and (
+        pts.min() < -0.5 or (pts[:, 0] > canvas[0] + 0.5).any() or (pts[:, 1] > canvas[1] + 0.5).any()
+    ):
+        raise ValueError(f"4-corner crop goes outside the {canvas[0]}x{canvas[1]} canvas")
+    if not cv2.isContourConvex(pts.astype(np.float32)) or cv2.contourArea(pts.astype(np.float32)) < 16:
+        raise ValueError("4-corner crop must be a convex quadrilateral (corners TL, TR, BR, BL)")
+
+
+def apply_geometry(
+    recipe: Recipe,
+    mm_per_px: float | None,
+    rect: Rect | None,
+    quad: Quad | None = None,
+    rotation: float | None = None,
+) -> Recipe:
+    """The recipe with this station's scale (mm per pixel) and canvas crop: a rectangle for a recipe cut
+    with a rectangle, 4 corners for one cut with a warp (the part image size stays the part file's), then
+    the crop frame turned by ``rotation`` degrees (a turned rectangle is cut with a warp of the same size,
+    so mm per pixel does not change). A crop of the other kind is ignored."""
     upd: dict[str, Any] = {}
     if mm_per_px is not None:
         upd["mm_per_px"] = mm_per_px
-    if rect is not None and recipe.image.rect is not None:
-        upd["image"] = recipe.image.model_copy(update={"rect": tuple(int(v) for v in rect)})
+    image = recipe.image
+    if rect is not None and image.rect is not None:
+        image = image.model_copy(update={"rect": tuple(int(v) for v in rect)})
+    if quad is not None and image.warp is not None and image.size is not None:
+        image = image.model_copy(update={"warp": quad_warp(quad, (int(image.size[0]), int(image.size[1])))})
+    if rotation:
+        if image.rect is not None:
+            corners, size = rect_quad(image.rect), (int(image.rect[2]), int(image.rect[3]))
+        else:
+            corners, size = warp_quad(image), (int(image.size[0]), int(image.size[1]))  # type: ignore[assignment,index]
+        if corners is not None:
+            warp = quad_warp(rotate_quad(corners, rotation), size)
+            image = image.model_copy(update={"rect": None, "warp": warp, "size": size})
+    if image is not recipe.image:
+        upd["image"] = image
     return recipe.model_copy(update=upd) if upd else recipe
 
 

@@ -349,6 +349,13 @@ class MergeAdjustOut(BaseModel):
     pivots: dict[str, tuple[float, float]]  # rotation / scale centre per camera, full-canvas px
 
 
+class MergedSampleOut(BaseModel):
+    """A saved full-resolution merged canvas (data/samples/merged/<profile>/<name>)."""
+
+    name: str
+    saved_at: datetime
+
+
 class MergeCaptureOut(BaseModel):
     path: str
     width: int
@@ -360,6 +367,10 @@ class RecipeInfoOut(BaseModel):
     id: str
     file: str
     part_number: str
+    display_number: str = Field(
+        "", description="Part number to show (without a file tag such as CLIPSOUNYUUKI repeated in it)"
+    )
+    vehicle_code: str | None = Field(None, description="Short vehicle code for labels: 5A45, JC2D, J42U ...")
     name: dict[str, str | None]
     customer: str | None
     vehicle: str | None
@@ -377,6 +388,7 @@ class RecipeInfoOut(BaseModel):
     )
     side: Literal["LH", "RH"] | None = Field(None, description="Recipe side: (LH / RH), None = not set")
     kind: Literal["part", "daily_check"] = Field("part", description="part = product; daily_check = 日常点検")
+    image_size: tuple[int, int] | None = Field(None, description="Part image [w, h] in the part file")
 
 
 class RecipeDetailOut(BaseModel):
@@ -468,10 +480,28 @@ class RegionSiblingOut(BaseModel):
     rects: dict[str, tuple[int, int, int, int]]
 
 
+class WindowStepOut(BaseModel):
+    """A step that looks at the part image with a model or a window (切り出しツール)."""
+
+    step: str
+    step_type: str
+    model: str | None
+    enabled: bool
+    kind: Literal["rect", "strip", "around", "full"] = Field(
+        description="rect: window [x, y, w, h] (editable); strip: left / right strip; around: a crop around "
+        "each detection of `source` (crop_classify, px = crop size); full: whole image"
+    )
+    rect: tuple[int, int, int, int] | None = Field(None, description="in use on this station")
+    strip: Literal["left", "right"] | None = None
+    px: int | None = None
+    source: str | None = Field(None, description="around: the step whose detections are cropped")
+
+
 class PartRegionsOut(BaseModel):
     recipe_id: str
     image_size: tuple[int, int] | None
     steps: list[RegionStepOut]
+    windows: list[WindowStepOut] = Field([], description="every step with a model or a window, in order")
     siblings: list[RegionSiblingOut] = Field(description="other variants of the same part file (copy W / H)")
     file: str | None = Field(description="this station's settings file, if any")
 
@@ -548,6 +578,15 @@ class PartGeometryOut(BaseModel):
     file_image_rect: tuple[int, int, int, int] | None = None
     image_rect: tuple[int, int, int, int] | None = None
     local_image_rect: bool = False
+    file_warp_quad: list[tuple[float, float]] | None = Field(
+        None, description="Warp-cut part: canvas corners TL, TR, BR, BL in the part file"
+    )
+    warp_quad: list[tuple[float, float]] | None = Field(None, description="Corners used on this station")
+    local_warp_quad: bool = False
+    rotation_deg: float = Field(0.0, description="Crop frame turned around its centre (+ = clockwise)")
+    outline: list[tuple[float, float]] | None = Field(
+        None, description="Canvas corners TL, TR, BR, BL actually cut on this station (rotation applied)"
+    )
     part_image_size: tuple[int, int] | None = None
     canvas_size: tuple[int, int]
     gauge_mm_per_px: float | None = Field(
@@ -563,6 +602,31 @@ class PartGeometryIn(BaseModel):
 
     mm_per_px: float | None = Field(None, gt=0, le=10)
     image_rect: tuple[int, int, int, int] | None = None
+    warp_quad: list[tuple[float, float]] | None = Field(
+        None, min_length=4, max_length=4, description="Warp-cut part: canvas corners TL, TR, BR, BL"
+    )
+    rotation_deg: float | None = Field(
+        None, ge=-45, le=45, description="Turn the crop frame (degrees, + = clockwise); null / 0 = none"
+    )
+
+
+class GeometryCopyIn(BaseModel):
+    """Copy the source part's values to ``targets`` (recipe ids) on this station."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    targets: list[str] = Field(min_length=1, max_length=500)
+    area: bool = Field(
+        True,
+        description="Copy the crop area (rectangle or 4 corners), only to parts of the same image size",
+    )
+    mm_per_px: bool = Field(False, description="Copy mm per pixel")
+
+
+class GeometryCopyOut(BaseModel):
+    recipe_id: str
+    ok: bool
+    error: str | None = None
 
 
 class DailyLastOut(BaseModel):
@@ -610,6 +674,31 @@ class PartPitchIn(BaseModel):
     tol_minus: list[float] | None = Field(None, description="Judging - side when different (asymmetric)")
     display_tol: list[float] | None = Field(None, description="Displayed tolerance per pitch (mm)")
     display_tol_minus: list[float] | None = Field(None, description="Displayed - side when different")
+
+
+class RegionTestIn(BaseModel):
+    rect: tuple[int, int, int, int] | None = Field(
+        None, description="Try this window [x, y, w, h] (not saved); null = the one in use"
+    )
+
+
+class RegionDetectionOut(BaseModel):
+    name: str
+    conf: float | None
+    box: tuple[float, float, float, float] | None = Field(None, description="x1, y1, x2, y2 in the window")
+    point: tuple[float, float] | None = Field(None, description="keypoint in the window")
+    label: str | None = Field(None, description="classifier result (crop_classify)")
+
+
+class RegionTestOut(BaseModel):
+    step: str
+    step_type: str
+    region: tuple[int, int, int, int] = Field(description="the window in part-image px [x, y, w, h]")
+    image_size: tuple[int, int]
+    detections: list[RegionDetectionOut]
+    error: str | None = Field(description="first step error up to this step (model missing, …)")
+    ms: float
+    image_jpeg_b64: str = Field(description="the window with what the step found drawn on it")
 
 
 class RegionIn(BaseModel):
@@ -927,6 +1016,7 @@ class MySqlSettingsOut(BaseModel):
     database: str
     table: str
     part_name_override: str | None
+    machine_no: int | None = Field(None, description="号機 number of this PC (MySQL machineNo)")
     status: MySqlStatusOut
 
 
@@ -940,6 +1030,7 @@ class MySqlSettingsIn(BaseModel):
     port: int | None = Field(None, ge=1, le=65535)
     user: str | None = Field(None, max_length=255)
     password: str | None = Field(None, max_length=255)
+    machine_no: int | None = Field(None, ge=0, le=9999, description="号機 number of this PC; null clears it")
 
 
 class MySqlCheckIn(BaseModel):
@@ -960,6 +1051,9 @@ class MySqlCheckOut(BaseModel):
     missing_columns: list[str]
     override_rows: int | None = Field(
         description="Rows already in the table with this station's test partName"
+    )
+    missing_added_columns: list[str] = Field(
+        [], description="AIKENSA columns (machineNo) the table lacks: aikensa mysql add-columns --apply"
     )
 
 

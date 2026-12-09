@@ -511,6 +511,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/merge/{profile}/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Merge Samples
+         * @description Saved merged canvases of a profile (データ保存 on the merge page), newest first.
+         */
+        get: operations["merge_samples_api_merge__profile__samples_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/merge/{profile}/capture": {
         parameters: {
             query?: never;
@@ -764,6 +784,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/regions/{step_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Region
+         * @description 切り出しツール: run the recipe up to one step (with a window being tried, not saved) and return the
+         *     window with what the step found. Nothing is stored or signalled.
+         */
+        post: operations["test_region_api_parts__recipe_id__regions__step_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/operator": {
         parameters: {
             query?: never;
@@ -881,6 +922,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/geometry/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy Part Geometry
+         * @description Give other parts this part's crop area (and / or mm per pixel) on this station. Each target is
+         *     saved on its own: one that cannot take it (a warped part image, a crop too large) is reported.
+         */
+        post: operations["copy_part_geometry_api_parts__recipe_id__geometry_copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/image.jpg": {
         parameters: {
             query?: never;
@@ -890,7 +952,8 @@ export interface paths {
         };
         /**
          * Part Image
-         * @description The part image cut from the live merged canvas (this station's merge adjustments applied).
+         * @description The part image cut from the live merged canvas (this station's merge adjustments applied), or from
+         *     a saved merged canvas.
          */
         get: operations["part_image_api_parts__recipe_id__image_jpg_get"];
         put?: never;
@@ -1408,8 +1471,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Results */
+        /**
+         * Results
+         * @description Inspections of this station, newest first.
+         */
         get: operations["results_api_results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/results.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Results Csv
+         * @description The filtered inspections as CSV (UTF-8 with BOM so Excel reads Japanese), at most 100 000 rows.
+         */
+        get: operations["results_csv_api_results_csv_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2558,6 +2644,35 @@ export interface components {
              */
             settings: boolean;
         };
+        /**
+         * GeometryCopyIn
+         * @description Copy the source part's values to ``targets`` (recipe ids) on this station.
+         */
+        GeometryCopyIn: {
+            /** Targets */
+            targets: string[];
+            /**
+             * Area
+             * @description Copy the crop area (rectangle or 4 corners), only to parts of the same image size
+             * @default true
+             */
+            area: boolean;
+            /**
+             * Mm Per Px
+             * @description Copy mm per pixel
+             * @default false
+             */
+            mm_per_px: boolean;
+        };
+        /** GeometryCopyOut */
+        GeometryCopyOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /** Ok */
+            ok: boolean;
+            /** Error */
+            error?: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3291,6 +3406,19 @@ export interface components {
                 ][];
             };
         };
+        /**
+         * MergedSampleOut
+         * @description A saved full-resolution merged canvas (data/samples/merged/<profile>/<name>).
+         */
+        MergedSampleOut: {
+            /** Name */
+            name: string;
+            /**
+             * Saved At
+             * Format: date-time
+             */
+            saved_at: string;
+        };
         /** MetricsSettingsIn */
         MetricsSettingsIn: {
             /**
@@ -3449,6 +3577,12 @@ export interface components {
              * @description Rows already in the table with this station's test partName
              */
             override_rows: number | null;
+            /**
+             * Missing Added Columns
+             * @description AIKENSA columns (machineNo) the table lacks: aikensa mysql add-columns --apply
+             * @default []
+             */
+            missing_added_columns: string[];
         };
         /**
          * MySqlSettingsIn
@@ -3465,6 +3599,11 @@ export interface components {
             user?: string | null;
             /** Password */
             password?: string | null;
+            /**
+             * Machine No
+             * @description 号機 number of this PC; null clears it
+             */
+            machine_no?: number | null;
         };
         /** MySqlSettingsOut */
         MySqlSettingsOut: {
@@ -3492,6 +3631,11 @@ export interface components {
             table: string;
             /** Part Name Override */
             part_name_override: string | null;
+            /**
+             * Machine No
+             * @description 号機 number of this PC (MySQL machineNo)
+             */
+            machine_no?: number | null;
             status: components["schemas"]["MySqlStatusOut"];
         };
         /** MySqlStatusOut */
@@ -3548,6 +3692,19 @@ export interface components {
                 number,
                 number
             ] | null;
+            /**
+             * Warp Quad
+             * @description Warp-cut part: canvas corners TL, TR, BR, BL
+             */
+            warp_quad?: [
+                number,
+                number
+            ][] | null;
+            /**
+             * Rotation Deg
+             * @description Turn the crop frame (degrees, + = clockwise); null / 0 = none
+             */
+            rotation_deg?: number | null;
         };
         /**
          * PartGeometryOut
@@ -3598,6 +3755,41 @@ export interface components {
              * @default false
              */
             local_image_rect: boolean;
+            /**
+             * File Warp Quad
+             * @description Warp-cut part: canvas corners TL, TR, BR, BL in the part file
+             */
+            file_warp_quad?: [
+                number,
+                number
+            ][] | null;
+            /**
+             * Warp Quad
+             * @description Corners used on this station
+             */
+            warp_quad?: [
+                number,
+                number
+            ][] | null;
+            /**
+             * Local Warp Quad
+             * @default false
+             */
+            local_warp_quad: boolean;
+            /**
+             * Rotation Deg
+             * @description Crop frame turned around its centre (+ = clockwise)
+             * @default 0
+             */
+            rotation_deg: number;
+            /**
+             * Outline
+             * @description Canvas corners TL, TR, BR, BL actually cut on this station (rotation applied)
+             */
+            outline?: [
+                number,
+                number
+            ][] | null;
             /** Part Image Size */
             part_image_size?: [
                 number,
@@ -3844,6 +4036,12 @@ export interface components {
             ] | null;
             /** Steps */
             steps: components["schemas"]["RegionStepOut"][];
+            /**
+             * Windows
+             * @description every step with a model or a window, in order
+             * @default []
+             */
+            windows: components["schemas"]["WindowStepOut"][];
             /**
              * Siblings
              * @description other variants of the same part file (copy W / H)
@@ -4161,6 +4359,17 @@ export interface components {
             file: string;
             /** Part Number */
             part_number: string;
+            /**
+             * Display Number
+             * @description Part number to show (without a file tag such as CLIPSOUNYUUKI repeated in it)
+             * @default
+             */
+            display_number: string;
+            /**
+             * Vehicle Code
+             * @description Short vehicle code for labels: 5A45, JC2D, J42U ...
+             */
+            vehicle_code?: string | null;
             /** Name */
             name: {
                 [key: string]: string | null;
@@ -4199,6 +4408,44 @@ export interface components {
              * @enum {string}
              */
             kind: "part" | "daily_check";
+            /**
+             * Image Size
+             * @description Part image [w, h] in the part file
+             */
+            image_size?: [
+                number,
+                number
+            ] | null;
+        };
+        /** RegionDetectionOut */
+        RegionDetectionOut: {
+            /** Name */
+            name: string;
+            /** Conf */
+            conf: number | null;
+            /**
+             * Box
+             * @description x1, y1, x2, y2 in the window
+             */
+            box?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /**
+             * Point
+             * @description keypoint in the window
+             */
+            point?: [
+                number,
+                number
+            ] | null;
+            /**
+             * Label
+             * @description classifier result (crop_classify)
+             */
+            label?: string | null;
         };
         /** RegionIn */
         RegionIn: {
@@ -4262,6 +4509,55 @@ export interface components {
              * @description set on this station (Settings page)
              */
             local: boolean;
+        };
+        /** RegionTestIn */
+        RegionTestIn: {
+            /**
+             * Rect
+             * @description Try this window [x, y, w, h] (not saved); null = the one in use
+             */
+            rect?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+        };
+        /** RegionTestOut */
+        RegionTestOut: {
+            /** Step */
+            step: string;
+            /** Step Type */
+            step_type: string;
+            /**
+             * Region
+             * @description the window in part-image px [x, y, w, h]
+             */
+            region: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Image Size */
+            image_size: [
+                number,
+                number
+            ];
+            /** Detections */
+            detections: components["schemas"]["RegionDetectionOut"][];
+            /**
+             * Error
+             * @description first step error up to this step (model missing, …)
+             */
+            error: string | null;
+            /** Ms */
+            ms: number;
+            /**
+             * Image Jpeg B64
+             * @description the window with what the step found drawn on it
+             */
+            image_jpeg_b64: string;
         };
         /** ResultDetailOut */
         ResultDetailOut: {
@@ -4514,6 +4810,45 @@ export interface components {
             ] | null;
             /** Coverage */
             coverage: number[][];
+        };
+        /**
+         * WindowStepOut
+         * @description A step that looks at the part image with a model or a window (切り出しツール).
+         */
+        WindowStepOut: {
+            /** Step */
+            step: string;
+            /** Step Type */
+            step_type: string;
+            /** Model */
+            model: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Kind
+             * @description rect: window [x, y, w, h] (editable); strip: left / right strip; around: a crop around each detection of `source` (crop_classify, px = crop size); full: whole image
+             * @enum {string}
+             */
+            kind: "rect" | "strip" | "around" | "full";
+            /**
+             * Rect
+             * @description in use on this station
+             */
+            rect?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /** Strip */
+            strip?: ("left" | "right") | null;
+            /** Px */
+            px?: number | null;
+            /**
+             * Source
+             * @description around: the step whose detections are cropped
+             */
+            source?: string | null;
         };
     };
     responses: never;
@@ -5344,6 +5679,8 @@ export interface operations {
                 part?: string | null;
                 /** @description Unsaved adjustment to preview, JSON: {"target": "profile"|"part", "camera": id, "dx", "dy", "scale", "rotate_deg"} */
                 draft?: string | null;
+                /** @description A saved merged canvas (GET /api/merge/{profile}/samples) instead of the live cameras */
+                sample?: string | null;
             };
             header?: never;
             path: {
@@ -5360,6 +5697,37 @@ export interface operations {
                 };
                 content: {
                     "image/jpeg": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_samples_api_merge__profile__samples_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                profile: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergedSampleOut"][];
                 };
             };
             /** @description Validation Error */
@@ -5735,6 +6103,45 @@ export interface operations {
             };
         };
     };
+    test_region_api_parts__recipe_id__regions__step_id__test_post: {
+        parameters: {
+            query?: {
+                /** @description Cut from this saved merged canvas instead of the cameras */
+                sample?: string | null;
+            };
+            header?: never;
+            path: {
+                recipe_id: string;
+                step_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegionTestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     part_operator_api_parts__recipe_id__operator_get: {
         parameters: {
             query?: never;
@@ -5999,10 +6406,47 @@ export interface operations {
             };
         };
     };
+    copy_part_geometry_api_parts__recipe_id__geometry_copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeometryCopyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeometryCopyOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     part_image_api_parts__recipe_id__image_jpg_get: {
         parameters: {
             query?: {
                 max_width?: number;
+                /** @description Cut from this saved merged canvas instead of the cameras */
+                sample?: string | null;
             };
             header?: never;
             path: {
@@ -6970,9 +7414,17 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                /** @description Only rows older than this id (next page) */
+                before_id?: number | null;
                 recipe_id?: string | null;
                 day?: string | null;
                 status?: string | null;
+                /** @description First day (YYYY-MM-DD), inclusive */
+                day_from?: string | null;
+                /** @description Last day (YYYY-MM-DD), inclusive */
+                day_to?: string | null;
+                /** @description Part number, inspector or PPMS contains */
+                q?: string | null;
             };
             header?: never;
             path?: never;
@@ -6988,6 +7440,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ResultRowOut"][];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    results_csv_api_results_csv_get: {
+        parameters: {
+            query?: {
+                lang?: string;
+                recipe_id?: string | null;
+                day?: string | null;
+                status?: string | null;
+                /** @description First day (YYYY-MM-DD), inclusive */
+                day_from?: string | null;
+                /** @description Last day (YYYY-MM-DD), inclusive */
+                day_to?: string | null;
+                /** @description Part number, inspector or PPMS contains */
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

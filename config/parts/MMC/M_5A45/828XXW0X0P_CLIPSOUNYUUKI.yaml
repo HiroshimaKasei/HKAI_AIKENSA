@@ -4,7 +4,7 @@
 #   inspection with end points is no longer used, 2026-12-09). 090P / 050P = LH, 080P / 040P = RH.
 schema: 1
 part_number: 82833W090PCLIPSOUNYUUKI
-name: { ja: "W/STRIP-RR DOOR,LH", en: "W/STRIP-RR DOOR,LH" }
+name: { ja: "W/STRIP-RR DOOR,LH クリップ挿入機", en: "W/STRIP-RR DOOR,LH (clip insertion)" }
 side: LH
 customer: MMC
 vehicle: M_5A45
@@ -48,7 +48,7 @@ variants:
   "090P": {}
   "080P":
     part_number: 82832W080PCLIPSOUNYUUKI
-    name: { ja: "W/STRIP-RR DOOR,RH", en: "W/STRIP-RR DOOR,RH" }
+    name: { ja: "W/STRIP-RR DOOR,RH クリップ挿入機", en: "W/STRIP-RR DOOR,RH (clip insertion)" }
     side: RH
     spec:
       pitch: [28, 37, 38, 52, 61, 78, 98, 98, 87]
@@ -63,7 +63,7 @@ variants:
     legacy: { widget: 13, result_dir: 82833W050PCLIPSOUNYUUKI }
   "040P":
     part_number: 82832W040PCLIPSOUNYUUKI
-    name: { ja: "W/STRIP-RR DOOR,RH", en: "W/STRIP-RR DOOR,RH" }
+    name: { ja: "W/STRIP-RR DOOR,RH クリップ挿入機", en: "W/STRIP-RR DOOR,RH (clip insertion)" }
     side: RH
     spec:
       pitch: [103, 113, 78, 98, 98, 87]

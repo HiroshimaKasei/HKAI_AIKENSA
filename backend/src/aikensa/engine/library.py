@@ -21,6 +21,7 @@ from aikensa.engine.part_settings import (
     apply_pitch,
     apply_regions,
     load_regions,
+    part_image_size,
     regions_path,
     variant_key,
 )
@@ -29,6 +30,24 @@ from aikensa.inference.backend import InferenceBackend, ModelHandle
 from aikensa.inference.registry import ModelRegistry
 
 log = logging.getLogger(__name__)
+
+
+def display_number(part_number: str, file_id: str) -> str:
+    """The part number an operator reads. A part file named ``<stem>_<TAG>`` whose part number repeats the
+    tag (828XXW0X0P_CLIPSOUNYUUKI: 82832W080PCLIPSOUNYUUKI, kept for the legacy result rows) shows the
+    real number, 82832W080P; the tag is told by the part's name."""
+    _, sep, tag = file_id.partition("_")
+    t = tag.replace("_", "").upper()
+    if sep and t and part_number.upper().endswith(t) and len(part_number) > len(t):
+        return part_number[: -len(t)]
+    return part_number
+
+
+def vehicle_code(vehicle: str | None) -> str | None:
+    """Short vehicle code for labels: ``M_5A45`` -> ``5A45``, ``M_JC2D`` -> ``JC2D``."""
+    if not vehicle:
+        return None
+    return vehicle[2:] if vehicle.upper().startswith("M_") and len(vehicle) > 2 else vehicle
 
 
 @dataclass(frozen=True)
@@ -47,9 +66,13 @@ class RecipeInfo:
     thumbnail_source: str | None = None  # recipe / variant / file (engine.thumbnails)
     side: str | None = None  # LH / RH (recipe ``side:``)
     kind: str = "part"  # part / daily_check
+    image_size: tuple[int, int] | None = None  # part image [w, h] (part file); copy a crop only to the same
 
     def to_json(self) -> dict[str, Any]:
-        return self.__dict__.copy()
+        out = self.__dict__.copy()
+        out["display_number"] = display_number(self.part_number, self.id.partition("/")[0])
+        out["vehicle_code"] = vehicle_code(self.vehicle)
+        return out
 
 
 class PartLibrary:
@@ -113,7 +136,7 @@ class PartLibrary:
                     out.append(RecipeInfo(
                         rid, rel, r.part_number, {"ja": r.name.ja, "en": r.name.en}, r.customer, r.vehicle,
                         True, None, c.model_names, r.image.calibration_profile, **pic_info, side=r.side,
-                        kind=r.kind,
+                        kind=r.kind, image_size=part_image_size(r),
                     ))  # fmt: skip
                 except Exception as exc:
                     raw = pf.raw
@@ -181,13 +204,27 @@ class Inspector:
             return r
         regions = load_regions(self.paths, self.station, recipe_id.partition("/")[0])
         key = variant_key(recipe_id)
-        r = apply_geometry(r, regions.scale.get(key), regions.image_rect.get(key))
+        r = apply_geometry(
+            r,
+            regions.scale.get(key),
+            regions.image_rect.get(key),
+            regions.image_quad.get(key),
+            regions.rotation.get(key),
+        )
         r = apply_regions(r, regions.regions.get(key, {}))
         r = apply_pitch(r, regions.pitch.get(key, {}))
         return apply_operator(r, dict(regions.operator))
 
     def models_for(self, c: CompiledRecipe) -> dict[str, ModelHandle]:
         return {n: self.registry.handle(n, c.recipe.models[n]) for n in c.model_names}
+
+    def trial(
+        self, recipe: Recipe, part_image: np.ndarray, until: str | None = None
+    ) -> tuple[CompiledRecipe, InspectionResult]:
+        """Run a (possibly edited, unsaved) recipe on a part image, optionally only up to one step."""
+        c = compile_recipe(recipe, self.library.reasons)
+        models = self.models_for(c)
+        return c, run(c, part_image, self.backend if models else self._backend, models, until=until)
 
     def inspect(
         self, recipe_id: str, part_image: np.ndarray, with_image: bool = True

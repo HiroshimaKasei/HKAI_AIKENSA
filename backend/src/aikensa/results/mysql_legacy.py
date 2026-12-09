@@ -9,8 +9,12 @@ environment variables only.
 Rules
 -----
 * The INSERT names its 14 columns explicitly (:data:`INSERT_COLUMNS`); ``id`` is AUTO_INCREMENT and
-  ``ClipInsertionMachine`` was created but never written by either legacy app (always NULL). Never ALTER the
-  existing table; :data:`CREATE_TABLE_SQL` is for tests and an empty server only.
+  ``ClipInsertionMachine`` was created but never written by either legacy app (always NULL).
+  :data:`CREATE_TABLE_SQL` is for tests and an empty server only. The one change to the server table is
+  :data:`ADDED_COLUMNS` (user decision 2026-12-09): nullable columns at the end, added only by
+  ``aikensa mysql add-columns --apply``; the legacy apps name their columns, so they keep working.
+* ``machineNo`` = the 号機 number set on each PC (Settings -> MySQL); the writer sends it only when the
+  server table has the column.
 * **Missing inspector / PPMS are written the way the legacy did** - the string ``"None"`` (``str(None)``: the
   operator never typed into the field) - because the dashboard has always seen that. The truth (a real
   ``None`` plus ``input_status``) lives only in the local results DB (``domain.results.OperatorEntry``).
@@ -20,7 +24,9 @@ Rules
   pitch that could not be measured is ``None`` inside the list (as legacy P658207LE0A did), a part that was
   not found gives an empty list - never the legacy "all zeros" filler. ``deltaTime`` / ``total_length`` were
   always ``0.0`` in legacy (never measured there; the total, when the spec has one, is the last element of
-  ``detected_pitch``); ``0.0`` is written unless the caller passes a real value.
+  ``detected_pitch``); ``0.0`` is written unless the caller passes a real value. ``deltaTime`` now carries the
+  seconds since the previous inspection on the same machine (user decision 2026-12-09); ``0.0`` for the first
+  one and for MANUAL / COUNTERRESET rows.
 * NG reason text: recipes map legacy text -> reason code (``legacy.reasons``); :func:`legacy_reason_texts`
   inverts that, falling back to the reason catalogue (``config/reasons.yaml``) text for a code that has no
   legacy text. ``RECHECK`` is written as ``NG`` (the legacy table only knows OK / NG / MANUAL /
@@ -78,6 +84,10 @@ INSERT_COLUMNS: tuple[str, ...] = (
     "PPMS",
 )  # fmt: skip
 
+# Columns AIKENSA adds to the legacy table (nullable, at the end): name -> SQL type.
+MACHINE_COLUMN = "machineNo"
+ADDED_COLUMNS: dict[str, str] = {MACHINE_COLUMN: "INT NULL DEFAULT NULL"}
+
 LegacyStatus = Literal["OK", "NG", "MANUAL", "COUNTERRESET"]
 RowKind = Literal["inspection", "manual", "counter_reset"]
 
@@ -85,10 +95,18 @@ LEGACY_NONE = "None"  # str(None): what legacy wrote for a field the operator ne
 LEGACY_NULL = "Null"  # legacy default PPMS when the code path did not pass one (23GO KENGEN, daily check)
 
 
-def insert_sql(paramstyle: Literal["format", "qmark"] = "format") -> str:
-    """The INSERT statement: ``format`` (``%s``, mysql-connector / PyMySQL) or ``qmark`` (``?``, sqlite3)."""
-    marks = ", ".join(["%s" if paramstyle == "format" else "?"] * len(INSERT_COLUMNS))
-    return f"INSERT INTO {TABLE} ({', '.join(INSERT_COLUMNS)}) VALUES ({marks})"
+def insert_sql(paramstyle: Literal["format", "qmark"] = "format", extra: Sequence[str] = ()) -> str:
+    """The INSERT statement: ``format`` (``%s``, mysql-connector / PyMySQL) or ``qmark`` (``?``, sqlite3).
+    ``extra``: added columns (:data:`ADDED_COLUMNS`) after the legacy ones."""
+    cols = (*INSERT_COLUMNS, *extra)
+    marks = ", ".join(["%s" if paramstyle == "format" else "?"] * len(cols))
+    return f"INSERT INTO {TABLE} ({', '.join(cols)}) VALUES ({marks})"
+
+
+def add_columns_sql(table: str, missing: Sequence[str]) -> str | None:
+    """``ALTER TABLE`` adding the :data:`ADDED_COLUMNS` in ``missing`` at the end (None: nothing to add)."""
+    parts = [f"ADD COLUMN `{c}` {ADDED_COLUMNS[c]}" for c in ADDED_COLUMNS if c in missing]
+    return f"ALTER TABLE `{table.replace('`', '')}` " + ", ".join(parts) if parts else None
 
 
 class LegacyRowStyle(BaseModel):
@@ -127,7 +145,9 @@ class LegacyRecord(BaseModel):
     pitch_ok: list[bool] = Field([], description="Per-pitch result, same order (legacy resultpitch)")
     pitch_deltas_mm: list[float | None] | None = Field(None, description="Measured - spec, per pitch")
     total_length_mm: float | None = Field(None, description="Legacy never filled this column (0.0)")
-    delta_time_s: float | None = Field(None, description="Legacy never filled this column (0.0)")
+    delta_time_s: float | None = Field(
+        None, description="Seconds since the previous inspection on this machine (legacy always 0.0)"
+    )
 
     @model_validator(mode="after")
     def _check(self) -> LegacyRecord:

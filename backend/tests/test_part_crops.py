@@ -1,0 +1,250 @@
+"""設定 → 領域: copy a crop to other parts, set crops on a saved merged canvas, readable part labels."""
+
+from __future__ import annotations
+
+import base64
+import copy
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+import yaml
+
+from aikensa.engine.library import display_number, vehicle_code
+from aikensa.imageio import imwrite
+from tests.test_part_transfer import PART, app_client, info, make_home
+
+
+def _add_part(home: Path, name: str, part: dict[str, Any]) -> None:
+    d = home / "config" / "parts" / "TEST" / "M_T1"
+    (d / f"{name}.yaml").write_text(yaml.safe_dump(part, allow_unicode=True), encoding="utf-8")
+
+
+def test_display_number_and_vehicle_code() -> None:
+    assert display_number("82832W080PCLIPSOUNYUUKI", "828XXW0X0P_CLIPSOUNYUUKI") == "82832W080P"
+    assert display_number("828387YA6A", "828387YA6A_KATABU_NASHI") == "828387YA6A"  # tag not repeated
+    assert display_number("82832W080P", "828XXW0X0P") == "82832W080P"
+    assert display_number("CLIP", "X_CLIP") == "CLIP"  # never an empty number
+    assert vehicle_code("M_5A45") == "5A45" and vehicle_code("M_JC2D") == "JC2D"
+    assert vehicle_code("GAUGE") == "GAUGE" and vehicle_code(None) is None
+
+
+def test_part_info_has_display_number_and_vehicle(tmp_path: Path) -> None:
+    home = make_home(tmp_path, part=PART)
+    tagged = copy.deepcopy(PART) | {"part_number": "TP-RHCLIPKI"}
+    _add_part(home, "TP1_CLIP_KI", tagged)
+    with app_client(home) as c:
+        p = info(c, "TP1_CLIP_KI/RH")
+        assert p["part_number"] == "TP-RHCLIPKI" and p["display_number"] == "TP-RH"
+        assert p["vehicle_code"] == "T1"
+        assert info(c, "TP1/LH")["display_number"] == "TP-LH"
+
+
+def test_copy_crop_to_other_parts(tmp_path: Path) -> None:
+    home = make_home(tmp_path, part=PART)
+    warped = copy.deepcopy(PART)  # same 200x60 part image, cut with 4 corners
+    warped["image"] = {"warp": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "size": [200, 60]}
+    small = copy.deepcopy(PART)
+    small["image"] = {"rect": [0, 0, 100, 50]}
+    _add_part(home, "TP2", copy.deepcopy(PART))
+    _add_part(home, "TP3", warped)
+    _add_part(home, "TP4", small)
+    with app_client(home) as c:
+        assert c.put("/api/parts/TP1/RH/geometry", json={"image_rect": [40, 30, 200, 60]}).status_code == 200
+        targets = ["TP1/LH", "TP2/RH", "TP3/RH", "TP4/RH", "NOPE/RH", "TP1/RH"]
+        r = c.post("/api/parts/TP1/RH/geometry/copy", json={"targets": targets})
+        assert r.status_code == 200
+        res = {o["recipe_id"]: o for o in r.json()}
+        assert "TP1/RH" not in res  # the source itself is skipped
+        assert res["TP1/LH"]["ok"] and res["TP2/RH"]["ok"] and res["TP3/RH"]["ok"]
+        assert not res["TP4/RH"]["ok"] and "differs" in res["TP4/RH"]["error"]  # another image size
+        assert not res["NOPE/RH"]["ok"]
+        for rid in ("TP1/LH", "TP2/RH"):
+            g = c.get(f"/api/parts/{rid}/geometry").json()
+            assert g["image_rect"] == [40, 30, 200, 60] and g["local_image_rect"]
+            assert g["mm_per_px"] == 0.5 and not g["local_mm_per_px"]  # only the crop was asked for
+        g = c.get("/api/parts/TP3/RH/geometry").json()  # rectangle -> 4 corners
+        assert g["local_warp_quad"] and g["warp_quad"] == [[40, 30], [240, 30], [240, 90], [40, 90]]
+        assert g["file_warp_quad"] == [[0, 0], [200, 0], [200, 60], [0, 60]]
+        assert c.get("/api/parts/TP2/LH/geometry").json()["image_rect"] == [0, 0, 200, 60]  # not a target
+
+        # 4 corners -> rectangle only when they are not tilted
+        c.put("/api/parts/TP3/LH/geometry", json={"warp_quad": [[10, 5], [210, 5], [210, 65], [10, 65]]})
+        r = c.post("/api/parts/TP3/LH/geometry/copy", json={"targets": ["TP2/LH"]})
+        assert r.json()[0]["ok"] and c.get("/api/parts/TP2/LH/geometry").json()["image_rect"] == [
+            10,
+            5,
+            200,
+            60,
+        ]
+        c.put("/api/parts/TP3/LH/geometry", json={"warp_quad": [[10, 5], [210, 9], [208, 69], [8, 65]]})
+        r = c.post("/api/parts/TP3/LH/geometry/copy", json={"targets": ["TP2/LH"]})
+        assert not r.json()[0]["ok"] and "tilted" in r.json()[0]["error"]
+        bad = {"warp_quad": [[0, 0], [200, 60], [200, 0], [0, 60]]}  # crossed corners
+        assert c.put("/api/parts/TP3/LH/geometry", json=bad).status_code == 422
+        assert (
+            c.put(
+                "/api/parts/TP1/RH/geometry", json={"warp_quad": [[0, 0], [9, 0], [9, 9], [0, 9]]}
+            ).status_code
+            == 422
+        )
+        back = c.put("/api/parts/TP3/LH/geometry", json={"warp_quad": None}).json()
+        assert not back["local_warp_quad"] and back["warp_quad"] == back["file_warp_quad"]
+
+        c.put("/api/parts/TP1/RH/geometry", json={"mm_per_px": 0.52})
+        r = c.post(
+            "/api/parts/TP1/RH/geometry/copy",
+            json={"targets": ["TP4/LH"], "area": False, "mm_per_px": True},
+        )
+        assert r.json() == [{"recipe_id": "TP4/LH", "ok": True, "error": None}]
+        g = c.get("/api/parts/TP4/LH/geometry").json()
+        assert g["mm_per_px"] == 0.52 and g["image_rect"] == [0, 0, 100, 50]
+        nothing = {"targets": ["TP2/LH"], "area": False}
+        assert c.post("/api/parts/TP1/RH/geometry/copy", json=nothing).status_code == 422
+        assert info(c, "TP3/RH")["image_size"] == [200, 60] and info(c, "TP4/RH")["image_size"] == [100, 50]
+
+
+def test_warp_crop_moves_the_part_image(tmp_path: Path) -> None:
+    home = make_home(tmp_path, part=PART)
+    warped = copy.deepcopy(PART)
+    warped["image"] = {"warp": [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "size": [200, 60]}
+    _add_part(home, "TP3", warped)
+    with app_client(home) as c:
+        cw, ch = c.get("/api/parts/TP3/RH/geometry").json()["canvas_size"]
+        canvas = np.zeros((ch, cw, 3), np.uint8)
+        canvas[500:560, 1000:1200] = (0, 255, 0)  # the part now lies at x 1000, y 500
+        imwrite(home / "data" / "samples" / "merged" / "default" / "s.png", canvas)
+        q = [[1000, 500], [1200, 500], [1200, 560], [1000, 560]]
+        assert c.put("/api/parts/TP3/RH/geometry", json={"warp_quad": q}).status_code == 200
+        r = c.get("/api/parts/TP3/RH/image.jpg", params={"sample": "s.png"})
+        img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+        assert img.shape[:2] == (60, 200) and img[30, 100, 1] > 200 and img[30, 100, 2] < 60
+        img = cv2.imdecode(
+            np.frombuffer(c.get("/api/parts/TP3/LH/image.jpg", params={"sample": "s.png"}).content, np.uint8),
+            cv2.IMREAD_COLOR,
+        )
+        assert img[30, 100, 1] < 60  # the other variant keeps the part file's corners
+
+
+def test_crops_on_a_saved_merged_canvas(tmp_path: Path) -> None:
+    home = make_home(tmp_path, part=PART)
+    with app_client(home) as c:
+        assert c.get("/api/merge/default/samples").json() == []
+        cw, ch = c.get("/api/parts/TP1/RH/geometry").json()["canvas_size"]
+        canvas = np.zeros((ch, cw, 3), np.uint8)
+        canvas[0:60, 0:200] = (0, 0, 255)  # TP1's crop [0, 0, 200, 60] is red
+        folder = home / "data" / "samples" / "merged" / "default"
+        imwrite(folder / "20261209-184131-640.png", canvas)
+        imwrite(folder / "small.png", canvas[:100, :100])
+
+        names = [s["name"] for s in c.get("/api/merge/default/samples").json()]
+        assert set(names) == {"20261209-184131-640.png", "small.png"}
+
+        r = c.get("/api/parts/TP1/RH/image.jpg", params={"sample": "20261209-184131-640.png"})
+        assert r.status_code == 200
+        img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+        assert img.shape[:2] == (60, 200) and img[30, 100, 2] > 200 and img[30, 100, 0] < 60
+
+        saved = "20261209-184131-640.png"
+        r = c.get("/api/merge/default/snapshot.jpg", params={"sample": saved, "scale": 0.1})
+        snap = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+        assert r.status_code == 200 and snap.shape[1] == round(cw * 0.1)
+
+        assert c.get("/api/merge/default/snapshot.jpg", params={"sample": "small.png"}).status_code == 422
+        assert c.get("/api/merge/default/snapshot.jpg", params={"sample": "../x.png"}).status_code == 422
+        assert c.get("/api/parts/TP1/RH/image.jpg", params={"sample": "missing.png"}).status_code == 404
+
+
+def test_rotated_crop_levels_a_tilted_part(tmp_path: Path) -> None:
+    home = make_home(tmp_path, part=PART)
+    _add_part(home, "TP2", copy.deepcopy(PART))
+    with app_client(home) as c:
+        g = c.put(
+            "/api/parts/TP1/RH/geometry", json={"image_rect": [1000, 500, 200, 60], "rotation_deg": 10}
+        ).json()
+        assert (
+            g["rotation_deg"] == 10
+            and g["image_rect"] == [1000, 500, 200, 60]
+            and g["part_image_size"] == [200, 60]
+        )
+        outline = np.array(g["outline"], np.float64)
+        centre = outline.mean(axis=0)
+        assert np.allclose(centre, [1100, 530], atol=0.2)
+        top = outline[1] - outline[0]  # the top edge turned 10 deg clockwise (y down), same length
+        assert np.isclose(np.degrees(np.arctan2(top[1], top[0])), 10, atol=0.1)
+        assert np.isclose(np.hypot(*top), 200, atol=0.2)
+
+        # a part lying tilted by 10 deg on the canvas comes out level and whole
+        cw, ch = g["canvas_size"]
+        canvas = np.zeros((ch, cw, 3), np.uint8)
+        cv2.fillPoly(canvas, [np.round(outline).astype(np.int32)], (0, 255, 0))
+        imwrite(home / "data" / "samples" / "merged" / "default" / "t.png", canvas)
+        r = c.get("/api/parts/TP1/RH/image.jpg", params={"sample": "t.png"})
+        img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+        assert img.shape[:2] == (60, 200)
+        for y, x in ((4, 4), (4, 195), (55, 4), (55, 195), (30, 100)):
+            assert img[y, x, 1] > 200, (y, x, img[y, x])
+
+        r = c.post("/api/parts/TP1/RH/geometry/copy", json={"targets": ["TP2/RH"]})
+        assert r.json()[0]["ok"] and c.get("/api/parts/TP2/RH/geometry").json()["rotation_deg"] == 10
+        g = c.put("/api/parts/TP1/RH/geometry", json={"rotation_deg": 0}).json()
+        assert g["rotation_deg"] == 0 and g["outline"] == [[1000, 500], [1200, 500], [1200, 560], [1000, 560]]
+        assert c.put("/api/parts/TP1/RH/geometry", json={"rotation_deg": 60}).status_code == 422
+
+
+def test_crop_tool_runs_one_window(tmp_path: Path) -> None:
+    """切り出しツール: a step with a window (like YA6A's katabu crop) runs on that window only; a window being
+    tried is not saved; the steps after it do not run."""
+    from aikensa.inference.backend import Detection, FakeBackend
+
+    part = copy.deepcopy(PART)
+    part["models"]["mark"] = {"alias": "TP1/clip@current", "task": "detect"}
+    part["pipeline"].insert(0, {"id": "mark_det", "step": "detect_yolo", "model": "mark",
+                                "roi": {"rect": [100, 10, 60, 40]}})  # fmt: skip
+    home = make_home(tmp_path, part=part)
+    with app_client(home) as c:
+        cw, ch = c.get("/api/parts/TP1/RH/geometry").json()["canvas_size"]
+        canvas = np.zeros((ch, cw, 3), np.uint8)
+        canvas[10:50, 100:160] = (0, 255, 0)  # the window is green
+        imwrite(home / "data" / "samples" / "merged" / "default" / "s.png", canvas)
+        fake = FakeBackend(
+            detections={
+                "mark": [Detection(5, 5, 25, 25, 1, "MARKING", 0.87, 15, 15)],
+                "clip": [Detection(0, 0, 10, 10, 0, "c", 0.9, 5, 5)],
+            }
+        )
+        c.app.state.aikensa.runtime.inspector._backend = fake  # type: ignore[attr-defined]
+
+        w = {x["step"]: x for x in c.get("/api/parts/TP1/RH/regions").json()["windows"]}
+        assert w["mark_det"]["kind"] == "rect" and w["mark_det"]["rect"] == [100, 10, 60, 40]
+        assert w["raw"]["kind"] == "full" and "clips" not in w  # no model, no window
+
+        r = c.post("/api/parts/TP1/RH/regions/mark_det/test", params={"sample": "s.png"}, json={})
+        assert r.status_code == 200, r.text
+        t = r.json()
+        assert t["region"] == [100, 10, 60, 40] and t["image_size"] == [200, 60] and t["error"] is None
+        (d,) = t["detections"]
+        assert d["name"] == "MARKING" and d["conf"] == 0.87 and d["box"] == [5, 5, 25, 25]  # window coords
+        img = cv2.imdecode(np.frombuffer(base64.b64decode(t["image_jpeg_b64"]), np.uint8), cv2.IMREAD_COLOR)
+        assert img.shape[:2] == (40, 60) and img[35, 50, 1] > 200  # the green window, boxes drawn on it
+        assert [x["model"] for x in fake.calls] == ["mark"] and fake.calls[0]["shape"] == (40, 60, 3)
+
+        # try another window (not saved)
+        fake.calls.clear()
+        r = c.post("/api/parts/TP1/RH/regions/mark_det/test", params={"sample": "s.png"},
+                   json={"rect": [0, 0, 80, 30]})  # fmt: skip
+        assert r.json()["region"] == [0, 0, 80, 30] and fake.calls[0]["shape"] == (30, 80, 3)
+        assert c.get("/api/parts/TP1/RH/regions").json()["windows"][0]["rect"] == [100, 10, 60, 40]
+        bad = c.post("/api/parts/TP1/RH/regions/mark_det/test", params={"sample": "s.png"},
+                     json={"rect": [180, 0, 80, 30]})  # fmt: skip
+        assert bad.status_code == 422  # outside the 200x60 part image
+        assert c.post("/api/parts/TP1/RH/regions/nope/test", json={}).status_code == 404
+
+        # a full-image step: the whole part image; a later step that fails does not matter
+        r = c.post("/api/parts/TP1/RH/regions/raw/test", params={"sample": "s.png"}, json={}).json()
+        assert r["region"] == [0, 0, 200, 60] and r["detections"][0]["name"] == "c"
+        # a model that fails shows the error instead of a blank result
+        fake.detections.pop("mark")
+        r = c.post("/api/parts/TP1/RH/regions/mark_det/test", params={"sample": "s.png"}, json={}).json()
+        assert r["detections"] == [] and "mark_det" in r["error"]

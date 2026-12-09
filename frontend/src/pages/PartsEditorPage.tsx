@@ -28,6 +28,7 @@ import { PartPitchCard } from "@/components/PartPitchCard";
 import { PartScaleCard } from "@/components/PartScaleCard";
 import { PartTransferPanel } from "@/components/PartTransferPanel";
 import { sideOf, variantColor } from "@/parts";
+import { partLabel, uiLang } from "@/partLabel";
 
 type Kind = "bundle" | "pack";
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -37,11 +38,11 @@ export function PartsEditorPage() {
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts });
   // one entry per part file: the prompts apply to all its variants
   const files = useMemo(() => {
-    const m = new Map<string, { id: string; part_number: string; variants: string[] }>();
+    const m = new Map<string, { id: string; part_number: string; label: string; variants: string[] }>();
     for (const p of parts.data ?? []) {
       if (!p.valid) continue;
       const [file = p.id, variant] = p.id.split("/");
-      const e = m.get(file) ?? { id: p.id, part_number: p.part_number, variants: [] };
+      const e = m.get(file) ?? { id: p.id, part_number: p.part_number, label: partLabel(p, uiLang()), variants: [] };
       if (variant) e.variants.push(variant);
       m.set(file, e);
     }
@@ -83,7 +84,7 @@ export function PartsEditorPage() {
                 w={420}
                 value={file}
                 onChange={setFile}
-                data={files.map((f) => ({ value: f.file, label: `${f.file}  (${f.part_number})` }))}
+                data={files.map((f) => ({ value: f.file, label: `${f.label}  (${f.file})` }))}
               />
               {sel && sel.variants.length > 0 && (
                 <Stack gap={2}>

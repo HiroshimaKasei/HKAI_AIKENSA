@@ -379,8 +379,16 @@ def _spec_or_list(recipe: Recipe, v: Any) -> list[Any]:
 
 
 def run(
-    c: CompiledRecipe, image: np.ndarray, backend: InferenceBackend | None, models: dict[str, ModelHandle]
+    c: CompiledRecipe,
+    image: np.ndarray,
+    backend: InferenceBackend | None,
+    models: dict[str, ModelHandle],
+    until: str | None = None,
 ) -> InspectionResult:
+    """Run the pipeline and the verdict. ``until``: stop after that step (a trial run for the 切り出しツール:
+    no verdict, status OK unless a step failed, no measurement table)."""
+    if until is not None and until not in {s.cfg.id for s in c.steps}:
+        raise KeyError(f"step '{until}' is not in {c.recipe.id}")
     t0 = time.perf_counter()
     img = image.view()
     img.flags.writeable = False  # steps must not draw on the input
@@ -404,6 +412,8 @@ def run(
             entry.error = f"{type(exc).__name__}: {exc}"
             error_step = error_step or s.cfg.id
         entry.ms = (time.perf_counter() - ts) * 1000
+        if s.cfg.id == until:
+            break
 
     status: Status = "OK"
     reason: str | None = None
@@ -411,7 +421,7 @@ def run(
     if error_step is not None:
         status, reason = "NG", STEP_ERROR
         message = {"ja": f"検査処理エラー ({error_step})", "en": f"Inspection step failed ({error_step})"}
-    else:
+    elif until is None:
         for r in c.rules:
             hit = any(all(neg != _term(f, sid, ctx.outputs, enabled) for neg, f, sid in g) for g in r.terms)
             if hit:
@@ -425,7 +435,7 @@ def run(
         status=status,
         reason=reason,
         message=message,
-        measurements=_main_table(c, ctx.outputs),
+        measurements=_main_table(c, ctx.outputs) if until is None else {},
         trace=trace,
         models={n: m.sha256 for n, m in models.items()},
         duration_ms=(time.perf_counter() - t0) * 1000,

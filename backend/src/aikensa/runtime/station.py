@@ -86,7 +86,7 @@ class StationRuntime:
         self.images_root = paths.resolve_data(config.storage.images_dir)
         self._env_mysql = mysql or MySqlCredentials(None, None, None)
         creds = self._apply_mysql_local()
-        self.mysql = MySqlWriter(self.results, self.config.mysql, creds)
+        self.mysql = MySqlWriter(self.results, self.config.mysql, creds, machine_no=self._machine_no)
         self.production = ProductionController(self, self.results, self.images_root)
         self.acquisition = AcquisitionService(self)
 
@@ -255,6 +255,7 @@ class StationRuntime:
             update={"mysql": self.config.mysql.model_copy(update={"enabled": enabled})}
         )
         creds, self._mysql_sources = resolve_credentials(self._env_mysql, local)
+        self._machine_no = local.machine_no if local else None
         return creds
 
     # -- production metrics ----------------------------------------------------------------------
@@ -303,15 +304,16 @@ class StationRuntime:
             "database": cfg.database,
             "table": cfg.table,
             "part_name_override": cfg.part_name_override,
+            "machine_no": self._machine_no,
             "status": self.mysql.status(),
         }
 
     def set_mysql(self, values: dict[str, Any]) -> dict[str, Any]:
         """Save the connection on this PC and restart the sender. Keys present in ``values`` change:
-        enabled (None = station file), host, port, user, password ('' / None clears it)."""
+        enabled (None = station file), host, port, user, password ('' / None clears it), machine_no."""
         cur = load_mysql_connection(self.paths) or MySqlConnectionFile()
         upd: dict[str, Any] = {}
-        for k in ("enabled", "host", "port", "user"):
+        for k in ("enabled", "host", "port", "user", "machine_no"):
             if k in values:
                 v = values[k]
                 upd[k] = v.strip() or None if isinstance(v, str) else v
@@ -320,7 +322,7 @@ class StationRuntime:
             upd["password"] = secrets.protect(pw) if pw else None
         save_mysql_connection(self.paths, cur.model_copy(update=upd))
         creds = self._apply_mysql_local()
-        self.mysql.reconfigure(self.config.mysql, creds)
+        self.mysql.reconfigure(self.config.mysql, creds, self._machine_no)
         log.info("MySQL settings saved (host=%s user=%s enabled=%s)", creds.host, creds.user,
                  self.config.mysql.enabled)  # fmt: skip
         return self.mysql_settings()

@@ -3,12 +3,14 @@
   Create Windows shortcuts that start AIKENSA with a double-click.
 
 .DESCRIPTION
-  Creates, for the CURRENT user (no admin rights needed), with the AIKENSA logo (assetsikensa.ico):
+  Creates, for the CURRENT user (no admin rights needed), with the AIKENSA logo (assets\aikensa.ico):
     Desktop\AIKENSA.lnk                    -> bat\AIKENSA.bat          (server + full-screen station window)
     Start menu\AIKENSA\AIKENSA.lnk         -> bat\AIKENSA.bat
     Start menu\AIKENSA\AIKENSA (browser)   -> bat\AIKENSA-browser.bat  (server + UI in the web browser)
   -Browser makes the Desktop shortcut open the web browser instead of the station window.
   The server console starts minimised; closing it stops AIKENSA.
+  The shortcut uses a copy data\icons\aikensa-<hash>.ico named after its content: Windows caches icons
+  by path, so a changed logo gets a new path and shows at once (run the script again after a logo change).
   Double-click launchers for this script: bat\create-desktop-shortcut.bat, bat\remove-desktop-shortcut.bat.
   For start at Windows logon use install-autostart.ps1 instead (the shortcuts then only open the window).
 
@@ -60,6 +62,19 @@ if ($Uninstall) {
     return
 }
 
+# Windows caches a shortcut's icon by file path: point the shortcut at a copy named after the icon's content,
+# so a new logo is a new path and is shown at once (the old cached picture is never reused).
+$linkIcon = $null
+if (Test-Path $icon) {
+    $hash = (Get-FileHash -Algorithm SHA256 $icon).Hash.Substring(0, 10).ToLower()
+    $iconDir = Join-Path $Root 'data\icons'
+    $linkIcon = Join-Path $iconDir "aikensa-$hash.ico"
+    if (-not (Test-Path $linkIcon) -and $PSCmdlet.ShouldProcess($linkIcon, 'Copy the shortcut icon')) {
+        if (-not (Test-Path $iconDir)) { New-Item -ItemType Directory -Path $iconDir | Out-Null }
+        Copy-Item $icon $linkIcon
+    }
+}
+
 $shell = New-Object -ComObject WScript.Shell
 foreach ($l in $links) {
     $target = Join-Path $Root $l.Bat
@@ -73,7 +88,16 @@ foreach ($l in $links) {
     $s.WorkingDirectory = $Root
     $s.WindowStyle = 7        # minimised: the console is the server log
     $s.Description = $l.Desc
-    if (Test-Path $icon) { $s.IconLocation = "$icon,0" }
+    if ($linkIcon) { $s.IconLocation = "$linkIcon,0" }
     $s.Save()
     Write-Host "created $($l.Path)"
+}
+
+# tell Explorer that icons changed, so open Desktop / Start menu windows redraw with the new picture
+if ($links.Count -gt 0 -and -not $WhatIfPreference) {
+    Add-Type -Namespace AikensaShell -Name Notify -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("shell32.dll")]
+public static extern void SHChangeNotify(int eventId, uint flags, System.IntPtr item1, System.IntPtr item2);
+'@
+    [AikensaShell.Notify]::SHChangeNotify(0x08000000, 0, [System.IntPtr]::Zero, [System.IntPtr]::Zero)   # SHCNE_ASSOCCHANGED
 }

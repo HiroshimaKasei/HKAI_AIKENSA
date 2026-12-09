@@ -94,6 +94,26 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
     file-name prefix (OK_ / NG_), PNG / JPEG, single shot or a timed series, recent thumbnails. A switch lets the
     PLC inspect button capture instead of inspecting while the page is open (20 s lease renewed by the page, so a
     closed page never stops production). Tested with simulated cameras and the simulated button.
+  - **Crop work on Settings → 検査領域** (2026-12-09, late): the editor can use a **saved merged image**
+    (`data/samples/merged/<profile>/*.png`) instead of the live canvas; parts cut with **4 corners** (warp) can be
+    moved; a **rotation** (−45…45°, around the frame centre) levels a part when the template board is not level;
+    **他の品番にコピー** copies area (+ rotation) and/or mm/px to parts with the same part image size. Part names read
+    "82832W080P · 5A45 · W/STRIP-RR DOOR,RH" everywhere. 出来高 is shown in 本/h. Checked with tests and on devcalib
+    with the user's saved merged image (test settings removed); not yet used on lab with a real part.
+  - **Logo recoloured**: mid-blue tile, white eye outline (was dark: invisible on the dark theme).
+  - **切り出しツール** (`/engineering/crop`): every step's window on the part image, move / resize, test the
+    window with the real models (recipe run up to that step), save per PC or copy the `roi:` line for the part
+    file (docs/WORKFLOW_DESIGN.md §5.3, from legacy YA6A `katabu_crop`). Checked on devcalib with the saved
+    merged image and the real YA6A models (board image: nothing found, as expected); not yet on a real part.
+  - **検査結果 page** (`/results`): history of this PC's inspections with filters, detail and CSV export.
+  - **日常点検 frames / ①②③ no longer stretched**: the canvas box keeps the canvas shape at the 48vh limit.
+  - **MySQL `deltaTime` + `machineNo`**: deltaTime = seconds since the previous inspection here; 号機番号 per PC on
+    Settings → MySQL; `aikensa mysql add-columns --apply` adds the nullable column. Tested with a fake server.
+    Real server read with the login saved by the user in Settings: MySQL 8.0.46, 3 015 272 rows, no
+    `machineNo` before; **column added on the real server 2026-12-09 19:23** (`aikensa mysql add-columns --apply`, user
+    approved). `ClipInsertionMachine` is written by another program (7 / 23 / 21 …). Not yet seen: a new row
+    from the other lines after the change (no production in the evening), AIKENSA rows with a machine number
+    (no PC has its 号機番号 set; `lab` sends test rows only when MySQL is enabled).
 - `.\scripts\check.ps1`: **all checks passed** on 2026-12-09 (night).
 
 ## Next steps, in order
@@ -125,7 +145,9 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
       接続テスト shows 1 more `AIKENSA_TEST` row.
    3. **Never delete or update anything on the server**, and never send rows with a real part name from a test
       station.
-3. Results history screen (`/results`; the API `/api/results` already exists).
+3. ~~Results history screen~~ done 2026-12-09: 検査結果 (`/results`): day range, part, verdict and text filters
+   (part number / inspector / PPMS), pages of 100, detail view (kekka image, nama link, pitch table, models, step
+   errors), CSV export (`/api/results.csv`, UTF-8 with BOM for Excel). Checked on devcalib's stored rows.
 4. Real-hardware run on a production station (7号機 / 2・3号機): real SiO unit, real cameras, PLC button timing.
 5. Phase 1c: part / recipe editor (design: `docs/PROPOSALS_2026-12-09.md` §3). First the pitch tab: nominal values,
    TOTAL on / off, add / remove a clip, strip ends (none / keypoint / bbox).

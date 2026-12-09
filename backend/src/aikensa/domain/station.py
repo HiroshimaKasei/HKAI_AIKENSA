@@ -464,4 +464,7 @@ class MySqlConnectionFile(_Strict):
     port: int | None = Field(None, ge=1, le=65535)
     user: str | None = None
     password: str | None = Field(None, description="core.secrets.protect() token, never plain text")
+    machine_no: int | None = Field(
+        None, ge=0, le=9999, description="号機 number of this PC, sent as machineNo (None = NULL)"
+    )
     updated_at: datetime | None = None

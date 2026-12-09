@@ -27,6 +27,7 @@ from aikensa.api.schemas import (
     LensQualityOut,
     MergeAdjustOut,
     MergeCaptureOut,
+    MergedSampleOut,
     MergeInfoOut,
     ViewsOut,
 )
@@ -201,6 +202,9 @@ async def homography(
 # Merged canvas
 # --------------------------------------------------------------------------------------------
 PartQuery = Query(None, description="Recipe id: apply that part's own adjustment on top of the profile")
+SampleQuery = Query(
+    None, description="A saved merged canvas (GET /api/merge/{profile}/samples) instead of the live cameras"
+)
 DraftQuery = Query(
     None,
     description='Unsaved adjustment to preview, JSON: {"target": "profile"|"part", "camera": id, "dx", "dy", '
@@ -325,6 +329,7 @@ async def merge_snapshot(
     quality: int = Query(90, ge=30, le=100),
     part: str | None = PartQuery,
     draft: str | None = DraftQuery,
+    sample: str | None = SampleQuery,
     state: AppState = Depends(get_state),
 ) -> Response:
     svc = _svc(state)
@@ -332,11 +337,22 @@ async def merge_snapshot(
     d = _draft(draft)
 
     def work() -> bytes:
-        img, _missing = svc.merge(profile, s, part=part, draft=d)
+        if sample:
+            img = svc.merged_sample(profile, sample, s)
+        else:
+            img, _missing = svc.merge(profile, s, part=part, draft=d)
         return encode_jpeg(_crop(img, s, x, y, w, h), quality, None)
 
     data = await _call(work)
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/merge/{profile}/samples", response_model=list[MergedSampleOut])
+async def merge_samples(profile: str, state: AppState = Depends(get_state)) -> list[MergedSampleOut]:
+    """Saved merged canvases of a profile (データ保存 on the merge page), newest first."""
+    return [
+        MergedSampleOut.model_validate(s) for s in await _call(lambda: _svc(state).merged_samples(profile))
+    ]
 
 
 @router.post("/api/merge/{profile}/capture", response_model=MergeCaptureOut)

@@ -29,7 +29,8 @@ verified on a real SiO unit or a real MySQL server. Settings page: PLC button ti
 part page: 拘束 / 梱包 intervals per station. Phases 1a/1b done (calibration on simulated boards, recipe engine with
 legacy parity). This PC now has an RTX 5060 (torch cu128 on uv's own Python 3.11): verified on real KENGEN images. Next (details
 in docs/STATUS.md): real-camera inspection on `lab`, real MySQL check (user enters the login in Settings → MySQL),
-results history screen, real-hardware run on a station, then Phase 1c (part editor).**
+real-hardware run on a station, then Phase 1c (part editor). Done since: 検査結果 (results history + CSV) and
+切り出しツール (part-image windows, docs/WORKFLOW_DESIGN.md §5.3).**
 
 ## 2. Glossary (Japanese terms used in code, UI and data)
 
@@ -55,7 +56,7 @@ results history screen, real-hardware run on a station, then Phase 1c (part edit
 backend/src/aikensa/
   cli.py            `aikensa serve | supervise | app | config check | openapi | version`
   api/              FastAPI app factory, routers (system, cameras, io, calibration, parts, settings, sounds,
-                    production = operator screen + /api/results, daily_check, acquisition = データ収集), schemas, deps
+                    production = operator screen + /api/results (+ .csv), daily_check, acquisition = データ収集), schemas, deps
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
                     secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
                     single_instance (one server / supervisor / station window per PC: named mutexes)
@@ -69,7 +70,7 @@ backend/src/aikensa/
                     for training; settings per PC in data/settings/<station>/acquisition.yaml, default folder
                     data/datasets; the page can lease the PLC button (captures instead of inspecting, 20 s lease);
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
-                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, metrics.yaml = 稼働時間 stop gap, parts/<part>.yaml = crop rectangles, mm/px, canvas crop, −/+ tolerances, 拘束 / 梱包 intervals;
+                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, metrics.yaml = 稼働時間 stop gap, parts/<part>.yaml = crop rectangles, mm/px, canvas crop (rectangle or 4 corners + rotation), −/+ tolerances, 拘束 / 梱包 intervals;
                     data/settings/mysql.yaml = MySQL connection of this PC)
   vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import
@@ -95,7 +96,7 @@ config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束
 scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1 (PowerShell 5.1)
 bat/                double-click launchers: AIKENSA.bat, AIKENSA-browser.bat, create-desktop-shortcut.bat,
                     remove-desktop-shortcut.bat (all call scripts/*.ps1)
-assets/             aikensa-logo.svg (the AIKENSA mark, master) + aikensa.ico (shortcuts); the same mark is
+assets/             aikensa-logo.svg (the AIKENSA mark, master) + aikensa.ico (shortcuts use a copy data\iconsikensa-<hash>.ico: Windows caches icons by path); the same mark is
                     frontend/public/favicon.svg / aikensa-logo.svg (browser tab icon, header)
 data/               runtime output, gitignored (db, images, models, calibration, samples, logs)
 ```
@@ -116,6 +117,8 @@ backend\.venv\Scripts\python.exe -m aikensa calib import-legacy <legacy param\ca
 backend\.venv\Scripts\python.exe -m aikensa ml check                    # torch build + does the GPU really run?
 backend\.venv\Scripts\python.exe -m aikensa models import-legacy ..\AIKENSA23_GO   # checkpoints -> data/models
 backend\.venv\Scripts\python.exe -m aikensa parts check                 # validate every recipe
+backend\.venv\Scripts\python.exe -m aikensa mysql check -s lab          # read-only MySQL test (Settings login)
+backend\.venv\Scripts\python.exe -m aikensa mysql add-columns -s lab    # add machineNo (dry run; --apply)
 backend\.venv\Scripts\python.exe -m aikensa parts run 828XXW0X0P_CLIPSOUNYUUKI/080P img.png -s 23go --out kekka.png
 backend\.venv\Scripts\python.exe -m aikensa parts replay 828XXW0X0P_CLIPSOUNYUUKI/090P <folder> -s 23go --legacy-db <db> --report r.csv
 backend\.venv\Scripts\python.exe -m aikensa parts export --out parts.zip -s lab      # parts + models + PC settings

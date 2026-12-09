@@ -285,13 +285,39 @@ class ResultStore:
         return _row(r) if r else None
 
     def recent(
-        self, limit: int = 50, recipe_id: str | None = None, day: str | None = None, status: str | None = None
+        self,
+        limit: int = 50,
+        recipe_id: str | None = None,
+        day: str | None = None,
+        status: str | None = None,
+        *,
+        before_id: int | None = None,
+        day_from: str | None = None,
+        day_to: str | None = None,
+        q: str | None = None,
     ) -> list[dict[str, Any]]:
-        where, args = [], []
-        for col, val in (("recipe_id", recipe_id), ("day", day), ("status", status)):
+        """Newest first. ``before_id`` pages back; ``day_from`` / ``day_to`` (YYYY-MM-DD, inclusive) a range;
+        ``q`` matches part number, inspector or PPMS (substring, case ignored)."""
+        where: list[str] = []
+        args: list[Any] = []
+        for col, op, val in (
+            ("recipe_id", "=", recipe_id),
+            ("day", "=", day),
+            ("status", "=", status),
+            ("id", "<", before_id),
+            ("day", ">=", day_from),
+            ("day", "<=", day_to),
+        ):
             if val is not None:
-                where.append(f"{col} = ?")
+                where.append(f"{col} {op} ?")
                 args.append(val)
+        if q and q.strip():
+            # LIKE with '!' as the escape character: a typed % or _ is matched literally
+            like = "%" + q.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+            where.append(
+                "(part_number LIKE ? ESCAPE '!' OR inspector_id LIKE ? ESCAPE '!' OR ppms LIKE ? ESCAPE '!')"
+            )
+            args += [like, like, like]
         sql = "SELECT * FROM inspections" + (f" WHERE {' AND '.join(where)}" if where else "")
         sql += " ORDER BY id DESC LIMIT ?"
         with self._lock:
@@ -322,6 +348,12 @@ class ResultStore:
             db.execute(
                 "UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?", (error[:500], oid)
             )
+
+    def last_inspection_ts(self) -> datetime | None:
+        """Time of the latest inspection of this station (None: none yet)."""
+        with self._lock:
+            r = self._db.execute("SELECT MAX(ts) FROM inspections").fetchone()
+        return datetime.fromisoformat(r[0]) if r and r[0] else None
 
     def day_inspections(self, day: str) -> list[Insp]:
         """Every inspection of one local day (YYYY-MM-DD), the columns the metrics need (no JSON)."""

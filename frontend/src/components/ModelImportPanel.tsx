@@ -24,6 +24,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type ModelDetail } from "@/api/client";
+import { partOptions } from "@/partLabel";
 
 const short = (sha?: string | null) => (sha ? sha.slice(0, 12) : "—");
 
@@ -161,7 +162,7 @@ export function ModelImportPanel() {
                   setPart(v);
                   setSlot(null);
                 }}
-                data={(parts.data ?? []).filter((p) => p.valid).map((p) => ({ value: p.id, label: `${p.id}  (${p.part_number})` }))}
+                data={partOptions((parts.data ?? []).filter((p) => p.valid))}
               />
               {slots.data && (
                 <Radio.Group value={slot} onChange={setSlot} label={t("models.slot")}>

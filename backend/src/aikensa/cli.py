@@ -28,6 +28,8 @@ models_app = typer.Typer(no_args_is_help=True, help="Model registry (checkpoints
 app.add_typer(models_app, name="models")
 parts_app = typer.Typer(no_args_is_help=True, help="Part recipes: check, run, replay against legacy")
 app.add_typer(parts_app, name="parts")
+mysql_app = typer.Typer(no_args_is_help=True, help="Central MySQL table (login from Settings -> MySQL)")
+app.add_typer(mysql_app, name="mysql")
 
 StationOpt = Annotated[
     str | None, typer.Option("--station", "-s", help="Station id (config/stations/<id>.yaml)")
@@ -676,6 +678,52 @@ def parts_import(
             typer.echo(f"replaced files backed up in {res.backup}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _mysql_target(station: str | None) -> tuple[object, object]:
+    """The station's MySQL table config and this PC's saved login (Settings page over AIKENSA_MYSQL_*)."""
+    from aikensa.domain.station import load_station
+    from aikensa.results.mysql_writer import MySqlCredentials, resolve_credentials
+    from aikensa.runtime.local_settings import load_mysql_connection
+
+    s = _settings(station)
+    pw = s.mysql_password
+    env = MySqlCredentials(s.mysql_host, s.mysql_user, pw.get_secret_value() if pw else None, s.mysql_port)
+    creds, _ = resolve_credentials(env, load_mysql_connection(s.paths))
+    if not creds.complete:
+        typer.echo("MySQL host / user are not set (Settings -> MySQL)", err=True)
+        raise typer.Exit(2)
+    return load_station(s.paths.stations_dir, s.station).mysql, creds
+
+
+@mysql_app.command("check")
+def mysql_check(
+    station: Annotated[str | None, typer.Option("--station", "-s", help="Station id")] = None,
+) -> None:
+    """Read-only connection test: server, table, columns, row count (writes nothing)."""
+    from aikensa.results.mysql_writer import check_connection
+
+    cfg, creds = _mysql_target(station)
+    out = check_connection(cfg, creds)  # type: ignore[arg-type]
+    typer.echo(json.dumps(out, ensure_ascii=False, indent=2))
+    raise typer.Exit(0 if out["ok"] else 1)
+
+
+@mysql_app.command("add-columns")
+def mysql_add_columns(
+    apply: Annotated[
+        bool, typer.Option("--apply", help="Run the ALTER TABLE (default: only show it)")
+    ] = False,
+    station: Annotated[str | None, typer.Option("--station", "-s", help="Station id")] = None,
+) -> None:
+    """Add AIKENSA's columns (machineNo) to the table: nullable, at the end; rows are not touched."""
+    from aikensa.results.mysql_writer import add_columns
+
+    cfg, creds = _mysql_target(station)
+    out = add_columns(cfg, creds, apply=apply)  # type: ignore[arg-type]
+    typer.echo(f"server {out['server']}; missing columns: {out['missing'] or 'none'}")
+    if out["sql"]:
+        typer.echo(("ran: " if out["applied"] else "would run (add --apply): ") + out["sql"])
 
 
 @app.command()

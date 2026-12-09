@@ -202,7 +202,9 @@ export function DailyCheckPage() {
         </Stepper>
       )}
 
-      <Box style={{ aspectRatio: `${cw} / ${ch}`, maxHeight: "48vh", marginInline: "auto", width: "100%" }}>
+      {/* the width follows the height limit, so the box keeps the canvas shape and the overlay (frames,
+          ①②③, rulers) lies exactly on the image instead of being stretched */}
+      <Box style={{ aspectRatio: `${cw} / ${ch}`, width: `min(100%, calc(48vh * ${cw / ch}))`, minHeight: 0, marginInline: "auto" }}>
         {data.profile && (
           <MergePreview
             profile={data.profile}

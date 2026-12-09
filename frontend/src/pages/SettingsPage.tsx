@@ -30,6 +30,7 @@ import { PartAreaCard } from "@/components/PartAreaCard";
 import { PartRegionsCard } from "@/components/PartRegionsCard";
 import { StateBadge } from "@/components/StateBadge";
 import { MetricsCard, MySqlSettingsCard, PlcTimingCard } from "@/components/StationSettingsCards";
+import { CanvasSourcePicker } from "@/components/CanvasSourcePicker";
 
 function CameraRoles({ data }: { data: CameraSettings }) {
   const { t } = useTranslation();
@@ -318,10 +319,7 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="image">{q.data && <CameraControlsCard cameraIds={q.data.cameras.map((c) => c.id)} />}</Tabs.Panel>
         <Tabs.Panel value="regions">
-          <Stack>
-            <PartAreaCard />
-            <PartRegionsCard />
-          </Stack>
+          <RegionsTab />
         </Tabs.Panel>
         <Tabs.Panel value="plc">
           <PlcTimingCard />
@@ -336,6 +334,18 @@ export function SettingsPage() {
       <Text size="sm" c="dimmed">
         {t("settings.more")}
       </Text>
+    </Stack>
+  );
+}
+
+/** 検査領域: both crop editors show the same canvas (live cameras or a saved merged image). */
+function RegionsTab() {
+  const [sample, setSample] = useState<string | null>(null);
+  return (
+    <Stack>
+      <CanvasSourcePicker value={sample} onChange={setSample} />
+      <PartAreaCard sample={sample} />
+      <PartRegionsCard sample={sample} />
     </Stack>
   );
 }
