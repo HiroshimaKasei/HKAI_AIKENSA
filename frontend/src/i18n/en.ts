@@ -64,6 +64,7 @@ const en: Translation = {
     lot: "Lot",
     inspected: "Inspections",
     yield: "Yield",
+    defectRate: "Defect rate",
     previous: "Day before {{v}}",
     noPrevious: "No results the day before",
     activeTime: "Running time",

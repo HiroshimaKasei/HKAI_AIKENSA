@@ -2,9 +2,8 @@
 // 稼働時間 is derived from the inspection times on the server (a gap longer than the Settings value = stopped).
 import { Badge, Box, Card, Group, Paper, SimpleGrid, Stack, Table, Text, ThemeIcon, Tooltip } from "@mantine/core";
 import {
-  IconAlertTriangle,
+  IconAlertOctagon,
   IconCamera,
-  IconChartBar,
   IconCheck,
   IconClipboardCheck,
   IconClockPlay,
@@ -16,7 +15,6 @@ import {
   IconPlayerPause,
   IconPlayerPlay,
   IconStopwatch,
-  IconTable,
   IconTrendingUp,
   IconX,
 } from "@tabler/icons-react";
@@ -35,42 +33,25 @@ const fmtNum = (v: number | null | undefined, digits = 0) => (v === null || v ==
 /** RECHECK is not NG: counted and shown on its own, in the colour of the RECHECK verdict. */
 const RECHECK_COLOR = "orange";
 
-/** Every dashboard block has its own colour (left stripe, light tint, coloured title + icon), so the metrics are
- *  told apart at a glance. Green / red / orange keep their meaning: OK / NG / RECHECK. */
-export const METRIC_COLOR = {
+/** The day's numbers (top row) each have their own colour (left stripe, light tint, coloured label + icon), so
+ *  they are told apart at a glance; the cards below stay plain. 不良率 is red; green / red / orange also mean
+ *  OK / NG / RECHECK in the counts. */
+const KPI_COLOR = {
   inspected: "blue",
-  yield: "green",
+  defects: "red",
   active: "teal",
   output: "violet",
   cycle: "indigo",
-  part: "cyan",
-  hourly: "blue",
-  parts: "grape",
-  reasons: "red",
-  io: "cyan",
-  events: "yellow",
-  health: "gray",
 } as const;
 
-/** Card / tile style in a metric colour. */
-export const tint = (color: string): CSSProperties => ({
+/** Tile style in a metric colour. */
+const tint = (color: string): CSSProperties => ({
   borderLeft: `5px solid var(--mantine-color-${color}-6)`,
   backgroundColor: `color-mix(in srgb, var(--mantine-color-${color}-6) 9%, var(--mantine-color-body))`,
 });
 
-/** A card title in its metric colour, with an icon. */
-export function MetricTitle({ color, icon, children, mb = 4 }: { color: string; icon: ReactNode; children: ReactNode; mb?: number | string }) {
-  return (
-    <Group gap={6} mb={mb} wrap="nowrap">
-      <ThemeIcon size="sm" radius="sm" variant="light" color={color}>
-        {icon}
-      </ThemeIcon>
-      <Text fw={700} c={color}>
-        {children}
-      </Text>
-    </Group>
-  );
-}
+/** 不良率: NG / all inspections (%); RECHECK is not NG. */
+const defectPct = (r: { ng: number; total: number }) => (r.total ? (100 * r.ng) / r.total : null);
 
 /** OK / NG / RECHECK numbers in their verdict colours. */
 function Verdicts({ ok, ng, recheck }: { ok: number; ng: number; recheck: number }) {
@@ -150,7 +131,7 @@ export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefin
   const part = prod?.part;
   const running = sum.running;
   return (
-    <Card withBorder padding="sm" style={tint(running ? "green" : "gray")}>
+    <Card withBorder padding="sm">
       <Group justify="space-between" wrap="wrap" gap="lg">
         <Group gap="sm" wrap="nowrap">
           {running ? <IconPlayerPlay size={28} color="var(--mantine-color-green-6)" /> : <IconPlayerPause size={28} color="var(--mantine-color-gray-6)" />}
@@ -206,39 +187,46 @@ export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefin
 export function KpiRow({ sum }: { sum: ProductionSummary }) {
   const { t } = useTranslation();
   const prev = sum.previous;
+  const defect = defectPct(sum);
+  const prevDefect = prev ? defectPct(prev) : null;
   return (
     <SimpleGrid cols={{ base: 2, sm: 3, lg: 5 }} spacing="sm">
       <Kpi
-        accent={METRIC_COLOR.inspected}
+        accent={KPI_COLOR.inspected}
         icon={<IconListNumbers size={14} />}
         label={t("metrics.inspected")}
         value={sum.total}
         sub={<Verdicts ok={sum.ok} ng={sum.ng} recheck={sum.recheck} />}
       />
       <Kpi
-        accent={METRIC_COLOR.yield}
-        icon={<IconPercentage size={14} />}
-        label={t("metrics.yield")}
-        value={sum.yield_pct === null ? "—" : `${sum.yield_pct.toFixed(1)}%`}
-        color={sum.yield_pct !== null && sum.yield_pct < 95 ? "red" : undefined}
-        sub={prev?.yield_pct != null ? t("metrics.previous", { v: `${prev.yield_pct.toFixed(1)}%` }) : t("metrics.noPrevious")}
+        accent={KPI_COLOR.defects}
+        icon={<IconAlertOctagon size={14} />}
+        label={t("metrics.defectRate")}
+        value={defect === null ? "—" : `${defect.toFixed(1)}%`}
+        sub={
+          <>
+            <IconPercentage size={11} style={{ verticalAlign: "-1px" }} /> {t("metrics.yield")}{" "}
+            {sum.yield_pct === null ? "—" : `${sum.yield_pct.toFixed(1)}%`} ·{" "}
+            {prevDefect != null ? t("metrics.previous", { v: `${prevDefect.toFixed(1)}%` }) : t("metrics.noPrevious")}
+          </>
+        }
       />
       <Kpi
-        accent={METRIC_COLOR.active}
+        accent={KPI_COLOR.active}
         icon={<IconClockPlay size={14} />}
         label={t("metrics.activeTime")}
         value={`${fmtHours(sum.active_s)} h`}
         sub={t("metrics.stoppedTime", { h: fmtHours(sum.stopped_s) })}
       />
       <Kpi
-        accent={METRIC_COLOR.output}
+        accent={KPI_COLOR.output}
         icon={<IconTrendingUp size={14} />}
         label={t("metrics.output")}
         value={sum.per_hour === null ? "—" : t("metrics.perHourValue", { n: Math.round(sum.per_hour) })}
         sub={t("metrics.lastHour", { n: sum.last_hour })}
       />
       <Kpi
-        accent={METRIC_COLOR.cycle}
+        accent={KPI_COLOR.cycle}
         icon={<IconStopwatch size={14} />}
         label={t("metrics.cycle")}
         value={sum.avg_cycle_ms === null ? "—" : `${(sum.avg_cycle_ms / 1000).toFixed(1)} s`}
@@ -263,11 +251,9 @@ export function HourlyChart({ sum }: { sum: ProductionSummary }) {
   const y = (v: number) => (v / max) * (H - top);
   const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
   return (
-    <Card withBorder padding="sm" style={tint(METRIC_COLOR.hourly)}>
+    <Card withBorder padding="sm">
       <Group justify="space-between" mb={4}>
-        <MetricTitle color={METRIC_COLOR.hourly} icon={<IconChartBar size={14} />} mb={0}>
-          {t("metrics.hourly")}
-        </MetricTitle>
+        <Text fw={600}>{t("metrics.hourly")}</Text>
         <Text size="xs" c="dimmed">
           <Text span c="green.6">
             ■
@@ -322,10 +308,10 @@ export function HourlyChart({ sum }: { sum: ProductionSummary }) {
 export function ReasonsCard({ sum, lang }: { sum: ProductionSummary; lang: Lang }) {
   const { t } = useTranslation();
   return (
-    <Card withBorder padding="sm" style={tint(METRIC_COLOR.reasons)}>
-      <MetricTitle color={METRIC_COLOR.reasons} icon={<IconAlertTriangle size={14} />}>
+    <Card withBorder padding="sm">
+      <Text fw={600} mb={4}>
         {t("metrics.reasons")}
-      </MetricTitle>
+      </Text>
       {sum.reasons.length === 0 ? (
         <Text size="sm" c="dimmed">
           {t("metrics.noNg")}
@@ -359,14 +345,10 @@ export function PartsTable({ sum, lang, fill = false }: { sum: ProductionSummary
       <Table.ScrollContainer minWidth={640}>{table}</Table.ScrollContainer>
     );
   return (
-    <Card
-      withBorder
-      padding="sm"
-      style={{ ...tint(METRIC_COLOR.parts), ...(fill ? { flex: 1, minHeight: 120, display: "flex", flexDirection: "column" } : {}) }}
-    >
-      <MetricTitle color={METRIC_COLOR.parts} icon={<IconTable size={14} />}>
+    <Card withBorder padding="sm" style={fill ? { flex: 1, minHeight: 120, display: "flex", flexDirection: "column" } : undefined}>
+      <Text fw={600} mb={4}>
         {t("metrics.byPart")}
-      </MetricTitle>
+      </Text>
       {sum.parts.length === 0 ? (
         <Text size="sm" c="dimmed">
           {t("metrics.noInspections")}
@@ -448,7 +430,7 @@ export function HealthRow({ sum, prod, status }: { sum: ProductionSummary; prod:
   const lotOk = prod?.counters?.lot.ok ?? 0;
   const dc = sum.daily_check;
   return (
-    <Card withBorder padding="sm" style={tint(METRIC_COLOR.health)}>
+    <Card withBorder padding="sm">
       <Group gap="xl" wrap="wrap">
         <Health ok={dc.done ? dc.ng === 0 : false} icon={dc.done ? <IconClipboardCheck size={18} /> : <IconX size={18} />}>
           {dc.done ? t("metrics.dailyDone", { time: fmtTime(dc.last_ts), ok: dc.ok, ng: dc.ng }) : t("metrics.dailyNotDone")}

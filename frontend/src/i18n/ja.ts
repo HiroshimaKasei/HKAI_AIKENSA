@@ -63,6 +63,7 @@ const ja = {
     lot: "ロット",
     inspected: "検査数",
     yield: "良品率",
+    defectRate: "不良率",
     previous: "前日 {{v}}",
     noPrevious: "前日の実績なし",
     activeTime: "稼働時間",
