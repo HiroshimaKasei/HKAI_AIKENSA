@@ -1,6 +1,7 @@
 # Engineering workflow & settings — design
 
-Status: **reviewed 2026-12-08** — decisions in §9. Extends PROPOSAL.md §3.2 (recipe engine), §4.2 (UI) and §5 (roadmap).
+Status: **reviewed 2026-12-08** — decisions in §9. **2026-12-10:** §1.2 (part values in the part file: **built**); proposals not
+built yet: §3 (adjust a part / new part), §5.4 (checks per clip, compounded). Extends PROPOSAL.md §3.2 (recipe engine), §4.2 (UI) and §5 (roadmap).
 Requirement (user, 2026-12-08): from the UI, without code, an engineer can **add a part**, **add / edit its
 pitch specs**, **add detections** (new model checkpoints), and **crop each detected clip into a second
 classifier** (e.g. inserted properly / half-inserted). Plus a **Settings page** for all configurable values.
@@ -50,6 +51,42 @@ stateDiagram-v2
 
 The UI shows per part whether the station version equals, is newer than, or is older than the library version.
 
+### 1.2 Where a part's values live (2026-12-10; built)
+
+User (2026-12-10): "the katabu crop and the part crop should live in the parts and recipe so the adjustment is
+more simple. The setting could be made only for the daily inspection."
+
+| Value | Until now | Proposed |
+|---|---|---|
+| Part crop on the canvas (rectangle / 4 corners / rotation) | part file + per-PC override | **part file** `image:` (built; `image.rotation`) |
+| Windows of the part image (型部 rect, end strips) | part file + per-PC override | **part file** step `roi:` (built: rect) |
+| mm / px | part file + per-PC override | **part file** `mm_per_px` (built) |
+| 備考 (note) of an AI step | — | **part file** step `note:` (built; AIモデルの設定 table) |
+| Judging / displayed tolerance (−/+) | part file + per-PC override | **part file** `spec` / step `tol_minus`, `display_tol` (built) |
+| 拘束 / 梱包 interval, result time | part file + per-PC override | **part file** `operator:` (built; `every: 0` = off) |
+| Nominal pitch, AI image size / confidence | part file | part file (unchanged) |
+| **日常点検**: crop, windows ① ② ③, scale | per PC | **per PC (unchanged)**: the gauge lies where each machine's jig leaves room |
+| Cameras, lens / homography, PLC timing, MySQL | per PC | per PC (unchanged) |
+
+* **Why this holds:** after calibration the canvas *is* the printed template board (fixed mm per px), the same on
+  every machine. A crop is a place on the jig, not a property of the PC. One value, one place to look, one
+  undo history, and a part package / git carries everything.
+* **Cost:** 2号機 and 3号機 run the same part files, so one crop must fit both machines: draw it with a margin
+  and check on each PC with the 検出ビューア. If a machine needs a different crop, its calibration is off: fix
+  the calibration, not the crop.
+* **How a save works** (same mechanism as nominal / AI settings today): the part file's lines are edited in place
+  (comments kept), the old file goes to `data/parts/<file>/history/`, 元に戻す restores it. **Variant-aware:** a value
+  is written into `variants.<V>` when that variant already has its own value, otherwise into the base. The screen
+  says which: 「全バリエーション」 / 「LH のみ」; a switch makes a value variant-only.
+* **Migration:** per-PC values that still exist for a production part are listed on its page with
+  「品番ファイルへ移す」 / 「破棄」. Until then they keep applying, so nothing changes without the engineer
+  seeing it. On this lab PC there are none (only `GAUGE_100MM`).
+  Settings → 検査領域 then only edits 日常点検.
+* **Git:** a part-file edit on a station leaves `config/parts` changed. `update.ps1` then refuses to fast-forward:
+  it never discards an edit. This is already true for nominal / AI-setting saves. The parts page lists
+  「この PC で変更された品番ファイル」 with a package export. The engineer commits those files from an office PC;
+  a later button could commit them on the station.
+
 ---
 
 ## 2. Roles and access
@@ -66,27 +103,93 @@ of inactivity and is shown as a coloured header badge. Every change in Engineer 
 
 ---
 
-## 3. Workflow A — add a new part (wizard)
+## 3. Workflow A — adjust a part, add a new part (proposed 2026-12-10)
 
-`Engineering → Parts → New part` (or **Clone** an existing part — the fastest way for a sister part such
-as RH/LH). Each wizard step is also a tab of the part editor afterwards.
+### 3.1 The part page (品番・レシピ管理 → part)
 
-| # | Step | What the engineer does | Result in the part file |
+One page per part file. Its tabs follow the order an adjustment is usually made. Every tab has the same bar:
+
+**試す** (run on an image with the unsaved changes) · **差分** (the part-file lines that will change) ·
+**保存** (into the part file, with a backup) · **元に戻す** (the last saved change) · **破棄**.
+
+| Tab | What is edited | Today |
+|---|---|---|
+| 概要 | identity, picture, variants, status (models ready, 下書き / 公開), 拘束 / 梱包, sounds, result time | partly (picture, prompts) |
+| 切り出し | the part crop on the canvas, then the windows on the part image (型部 rect, end strips), each with 試す (the model's boxes inside the window) | per PC on Settings / 切り出しツール → moves here, into the part file |
+| **クリップ構成** | the clip chain: count, type (clip id) per position, pitches + tolerances, checks per clip (§5.4) | pitch table only |
+| AIモデル | model slots, status, image size / confidence | done (InferenceSettingsCard) |
+| 判定 | verdict rules in priority order, reason code per rule (from `reasons.yaml`), step on / off | file only |
+| テスト | replay on stored images (§3.3) | CLI `parts replay` only |
+| 履歴 | every saved version with its diff; restore any | undo of the last change only |
+
+### 3.2 クリップ構成 — the clip chain editor
+
+The part image with the chain drawn on it (end — C1 — C2 … Cn — 型部), and under it one column per clip:
+
+```
+            End   C1         C2         C3         C4    …   型部
+ 種類 (id)        CLIPWHITE  CLIPWHITE  CLIPBROWN  CLIPWHITE        ← dropdown: the detector's class names
+ ピッチ       14 ─┴── 132 ───┴── 133 ───┴── 133 ───┴ …        20     ← nominal, − / + tol, displayed tol
+ 検査  半入れ       ☑          ☑          ☐          ☑              ← one row per check (§5.4)
+       反転         ☐          ☐          ☐          ☐   …   ☑
+ 測定 (試す)        131.8 ✓    133.4 ✓    …                         ← last 試す, per clip / segment
+```
+
+Operations (each updates every array of the part file together, so they can never disagree):
+
+* **クリップを追加** after Cx (or before C1): splits the segment after Cx in two. With a 試す image loaded the new
+  nominals are the measured values; otherwise the segment is split in half. Tolerances are copied from the split
+  segment. `clip_ids`, `pitch`, `tolerance`, `tol_minus`, `display_tol` each get the new entry at the right index;
+  check rows get a new column (unticked).
+* **クリップを削除**: merges its two segments (nominal = sum, tolerance = the larger, flagged for review).
+* **種類を変更**: sets `clip_ids[i]`. If that class is not in the chain's `keep_classes`, it is added; otherwise the
+  clip would be filtered out before the check.
+* **測定しない区間** (legacy `exclude_inner`): a toggle per segment.
+* **画像から教える** (teach): run the recipe on a good part (live / saved / file). The table proposes count, types
+  and measured pitches; the engineer accepts per column, then types the drawing values. The drawing stays the
+  source of truth; teaching only proposes.
+* **Variants:** LH is RH mirrored. The editor shows each variant's own chain (positions from the left, as
+  sorted) and writes the variant's values under `variants.<V>`.
+* Save is refused if `parts check` fails on the result (same as the nominal save today).
+
+### 3.3 Test before saving
+
+* **One image:** the 検出ビューア trace with the unsaved changes. Today this works for AI settings
+  (`POST /api/parts/{id}/test?values=`); it is extended to a whole patch of the part file.
+* **Replay:** the last N stored inspections of this part (their nama images) run with the saved recipe and the
+  changed one, side by side: 「50 件中 3 件の判定が変わる: OK→NG 2, NG→OK 1」, with the images. An NG→OK
+  change needs a look before saving. Nothing is stored, no counters, PLC or MySQL.
+
+### 3.4 Workflow A2 — a new part (新規品番)
+
+品番・レシピ管理 → 新規. A new part starts as a **下書き (draft)**: it is not on 品番選択 and writes no results until
+**公開**. In the part file: `status: draft | released`. The default is released, so existing files are unchanged.
+
+| # | Step | Where | Done when |
 |---|---|---|---|
-| 1 | **Identity** | 品番, name, customer / vehicle, station(s), variants (RH/LH), packing interval, sounds | `part:` block |
-| 2 | **Geometry** | Pick calibration profile; capture a live merged image (or upload one); **drag a box / 4 points** on the canvas for the part ROI; optional rotate / flip; preview the crop at full resolution | `roi:` (canvas px), `profile:` |
-| 3 | **Detection** | Pick a detector model (registry) or upload one; map model classes → part meanings (e.g. `0 → clip_white`, `1 → clip_black`); slicing (SAHI) on/off and slice size; confidence; **live result on the crop** with boxes; slider changes are shown instantly | `detect` step |
-| 4 | **Second-stage classifier(s)** | §5 — choose which detections are cropped, crop size, classifier model, class → OK/NG meaning, threshold | `crop_classify` step(s) |
-| 5 | **End points** | How the strip ends are found: keypoint model / bbox edge / none; sanity limits | `keypoint_point` step |
-| 6 | **Pitch** | §4 — pitch table, tolerances, "teach from good parts" | `pitch_chain`, `tolerance_check`, `specs.pitch` |
-| 7 | **Checks & verdict** | Expected clip count and class sequence; katabu marker; NG priority order; what NG reason text the operator sees | `verdict` step |
-| 8 | **Test** | Run on golden / stored / uploaded images: per-step trace, verdict, measurements; compare with released version | test report |
-| 9 | **Release** | Golden set must pass (or override + reason); choose stations; release | version N |
+| 1 | Start from: **copy** of an existing part (sister part, RH↔LH, same family; recommended) or a **template**: クリップピッチ / クリップピッチ + 型部 / クリップ挿入機 (clip→clip). Templates are part files in `config/parts/_templates/` with the legacy logic (steps, verdict, reasons) and an empty spec | 新規 dialog | file created |
+| 2 | 品番, name ja / en, customer, vehicle (= folder), variants (RH / LH part numbers), stations | 概要 | required fields set |
+| 3 | Images of the new part on this machine: OK samples, NG samples if any | データ収集 → `data/datasets/<品番>/` | ≥ 1 image |
+| 4 | Part crop on the canvas | 切り出し | crop set |
+| 5 | Models: the template's slots (clip detector, end keypoint, 型部, classifiers) → link or import a `.pt` (class ids checked). An unneeded slot turns its step off | AIモデル / モデル管理 | every used slot ready |
+| 6 | Clip chain: 画像から教える → drawing values + tolerances | クリップ構成 | count + pitches set |
+| 7 | Windows (型部, end strips) with 試す; checks per clip (§5.4) | 切り出し / クリップ構成 | windows inside the crop |
+| 8 | Image size / confidence | AIモデル | — |
+| 9 | Verdict order (preset by the template), 拘束 / 梱包, sounds, result time | 判定 / 概要 | — |
+| 10 | Test on the collected images: every OK sample passes, every NG sample fails with the expected reason (the file name prefix `OK_` / `NG_` from データ収集 says which) | テスト | all as expected, or override + reason |
+| 11 | **公開**: the part appears on 品番選択 of its stations | 概要 | — |
 
-Nothing has to be filled in order: the editor validates continuously and shows which steps are incomplete.
-Templates ("clip pitch strip", "clip pitch + katabu", "MMC CTRPLR") pre-fill steps 3–7 with the legacy logic.
+The 概要 tab shows this list as a checklist (same style as the セットアップ page); steps can be done in any order.
+A model can be trained later: the draft just stays unpublished.
 
----
+### 3.5 Build order (proposal)
+
+1. Part values into the part file (§1.2) + migration of per-PC values; Settings → 検査領域 only for 日常点検.
+2. Part-file patch engine: list edits (insert / remove an index in every spec array), diff, 試す with a patch.
+3. クリップ構成 editor (add / remove / type / teach), positions for checks (§5.4).
+4. Replay test against stored inspections.
+5. New part: draft status, copy / template, checklist.
+6. 判定 tab, 履歴 with diff.
 
 ## 4. Workflow B — pitch specs
 
@@ -247,6 +350,8 @@ variants:
   (`crop: { size: 128 }`), see §5.2.
 * **Per PC:** the part file holds the value; a machine whose camera / template sits a little differently
   stores its own rectangle in `data/settings/<station>/parts/<file>.yaml` (`regions:`), which wins.
+  **Since 2026-12-10 (§1.2): windows of production parts are saved in the part file; the per-PC value stays
+  for 日常点検 (an old per-PC value of a part applies until moved in / discarded).**
 
 **日常点検 uses the same mechanism:** the gauge file cuts ONE crop of the canvas and ① ② ③ are windows of the
 gauge step (left / centre / right). The crop, its rotation and the scale are one per-PC value for every position
@@ -265,6 +370,71 @@ the recipe runs up to that step on the window being tried (`POST /api/parts/{id}
 confidences. Then **Save on this PC**, or copy the `roi:` line shown for the part file (all variants or one
 variant). Adding a window to a step that has none, and editing strips, is done in the part file (Phase 1c
 part editor will do it on screen).
+
+### 5.4 Checks per clip, at chosen positions, compounded (proposed 2026-12-10)
+
+User (2026-12-10): "we can add a compound detection (for example the hanire detection) for each clip. But maybe
+not all clip but only for a certain position. It should be able to be compounded."
+
+**A check** = one `crop_classify` step: a crop around a clip of the chain, a classifier, class → OK / NG, a reason
+code. A part has any number of checks. Each check picks **which clips** it looks at, and can be **chained** after
+another check.
+
+```yaml
+- { id: clips, step: filter_sort, source: clips_raw, keep_classes: [CLIPWHITE], sort: x }   # the chain C1..Cn
+- id: hanire
+  step: crop_classify
+  source: clips
+  select: { positions: [1, 2, 3, 5, 6, 7, 8] }   # NEW: clip numbers of the chain (1 = C1, -1 = last)
+  model: hanire
+  classes: { OK: OK, NG: NG }
+  min_confidence: 0.8
+  below_confidence: hanire_big                   # exists: unsure clips go to a second opinion
+  reason: CLIP_HALF_INSERTED                     # NEW: reason per check (the verdict rule is generated)
+- id: hanire_big
+  step: crop_classify
+  source: hanire.uncertain                       # exists: only the clips the first model was unsure about
+  model: hanire_large
+  crop: { mode: fixed, size: 224 }
+  classes: { OK: OK, NG: NG }
+  below_confidence: recheck
+  reason: CLIP_HALF_INSERTED
+- id: flip
+  step: crop_classify
+  source: hanire.ok                              # NEW: only the clips hanire found OK (compound: A, then B)
+  select: { positions: [-1] }                    # …and of those, only the last clip
+  model: katabu_flip
+  classes: { OK: OK, NG: NG }
+  reason: KATABU_CLIP_FLIPPED
+```
+
+* **Positions** (`select.positions`): clip numbers of the sorted chain, as shown in the クリップ構成 columns.
+  They combine with `classes` (only that type at those positions) and replace the fixed
+  `first / last / all_but_last` list (kept for old files). Variants patch their own positions (LH = mirrored).
+* **Compound = a check that runs on another check's outcome:** `source: <check>.ok | .ng | .uncertain`
+  (`.uncertain` exists). Examples: hanire OK → flip check; colour NG → a second colour model; any length, no
+  loops (checked when the file is loaded).
+* **Independent checks** on the same clip (hanire *and* 異物 *and* flip) are just several rows. **A clip is OK only if
+  every check that looked at it is OK.** The verdict takes the first failing check in the 判定 order and shows its
+  reason.
+* **Wrong clip count:** a check by position only makes sense when the chain has the expected count. If
+  `class_sequence_check` fails, position checks are **skipped** (shown as 「スキップ: クリップ数」). The part is
+  already NG for the count, and checks on shifted clips would only add confusing reasons.
+* **Per-clip result:** the trace keeps, per clip, every check it went through (hanire 0.62 unsure → hanire_big NG
+  0.91). The kekka image and the 検査 screen mark the failing clip with its check's short name. The detection
+  viewer shows the crops per clip column.
+
+**In the UI (クリップ構成 → 検査 rows):**
+
+* One row per check, one tick box per clip column (= `positions`). Quick buttons: 全部 / なし / 型部側 / 型部側以外.
+* **+ 検査を追加:** pick a classifier slot (or import a model: モデル管理 checks it is a classifier and its class
+  names), map each class to OK / NG, crop size, confidence, what to do when unsure (NG / OK / 再確認 / another
+  check), reason code (from `reasons.yaml`, or add one).
+* **「この検査の後で」:** makes the row compound: run only on the clips another check found OK / NG / unsure. The row
+  is drawn indented under its parent, with the outcome it waits for.
+* 試す shows each clip's result in its column (✓ / ✗ / ? with confidence); clicking opens the crop.
+
+---
 
 ## 6. Settings page
 
@@ -307,7 +477,7 @@ and asks once: "apply now (restart the station runtime ~5 s)?". Every change goe
 ```
 Operator:     Inspect (part select, counters, last result, live view) · Results · Daily check (日常点検)
 Engineering:  Setup (セットアップ: onboarding checklist of this PC, see below)
-              Parts (list, new/clone, editor tabs = wizard steps 1–9, history/diff)
+              Parts (list, new/clone, part page tabs of §3.1, new part checklist §3.4)
               Models (状態 per part, registry, compare, promote/rollback) · Datasets (crops, relabel)
               Detection viewer (one image: live / saved canvas / file → trace per step, nothing stored;
               AIモデルの設定: image size + confidence per AI step, try unsaved → save into the part file;

@@ -342,10 +342,22 @@ export const api = {
   partInference: (recipeId: string) =>
     request<InferenceSettings>(`/api/parts/${partPath(recipeId)}/inference`),
   /** Saved into the part file (every station); undo = undoPartNominal (the file's last change). */
-  setPartInference: (recipeId: string, step: string, values: { conf?: number; imgsz?: number | null }) =>
+  /** ``note`` (備考): leave out to keep it, "" removes it. */
+  setPartInference: (
+    recipeId: string,
+    step: string,
+    values: { conf?: number; imgsz?: number | null },
+    note?: string,
+  ) =>
     request<InferenceSettings>(`/api/parts/${partPath(recipeId)}/inference/${enc(step)}`, {
       method: "PUT",
-      body: JSON.stringify({ values }),
+      body: JSON.stringify(note === undefined ? { values } : { values, note }),
+    }),
+  /** A part's crop / scale / window values left on this PC: into the part file, or dropped. */
+  partLocalSettings: (recipeId: string, action: "adopt" | "discard") =>
+    request<PartGeometry>(`/api/parts/${partPath(recipeId)}/local-settings`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
     }),
   undoPartNominal: (recipeId: string) =>
     request<PartPitch>(`/api/parts/${partPath(recipeId)}/nominal/undo`, {
@@ -403,10 +415,10 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-  setPartResultHold: (recipeId: string, seconds: number | null) =>
+  setPartResultHold: (recipeId: string, body: { seconds?: number | null; pc_default?: boolean }) =>
     request<PartOperator>(`/api/parts/${partPath(recipeId)}/result-hold`, {
       method: "PUT",
-      body: JSON.stringify({ seconds }),
+      body: JSON.stringify(body),
     }),
   mergeSamples: (profile: string) =>
     request<MergedSample[]>(`/api/merge/${enc(profile)}/samples`),

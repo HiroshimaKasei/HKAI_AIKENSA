@@ -27,6 +27,7 @@ from aikensa.api.schemas import (
     InferenceStepIn,
     InferenceStepOut,
     InspectionOut,
+    LocalSettingsIn,
     ModelAliasOut,
     ModelDetailOut,
     ModelInfoOut,
@@ -49,20 +50,26 @@ from aikensa.api.schemas import (
     WindowFitOut,
 )
 from aikensa.calibration.service import CalibrationError
-from aikensa.domain.recipe import PartFile
+from aikensa.domain.recipe import PartFile, prompt_every
 from aikensa.engine import thumbnails
 from aikensa.engine.annotate import annotate
 from aikensa.engine.inference_settings import apply_values, check_values, inference_steps, keys_of
 from aikensa.engine.library import Inspector
 from aikensa.engine.model_assign import check_assignment
 from aikensa.engine.model_check import part_model_report
-from aikensa.engine.part_edit import PartEditError, set_nominal, set_step_values, undo_last
+from aikensa.engine.part_edit import (
+    PartEditError,
+    get_value,
+    set_nominal,
+    set_step_values,
+    set_values,
+    undo_last,
+    where_written,
+)
 from aikensa.engine.part_edit import backups as part_backups
 from aikensa.engine.part_image import make_part_image
 from aikensa.engine.part_settings import (
     SHARED_KEY,
-    PitchOverride,
-    PromptOverride,
     apply_regions,
     check_image_quad,
     check_image_rect,
@@ -70,9 +77,11 @@ from aikensa.engine.part_settings import (
     check_tolerances,
     fit_window,
     geometry_key,
+    leftover_fields,
     load_regions,
     part_image_size,
     quad_rect,
+    quad_warp,
     rect_quad,
     rect_steps,
     rect_windows,
@@ -298,11 +307,21 @@ def _regions(state: AppState, recipe_id: str) -> PartRegionsOut:
         raise KeyError(f"part '{file_id}' not found")
     if recipe_id not in pf.recipe_ids():
         raise KeyError(f"recipe '{recipe_id}' not found")
-    base = pf.resolve(variant_key(recipe_id) or None)
+    variant = variant_key(recipe_id) or None
+    base = pf.resolve(variant)
     local = load_regions(insp.paths, station, file_id).regions
     mine = local.get(variant_key(recipe_id), {})
+    daily = base.kind == "daily_check"
     steps = [
-        {**s, "recipe_rect": s["rect"], "rect": mine.get(s["step"], s["rect"]), "local": s["step"] in mine}
+        {
+            **s,
+            "recipe_rect": s["rect"],
+            "rect": mine.get(s["step"], s["rect"]),
+            "local": s["step"] in mine,
+            "applies_to": [variant or ""]
+            if daily
+            else where_written(pf, variant, ("steps", s["step"], "roi", "rect")),
+        }
         for s in rect_steps(base)
     ]
     siblings = []
@@ -326,6 +345,8 @@ def _regions(state: AppState, recipe_id: str) -> PartRegionsOut:
             "windows": window_steps(insp.recipe(recipe_id)),
             "siblings": siblings,
             "file": str(path) if path.is_file() else None,
+            "storage": "pc" if daily else "part_file",
+            "part_file": _part_file_rel(insp, file_id),
         }
     )
 
@@ -356,8 +377,18 @@ async def set_part_region(
             mine.pop(step_id, None)
         else:
             check_rect(base, step_id, body.rect)
-            mine[step_id] = body.rect
-        save_regions(insp.paths, station, file_id, data.model_copy(update={"regions": regions}))
+            if base.kind == "daily_check":  # each position's window is this PC's
+                mine[step_id] = body.rect
+            else:  # a part: into the part file; this PC's leftover value goes
+                pf, v = _part_file(state, recipe_id)
+                path = ("steps", step_id, "roi", "rect")
+                set_values(pf, v, {path: list(body.rect)}, insp.library.reasons, insp.paths)
+                mine.pop(step_id, None)
+        if not mine:
+            regions.pop(variant, None)
+        if regions != data.regions:
+            save_regions(insp.paths, station, file_id, data.model_copy(update={"regions": regions}))
+        state.runtime.bus.publish("production.settings", part=recipe_id)
         return _regions(state, recipe_id)
 
     return await _call(work)
@@ -374,9 +405,9 @@ def _operator(state: AppState, recipe_id: str) -> PartOperatorOut:
     for kind in ("bundle", "pack"):
         b, e = getattr(base.operator, kind), getattr(eff.operator, kind)
         out[kind] = {
-            "every": e.every if e else None,
+            "every": prompt_every(e),
             "reset_count": bool(e and e.reset_count),
-            "recipe_every": b.every if b else None,
+            "recipe_every": prompt_every(b),
             "recipe_reset_count": bool(b and b.reset_count),
             "local": kind in local,
         }
@@ -390,6 +421,8 @@ def _operator(state: AppState, recipe_id: str) -> PartOperatorOut:
     }
     path = regions_path(insp.paths, station, file_id)
     out["file"] = str(path) if path.is_file() else None
+    out["part_file"] = _part_file_rel(insp, file_id)
+    out["backups"] = len(part_backups(insp.paths, file_id))
     return PartOperatorOut.model_validate(out)
 
 
@@ -499,16 +532,23 @@ async def part_operator(recipe_id: str, state: AppState = Depends(get_state)) ->
 async def set_part_result_hold(
     recipe_id: str, body: ResultHoldIn, state: AppState = Depends(get_state)
 ) -> PartOperatorOut:
-    """This station's 検査 page result time for the part file (all its variants): seconds the result stays on
-    screen before the live view comes back, 0 = until switched; null = back to the part file / PC default."""
+    """検査 page result time of the part, **saved in the part file** (every station): seconds the result stays
+    on screen before the live view comes back, 0 = until switched. ``pc_default`` removes it from the part
+    file (each PC's default applies). Either drops this PC's old value; null alone only drops it."""
     insp = _insp(state)
     station = state.runtime.config.id
     file_id = recipe_id.partition("/")[0]
 
     def work() -> PartOperatorOut:
         insp.recipe(recipe_id, local=False)  # KeyError for an unknown part
+        path = ("operator", "result_hold_s")
+        if body.seconds is not None or body.pc_default:
+            pf, variant = _part_file(state, recipe_id)
+            value = None if body.pc_default else round(float(body.seconds or 0), 1)
+            set_values(pf, variant, {path: value}, insp.library.reasons, insp.paths)
         data = load_regions(insp.paths, station, file_id)
-        save_regions(insp.paths, station, file_id, data.model_copy(update={"result_hold_s": body.seconds}))
+        if data.result_hold_s is not None:
+            save_regions(insp.paths, station, file_id, data.model_copy(update={"result_hold_s": None}))
         state.runtime.bus.publish("production.settings", part=recipe_id)
         return _operator(state, recipe_id)
 
@@ -519,21 +559,20 @@ async def set_part_result_hold(
 async def set_part_operator(
     recipe_id: str, body: PartOperatorIn, state: AppState = Depends(get_state)
 ) -> PartOperatorOut:
-    """Set this station's 拘束 or 梱包 interval for the part file (all its variants): ``every`` 0 = no prompt,
-    null = back to the part file. The old settings file goes to history."""
+    """拘束 or 梱包 interval of the part, **saved in the part file** (every station; text and sound stay):
+    ``every`` 0 = no prompt. Drops this PC's old value of that prompt; null only drops it."""
     insp = _insp(state)
     station = state.runtime.config.id
     file_id = recipe_id.partition("/")[0]
 
     def work() -> PartOperatorOut:
-        insp.recipe(recipe_id, local=False)  # KeyError for an unknown part
+        base = insp.recipe(recipe_id, local=False)  # KeyError for an unknown part
+        if body.every is not None:
+            _prompt_to_file(state, recipe_id, base, body.kind, body.every, body.reset_count)
         data = load_regions(insp.paths, station, file_id)
-        ops = dict(data.operator)
-        if body.every is None:
-            ops.pop(body.kind, None)
-        else:
-            ops[body.kind] = PromptOverride(every=body.every, reset_count=body.reset_count)
-        save_regions(insp.paths, station, file_id, data.model_copy(update={"operator": ops}))
+        if body.kind in data.operator:
+            ops = {k: v for k, v in data.operator.items() if k != body.kind}
+            save_regions(insp.paths, station, file_id, data.model_copy(update={"operator": ops}))
         state.runtime.bus.publish("production.settings", part=recipe_id)
         return _operator(state, recipe_id)
 
@@ -556,6 +595,8 @@ def _pitch(state: AppState, recipe_id: str) -> PartPitchOut:
     )
     ov = load_regions(insp.paths, station, file_id).pitch.get(variant_key(recipe_id), {}).get(fs["step"])
     path = regions_path(insp.paths, station, file_id)
+    pf, variant = _part_file(state, recipe_id)
+    tol_at = _tol_locations(pf.resolve(variant), fs["step"])["tol"] or ("steps", fs["step"], "tol")
     return PartPitchOut.model_validate(
         {
             "recipe_id": recipe_id,
@@ -571,8 +612,92 @@ def _pitch(state: AppState, recipe_id: str) -> PartPitchOut:
             "file": str(path) if path.is_file() else None,
             "part_file": _part_file_rel(insp, file_id),
             "nominal_backups": len(part_backups(insp.paths, file_id)),
+            "applies_to": where_written(pf, variant, tol_at),
         }
     )
+
+
+_TOL_PAIRS = (("tol", "tol_minus"), ("display_tol", "display_tol_minus"))
+
+
+def _tol_locations(rec: Any, sid: str) -> dict[str, tuple[str, ...] | None]:
+    """Where each tolerance of a tolerance check is in the part file: a named spec list (``tol: tolerance`` ->
+    ``("spec", "tolerance")``), a list in the step itself, or None (not set)."""
+    out: dict[str, tuple[str, ...] | None] = {}
+    for f in (f for pair in _TOL_PAIRS for f in pair):
+        v = get_value(rec, ("steps", sid, f))
+        out[f] = ("spec", v) if isinstance(v, str) else (("steps", sid, f) if v is not None else None)
+    return out
+
+
+def _pitch_to_file(
+    state: AppState, recipe_id: str, want: dict[str, list[float] | None], variant_only: bool
+) -> None:
+    """Write tolerances of the part's pitch check into the part file. ``want``: ``tol`` / ``display_tol`` =
+    the + side; ``tol_minus`` / ``display_tol_minus`` = the - side when it differs (None = symmetric). A value
+    goes where the file has it (a named spec list is changed in place); a new - side / shown tolerance goes
+    into the step. Written for every variant that shares this variant's judging tolerance, else (or with
+    ``variant_only``) for this variant only."""
+    insp = _insp(state)
+    pf, variant = _part_file(state, recipe_id)
+    rec = pf.resolve(variant)
+    fs = pitch_spec(compile_recipe(rec, insp.library.reasons))
+    if fs is None:
+        raise HTTPException(409, f"{recipe_id} has no pitch check (tolerance_check step)")
+    sid, n = fs["step"], len(fs["spec"])
+    loc = _tol_locations(rec, sid)
+    values: dict[tuple[str, ...], Any] = {}
+
+    def put(field: str, v: list[float]) -> None:
+        check_tolerances(v, n, field)
+        path = loc[field] or ("steps", sid, field)
+        if path in values and values[path] != [float(x) for x in v]:
+            path = ("steps", sid, field)  # one spec list named by two fields, now with different values
+        values[path] = [float(x) for x in v]
+
+    for plus, minus in _TOL_PAIRS:
+        pv = want.get(plus)
+        if pv is None:
+            if want.get(minus) is not None:
+                raise HTTPException(422, f"send {plus} together with {minus}")
+            continue
+        put(plus, pv)
+        mv = want.get(minus)
+        if mv is not None:
+            put(minus, mv)
+        elif loc[minus] is not None:
+            put(minus, pv)  # symmetric: the - side the file has follows the + side
+    if not values:
+        return
+    only = bool(variant_only) and variant is not None
+    if variant is not None and not only:
+        shared = set(where_written(pf, variant, loc["tol"] or ("steps", sid, "tol")))
+        same_count = all(
+            len((pitch_spec(compile_recipe(pf.resolve(v), insp.library.reasons)) or {}).get("spec", [])) == n
+            for v in shared
+            if v
+        )
+        only = not same_count or any(set(where_written(pf, variant, p)) != shared for p in values)
+    set_values(pf, variant, values, insp.library.reasons, insp.paths, variant_only=only)
+    changed = sorted(".".join(k) for k in values)
+    log.info("part file %s: tolerances %s set from %s", pf.path, changed, recipe_id)
+
+
+def _prompt_to_file(
+    state: AppState, recipe_id: str, base: Any, kind: str, every: int, reset_count: bool | None
+) -> None:
+    """拘束 / 梱包 interval into the part file (0 = off; a missing prompt that stays off is not added)."""
+    insp = _insp(state)
+    cur = getattr(base.operator, kind)
+    values: dict[tuple[str, ...], Any] = {}
+    if cur is not None or every > 0:
+        values[("operator", kind, "every")] = int(every)
+        if reset_count is not None and (cur is not None or reset_count):
+            values[("operator", kind, "reset_count")] = bool(reset_count)
+    if values:
+        pf, variant = _part_file(state, recipe_id)
+        set_values(pf, variant, values, insp.library.reasons, insp.paths)
+        log.info("part file %s: %s every %s from %s", pf.path, kind, every, recipe_id)
 
 
 def _part_file_rel(insp: Inspector, file_id: str) -> str | None:
@@ -667,7 +792,12 @@ async def set_part_inference(
             raise HTTPException(422, f"step '{step_id}' runs no model")
         try:
             vals = check_values(step.step, body.values)
-            set_step_values(pf, variant, step_id, vals, insp.library.reasons, insp.paths)
+            if vals:
+                set_step_values(pf, variant, step_id, vals, insp.library.reasons, insp.paths)
+            if "note" in body.model_fields_set:
+                note = " ".join((body.note or "").split()) or None  # one line, no blank note
+                pf, variant = _part_file(state, recipe_id)
+                set_values(pf, variant, {("steps", step_id, "note"): note}, insp.library.reasons, insp.paths)
         except (PartEditError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from None
         log.info("inference values of %s step %s set to %s in %s", recipe_id, step_id, vals, pf.path)
@@ -705,9 +835,9 @@ async def part_pitch(recipe_id: str, state: AppState = Depends(get_state)) -> Pa
 async def set_part_pitch(
     recipe_id: str, body: PartPitchIn, state: AppState = Depends(get_state)
 ) -> PartPitchOut:
-    """Set this station's tolerances for one variant: ``tol`` decides OK / NG, ``display_tol`` is only
-    shown to the operator (pitch table, kekka image). A field left out is kept; null = back to the part
-    file."""
+    """Tolerances of one variant, **saved in the part file** (every station): ``tol`` decides OK / NG,
+    ``display_tol`` is only shown to the operator (pitch table, kekka image). A field left out is kept. Drops
+    this PC's old value of what was sent; ``tol`` / ``display_tol`` null only drops it."""
     insp = _insp(state)
     station = state.runtime.config.id
     file_id = recipe_id.partition("/")[0]
@@ -716,25 +846,22 @@ async def set_part_pitch(
         fs = pitch_spec(compile_recipe(insp.recipe(recipe_id, local=False), insp.library.reasons))
         if fs is None:
             raise HTTPException(409, f"{recipe_id} has no pitch check (tolerance_check step)")
-        upd: dict[str, list[float] | None] = {}
-        for name in body.model_fields_set:
-            v = getattr(body, name)
-            if v is not None:
-                check_tolerances(v, len(fs["spec"]), name)
-            upd[name] = v
+        sent = body.model_fields_set - {"variant_only"}
+        _pitch_to_file(state, recipe_id, {f: getattr(body, f) for f in sent}, bool(body.variant_only))
         data = load_regions(insp.paths, station, file_id)
         key, step = variant_key(recipe_id), fs["step"]
-        pitch = {k: dict(v) for k, v in data.pitch.items()}
-        cur = pitch.get(key, {}).get(step) or PitchOverride()
-        new = cur.model_copy(update=upd)
-        variant = pitch.setdefault(key, {})
-        if new.empty():
-            variant.pop(step, None)
-        else:
-            variant[step] = new
-        if not variant:
-            pitch.pop(key)
-        save_regions(insp.paths, station, file_id, data.model_copy(update={"pitch": pitch}))
+        cur = data.pitch.get(key, {}).get(step)
+        if cur is not None:
+            drop = {f: None for plus, minus in _TOL_PAIRS if {plus, minus} & sent for f in (plus, minus)}
+            new = cur.model_copy(update=drop)
+            pitch = {k: dict(v) for k, v in data.pitch.items()}
+            if new.empty():
+                pitch[key].pop(step, None)
+            else:
+                pitch[key][step] = new
+            if not pitch[key]:
+                pitch.pop(key)
+            save_regions(insp.paths, station, file_id, data.model_copy(update={"pitch": pitch}))
         state.runtime.bus.publish("production.settings", part=recipe_id)
         return _pitch(state, recipe_id)
 
@@ -765,6 +892,9 @@ def _geometry(state: AppState, recipe_id: str) -> PartGeometryOut:
     path = regions_path(insp.paths, station, file_id)
     rect, quad, rotation = _crop_of(base, data, key)
     corners = quad if quad is not None else (rect_quad(rect) if rect is not None else None)
+    pf, variant = _part_file(state, recipe_id)
+    daily = base.kind == "daily_check"
+    crop_path = ("image", "rect") if base.image.rect is not None else ("image", "warp")
     return PartGeometryOut(
         recipe_id=recipe_id,
         kind=base.kind,
@@ -784,7 +914,23 @@ def _geometry(state: AppState, recipe_id: str) -> PartGeometryOut:
         canvas_size=(canvas.width, canvas.height),
         gauge_mm_per_px=gauge_scale(state),
         file=str(path) if path.is_file() else None,
+        storage="pc" if daily else "part_file",
+        part_file=_part_file_rel(insp, file_id),
+        file_rotation_deg=base.image.rotation,
+        applies_to=[variant or ""] if daily else where_written(pf, variant, crop_path),
+        scale_applies_to=[variant or ""] if daily else where_written(pf, variant, ("mm_per_px",)),
+        backups=len(part_backups(insp.paths, file_id)),
+        leftover=bool(_leftovers(base, data, recipe_id)),
     )
+
+
+_PC_ONLY = {"scale", "image_rect", "image_quad", "rotation", "regions"}  # 日常点検: per PC on purpose
+
+
+def _leftovers(base: Any, data: Any, recipe_id: str) -> list[str]:
+    """Values a part still has on this PC from before they moved into the part file (they apply)."""
+    found = leftover_fields(data, variant_key(recipe_id))
+    return [f for f in found if f not in _PC_ONLY] if base.kind == "daily_check" else found
 
 
 @router.get("/api/parts/{recipe_id:path}/geometry", response_model=PartGeometryOut)
@@ -799,7 +945,7 @@ def _crop_of(base: Any, data: Any, key: str) -> tuple[Any, Any, float]:
     quad = None
     if base.image.warp is not None:
         quad = data.image_quad.get(key) or warp_quad(base.image)
-    return rect, quad, float(data.rotation.get(key, 0.0))
+    return rect, quad, float(data.rotation.get(key, base.image.rotation))
 
 
 def _quad_out(q: Any) -> list[tuple[float, float]] | None:
@@ -812,6 +958,9 @@ def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> li
     station = state.runtime.config.id
     file_id = recipe_id.partition("/")[0]
     base = insp.recipe(recipe_id, local=False)
+    if base.kind != "daily_check":
+        _geometry_to_file(state, recipe_id, base, body)
+        return []
     data = load_regions(insp.paths, station, file_id)
     key = geometry_key(base, recipe_id)  # 日常点検: the crop of every position at once
     scale, rects, quads = dict(data.scale), dict(data.image_rect), dict(data.image_quad)
@@ -882,6 +1031,148 @@ def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> li
     return fitted
 
 
+_GEOMETRY_FIELDS = {"mm_per_px": "scale", "image_rect": "image_rect", "warp_quad": "image_quad"}
+
+
+def _geometry_to_file(state: AppState, recipe_id: str, base: Any, body: PartGeometryIn) -> None:
+    """A part's crop / rotation / scale go into the part file (same on every station); this PC's leftover
+    value of each field sent is dropped (a null only drops it)."""
+    insp = _insp(state)
+    station = state.runtime.config.id
+    file_id = recipe_id.partition("/")[0]
+    key = variant_key(recipe_id)
+    canvas = state.runtime.calibration.cfg.canvas
+    fs = body.model_fields_set
+    values: dict[tuple[str, ...], Any] = {}
+    if body.mm_per_px is not None:
+        values[("mm_per_px",)] = float(body.mm_per_px)
+    if body.image_rect is not None:
+        check_image_rect(base, body.image_rect, (canvas.width, canvas.height))
+        values[("image", "rect")] = [int(v) for v in body.image_rect]
+    if body.warp_quad is not None:
+        quad = tuple((float(x), float(y)) for x, y in body.warp_quad)
+        check_image_quad(base, quad, (canvas.width, canvas.height))  # type: ignore[arg-type]
+        fq = warp_quad(base.image)
+        moved = (
+            fq is None
+            or max(abs(a - b) for p, r in zip(quad, fq, strict=True) for a, b in zip(p, r, strict=True))
+            >= 0.5
+        )
+        if moved:  # the same corners give a slightly different matrix: keep the file's
+            values[("image", "warp")] = quad_warp(quad, (int(base.image.size[0]), int(base.image.size[1])))  # type: ignore[arg-type]
+    if body.rotation_deg is not None:
+        rot = round(float(body.rotation_deg), 3)
+        if rot or base.image.rotation:
+            values[("image", "rotation")] = rot or None  # straight = no line in the file
+    if values:
+        pf, variant = _part_file(state, recipe_id)
+        only = bool(body.variant_only) and variant is not None
+        set_values(pf, variant, values, insp.library.reasons, insp.paths, variant_only=only)
+        log.info("part file %s: %s set from %s", pf.path, sorted(".".join(k) for k in values), recipe_id)
+    data = load_regions(insp.paths, station, file_id)
+    upd: dict[str, Any] = {}
+    for field, attr in [*_GEOMETRY_FIELDS.items(), ("rotation_deg", "rotation")]:
+        cur = getattr(data, attr)
+        if field in fs and key in cur:
+            upd[attr] = {k: v for k, v in cur.items() if k != key}
+    if upd:
+        save_regions(insp.paths, station, file_id, data.model_copy(update=upd))
+    state.runtime.bus.publish("production.settings", part=recipe_id)
+
+
+def _local_settings(state: AppState, recipe_id: str, action: str) -> None:
+    """Move a part's leftover per-PC values (crop / rotation / scale / windows, tolerances, 拘束 / 梱包,
+    result time) into the part file, or drop them. The 日常点検 keeps crop / windows / scale here."""
+    insp = _insp(state)
+    station = state.runtime.config.id
+    file_id = recipe_id.partition("/")[0]
+    base = insp.recipe(recipe_id, local=False)
+    daily = base.kind == "daily_check"
+    key = variant_key(recipe_id)
+    data = load_regions(insp.paths, station, file_id)
+    if action == "adopt":
+        _adopt_settings(state, recipe_id, base, data)
+    if not daily:
+        _adopt_geometry(state, recipe_id, base, data, action)
+    data = load_regions(insp.paths, station, file_id)
+    pitch = {k: v for k, v in data.pitch.items() if k != key}
+    upd2: dict[str, Any] = {"pitch": pitch, "operator": {}, "result_hold_s": None}
+    save_regions(insp.paths, station, file_id, data.model_copy(update=upd2))
+    state.runtime.bus.publish("production.settings", part=recipe_id)
+
+
+def _adopt_settings(state: AppState, recipe_id: str, base: Any, data: Any) -> None:
+    """Leftover tolerances, 拘束 / 梱包 and result time of this PC into the part file."""
+    insp = _insp(state)
+    ov = data.pitch.get(variant_key(recipe_id), {})
+    fs = pitch_spec(insp.compiled(recipe_id))  # with this PC's values
+    if fs is not None and fs["step"] in ov:
+        o = ov[fs["step"]]
+        want: dict[str, list[float] | None] = {}
+        if o.tol is not None or o.tol_minus is not None:
+            asym = fs["judge_tol_minus"] != fs["judge_tol"]
+            want |= {"tol": fs["judge_tol"], "tol_minus": fs["judge_tol_minus"] if asym else None}
+        if o.display_tol is not None or o.display_tol_minus is not None:
+            asym = fs["tol_minus"] != fs["tol"]
+            want |= {"display_tol": fs["tol"], "display_tol_minus": fs["tol_minus"] if asym else None}
+        _pitch_to_file(state, recipe_id, want, False)
+    for kind, o in data.operator.items():
+        cur = getattr(insp.recipe(recipe_id, local=False).operator, kind)
+        _prompt_to_file(state, recipe_id, base, kind, o.every, o.reset_count if cur or o.every else None)
+    if data.result_hold_s is not None:
+        pf, variant = _part_file(state, recipe_id)
+        path = ("operator", "result_hold_s")
+        set_values(pf, variant, {path: float(data.result_hold_s)}, insp.library.reasons, insp.paths)
+
+
+def _adopt_geometry(state: AppState, recipe_id: str, base: Any, data: Any, action: str) -> None:
+    """Leftover crop / rotation / scale / windows of a part: into the part file (adopt), then off this PC."""
+    insp = _insp(state)
+    station = state.runtime.config.id
+    file_id = recipe_id.partition("/")[0]
+    key = variant_key(recipe_id)
+    if action == "adopt":
+        eff = insp.recipe(recipe_id)
+        values: dict[tuple[str, ...], Any] = {}
+        if key in data.scale:
+            values[("mm_per_px",)] = eff.mm_per_px
+        if key in data.image_rect and base.image.rect is not None:
+            values[("image", "rect")] = list(data.image_rect[key])
+        if key in data.image_quad and base.image.warp is not None:
+            values[("image", "warp")] = quad_warp(data.image_quad[key], tuple(base.image.size))  # type: ignore[arg-type]
+        if key in data.rotation:
+            values[("image", "rotation")] = data.rotation[key] or None
+        for step, rect in data.regions.get(key, {}).items():
+            if step in {s["step"] for s in rect_steps(base)}:
+                values[("steps", step, "roi", "rect")] = list(rect)
+        pf, variant = _part_file(state, recipe_id)
+        for path, value in values.items():  # one variant's value: shared only if the others have it too
+            others = [v for v in where_written(pf, variant, path) if v != (variant or "")]
+            same = all(get_value(insp.recipe(f"{file_id}/{o}"), path) == get_value(eff, path) for o in others)
+            set_values(pf, variant, {path: value}, insp.library.reasons, insp.paths, variant_only=not same)
+            pf, _ = _part_file(state, recipe_id)
+        log.info("part file %s: this PC's values of %s moved in", pf.path, recipe_id)
+    data = load_regions(insp.paths, station, file_id)
+    regions = {k: v for k, v in data.regions.items() if k != key}
+    upd: dict[str, Any] = {"regions": regions}
+    for attr in ("scale", "image_rect", "image_quad", "rotation"):
+        upd[attr] = {k: v for k, v in getattr(data, attr).items() if k != key}
+    save_regions(insp.paths, station, file_id, data.model_copy(update=upd))
+
+
+@router.post("/api/parts/{recipe_id:path}/local-settings", response_model=PartGeometryOut)
+async def part_local_settings(
+    recipe_id: str, body: LocalSettingsIn, state: AppState = Depends(get_state)
+) -> PartGeometryOut:
+    """A part's crop / scale / window values still on this PC: move them into the part file, or drop them."""
+
+    def work() -> PartGeometryOut:
+        _local_settings(state, recipe_id, body.action)
+        return _geometry(state, recipe_id)
+
+    return await _call(work)
+
+
 def _area_for(src: PartGeometryOut, tg: PartGeometryOut) -> dict[str, Any]:
     """The source's crop area in the target's form. Only between parts with the same part image size:
     another size would change the target's mm per pixel (warp) or its part image (rectangle)."""
@@ -919,10 +1210,20 @@ async def copy_part_geometry(
                 continue
             try:
                 fields: dict[str, Any] = {}
+                tg = _geometry(state, target)
                 if body.area:
-                    fields.update(_area_for(src, _geometry(state, target)))
+                    fields.update(_area_for(src, tg))
                 if body.mm_per_px:
                     fields["mm_per_px"] = src.mm_per_px
+                # a value the part file shares with variants that were not chosen: this variant only
+                pf, variant = _part_file(state, target)
+                shared = set(tg.applies_to)
+                if body.mm_per_px:
+                    shared |= set(where_written(pf, variant, ("mm_per_px",)))
+                chosen = {
+                    variant_key(t) for t in [*body.targets, recipe_id] if t.partition("/")[0] == pf.file_id
+                }
+                fields["variant_only"] = bool(shared - chosen) and tg.storage == "part_file"
                 _apply_geometry(state, target, PartGeometryIn(**fields))
                 out.append(GeometryCopyOut(recipe_id=target, ok=True))
             except (KeyError, ValueError, RecipeError) as exc:

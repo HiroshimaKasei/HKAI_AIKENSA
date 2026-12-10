@@ -1,11 +1,25 @@
-// スケール (mm/px) of one part variant: the part file's value, this PC's value, what 100 mm is in pixels, the
-// 日常点検 gauge's scale for comparison, and a helper that computes a new value from a length measured by hand.
-import { Alert, Badge, Button, Card, Group, NumberInput, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
+// スケール (mm/px) of one part variant: saved in the part file (日常点検: this PC), what 100 mm is in pixels,
+// the 日常点検 gauge's scale for comparison, and a helper that computes a new value from a length measured by hand.
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Group,
+  NumberInput,
+  SimpleGrid,
+  Stack,
+  Switch,
+  Table,
+  Text,
+  Title,
+} from "@mantine/core";
 import { IconCalculator } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/api/client";
+import { LeftoverAlert, PartFileUndo, SaveTargetBadge, usePartRefresh } from "@/components/PartFileNote";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const fmt = (v: number) => v.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
@@ -20,12 +34,15 @@ export function PartScaleCard({ recipeId }: { recipeId: string }) {
   useEffect(() => {
     if (q.data) setValue(q.data.mm_per_px);
   }, [q.data?.mm_per_px, recipeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const refresh = usePartRefresh();
+  const [variantOnly, setVariantOnly] = useState(false);
+  useEffect(() => setVariantOnly(false), [recipeId]);
   const save = useMutation({
-    mutationFn: (v: number | null) => api.setPartGeometry(recipeId, { mm_per_px: v }),
+    mutationFn: (v: number | null) =>
+      api.setPartGeometry(recipeId, { mm_per_px: v, ...(variantOnly ? { variant_only: true } : {}) }),
     onSuccess: (g) => {
       qc.setQueryData(["part-geometry", recipeId], g);
-      void qc.invalidateQueries({ queryKey: ["daily-check"] });
-      void qc.invalidateQueries({ queryKey: ["part-pitch", recipeId] });
+      refresh();
     },
   });
   const g = q.data;
@@ -42,11 +59,18 @@ export function PartScaleCard({ recipeId }: { recipeId: string }) {
       <Stack gap="sm">
         <Group justify="space-between">
           <Title order={4}>{t("scale.title")}</Title>
-          {g && (
-            <Badge color={g.local_mm_per_px ? "orange" : "gray"} variant="light">
-              {g.local_mm_per_px ? t("scale.local") : t("scale.fromFile")}
-            </Badge>
-          )}
+          {g &&
+            (g.storage === "part_file" ? (
+              <SaveTargetBadge
+                storage="part_file"
+                appliesTo={variantOnly ? [recipeId.split("/")[1] ?? ""] : g.scale_applies_to}
+                local={g.local_mm_per_px}
+              />
+            ) : (
+              <Badge color={g.local_mm_per_px ? "orange" : "gray"} variant="light">
+                {g.local_mm_per_px ? t("scale.local") : t("scale.fromFile")}
+              </Badge>
+            ))}
         </Group>
         <Text size="sm" c="dimmed">
           {t("scale.help")}
@@ -98,10 +122,22 @@ export function PartScaleCard({ recipeId }: { recipeId: string }) {
                 </Button>
                 {g.local_mm_per_px && (
                   <Button variant="light" onClick={() => save.mutate(null)}>
-                    {t("scale.backToFile")}
+                    {g.storage === "part_file" ? t("partFile.discardOne") : t("scale.backToFile")}
                   </Button>
                 )}
+                {g.storage === "part_file" && (
+                  <PartFileUndo recipeId={recipeId} backups={g.backups} disabled={!!changed} />
+                )}
               </Group>
+              {g.storage === "part_file" && g.scale_applies_to.filter(Boolean).length > 1 && (
+                <Switch
+                  size="sm"
+                  label={t("partFile.variantOnly", { v: recipeId.split("/")[1] ?? "" })}
+                  checked={variantOnly}
+                  onChange={(e) => setVariantOnly(e.currentTarget.checked)}
+                />
+              )}
+              {g.storage === "part_file" && <LeftoverAlert recipeId={recipeId} show={g.leftover} />}
               {changed && (
                 <Text size="xs" c="orange">
                   {t("scale.effect", {

@@ -3,7 +3,7 @@
 // (data/settings/<station>/parts/<part>.yaml); the part file keeps the default.
 import {
   Alert,
-  Badge,
+  Switch,
   Button,
   Card,
   Checkbox,
@@ -33,6 +33,7 @@ import {
   partImageUrl,
   type RecipeInfo,
 } from "@/api/client";
+import { LeftoverAlert, PartFileUndo, SaveTargetBadge, usePartRefresh } from "@/components/PartFileNote";
 import { WindowsFittedNote } from "@/components/WindowsFittedNote";
 import { partLabel, partOptions } from "@/partLabel";
 
@@ -70,6 +71,14 @@ export function PartAreaCard({
     enabled: part != null,
   });
   const g = geo.data;
+  const refresh = usePartRefresh();
+  // a part's crop lives in the part file; RH / LH may share it there: save for this variant only?
+  const [variantOnly, setVariantOnly] = useState(false);
+  useEffect(() => setVariantOnly(false), [part]);
+  const fileMode = g?.storage === "part_file";
+  const sharedBy = (g?.applies_to ?? []).filter(Boolean);
+  const variantName = part?.split("/")[1] ?? "";
+  const only = fileMode && variantOnly ? { variant_only: true } : {};
   const [draft, setDraft] = useState<Rect4 | null>(null);
   const [fitted, setFitted] = useState<PartGeometry["windows_fitted"] | null>(null);
   useEffect(() => setDraft(null), [part, g?.image_rect?.join(",")]);
@@ -95,9 +104,11 @@ export function PartAreaCard({
       api.setPartGeometry(part ?? "", {
         warp_quad: q,
         rotation_deg: q == null ? null : rot,
+        ...only,
       }),
     onSuccess: (data) => {
       qc.setQueryData(["part-geometry", part], data);
+      refresh();
       setQuadDraft(null);
       setRotDraft(null);
     },
@@ -129,11 +140,11 @@ export function PartAreaCard({
       api.setPartGeometry(part ?? "", {
         image_rect: r,
         rotation_deg: r == null ? null : rot,
+        ...only,
       }),
     onSuccess: (data) => {
       qc.setQueryData(["part-geometry", part], data);
-      void qc.invalidateQueries({ queryKey: ["daily-check"] });
-      void qc.invalidateQueries({ queryKey: ["part-regions"] }); // 日常点検: windows fitted to the new crop
+      refresh(); // 日常点検: windows fitted to the new crop; parts: the undo count
       setFitted(data.windows_fitted);
       setDraft(null);
       setRotDraft(null);
@@ -185,6 +196,25 @@ export function PartAreaCard({
   const fileQuad = (g?.file_warp_quad ?? null) as Quad | null;
   const label = (p: (typeof valid)[number]) => p.name[lang] ?? p.name.ja ?? p.id;
   const fileRect = (g?.file_image_rect ?? null) as Rect4 | null;
+  // a part: saved in its part file — RH / LH sharing, undo, values left on this PC from before
+  const fileBar = g && fileMode && part && (
+    <Stack gap="xs">
+      <Group gap="md">
+        {sharedBy.length > 1 && (
+          <Switch
+            label={t("partFile.variantOnly", { v: variantName })}
+            checked={variantOnly}
+            onChange={(e) => setVariantOnly(e.currentTarget.checked)}
+          />
+        )}
+        <PartFileUndo recipeId={part} backups={g.backups} disabled={dirty || quadDirty || rotDirty} />
+        <Text size="xs" c="dimmed">
+          {t("partFile.savedIn", { file: g.part_file ?? "?" })}
+        </Text>
+      </Group>
+      <LeftoverAlert recipeId={part} show={g.leftover} />
+    </Stack>
+  );
 
   return (
     <Card withBorder>
@@ -328,14 +358,14 @@ export function PartAreaCard({
                   {t("parts.discard")}
                 </Button>
               )}
-              {(g.local_warp_quad || g.rotation_deg !== 0) && (
+              {(fileMode ? g.local_warp_quad : g.local_warp_quad || g.rotation_deg !== 0) && (
                 <Button
                   variant="light"
                   leftSection={<IconArrowBackUp size={16} />}
                   onClick={() => saveQuad.mutate(null)}
                   loading={saveQuad.isPending}
                 >
-                  {t("settings.areaBack")}
+                  {fileMode ? t("partFile.discardOne") : t("settings.areaBack")}
                 </Button>
               )}
               <Button
@@ -349,14 +379,17 @@ export function PartAreaCard({
               <Button variant="subtle" leftSection={<IconRefresh size={16} />} onClick={() => setStamp((s) => s + 1)}>
                 {t("settings.areaRefresh")}
               </Button>
-              <Badge variant="light" color={g.local_warp_quad || g.rotation_deg !== 0 ? "blue" : "gray"}>
-                {g.local_warp_quad || g.rotation_deg !== 0 ? t("settings.areaLocal") : t("settings.areaFile")}
-              </Badge>
+              <SaveTargetBadge
+                storage={g.storage}
+                appliesTo={variantOnly ? [variantName] : g.applies_to}
+                local={fileMode ? g.leftover : g.local_warp_quad || g.rotation_deg !== 0}
+              />
               <Text size="xs" c="dimmed">
                 {t("settings.areaQuadCorners")}:{" "}
                 {quad.map((p) => `(${p.map((v) => Math.round(v)).join(", ")})`).join(" ")}
               </Text>
             </Group>
+            {fileBar}
             {saveQuad.error && <Alert color="red">{String(saveQuad.error)}</Alert>}
             <div>
               <Text size="sm" fw={500} mb={4}>
@@ -482,14 +515,14 @@ export function PartAreaCard({
                   {t("parts.discard")}
                 </Button>
               )}
-              {(g.local_image_rect || g.rotation_deg !== 0) && (
+              {(fileMode ? g.local_image_rect : g.local_image_rect || g.rotation_deg !== 0) && (
                 <Button
                   variant="light"
                   leftSection={<IconArrowBackUp size={16} />}
                   onClick={() => save.mutate(null)}
                   loading={save.isPending}
                 >
-                  {t("settings.areaBack")}
+                  {fileMode ? t("partFile.discardOne") : t("settings.areaBack")}
                 </Button>
               )}
               <Button
@@ -503,13 +536,16 @@ export function PartAreaCard({
               <Button variant="subtle" leftSection={<IconRefresh size={16} />} onClick={() => setStamp((s) => s + 1)}>
                 {t("settings.areaRefresh")}
               </Button>
-              <Badge variant="light" color={g.local_image_rect || g.rotation_deg !== 0 ? "blue" : "gray"}>
-                {g.local_image_rect || g.rotation_deg !== 0 ? t("settings.areaLocal") : t("settings.areaFile")}
-              </Badge>
+              <SaveTargetBadge
+                storage={g.storage}
+                appliesTo={variantOnly ? [variantName] : g.applies_to}
+                local={fileMode ? g.leftover : g.local_image_rect || g.rotation_deg !== 0}
+              />
               <Text size="xs" c="dimmed">
                 {t("settings.areaFileValue")}: [{(fileRect ?? []).join(", ")}]
               </Text>
             </Group>
+            {fileBar}
             {save.error && <Alert color="red">{String(save.error)}</Alert>}
             <WindowsFittedNote items={fitted} onClose={() => setFitted(null)} />
             <div>

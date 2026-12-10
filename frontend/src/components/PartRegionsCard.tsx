@@ -1,6 +1,7 @@
 // Settings: crop rectangles of a part (e.g. the 型部 / katabu crop), set interactively on the live part image or a
 // stored image. Width / height can be typed or copied from the other variant so LH and RH match exactly.
-// Saved for this station only (data/settings/<station>/parts/<part>.yaml); the part file keeps the default.
+// A part's windows are saved in its part file (every station); the 日常点検 positions on this PC only
+// (data/settings/<station>/parts/<part>.yaml).
 import {
   Alert,
   Badge,
@@ -21,6 +22,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, partImageUrl, type Rect4 } from "@/api/client";
+import { SaveTargetBadge, usePartRefresh } from "@/components/PartFileNote";
 import { normalizeRect, RoiEditor } from "@/components/RoiEditor";
 import { partOptions } from "@/partLabel";
 
@@ -74,10 +76,13 @@ export function PartRegionsCard({
 
   const rect = draft ?? saved;
   const dirty = rect != null && saved != null && !same(rect, saved);
+  const refresh = usePartRefresh();
+  const fileMode = regions.data?.storage === "part_file";
   const save = useMutation({
     mutationFn: (r: Rect4 | null) => api.setPartRegion(part ?? "", step?.step ?? "", r),
     onSuccess: (data) => {
       qc.setQueryData(["part-regions", part], data);
+      refresh(); // the part file changed: undo count, other variants
       setDraft(null);
     },
   });
@@ -128,7 +133,9 @@ export function PartRegionsCard({
               <Group gap="xs">
                 <Badge variant="light">{step.step_type}</Badge>
                 {step.model && <Badge variant="outline">{step.model}</Badge>}
-                {step.local ? (
+                {fileMode ? (
+                  <SaveTargetBadge storage="part_file" appliesTo={step.applies_to} local={step.local} />
+                ) : step.local ? (
                   <Badge>{t("settings.regionLocal")}</Badge>
                 ) : (
                   <Badge color="gray">{t("settings.regionDefault")}</Badge>
@@ -257,7 +264,7 @@ export function PartRegionsCard({
                   {t("calib.adjRevert")}
                 </Button>
                 <Button variant="default" disabled={!step.local || save.isPending} onClick={() => save.mutate(null)}>
-                  {t("settings.regionReset")}
+                  {fileMode ? t("partFile.discardOne") : t("settings.regionReset")}
                 </Button>
                 <Button
                   leftSection={<IconDeviceFloppy size={16} />}
@@ -265,7 +272,7 @@ export function PartRegionsCard({
                   loading={save.isPending}
                   onClick={() => save.mutate(rect)}
                 >
-                  {t("settings.regionSave")}
+                  {fileMode ? t("partFile.saveFile") : t("settings.regionSave")}
                 </Button>
               </Group>
             </Group>
@@ -275,7 +282,11 @@ export function PartRegionsCard({
                 w: size[0],
                 h: size[1],
               })}
-              {regions.data?.file ? ` · ${regions.data.file}` : ""}
+              {fileMode
+                ? ` · ${t("partFile.savedIn", { file: regions.data?.part_file ?? "?" })}`
+                : regions.data?.file
+                  ? ` · ${regions.data.file}`
+                  : ""}
             </Text>
             {save.error && <Alert color="red">{String(save.error)}</Alert>}
           </>

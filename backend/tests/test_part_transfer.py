@@ -142,18 +142,31 @@ def test_thumbnail_name_must_stay_next_to_the_part() -> None:
 # -- pitch table ------------------------------------------------------------------------------------
 def test_pitch_table_and_tolerances(tmp_path: Path) -> None:
     home = make_home(tmp_path / "a", part=PART)
+    part_file = home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
     with app_client(home) as c:
         r = c.get("/api/parts/TP1/RH/pitch").json()
         assert r["table"]["labels"] == ["P1", "P2", "TOTAL"]
         assert r["table"]["tol"] == r["table"]["judge_tol"] == [0.5, 0.5, 1.0]
         assert r["file_display_tol"] is None and not r["local_display_tol"]
+        assert sorted(r["applies_to"]) == ["LH", "RH"]
 
+        # tolerances are saved in the part file: the shown one is new, so it goes into the step (shared)
         r = c.put("/api/parts/TP1/RH/pitch", json={"display_tol": [0.3, 0.3, 0.8]}).json()
         assert r["table"]["tol"] == [0.3, 0.3, 0.8] and r["table"]["judge_tol"] == [0.5, 0.5, 1.0]
-        assert r["local_display_tol"] and not r["local_judge_tol"]
+        assert r["file_display_tol"] == [0.3, 0.3, 0.8] and not r["local_display_tol"]
+        assert c.get("/api/parts/TP1/LH/pitch").json()["table"]["tol"] == [0.3, 0.3, 0.8]
+        # the judging tolerance is the named list spec.tol: changed in place (RH and LH share it)
         r = c.put("/api/parts/TP1/RH/pitch", json={"tol": [0.9, 0.9, 2.0]}).json()
         assert r["table"]["judge_tol"] == [0.9, 0.9, 2.0] and r["table"]["tol"] == [0.3, 0.3, 0.8]
-        assert c.get("/api/parts/TP1/LH/pitch").json()["table"]["tol"] == [0.5, 0.5, 1.0]  # per variant
+        assert c.get("/api/parts/TP1/LH/pitch").json()["table"]["judge_tol"] == [0.9, 0.9, 2.0]
+        assert yaml.safe_load(part_file.read_text(encoding="utf-8"))["spec"]["tol"] == [0.9, 0.9, 2.0]
+        # RH only on request: LH keeps the shared value
+        r = c.put("/api/parts/TP1/RH/pitch", json={"tol": [1.1, 1.1, 2.0], "variant_only": True}).json()
+        assert r["table"]["judge_tol"] == [1.1, 1.1, 2.0] and r["applies_to"] == ["RH"]
+        assert c.get("/api/parts/TP1/LH/pitch").json()["table"]["judge_tol"] == [0.9, 0.9, 2.0]
+        assert yaml.safe_load(part_file.read_text(encoding="utf-8"))["variants"]["RH"] == {
+            "spec": {"tol": [1.1, 1.1, 2.0]}
+        }
 
         c.put("/api/production/part", json={"recipe_id": "TP1/RH"})
         part = c.get("/api/production").json()["part"]
@@ -161,9 +174,30 @@ def test_pitch_table_and_tolerances(tmp_path: Path) -> None:
 
         assert c.put("/api/parts/TP1/RH/pitch", json={"tol": [1.0]}).status_code == 422
         assert c.put("/api/parts/TP1/RH/pitch", json={"tol": [1, 1, -1]}).status_code == 422
-        r = c.put("/api/parts/TP1/RH/pitch", json={"tol": None, "display_tol": None}).json()
-        assert not r["local_judge_tol"] and not r["local_display_tol"]
-        assert r["table"]["tol"] == [0.5, 0.5, 1.0]
+        assert c.get("/api/parts/TP1/RH/pitch").json()["nominal_backups"] == 3
+        # values left on this PC from before: they apply until moved in / dropped; null drops them
+        left = home / "data" / "settings" / "st" / "parts" / "TP1.yaml"
+        left.parent.mkdir(parents=True, exist_ok=True)
+        left.write_text(
+            "schema: 1\npitch: { LH: { pitch_ok: { tol: [2.0, 2.0, 3.0] } } }\n", encoding="utf-8"
+        )
+        r = c.get("/api/parts/TP1/LH/pitch").json()
+        assert r["local_judge_tol"] and r["table"]["judge_tol"] == [2.0, 2.0, 3.0]
+        assert c.get("/api/parts/TP1/LH/geometry").json()["leftover"]
+        r = c.put("/api/parts/TP1/LH/pitch", json={"tol": None}).json()
+        assert not r["local_judge_tol"] and r["table"]["judge_tol"] == [0.9, 0.9, 2.0]
+        assert not c.get("/api/parts/TP1/LH/geometry").json()["leftover"]
+        left.write_text(
+            "schema: 1\npitch: { LH: { pitch_ok: { tol: [2.0, 2.0, 3.0] } } }\n", encoding="utf-8"
+        )
+        c.post("/api/parts/TP1/LH/local-settings", json={"action": "adopt"})
+        r = c.get("/api/parts/TP1/LH/pitch").json()
+        assert not r["local_judge_tol"] and r["file_judge_tol"] == [2.0, 2.0, 3.0]
+        assert c.get("/api/parts/TP1/RH/pitch").json()["table"]["judge_tol"] == [1.1, 1.1, 2.0]
+        # undo: the part file's last changes, one by one
+        for _ in range(4):
+            assert c.post("/api/parts/TP1/RH/nominal/undo").status_code == 200
+        assert yaml.safe_load(part_file.read_text(encoding="utf-8")) == PART
 
 
 def test_display_tolerance_in_the_recipe(tmp_path: Path) -> None:
@@ -194,9 +228,11 @@ def export(c: TestClient, **params: Any) -> bytes:
 
 def test_export_import_roundtrip(tmp_path: Path) -> None:
     a = make_home(tmp_path / "a", part=PART)
+    left = a / "data" / "settings" / "st" / "parts" / "TP1.yaml"  # this PC's values (from before)
+    left.parent.mkdir(parents=True)
+    left.write_text("schema: 1\npitch: { RH: { pitch_ok: { display_tol: [0.3, 0.3, 0.8] } } }\n", "utf-8")
     with app_client(a) as c:
         c.put("/api/parts/TP1/RH/thumbnail", content=png((0, 0, 255)))
-        c.put("/api/parts/TP1/RH/pitch", json={"display_tol": [0.3, 0.3, 0.8]})
         contents = c.get("/api/transfer/contents").json()
         assert [p["file_id"] for p in contents["parts"]] == ["TP1"]
         assert contents["parts"][0]["settings"] and contents["parts"][0]["pictures"] == 1
@@ -333,15 +369,47 @@ def test_part_scale_and_rect_per_pc(tmp_path: Path) -> None:
         g = c.get("/api/parts/TP1/RH/geometry").json()
         assert g["file_mm_per_px"] == g["mm_per_px"] == 0.5 and not g["local_mm_per_px"]
         assert g["rect_mode"] and g["image_rect"] == [0, 0, 200, 60] and g["gauge_mm_per_px"] == 0.5
-        g = c.put("/api/parts/TP1/RH/geometry", json={"mm_per_px": 0.51}).json()
-        assert g["mm_per_px"] == 0.51 and g["local_mm_per_px"] and g["file_mm_per_px"] == 0.5
-        assert c.get("/api/parts/TP1/LH/geometry").json()["mm_per_px"] == 0.5  # per variant
-        g = c.put("/api/parts/TP1/RH/geometry", json={"image_rect": [10, 5, 200, 60]}).json()
-        assert g["image_rect"] == [10, 5, 200, 60] and g["mm_per_px"] == 0.51  # the scale is kept
+        assert g["storage"] == "part_file" and sorted(g["applies_to"]) == ["LH", "RH"] and g["backups"] == 0
+        # a part's scale and crop go into the part file (every station); RH only on request
+        g = c.put("/api/parts/TP1/RH/geometry", json={"mm_per_px": 0.51, "variant_only": True}).json()
+        assert g["mm_per_px"] == g["file_mm_per_px"] == 0.51 and not g["local_mm_per_px"]
+        assert g["backups"] == 1 and g["part_file"].endswith("TP1.yaml")
+        assert c.get("/api/parts/TP1/LH/geometry").json()["mm_per_px"] == 0.5  # LH keeps the shared value
+        g = c.put(
+            "/api/parts/TP1/RH/geometry", json={"image_rect": [10, 5, 200, 60], "rotation_deg": 0.4}
+        ).json()
+        assert g["image_rect"] == g["file_image_rect"] == [10, 5, 200, 60] and g["mm_per_px"] == 0.51
+        assert g["rotation_deg"] == g["file_rotation_deg"] == 0.4
+        lh = c.get("/api/parts/TP1/LH/geometry").json()  # the crop is shared by RH and LH in the file
+        assert lh["image_rect"] == [10, 5, 200, 60] and lh["rotation_deg"] == 0.4
         assert c.put("/api/parts/TP1/RH/geometry", json={"image_rect": [0, 0, 0, 60]}).status_code == 422
         assert c.put("/api/parts/TP1/RH/geometry", json={"mm_per_px": -1}).status_code == 422
-        g = c.put("/api/parts/TP1/RH/geometry", json={"mm_per_px": None, "image_rect": None}).json()
-        assert not g["local_mm_per_px"] and not g["local_image_rect"] and g["image_rect"] == [0, 0, 200, 60]
+        text = (home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml").read_text(encoding="utf-8")
+        assert "rotation: 0.4" in text and "mm_per_px: 0.51" in text
+        g = c.put("/api/parts/TP1/RH/geometry", json={"rotation_deg": 0}).json()  # straight: line removed
+        assert g["rotation_deg"] == 0 and "rotation:" not in (
+            home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+        ).read_text(encoding="utf-8")
+        # values left on this PC from before (per-PC crops): they apply until moved in or dropped
+        left = home / "data" / "settings" / "st" / "parts" / "TP1.yaml"
+        left.parent.mkdir(parents=True, exist_ok=True)
+        left.write_text(
+            "schema: 1\nscale: { LH: 0.49 }\nimage_rect: { LH: [20, 0, 200, 60] }\n", encoding="utf-8"
+        )
+        g = c.get("/api/parts/TP1/LH/geometry").json()
+        assert g["leftover"] and g["mm_per_px"] == 0.49 and g["image_rect"] == [20, 0, 200, 60]
+        assert g["file_image_rect"] == [10, 5, 200, 60] and g["local_image_rect"]
+        g = c.post("/api/parts/TP1/LH/local-settings", json={"action": "adopt"}).json()
+        assert not g["leftover"] and g["mm_per_px"] == g["file_mm_per_px"] == 0.49
+        assert g["image_rect"] == g["file_image_rect"] == [20, 0, 200, 60]
+        rh = c.get("/api/parts/TP1/RH/geometry").json()  # RH had the same crop: LH's own now, RH's stays
+        assert rh["image_rect"] == [10, 5, 200, 60] and rh["mm_per_px"] == 0.51
+        left.write_text("schema: 1\nscale: { RH: 0.7 }\n", encoding="utf-8")
+        g = c.post("/api/parts/TP1/RH/local-settings", json={"action": "discard"}).json()
+        assert not g["leftover"] and g["mm_per_px"] == 0.51
+        # every save can be undone (the part file's last change)
+        assert c.post("/api/parts/TP1/RH/nominal/undo").status_code == 200
+        assert c.get("/api/parts/TP1/LH/geometry").json()["image_rect"] == [10, 5, 200, 60]
 
         # the 日常点検 page: its positions, not on 品番選択
         dc = c.get("/api/daily-check").json()
@@ -396,8 +464,9 @@ def test_part_scale_and_rect_per_pc(tmp_path: Path) -> None:
         assert p0["outline"][0] == pytest.approx(want, abs=0.06) and p0["crop"] == [20, 0, 280, 100]
 
 
-def test_asymmetric_tolerance_per_pc(tmp_path: Path) -> None:
+def test_asymmetric_tolerance_in_part_file(tmp_path: Path) -> None:
     home = make_home(tmp_path / "a", part=PART)
+    part_file = home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
     with app_client(home) as c:
         r = c.get("/api/parts/TP1/RH/pitch").json()
         assert r["table"]["judge_tol_minus"] == r["table"]["judge_tol"] == [0.5, 0.5, 1.0]
@@ -405,12 +474,13 @@ def test_asymmetric_tolerance_per_pc(tmp_path: Path) -> None:
             "/api/parts/TP1/RH/pitch", json={"tol": [1.0, 1.0, 2.0], "tol_minus": [0.3, 0.3, 0.6]}
         ).json()
         assert r["table"]["judge_tol"] == [1.0, 1.0, 2.0] and r["table"]["judge_tol_minus"] == [0.3, 0.3, 0.6]
-        assert r["table"]["tol_minus"] == [0.3, 0.3, 0.6] and r["local_judge_tol"]  # shown = judged here
+        assert r["table"]["tol_minus"] == [0.3, 0.3, 0.6] and not r["local_judge_tol"]  # shown = judged
+        steps = yaml.safe_load(part_file.read_text(encoding="utf-8"))["pipeline"]
+        assert steps[3]["tol_minus"] == [0.3, 0.3, 0.6]  # a new - side goes into the step (RH and LH)
+        assert c.get("/api/parts/TP1/LH/pitch").json()["table"]["judge_tol_minus"] == [0.3, 0.3, 0.6]
         assert c.put("/api/parts/TP1/RH/pitch", json={"tol_minus": [0.3]}).status_code == 422
         r = c.put("/api/parts/TP1/RH/pitch", json={"tol": [0.7, 0.7, 0.7], "tol_minus": None}).json()
-        assert r["table"]["judge_tol_minus"] == [0.7, 0.7, 0.7]  # symmetric again
-        r = c.put("/api/parts/TP1/RH/pitch", json={"tol": None}).json()
-        assert not r["local_judge_tol"] and r["table"]["judge_tol_minus"] == [0.5, 0.5, 1.0]
+        assert r["table"]["judge_tol_minus"] == [0.7, 0.7, 0.7]  # symmetric again: - side = + side
 
 
 def test_nominal_saved_in_part_file(tmp_path: Path) -> None:
@@ -476,3 +546,56 @@ def test_inference_settings_saved_in_part_file(tmp_path: Path) -> None:
         for _ in range(2):
             c.post("/api/parts/TP1/RH/nominal/undo")
         assert yaml.safe_load(f.read_text(encoding="utf-8")) == PART
+        # 備考: a note per step, in the part file (one line), shared like the step; empty removes it
+        r = c.put("/api/parts/TP1/RH/inference/raw", json={"note": " 白クリップのみ\n 学習: 2026-12 "})
+        assert r.status_code == 200, r.text
+        assert r.json()["steps"][0]["note"] == "白クリップのみ 学習: 2026-12"
+        assert (
+            c.get("/api/parts/TP1/LH/inference").json()["steps"][0]["note"] == "白クリップのみ 学習: 2026-12"
+        )
+        assert (
+            yaml.safe_load(f.read_text(encoding="utf-8"))["pipeline"][0]["note"]
+            == "白クリップのみ 学習: 2026-12"
+        )
+        assert c.put("/api/parts/TP1/RH/inference/raw", json={"note": "x" * 501}).status_code == 422
+        r = c.put("/api/parts/TP1/RH/inference/raw", json={"note": ""}).json()
+        assert r["steps"][0]["note"] is None and yaml.safe_load(f.read_text(encoding="utf-8")) == PART
+
+
+def test_tolerances_of_a_real_variant_file(tmp_path: Path) -> None:
+    """828XXW0X0P: each variant has its own tolerance list and pitch count. A save changes only that
+    variant's lines; a new - side goes into that variant's step patch; every other variant is unchanged."""
+    import difflib
+
+    home = make_home(tmp_path / "a")
+    d = home / "config" / "parts" / "MMC" / "M_5A45"
+    d.mkdir(parents=True)
+    src = REPO_ROOT / "config" / "parts" / "MMC" / "M_5A45" / "828XXW0X0P.yaml"
+    f = d / "828XXW0X0P.yaml"
+    f.write_bytes(src.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))  # a Windows checkout
+    before = f.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    with app_client(home) as c:
+        ids = [p["id"] for p in c.get("/api/parts").json()]
+        others = {i: c.get(f"/api/parts/{i}/pitch").json()["table"] for i in ids if i != "828XXW0X0P/080P"}
+        r = c.get("/api/parts/828XXW0X0P/080P/pitch").json()
+        assert r["applies_to"] == ["080P"]
+        n = len(r["table"]["spec"])
+        plus = [2.0] * n
+        minus = [1.5] * n
+        r = c.put("/api/parts/828XXW0X0P/080P/pitch", json={"tol": plus, "tol_minus": minus})
+        assert r.status_code == 200, r.text
+        t = r.json()["table"]
+        assert t["judge_tol"] == plus and t["judge_tol_minus"] == minus
+        for i, table in others.items():  # untouched
+            assert c.get(f"/api/parts/{i}/pitch").json()["table"] == table, i
+    after = f.read_bytes()
+    assert b"\r\n" in after and b"\n" not in after.replace(b"\r\n", b"")  # CRLF kept
+    changed = [
+        x
+        for x in difflib.ndiff(before.split("\n"), after.decode("utf-8").replace("\r\n", "\n").split("\n"))
+        if x[:2] in ("+ ", "- ")
+    ]
+    assert len(changed) == 3, changed  # the 080P tolerance line (- / +) and its new - side
+    assert all("1.5" in x or "tolerance:" in x for x in changed)
+    raw = yaml.safe_load(after)
+    assert raw["variants"]["080P"]["steps"]["pitch_ok"]["tol_minus"] == minus

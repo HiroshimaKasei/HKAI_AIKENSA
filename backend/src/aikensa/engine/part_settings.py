@@ -1,7 +1,8 @@
-"""Machine-local part settings set from the UI: crop rectangles (e.g. the 型部 / katabu crop) per variant.
+"""Machine-local part settings, layered on top of the recipe.
 
-The part file (``config/parts/...``) holds the default; an engineer adjusts a crop on the Settings page and
-the value is stored for this station only, layered on top of the recipe::
+Since 2026-12-10 a production part's values (crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals, result
+time) are saved in its part file; this file keeps the 日常点検's crop / windows / scale, and values a PC still
+has for a part from before ("leftovers": they apply until moved into the part file or discarded)::
 
     data/settings/<station>/parts/<file id>.yaml
       schema: 1
@@ -125,6 +126,20 @@ def save_regions(paths: AppPaths, station: str, file_id: str, data: PartRegions)
     tmp.write_text(yaml.safe_dump(body, sort_keys=True, allow_unicode=True), encoding="utf-8")
     os.replace(tmp, p)
     return p
+
+
+def leftover_fields(data: PartRegions, key: str) -> list[str]:
+    """A part's values still on this PC (variant ``key``; 拘束 / 梱包 and result time: the whole file)."""
+    out = [a for a in ("scale", "image_rect", "image_quad", "rotation") if key in getattr(data, a)]
+    if data.regions.get(key):
+        out.append("regions")
+    if data.pitch.get(key):
+        out.append("pitch")
+    if data.operator:
+        out.append("operator")
+    if data.result_hold_s is not None:
+        out.append("result_hold_s")
+    return out
 
 
 def variant_key(recipe_id: str) -> str:
@@ -323,14 +338,8 @@ def apply_geometry(
         image = image.model_copy(update={"rect": tuple(int(v) for v in rect)})
     if quad is not None and image.warp is not None and image.size is not None:
         image = image.model_copy(update={"warp": quad_warp(quad, (int(image.size[0]), int(image.size[1])))})
-    if rotation:
-        if image.rect is not None:
-            corners, size = rect_quad(image.rect), (int(image.rect[2]), int(image.rect[3]))
-        else:
-            corners, size = warp_quad(image), (int(image.size[0]), int(image.size[1]))  # type: ignore[assignment,index]
-        if corners is not None:
-            warp = quad_warp(rotate_quad(corners, rotation), size)
-            image = image.model_copy(update={"rect": None, "warp": warp, "size": size})
+    if rotation is not None:
+        image = image.model_copy(update={"rotation": float(rotation)})
     if image is not recipe.image:
         upd["image"] = image
     return recipe.model_copy(update=upd) if upd else recipe

@@ -290,7 +290,9 @@ function PartStatusTable({ onOpen }: { onOpen: (id: string) => void }) {
                   {r.kind !== "part" ? (
                     "—"
                   ) : r.local_crop ? (
-                    <IconCheck size={16} color="var(--mantine-color-green-5)" />
+                    <Text fz="xs" c="orange">
+                      {t("models.cropLeftover")}
+                    </Text>
                   ) : (
                     <Text fz="xs" c="dimmed">
                       {t("models.cropFile")}

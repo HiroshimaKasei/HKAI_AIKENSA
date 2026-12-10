@@ -73,7 +73,7 @@ backend/src/aikensa/
                     for training; settings per PC in data/settings/<station>/acquisition.yaml, default folder
                     data/datasets; the page can lease the PLC button (captures instead of inspecting, 20 s lease);
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
-                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, parts/<part>.yaml = crop rectangles, mm/px, canvas crop (rectangle or 4 corners + rotation), −/+ tolerances, 拘束 / 梱包 intervals, result time;
+                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, parts/<part>.yaml = 日常点検 crop / windows / mm/px only (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
                     data/settings/mysql.yaml = MySQL connection of this PC)
   vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import

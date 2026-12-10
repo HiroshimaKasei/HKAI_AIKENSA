@@ -66,7 +66,6 @@ def test_operator_section_is_optional_and_parses() -> None:
 @pytest.mark.parametrize(
     "operator",
     [
-        {"bundle": {"every": 0}},
         {"pack": {"every": -5}},
         {"pack": {}},
         {"pack": {"every": 10, "sound": "../stations/x.wav"}},

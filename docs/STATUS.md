@@ -160,6 +160,14 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
 
 ## Next steps, in order
 
+0. **Built 2026-12-10 (build order step 1, not committed):** a production part's crop (rectangle / 4 corners /
+   rotation), windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in the part file
+   (variant-aware, backup + 元に戻す); old per-PC values show 品番ファイルへ移す / 破棄; 備考 column per AI
+   step. Tests + check.ps1 pass; UI checked on devcalib (nothing saved). Not tried on `lab` (restart
+   AIKENSA to load it). **Designed, not built:** docs/WORKFLOW_DESIGN.md
+   §3 (part page: adjust a part, クリップ構成 editor, replay test, new part as a draft + checklist), §5.4
+   (checks per clip at chosen positions, compounded). Build order in §3.5.
+
 1. **Inspection with the real cameras** (station `lab`, two IC4 cameras, RTX 5060). Show a real part. Check the
    verdict, the kekka image and the **pitch strip with real values**: the simulated boards only give
    PART_NOT_FOUND, so values and red NG cells have not been seen in the UI yet. Also check a PLC trigger from the

@@ -35,6 +35,7 @@ import {
 
 import { api, partImageUrl, type RegionTest, type WindowStep } from "@/api/client";
 import { CanvasSourcePicker } from "@/components/CanvasSourcePicker";
+import { SaveTargetBadge, usePartRefresh } from "@/components/PartFileNote";
 import { partOptions } from "@/partLabel";
 
 type Rect4 = [number, number, number, number];
@@ -67,6 +68,9 @@ export function CropToolPage() {
   const sel = windows.find((w) => w.step === stepId) ?? null;
   const fileRect = (data?.steps.find((s) => s.step === stepId)?.recipe_rect ?? null) as Rect4 | null;
   const local = data?.steps.find((s) => s.step === stepId)?.local ?? false;
+  const appliesTo = data?.steps.find((s) => s.step === stepId)?.applies_to ?? [];
+  const fileMode = data?.storage === "part_file";
+  const refresh = usePartRefresh();
 
   const [draft, setDraft] = useState<Rect4 | null>(null);
   useEffect(() => setDraft(null), [part, stepId, sel?.rect?.join(",")]);
@@ -88,7 +92,7 @@ export function CropToolPage() {
     mutationFn: (r: Rect4 | null) => api.setPartRegion(part ?? "", stepId ?? "", r),
     onSuccess: (d) => {
       qc.setQueryData(["part-regions", part], d);
-      void qc.invalidateQueries({ queryKey: ["part-regions"] });
+      refresh();
       setDraft(null);
     },
   });
@@ -385,7 +389,7 @@ export function CropToolPage() {
                         loading={save.isPending}
                         onClick={() => save.mutate(rect)}
                       >
-                        {t("crop.savePc")}
+                        {fileMode ? t("crop.saveFile") : t("crop.savePc")}
                       </Button>
                       {dirty && (
                         <Button variant="default" onClick={() => setDraft(null)}>
@@ -399,12 +403,16 @@ export function CropToolPage() {
                           loading={save.isPending}
                           onClick={() => save.mutate(null)}
                         >
-                          {t("crop.backToFile")}
+                          {fileMode ? t("partFile.discardOne") : t("crop.backToFile")}
                         </Button>
                       )}
-                      <Badge variant="light" color={local ? "blue" : "gray"}>
-                        {local ? t("crop.localValue") : t("crop.fileValue")}
-                      </Badge>
+                      {fileMode ? (
+                        <SaveTargetBadge storage="part_file" appliesTo={appliesTo} local={local} />
+                      ) : (
+                        <Badge variant="light" color={local ? "blue" : "gray"}>
+                          {local ? t("crop.localValue") : t("crop.fileValue")}
+                        </Badge>
+                      )}
                       {fileRect && (
                         <Text size="xs" c="dimmed">
                           {t("crop.fileRect")}: [{fileRect.join(", ")}]

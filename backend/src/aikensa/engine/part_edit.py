@@ -1,8 +1,9 @@
-"""Edit a part file in place (``config/parts/``): the nominal pitch values.
+"""Edit a part file in place (``config/parts/``): nominal pitch values, AI settings, crops, windows, notes.
 
-The nominal value is the drawing value and must be the same on every station, so it lives in the part file
-itself (one copy, no per-PC override — decided 2026-12-09). Tolerances stay per-PC overrides
-(``engine/part_settings.py``).
+Values that are the same on every station live in the part file itself (one copy): the nominal values
+(2026-12-09), the AI settings of each step, and since 2026-12-10 the part crop, its rotation, the windows of
+the part image, mm per px and the 備考 of each step (``set_values``). Tolerances and 拘束 / 梱包 intervals
+stay per-PC overrides (``engine/part_settings.py``), as does everything of the 日常点検.
 
 Only the edited list changes in the file text (ruamel.yaml just finds where it is): comments, spacing and
 every other line stay byte for byte. Before the file is replaced, the edited text is parsed again and every
@@ -395,3 +396,300 @@ def _check_step_values(
             want = value if hit else old_p.get(k, _MISSING)
             if new_p.get(k, _MISSING) != want:
                 raise PartEditError(f"internal check failed for {v} {step_id}.{k} (file not changed)")
+
+
+# ------------------------------------------------------------------------------------------------
+# Any value at a path: crop, rotation, windows, mm per px, notes
+# ------------------------------------------------------------------------------------------------
+ValuePath = tuple[str, ...]  # ("image", "rect"), ("mm_per_px",), ("steps", "<step id>", "roi", "rect"), …
+
+
+def _float_text(v: float) -> str:
+    """Full precision (a warp matrix needs it); YAML 1.1 needs a dot in an exponent number (``1.0e-06``)."""
+    if float(v).is_integer() and abs(v) < 1e15:
+        return f"{float(v):.1f}"
+    r = repr(float(v))
+    if "e" in r and "." not in r.split("e")[0]:
+        m, e = r.split("e")
+        r = f"{m}.0e{e}"
+    return r
+
+
+def value_text(v: Any) -> str:
+    """One-line YAML text of a value: numbers, strings (double-quoted), flow lists."""
+    if v is None or isinstance(v, bool):
+        return _scalar_text(v)
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return _float_text(v)
+    if isinstance(v, str):
+        import json
+
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(value_text(x) for x in v) + "]"
+    raise PartEditError(f"cannot write {type(v).__name__} values into a part file")
+
+
+def _node(doc: Any, path: ValuePath, variant: str | None) -> Any:
+    """The map holding ``path[-1]`` in the base (variant None) or in a variant's patch; None if missing."""
+    if variant is None:
+        if path[0] == "steps":
+            cur = next((s for s in doc.get("pipeline") or [] if s.get("id") == path[1]), None)
+            rest = path[2:-1]
+        else:
+            cur, rest = doc, path[:-1]
+    else:
+        cur, rest = (doc.get("variants") or {}).get(variant), path[:-1]
+    for k in rest:
+        if not isinstance(cur, dict) or k not in cur:
+            return None
+        cur = cur[k]
+    return cur if isinstance(cur, dict) else None
+
+
+def _has(doc: Any, path: ValuePath, variant: str | None) -> bool:
+    n = _node(doc, path, variant)
+    return n is not None and path[-1] in n
+
+
+def get_value(recipe: Any, path: ValuePath) -> Any:
+    """The value of ``path`` in a resolved recipe (JSON form; missing = None)."""
+    v = _get(recipe, path)
+    return None if v is _MISSING else v
+
+
+def _get(recipe: Any, path: ValuePath) -> Any:
+    """The value of ``path`` in a resolved recipe (missing = _MISSING)."""
+    data: Any = recipe.model_dump(mode="json")
+    if path[0] == "steps":
+        data = next((s for s in data["pipeline"] if s["id"] == path[1]), None)
+        path = path[2:]
+    for k in path:
+        if not isinstance(data, dict) or k not in data:
+            return _MISSING
+        data = data[k]
+    return data
+
+
+def where_written(
+    pf: PartFile, variant: str | None, path: ValuePath, variant_only: bool = False
+) -> list[str]:
+    """Variants a value saved at ``path`` from ``variant`` applies to ([""] = a part without variants)."""
+    if not pf.variants:
+        return [""]
+    if variant_only or _has(pf.raw, path, variant):
+        return [variant or ""]
+    return [v for v in pf.variants if v == variant or not _has(pf.raw, path, v)]
+
+
+def _replace_list(txt: _Text, m: CommentedMap, key: str, vt: str) -> None:
+    seq = m[key]
+    if seq.fa.flow_style():
+        full = txt.text()
+        i = txt.offset(seq.lc.line, seq.lc.col)
+        if full[i] != "[":
+            raise PartEditError(f"cannot locate the list '{key}' in the file")
+        depth, j = 0, i
+        while j < len(full):
+            depth += {"[": 1, "]": -1}.get(full[j], 0)
+            if depth == 0:
+                break
+            j += 1
+        txt.lines = (full[:i] + vt + full[j + 1 :]).split("\n")
+        return
+    if not seq:  # pragma: no cover - an empty block list cannot be written in YAML
+        raise PartEditError(f"cannot rewrite the list '{key}'")
+    kline, kcol = m.lc.key(key)
+    last = _end_line(seq, key)
+    row = txt.lines[kline]
+    colon = row.index(":", kcol)
+    rest = row[colon + 1 :]
+    comment = rest[rest.index("#") :] if "#" in rest else ""
+    txt.lines[kline] = row[: colon + 1] + " " + vt + ("   " + comment if comment else "")
+    del txt.lines[kline + 1 : last + 1]
+
+
+def _end_line(seq: CommentedSeq, key: str) -> int:
+    """Last line of a block list whose items are numbers or lists (``- [a, b]``, or nested ``- - a``)."""
+    item = seq[len(seq) - 1]
+    if isinstance(item, dict):
+        raise PartEditError(f"cannot rewrite the list '{key}'")
+    if isinstance(item, CommentedSeq) and not item.fa.flow_style():
+        return _end_line(item, key)
+    return int(seq.lc.data[len(seq) - 1][0])
+
+
+def _string_end(row: str, i: int) -> int:
+    q = row[i]
+    j = i + 1
+    while j < len(row):
+        if q == '"' and row[j] == "\\":
+            j += 2
+            continue
+        if row[j] == q:
+            if q == "'" and j + 1 < len(row) and row[j + 1] == "'":
+                j += 2
+                continue
+            return j + 1
+        j += 1
+    raise PartEditError("a quoted value goes over several lines: edit it in the file")
+
+
+def _replace_any(txt: _Text, m: CommentedMap, key: str, value: Any) -> None:
+    vt = value_text(value)
+    cur = m[key]
+    if isinstance(cur, CommentedSeq) and isinstance(value, (list, tuple)):
+        _replace_list(txt, m, key, vt)
+        return
+    if isinstance(cur, (dict, list)) or isinstance(value, (list, tuple)):
+        raise PartEditError(f"'{key}' has another form in the file: edit it there")
+    line, col = m.lc.value(key)
+    row = txt.lines[line]
+    if isinstance(cur, str) and col < len(row) and row[col] in "\"'":
+        txt.lines[line] = row[:col] + vt + row[_string_end(row, col) :]
+        return
+    if isinstance(cur, str) and (cur.count("\n") or len(cur) > len(row) - col):
+        raise PartEditError(f"'{key}' goes over several lines in the file: edit it there")
+    if isinstance(cur, str):  # plain text up to a comment / end of a flow entry
+        end = col + len(cur)
+        txt.lines[line] = row[:col] + vt + row[end:]
+        return
+    _replace_scalar(txt, m, key, vt)
+
+
+def _delete_key(txt: _Text, m: CommentedMap, key: str) -> None:
+    line, kcol = m.lc.key(key)
+    row = txt.lines[line]
+    if isinstance(m[key], (dict, list)):
+        raise PartEditError(f"cannot remove '{key}' from the file")
+    if not m.fa.flow_style():
+        if row[:kcol].strip():  # `- key: v` (first key of a list item)
+            raise PartEditError(f"cannot remove '{key}' from the file")
+        del txt.lines[line]
+        return
+    vline, vcol = m.lc.value(key)
+    if vline != line:
+        raise PartEditError(f"cannot remove '{key}' from the file")
+    if vcol < len(row) and row[vcol] in "\"'":
+        end = _string_end(row, vcol)
+    else:
+        hit = _SCALAR.match(row, vcol)
+        end = hit.end() if hit else vcol
+    after = row[end:]
+    if after.lstrip().startswith(","):
+        end += len(after) - len(after.lstrip()) + 1
+        while end < len(row) and row[end] == " ":
+            end += 1
+        txt.lines[line] = row[:kcol] + row[end:]
+        return
+    before = row[:kcol].rstrip()
+    if before.endswith(","):
+        txt.lines[line] = before[:-1] + " " + row[end:].lstrip()
+    else:
+        txt.lines[line] = row[:kcol] + row[end:].lstrip()
+
+
+def _insert_at(txt: _Text, doc: Any, path: ValuePath, variant: str | None, vt: str) -> None:
+    """Create ``path`` (deepest existing map, the rest as one flow map) in the base or a variant's patch."""
+    if variant is None:
+        if path[0] == "steps":
+            cur = next((s for s in doc.get("pipeline") or [] if s.get("id") == path[1]), None)
+            if cur is None:
+                raise PartEditError(f"step '{path[1]}' is not in the part file's pipeline")
+            rest = list(path[2:])
+        else:
+            cur, rest = doc, list(path)
+    else:
+        variants = doc["variants"]
+        cur, rest = variants[variant], list(path)
+        if not isinstance(cur, dict) or not cur:
+            txt.set_empty_value(variants, variant, _nest(rest, vt))
+            return
+    while len(rest) > 1 and isinstance(cur.get(rest[0]), dict) and cur.get(rest[0]):
+        cur, rest = cur[rest[0]], rest[1:]
+    if len(rest) > 1 and rest[0] in cur:  # `key:` / `key: {}` with no content
+        txt.set_empty_value(cur, rest[0], _nest(rest[1:], vt))
+        return
+    _insert_scalar(txt, cur, rest[0], _nest(rest[1:], vt))
+
+
+def set_values(
+    pf: PartFile,
+    variant: str | None,
+    values: dict[ValuePath, Any],
+    reasons: Any,
+    paths: AppPaths,
+    variant_only: bool = False,
+) -> Path | None:
+    """Write values at paths of the part file. A value the variant already has of its own is changed there;
+    otherwise in the base (every variant that does not have its own), or with ``variant_only`` in this
+    variant's patch. ``None`` removes the value (single-line values only). Only those values change in the
+    text; every variant is resolved again and compared before the file is replaced. Returns the backup,
+    None when nothing changed."""
+    if pf.path is None:
+        raise PartEditError(f"{pf.file_id}: no file to edit")
+    if pf.variants and variant is None:
+        raise PartEditError(f"{pf.file_id}: choose a variant")
+    current = pf.resolve(variant)
+
+    def same(a: Any, b: Any) -> bool:
+        return a is None if b is _MISSING else _eq(a, b)
+
+    changes = {k: v for k, v in values.items() if not same(v, _get(current, k))}
+    if not changes:
+        return None
+    original = pf.path.read_text(encoding="utf-8")
+    txt = _Text(original)
+    for path, value in changes.items():
+        doc = _yaml().load(txt.text())  # positions move with every edit: find them again
+        target = variant if variant is not None and (variant_only or _has(doc, path, variant)) else None
+        node = _node(doc, path, target)
+        if value is None:
+            for v in [target] if target is not None else [None]:
+                n = _node(doc, path, v)
+                if n is not None and path[-1] in n:
+                    _delete_key(txt, n, path[-1])
+            continue
+        if node is not None and path[-1] in node:
+            _replace_any(txt, node, path[-1], value)
+        else:
+            _insert_at(txt, doc, path, target, value_text(value))
+    text = txt.text()
+    _check_text(pf, text, reasons)
+    _check_values(pf, text, variant, changes, variant_only)
+    return _replace(paths, pf, text)
+
+
+def _check_values(
+    pf: PartFile, text: str, variant: str | None, changes: dict[ValuePath, Any], variant_only: bool
+) -> None:
+    """Each written variant has the new value (a removed one is gone from where it was), every other variant
+    its old one."""
+    import yaml as pyyaml
+
+    new = PartFile(raw=pyyaml.safe_load(text), file_id=pf.file_id, path=pf.path)
+    for path, value in changes.items():
+        hit = set(where_written(pf, variant, path, variant_only))
+        target = variant if variant is not None and (variant_only or _has(pf.raw, path, variant)) else None
+        if value is None and _has(new.raw, path, target):
+            raise PartEditError(f"internal check failed: {'.'.join(path)} still set (file not changed)")
+        for v in pf.variants or [None]:
+            got = _get(new.resolve(v), path)
+            if (v or "") in hit:
+                if value is not None and not _eq(got, pyyaml.safe_load(value_text(value))):
+                    raise PartEditError(f"internal check failed for {v} {'.'.join(path)} (file not changed)")
+            elif not _eq(got, _get(pf.resolve(v), path)):
+                raise PartEditError(f"internal check failed for {v} {'.'.join(path)} (file not changed)")
+
+
+def _eq(a: Any, b: Any) -> bool:
+    """Equal values; numbers compare as numbers (1 == 1.0), lists and tuples alike."""
+    if a is _MISSING or b is _MISSING:
+        return a is b
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(_eq(x, y) for x, y in zip(a, b, strict=True))
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
+        return float(a) == float(b)
+    return bool(a == b)

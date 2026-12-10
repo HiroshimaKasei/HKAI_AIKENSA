@@ -1,11 +1,12 @@
-// Pitch table of one variant: nominal values (saved into the part file: every station), the tolerance that
-// decides OK / NG and the tolerance shown to the operator (both set for this station, stored on this PC).
+// Pitch table of one variant: nominal values, the tolerance that decides OK / NG and the tolerance shown to the
+// operator, all saved into the part file (every station). Old per-PC tolerances still apply until discarded.
 import { Alert, Badge, Button, Card, Group, NumberInput, Stack, Switch, Table, Text, Title } from "@mantine/core";
 import { IconArrowBackUp, IconDeviceFloppy } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type PartPitch, type PartPitchIn } from "@/api/client";
+import { SaveTargetBadge } from "@/components/PartFileNote";
 import { spanText } from "@/components/pitchSpan";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -45,6 +46,10 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
   const [shown, setShown] = useState<number[]>(table.tol);
   const [shownM, setShownM] = useState<number[]>(tSm);
   const [asym, setAsym] = useState(differs(table.judge_tol, tJm) || differs(table.tol, tSm));
+  const [variantOnly, setVariantOnly] = useState(false);
+  useEffect(() => setVariantOnly(false), [recipeId]);
+  const variantName = recipeId.split("/")[1] ?? "";
+  const sharedBy = (data.applies_to ?? []).filter(Boolean);
   useEffect(() => {
     setNominal(table.spec);
     setJudge(table.judge_tol);
@@ -58,6 +63,8 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
     onSuccess: (d) => {
       qc.setQueryData(["part-pitch", recipeId], d);
       void qc.invalidateQueries({ queryKey: ["production"] });
+      void qc.invalidateQueries({ queryKey: ["part-pitch"] }); // other variants may share the list
+      void qc.invalidateQueries({ queryKey: ["part-geometry"] }); // the old-value alert
     },
   });
   const nominalDirty = !same(nominal, table.spec);
@@ -84,6 +91,7 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
   const judgeDirty = !same(judge, table.judge_tol) || !same(jm, tJm);
   const shownDirty = !same(shown, table.tol) || !same(sm, tSm);
   const body = (): PartPitchIn => ({
+    ...(variantOnly ? { variant_only: true } : {}),
     ...(judgeDirty ? { tol: judge, tol_minus: asym && differs(judge, jm) ? jm : null } : {}),
     ...(shownDirty ? { display_tol: shown, display_tol_minus: asym && differs(shown, sm) ? sm : null } : {}),
   });
@@ -260,13 +268,29 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           {t("parts.looserWarning", { cols: looser.map((i) => table.labels[i] ?? `P${i + 1}`).join(", ") })}
         </Alert>
       )}
+      <Group gap="md">
+        <SaveTargetBadge storage="part_file" appliesTo={variantOnly ? [variantName] : data.applies_to} />
+        {sharedBy.length > 1 && (
+          <Switch
+            size="sm"
+            label={t("partFile.variantOnly", { v: variantName })}
+            checked={variantOnly}
+            onChange={(e) => setVariantOnly(e.currentTarget.checked)}
+          />
+        )}
+      </Group>
       <Group gap="xs">
         <Button
           size="xs"
+          color="orange"
           leftSection={<IconDeviceFloppy size={14} />}
           disabled={!judgeDirty && !shownDirty}
           loading={save.isPending}
-          onClick={() => save.mutate(body())}
+          onClick={() => {
+            const applies = (variantOnly ? [variantName] : sharedBy).join(", ") || recipeId;
+            if (window.confirm(t("parts.tolConfirm", { file: data.part_file ?? "", applies })))
+              save.mutate(body());
+          }}
         >
           {t("parts.saveTol")}
         </Button>
@@ -275,7 +299,7 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           variant="default"
           leftSection={<IconArrowBackUp size={14} />}
           disabled={!data.local_judge_tol}
-          onClick={() => save.mutate({ tol: null, tol_minus: null })}
+          onClick={() => save.mutate({ tol: null })}
         >
           {t("parts.judgeBack")}
         </Button>
@@ -284,7 +308,7 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           variant="default"
           leftSection={<IconArrowBackUp size={14} />}
           disabled={!data.local_display_tol}
-          onClick={() => save.mutate({ display_tol: null, display_tol_minus: null })}
+          onClick={() => save.mutate({ display_tol: null })}
         >
           {t("parts.displayBack")}
         </Button>

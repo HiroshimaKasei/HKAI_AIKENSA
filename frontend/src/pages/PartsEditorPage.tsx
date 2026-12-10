@@ -148,7 +148,7 @@ function PromptsCard({ recipeId }: { recipeId: string }) {
   );
 }
 
-/** 検査 page: seconds the result of this part stays on screen (this PC; else the part file, else the PC default). */
+/** 検査 page: seconds the result of this part stays on screen (part file; else each PC's default). */
 function ResultHoldEditor({ recipeId, data }: { recipeId: string; data: PartOperator }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -156,10 +156,12 @@ function ResultHoldEditor({ recipeId, data }: { recipeId: string; data: PartOper
   const [sec, setSec] = useState<number>(cur.seconds);
   useEffect(() => setSec(cur.seconds), [cur.seconds]);
   const save = useMutation({
-    mutationFn: (v: number | null) => api.setPartResultHold(recipeId, v),
+    mutationFn: (b: { seconds?: number | null; pc_default?: boolean }) => api.setPartResultHold(recipeId, b),
     onSuccess: (d) => {
       qc.setQueryData(["part-operator", recipeId], d);
       void qc.invalidateQueries({ queryKey: ["production"] });
+      void qc.invalidateQueries({ queryKey: ["part-pitch", recipeId] }); // undo count
+      void qc.invalidateQueries({ queryKey: ["part-geometry"] });
     },
   });
   const show = (v: number) => (v === 0 ? t("parts.holdStay") : `${v}${t("settings.seconds")}`);
@@ -194,21 +196,27 @@ function ResultHoldEditor({ recipeId, data }: { recipeId: string; data: PartOper
           <Button
             size="xs"
             leftSection={<IconDeviceFloppy size={14} />}
-            disabled={sec === cur.seconds}
+            disabled={sec === cur.seconds && !cur.local}
             loading={save.isPending}
-            onClick={() => save.mutate(sec)}
+            onClick={() => save.mutate({ seconds: sec })}
           >
-            {t("settings.save")}
+            {t("parts.savedFile")}
           </Button>
-          <Button
-            size="xs"
-            variant="default"
-            leftSection={<IconArrowBackUp size={14} />}
-            disabled={!cur.local}
-            onClick={() => save.mutate(null)}
-          >
-            {t("parts.backToFile")}
-          </Button>
+          {cur.recipe_seconds != null && (
+            <Button size="xs" variant="default" onClick={() => save.mutate({ pc_default: true })}>
+              {t("parts.holdUsePc")}
+            </Button>
+          )}
+          {cur.local && (
+            <Button
+              size="xs"
+              variant="default"
+              leftSection={<IconArrowBackUp size={14} />}
+              onClick={() => save.mutate({ seconds: null })}
+            >
+              {t("parts.backToFile")}
+            </Button>
+          )}
         </Group>
         {save.error && (
           <Text size="sm" c="red">
@@ -236,9 +244,11 @@ function PromptEditor({ recipeId, kind, data }: { recipeId: string; kind: Kind; 
     onSuccess: (d) => {
       qc.setQueryData(["part-operator", recipeId], d);
       void qc.invalidateQueries({ queryKey: ["production"] });
+      void qc.invalidateQueries({ queryKey: ["part-pitch", recipeId] }); // undo count
+      void qc.invalidateQueries({ queryKey: ["part-geometry"] });
     },
   });
-  const dirty = every !== (cur.every ?? 0) || (kind === "pack" && reset !== cur.reset_count);
+  const dirty = cur.local || every !== (cur.every ?? 0) || (kind === "pack" && reset !== cur.reset_count);
   const fileValue = cur.recipe_every
     ? `${cur.recipe_every}${kind === "pack" && cur.recipe_reset_count ? ` (${t("parts.resetCount")})` : ""}`
     : t("parts.off");
@@ -278,17 +288,18 @@ function PromptEditor({ recipeId, kind, data }: { recipeId: string; kind: Kind; 
             loading={save.isPending}
             onClick={() => save.mutate({ every, reset_count: kind === "pack" ? reset : null })}
           >
-            {t("settings.save")}
+            {t("parts.savedFile")}
           </Button>
-          <Button
-            size="xs"
-            variant="default"
-            leftSection={<IconArrowBackUp size={14} />}
-            disabled={!cur.local}
-            onClick={() => save.mutate({ every: null })}
-          >
-            {t("parts.backToFile")}
-          </Button>
+          {cur.local && (
+            <Button
+              size="xs"
+              variant="default"
+              leftSection={<IconArrowBackUp size={14} />}
+              onClick={() => save.mutate({ every: null })}
+            >
+              {t("parts.backToFile")}
+            </Button>
+          )}
         </Group>
         {save.error && (
           <Text size="sm" c="red">

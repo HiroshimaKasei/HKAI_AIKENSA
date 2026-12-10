@@ -479,15 +479,20 @@ class PartStatusOut(BaseModel):
     models: list[PartModelStatusOut]
     class_problems: int = Field(description="Class ids / names the recipe uses that its models do not have")
     ready: bool = Field(description="Valid, every model loads with the right task and classes")
-    local_crop: bool = Field(description="This PC has its own crop of the part (設定 → 検査領域)")
+    local_crop: bool = Field(
+        description="A part with crop / window values still on this PC (from before they moved into the part "
+        "file): move them into the part file or drop them (設定 → 検査領域)"
+    )
 
 
 class SetupItemOut(BaseModel):
     label: str
     status: Literal["ok", "warn", "todo"]
     detail: str | None
-    code: Literal["models", "no_crop"] | None = Field(
-        None, description="models: AI models not ready (missing / broken / classes); no_crop: no crop here"
+    code: Literal["models", "leftover"] | None = Field(
+        None,
+        description="models: AI models not ready (missing / broken / classes); leftover: crop / window "
+        "values still on this PC (move them into the part file)",
     )
     missing: list[str] = Field([], description="code=models: model names not registered")
     broken: list[str] = Field([], description="code=models: model names that do not load / wrong task")
@@ -522,7 +527,12 @@ class RegionStepOut(BaseModel):
         description="in use on this station: [x, y, w, h] in part-image px"
     )
     recipe_rect: tuple[int, int, int, int] = Field(description="the part file's value")
-    local: bool = Field(description="set on this station (Settings page)")
+    local: bool = Field(
+        description="set on this station: 日常点検, or a value left from before 2026-12-10 for a part"
+    )
+    applies_to: list[str] = Field(
+        [], description="Variants a save changes ('' = a part without variants); the part file is shared"
+    )
 
 
 class RegionSiblingOut(BaseModel):
@@ -554,6 +564,10 @@ class PartRegionsOut(BaseModel):
     windows: list[WindowStepOut] = Field([], description="every step with a model or a window, in order")
     siblings: list[RegionSiblingOut] = Field(description="other variants of the same part file (copy W / H)")
     file: str | None = Field(description="this station's settings file, if any")
+    storage: Literal["part_file", "pc"] = Field(
+        "part_file", description="Where a save goes: the part file (parts) or this PC (日常点検)"
+    )
+    part_file: str | None = Field(None, description="The part file (relative to the install)")
 
 
 class PromptSettingOut(BaseModel):
@@ -561,18 +575,21 @@ class PromptSettingOut(BaseModel):
     reset_count: bool
     recipe_every: int | None = Field(description="Part file value")
     recipe_reset_count: bool
-    local: bool = Field(description="This station overrides the part file")
+    local: bool = Field(description="This PC still has its own value from before (a leftover: it applies)")
 
 
 class ResultHoldOut(BaseModel):
     seconds: float = Field(description="Effective value for this part on this PC (0 = until switched)")
     recipe_seconds: float | None = Field(description="Part file's value; None = the PC default")
     pc_seconds: float = Field(description="This PC's default (Settings)")
-    local: bool = Field(description="True when this PC overrides it for the part file")
+    local: bool = Field(description="This PC still has its own value from before (a leftover: it applies)")
 
 
 class ResultHoldIn(BaseModel):
-    seconds: float | None = Field(None, ge=0, le=600, description="null = back to the part file / PC default")
+    seconds: float | None = Field(
+        None, ge=0, le=600, description="Saved in the part file; null = only drop this PC's old value"
+    )
+    pc_default: bool | None = Field(None, description="Remove it from the part file (PC default applies)")
 
 
 class PartOperatorOut(BaseModel):
@@ -581,12 +598,17 @@ class PartOperatorOut(BaseModel):
     pack: PromptSettingOut
     result_hold: ResultHoldOut
     file: str | None
+    part_file: str | None = Field(None, description="The part file the values are saved in")
+    backups: int = Field(0, description="Earlier versions of the part file kept for undo")
 
 
 class PartOperatorIn(BaseModel):
     kind: Literal["bundle", "pack"]
     every: int | None = Field(
-        None, ge=0, le=100_000, description="0 = no prompt; null = back to the part file"
+        None,
+        ge=0,
+        le=100_000,
+        description="Saved in the part file (0 = no prompt); null = only drop this PC's old value",
     )
     reset_count: bool | None = None
 
@@ -621,8 +643,9 @@ class PartPitchOut(BaseModel):
         None, description="display_tol in the part file (None = unset)"
     )
     file_display_tol_minus: list[float] | None = None
-    local_judge_tol: bool = Field(False, description="This station overrides the judging tolerance")
-    local_display_tol: bool = Field(False, description="This station overrides the displayed tolerance")
+    local_judge_tol: bool = Field(False, description="This PC still has its own judging tolerance (old)")
+    local_display_tol: bool = Field(False, description="This PC still has its own displayed tolerance (old)")
+    applies_to: list[str] = Field([], description="Variants a tolerance save changes ('' = no variants)")
     file: str | None = Field(None, description="The station's settings file, if any")
     part_file: str | None = Field(None, description="The part file the nominal values are saved in")
     nominal_backups: int = Field(0, description="Earlier versions of the part file kept for undo")
@@ -664,13 +687,29 @@ class PartGeometryOut(BaseModel):
         None, description="Scale of this station's 日常点検 gauge (reference the part value is compared to)"
     )
     file: str | None = Field(None, description="Settings file of this PC, if any")
+    storage: Literal["part_file", "pc"] = Field(
+        "part_file", description="Where a save goes: the part file (parts) or this PC (日常点検)"
+    )
+    part_file: str | None = Field(None, description="The part file (relative to the install)")
+    file_rotation_deg: float = Field(0.0, description="Rotation in the part file")
+    applies_to: list[str] = Field(
+        [], description="Variants a crop save changes ('' = no variants): the crop may be shared in the file"
+    )
+    scale_applies_to: list[str] = Field([], description="Variants a mm/px save changes ('' = no variants)")
+    backups: int = Field(0, description="Earlier versions of the part file kept for undo")
+    leftover: bool = Field(
+        False,
+        description="A part with crop / scale / window values still set on this PC (from before they moved "
+        "into the part file): they apply until moved into the part file or discarded",
+    )
     windows_fitted: list[WindowFitOut] = Field(
         [], description="After a change: windows moved / shrunk to fit the new shared crop (日常点検)"
     )
 
 
 class PartGeometryIn(BaseModel):
-    """Leave a field out to keep it; null = back to the part file's value."""
+    """Leave a field out to keep it. A part: a value is saved into the part file; null removes this PC's
+    leftover value. 日常点検: saved on this PC; null = back to the part file's value."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -682,6 +721,17 @@ class PartGeometryIn(BaseModel):
     rotation_deg: float | None = Field(
         None, ge=-45, le=45, description="Turn the crop frame (degrees, + = clockwise); null / 0 = none"
     )
+    variant_only: bool | None = Field(
+        None, description="A part: write the crop into this variant only (not the value shared by variants)"
+    )
+
+
+class LocalSettingsIn(BaseModel):
+    """A part's values left on this PC: move them into the part file, or drop them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["adopt", "discard"]
 
 
 class GeometryCopyIn(BaseModel):
@@ -753,10 +803,12 @@ class PartNominalIn(BaseModel):
 
 
 class PartPitchIn(BaseModel):
-    """Leave a field out to keep it; null = back to the part file's value."""
+    """Saved in the part file. Leave a field out to keep it. ``tol`` / ``display_tol`` null = only drop this
+    PC's old value; ``tol_minus`` / ``display_tol_minus`` null (with the + side) = symmetric."""
 
     model_config = ConfigDict(extra="forbid")
 
+    variant_only: bool | None = Field(None, description="Write into this variant only")
     tol: list[float] | None = Field(None, description="Judging tolerance per pitch (mm), + side (and - side)")
     tol_minus: list[float] | None = Field(None, description="Judging - side when different (asymmetric)")
     display_tol: list[float] | None = Field(None, description="Displayed tolerance per pitch (mm)")
@@ -790,7 +842,8 @@ class RegionTestOut(BaseModel):
 
 class RegionIn(BaseModel):
     rect: tuple[int, int, int, int] | None = Field(
-        description="[x, y, w, h]; null = back to the part file value"
+        description="[x, y, w, h]: a part saves it into the part file, 日常点検 on this PC; null = drop this "
+        "PC's value (back to the part file's)"
     )
 
 
@@ -808,6 +861,7 @@ class InferenceStepOut(BaseModel):
 
     step: str
     type: str
+    note: str | None = Field(None, description="備考: the engineer's note on this step (part file)")
     label: dict[str, str | None] | None = None
     enabled: bool
     model: str | None = Field(None, description="Model slot of the recipe")
@@ -835,7 +889,12 @@ class InferenceSettingsOut(BaseModel):
 
 class InferenceStepIn(BaseModel):
     values: dict[str, float | int | None] = Field(
-        description="conf (0-1) and / or imgsz (multiple of 32, null = the trained size)"
+        {}, description="conf (0-1) and / or imgsz (multiple of 32, null = the trained size)"
+    )
+    note: str | None = Field(
+        None,
+        max_length=500,
+        description="備考 of the step (one line); empty / null removes it. Leave out to keep",
     )
 
 

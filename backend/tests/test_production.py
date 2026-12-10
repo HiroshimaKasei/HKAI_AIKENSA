@@ -492,29 +492,51 @@ def test_mysql_settings(prod_home: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     assert app2.state.aikensa.runtime.mysql.machine_no == 3
 
 
-def test_part_operator_override(prod_home: Path) -> None:
-    """拘束 / 梱包 intervals set per station on the part page override the part file (0 = off)."""
+def test_part_operator_in_part_file(prod_home: Path) -> None:
+    """拘束 / 梱包 intervals set on the part page are saved in the part file (0 = off, text and sound kept);
+    a value left on this PC from before applies until dropped."""
     from aikensa.api.app import create_app
     from aikensa.core.settings import Settings
+    from aikensa.domain.recipe import CountPrompt, OperatorConfig
+    from aikensa.domain.sounds import due_prompt
 
+    part_file = prod_home / "config" / "parts" / "TEST" / "TP1.yaml"
     app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
     with TestClient(app) as client:
         o = client.get("/api/parts/TP1/operator").json()
         want = {"every": 2, "reset_count": False, "recipe_every": 2, "recipe_reset_count": False}
-        assert o["bundle"] == {**want, "local": False}
+        assert o["bundle"] == {**want, "local": False} and o["backups"] == 0
         assert o["pack"]["every"] == 3 and o["pack"]["reset_count"] is True
         o = client.put("/api/parts/TP1/operator", json={"kind": "bundle", "every": 0}).json()
-        assert o["bundle"]["every"] is None and o["bundle"]["local"] is True
+        assert (
+            o["bundle"]["every"] is None and o["bundle"]["recipe_every"] is None and not o["bundle"]["local"]
+        )
         o = client.put(
             "/api/parts/TP1/operator", json={"kind": "pack", "every": 5, "reset_count": False}
         ).json()
-        assert (o["pack"]["every"], o["pack"]["reset_count"], o["pack"]["recipe_every"]) == (5, False, 3)
+        assert (o["pack"]["every"], o["pack"]["reset_count"], o["pack"]["recipe_every"]) == (5, False, 5)
+        assert yaml.safe_load(part_file.read_text(encoding="utf-8"))["operator"] == {
+            "bundle": {"every": 0},
+            "pack": {"every": 5, "reset_count": False},
+        }
         client.put("/api/production/part", json={"recipe_id": "TP1"})
         part = client.get("/api/production").json()["part"]
         assert (part["bundle_every"], part["pack_every"]) == (None, 5)
+        # a value left on this PC from before applies; null drops it
+        left = prod_home / "data" / "settings" / "prod" / "parts" / "TP1.yaml"
+        left.parent.mkdir(parents=True, exist_ok=True)
+        left.write_text("schema: 1\noperator: { bundle: { every: 7 } }\n", encoding="utf-8")
+        o = client.get("/api/parts/TP1/operator").json()
+        assert o["bundle"]["every"] == 7 and o["bundle"]["local"]
         o = client.put("/api/parts/TP1/operator", json={"kind": "bundle", "every": None}).json()
-        assert o["bundle"]["every"] == 2 and o["bundle"]["local"] is False
+        assert o["bundle"]["every"] is None and not o["bundle"]["local"]
         assert client.put("/api/parts/NOPE/operator", json={"kind": "pack", "every": 1}).status_code == 404
+        assert client.post("/api/parts/TP1/nominal/undo").status_code == 200
+        assert client.post("/api/parts/TP1/nominal/undo").status_code == 200
+        assert yaml.safe_load(part_file.read_text(encoding="utf-8")) == TEST_PART
+    # every: 0 = off, never a division by zero
+    op = OperatorConfig(bundle=CountPrompt(every=0, text={"ja": "束ねて"}), pack=CountPrompt(every=3))
+    assert [due_prompt(op, n) for n in (1, 2, 3)] == [None, None, "pack"]
 
 
 def test_warm_up_on_select_and_start(prod_home: Path) -> None:
@@ -589,11 +611,21 @@ def test_result_hold_time_pc_and_part(prod_home: Path) -> None:
         assert client.get("/api/production").json()["part"]["result_hold_s"] == 1.5  # PC default
 
         op = client.put("/api/parts/TP1/result-hold", json={"seconds": 0}).json()["result_hold"]
-        assert op == {"seconds": 0.0, "recipe_seconds": None, "pc_seconds": 1.5, "local": True}
+        assert op == {"seconds": 0.0, "recipe_seconds": 0.0, "pc_seconds": 1.5, "local": False}  # part file
         assert client.get("/api/production").json()["part"]["result_hold_s"] == 0  # stays until switched
         assert client.put("/api/parts/TP1/result-hold", json={"seconds": 9999}).status_code == 422
+        part_file = prod_home / "config" / "parts" / "TEST" / "TP1.yaml"
+        assert yaml.safe_load(part_file.read_text(encoding="utf-8"))["operator"]["result_hold_s"] == 0
+        # a value left on this PC from before applies until dropped
+        left = prod_home / "data" / "settings" / "prod" / "parts" / "TP1.yaml"
+        left.parent.mkdir(parents=True, exist_ok=True)
+        left.write_text("schema: 1\nresult_hold_s: 4.0\n", encoding="utf-8")
+        assert client.get("/api/parts/TP1/operator").json()["result_hold"]["local"]
         back = client.put("/api/parts/TP1/result-hold", json={"seconds": None}).json()["result_hold"]
-        assert back["seconds"] == 1.5 and not back["local"]
+        assert back["seconds"] == 0 and not back["local"]
+        back = client.put("/api/parts/TP1/result-hold", json={"pc_default": True}).json()["result_hold"]
+        assert back["seconds"] == 1.5 and back["recipe_seconds"] is None
+        assert "result_hold_s" not in part_file.read_text(encoding="utf-8")
         assert client.put("/api/settings/display", json={}).json()["result_hold_s"] == 3.0
 
 

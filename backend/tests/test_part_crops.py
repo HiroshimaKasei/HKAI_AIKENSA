@@ -60,14 +60,22 @@ def test_copy_crop_to_other_parts(tmp_path: Path) -> None:
         assert res["TP1/LH"]["ok"] and res["TP2/RH"]["ok"] and res["TP3/RH"]["ok"]
         assert not res["TP4/RH"]["ok"] and "differs" in res["TP4/RH"]["error"]  # another image size
         assert not res["NOPE/RH"]["ok"]
-        for rid in ("TP1/LH", "TP2/RH"):
+        for rid in ("TP1/LH", "TP2/RH"):  # saved in the part files (TP1: RH and LH share the crop)
             g = c.get(f"/api/parts/{rid}/geometry").json()
-            assert g["image_rect"] == [40, 30, 200, 60] and g["local_image_rect"]
-            assert g["mm_per_px"] == 0.5 and not g["local_mm_per_px"]  # only the crop was asked for
+            assert g["image_rect"] == g["file_image_rect"] == [40, 30, 200, 60] and not g["local_image_rect"]
+            assert g["mm_per_px"] == 0.5 and g["storage"] == "part_file"  # only the crop was asked for
         g = c.get("/api/parts/TP3/RH/geometry").json()  # rectangle -> 4 corners
-        assert g["local_warp_quad"] and g["warp_quad"] == [[40, 30], [240, 30], [240, 90], [40, 90]]
-        assert g["file_warp_quad"] == [[0, 0], [200, 0], [200, 60], [0, 60]]
-        assert c.get("/api/parts/TP2/LH/geometry").json()["image_rect"] == [0, 0, 200, 60]  # not a target
+        assert g["warp_quad"] == g["file_warp_quad"] == [[40, 30], [240, 30], [240, 90], [40, 90]]
+        # TP2/LH and TP3/LH were not chosen: their shared crop stays, the targets got their own
+        assert c.get("/api/parts/TP2/LH/geometry").json()["image_rect"] == [0, 0, 200, 60]
+        assert c.get("/api/parts/TP3/LH/geometry").json()["warp_quad"] == [
+            [0, 0],
+            [200, 0],
+            [200, 60],
+            [0, 60],
+        ]
+        assert c.get("/api/parts/TP2/RH/geometry").json()["applies_to"] == ["RH"]
+        assert sorted(c.get("/api/parts/TP1/RH/geometry").json()["applies_to"]) == ["LH", "RH"]
 
         # 4 corners -> rectangle only when they are not tilted
         c.put("/api/parts/TP3/LH/geometry", json={"warp_quad": [[10, 5], [210, 5], [210, 65], [10, 65]]})
@@ -117,14 +125,19 @@ def test_warp_crop_moves_the_part_image(tmp_path: Path) -> None:
         imwrite(home / "data" / "samples" / "merged" / "default" / "s.png", canvas)
         q = [[1000, 500], [1200, 500], [1200, 560], [1000, 560]]
         assert c.put("/api/parts/TP3/RH/geometry", json={"warp_quad": q}).status_code == 200
-        r = c.get("/api/parts/TP3/RH/image.jpg", params={"sample": "s.png"})
-        img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
-        assert img.shape[:2] == (60, 200) and img[30, 100, 1] > 200 and img[30, 100, 2] < 60
-        img = cv2.imdecode(
-            np.frombuffer(c.get("/api/parts/TP3/LH/image.jpg", params={"sample": "s.png"}).content, np.uint8),
-            cv2.IMREAD_COLOR,
-        )
-        assert img[30, 100, 1] < 60  # the other variant keeps the part file's corners
+
+        def green(rid: str) -> bool:
+            r = c.get(f"/api/parts/{rid}/image.jpg", params={"sample": "s.png"})
+            img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+            assert img.shape[:2] == (60, 200)
+            return bool(img[30, 100, 1] > 200 and img[30, 100, 2] < 60)
+
+        assert green("TP3/RH") and green("TP3/LH")  # one crop in the part file, shared by RH and LH
+        # this variant only: LH back to its old corners, RH keeps the new ones
+        back = [[0, 0], [200, 0], [200, 60], [0, 60]]
+        g = c.put("/api/parts/TP3/LH/geometry", json={"warp_quad": back, "variant_only": True}).json()
+        assert g["applies_to"] == ["LH"] and g["warp_quad"] == back
+        assert green("TP3/RH") and not green("TP3/LH")
 
 
 def test_crops_on_a_saved_merged_canvas(tmp_path: Path) -> None:

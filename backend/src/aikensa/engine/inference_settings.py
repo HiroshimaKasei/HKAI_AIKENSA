@@ -43,6 +43,7 @@ def inference_steps(c: CompiledRecipe) -> list[dict[str, Any]]:
                 "type": s.type.name,
                 "label": s.cfg.label,
                 "enabled": s.cfg.enabled,
+                "note": s.cfg.note,
                 "model": getattr(p, "model", None),
                 "conf_key": ck,
                 "conf": getattr(p, ck) if ck else None,

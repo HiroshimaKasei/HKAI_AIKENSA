@@ -11,7 +11,7 @@ import functools
 from typing import TYPE_CHECKING, Any
 
 from aikensa.engine.model_check import part_model_report
-from aikensa.engine.part_settings import geometry_key, load_regions
+from aikensa.engine.part_settings import leftover_fields, load_regions, variant_key
 
 if TYPE_CHECKING:
     from aikensa.runtime.station import StationRuntime
@@ -21,7 +21,8 @@ _CLASS_FAIL = {"unknown_class", "model_unavailable"}
 
 
 def part_status(rt: StationRuntime) -> list[dict[str, Any]]:
-    """Every part of the library: enabled on this station? valid? its models ready? crop set on this PC?"""
+    """Every part of the library: enabled on this station? valid? its models ready? crop / window values
+    still on this PC (``local_crop``: from before they moved into the part file, 2026-12-10)?"""
     insp = rt.inspector
     lib = insp.library
     prod = rt.production
@@ -51,10 +52,9 @@ def part_status(rt: StationRuntime) -> list[dict[str, Any]]:
                 ]
                 row["class_problems"] = sum(1 for c in checks if c.status in _CLASS_FAIL)
                 row["ready"] = all(r.status == "ok" for r in reports) and row["class_problems"] == 0
-                recipe = lib.recipe(info.id)
                 regions = load_regions(insp.paths, insp.station, info.id.partition("/")[0])
-                gk = geometry_key(recipe, info.id)
-                row["local_crop"] = gk in regions.image_rect or gk in regions.image_quad
+                vk = variant_key(info.id)  # a part's crop is in its part file; values left on this PC
+                row["local_crop"] = info.kind == "part" and bool(leftover_fields(regions, vk))
             except Exception as exc:  # report, never break the page
                 row["valid"], row["error"] = False, f"{type(exc).__name__}: {exc}"
         out.append(row)
@@ -151,7 +151,7 @@ def setup_status(rt: StationRuntime) -> dict[str, Any]:
         )
     steps.append(_step("homography", _worst(homo), homo))
 
-    # 5 parts: imported (enabled here), models ready, crop set on this PC (advised: the file's crop may fit)
+    # 5 parts: imported (enabled here), models ready, no crop values left on this PC (part file only)
     mine = [p for p in parts if p["enabled"]]
     items = []
     for p in mine:
@@ -170,8 +170,8 @@ def setup_status(rt: StationRuntime) -> dict[str, Any]:
                     "classes": p["class_problems"],
                 }
             )
-        elif not p["local_crop"] and p["kind"] == "part":
-            items.append({"label": p["recipe_id"], "status": "warn", "detail": None, "code": "no_crop"})
+        elif p["local_crop"]:
+            items.append({"label": p["recipe_id"], "status": "warn", "detail": None, "code": "leftover"})
         else:
             items.append({"label": p["recipe_id"], "status": "ok", "detail": None})
     steps.append(

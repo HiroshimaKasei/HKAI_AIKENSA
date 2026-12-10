@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import yaml
 
-from aikensa.domain.recipe import Recipe
+from aikensa.domain.recipe import Recipe, prompt_every
 from aikensa.domain.results import OperatorEntry
 from aikensa.domain.sounds import SoundLibrary, due_prompt, load_sound_library
 from aikensa.engine.part_image import make_part_image
@@ -256,8 +256,8 @@ class ProductionController:
                     "id": self.part,
                     "part_number": r.part_number,
                     "name": r.name.model_dump(),
-                    "bundle_every": op.bundle.every if op.bundle else None,
-                    "pack_every": op.pack.every if op.pack else None,
+                    "bundle_every": prompt_every(op.bundle),
+                    "pack_every": prompt_every(op.pack),
                     "result_hold_s": op.result_hold_s
                     if op.result_hold_s is not None
                     else self.rt.display_settings()["result_hold_s"],

@@ -122,8 +122,8 @@ def due_prompt(operator: OperatorConfig | None, ok_count: int) -> Prompt | None:
     """
     if operator is None or ok_count <= 0:
         return None
-    if operator.pack is not None and ok_count % operator.pack.every == 0:
+    if operator.pack is not None and operator.pack.on and ok_count % operator.pack.every == 0:
         return "pack"
-    if operator.bundle is not None and ok_count % operator.bundle.every == 0:
+    if operator.bundle is not None and operator.bundle.on and ok_count % operator.bundle.every == 0:
         return "bundle"
     return None

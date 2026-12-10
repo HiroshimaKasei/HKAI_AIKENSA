@@ -42,7 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 STEP_ID = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
 REASON = re.compile(r"^[A-Z][A-Z0-9_]{0,47}$")
-_RESERVED_KEYS = {"id", "step", "enabled", "label"}
+_RESERVED_KEYS = {"id", "step", "enabled", "label", "note"}
 
 
 class _Strict(BaseModel):
@@ -83,6 +83,13 @@ class ImageSource(_Strict):
     rect: tuple[int, int, int, int] | None = Field(None, description="Canvas crop [x, y, w, h]")
     warp: list[list[float]] | None = Field(None, description="3x3 canvas -> part image (legacy planarize)")
     size: tuple[int, int] | None = Field(None, description="Part image size [w, h] for warp")
+    rotation: float = Field(
+        0.0,
+        ge=-45,
+        le=45,
+        description="Degrees (+ = clockwise on screen) the crop frame is turned around its centre: a "
+        "template board that is not perfectly level. Size and mm per px stay.",
+    )
 
     @model_validator(mode="after")
     def _one_mode(self) -> ImageSource:
@@ -106,6 +113,7 @@ class StepConfig(BaseModel):
     step: str
     enabled: bool = True
     label: LocalizedText | None = None
+    note: str | None = Field(None, max_length=500, description="備考: the engineer's note on this step")
 
     @field_validator("id")
     @classmethod
@@ -172,7 +180,9 @@ def _sound_name(v: str | None) -> str | None:
 class CountPrompt(_Strict):
     """A prompt every ``every`` OK parts of the current lot (see ``aikensa.domain.sounds.due_prompt``)."""
 
-    every: int = Field(gt=0, le=100_000, description="Every N OK parts (lot OK counter)")
+    every: int = Field(
+        ge=0, le=100_000, description="Every N OK parts (lot OK counter); 0 = off (text and sound kept)"
+    )
     sound: str | None = Field(None, description="File in config/sounds/ (None = default in sounds.yaml)")
     text: LocalizedText | None = Field(None, description="Operator message (None = the UI's default text)")
     reset_count: bool = Field(False, description="Reset the lot OK counter to 0 after this prompt")
@@ -181,6 +191,15 @@ class CountPrompt(_Strict):
     @classmethod
     def _sound(cls, v: str | None) -> str | None:
         return _sound_name(v)
+
+    @property
+    def on(self) -> bool:
+        return self.every > 0
+
+
+def prompt_every(p: CountPrompt | None) -> int | None:
+    """The interval of a prompt; None = no prompt (missing or ``every: 0``)."""
+    return p.every if p is not None and p.on else None
 
 
 class SoundSettings(_Strict):

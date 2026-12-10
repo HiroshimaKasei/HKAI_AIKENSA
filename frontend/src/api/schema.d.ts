@@ -819,8 +819,8 @@ export interface paths {
         get: operations["part_operator_api_parts__recipe_id__operator_get"];
         /**
          * Set Part Operator
-         * @description Set this station's 拘束 or 梱包 interval for the part file (all its variants): ``every`` 0 = no prompt,
-         *     null = back to the part file. The old settings file goes to history.
+         * @description 拘束 or 梱包 interval of the part, **saved in the part file** (every station; text and sound stay):
+         *     ``every`` 0 = no prompt. Drops this PC's old value of that prompt; null only drops it.
          */
         put: operations["set_part_operator_api_parts__recipe_id__operator_put"];
         post?: never;
@@ -840,8 +840,9 @@ export interface paths {
         get?: never;
         /**
          * Set Part Result Hold
-         * @description This station's 検査 page result time for the part file (all its variants): seconds the result stays on
-         *     screen before the live view comes back, 0 = until switched; null = back to the part file / PC default.
+         * @description 検査 page result time of the part, **saved in the part file** (every station): seconds the result stays
+         *     on screen before the live view comes back, 0 = until switched. ``pc_default`` removes it from the part
+         *     file (each PC's default applies). Either drops this PC's old value; null alone only drops it.
          */
         put: operations["set_part_result_hold_api_parts__recipe_id__result_hold_put"];
         post?: never;
@@ -947,9 +948,9 @@ export interface paths {
         get: operations["part_pitch_api_parts__recipe_id__pitch_get"];
         /**
          * Set Part Pitch
-         * @description Set this station's tolerances for one variant: ``tol`` decides OK / NG, ``display_tol`` is only
-         *     shown to the operator (pitch table, kekka image). A field left out is kept; null = back to the part
-         *     file.
+         * @description Tolerances of one variant, **saved in the part file** (every station): ``tol`` decides OK / NG,
+         *     ``display_tol`` is only shown to the operator (pitch table, kekka image). A field left out is kept. Drops
+         *     this PC's old value of what was sent; ``tol`` / ``display_tol`` null only drops it.
          */
         put: operations["set_part_pitch_api_parts__recipe_id__pitch_put"];
         post?: never;
@@ -978,6 +979,26 @@ export interface paths {
          */
         put: operations["set_part_geometry_api_parts__recipe_id__geometry_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/{recipe_id}/local-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Part Local Settings
+         * @description A part's crop / scale / window values still on this PC: move them into the part file, or drop them.
+         */
+        post: operations["part_local_settings_api_parts__recipe_id__local_settings_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3090,10 +3111,16 @@ export interface components {
             /**
              * Values
              * @description conf (0-1) and / or imgsz (multiple of 32, null = the trained size)
+             * @default {}
              */
             values: {
                 [key: string]: number | null;
             };
+            /**
+             * Note
+             * @description 備考 of the step (one line); empty / null removes it. Leave out to keep
+             */
+            note?: string | null;
         };
         /**
          * InferenceStepOut
@@ -3104,6 +3131,11 @@ export interface components {
             step: string;
             /** Type */
             type: string;
+            /**
+             * Note
+             * @description 備考: the engineer's note on this step (part file)
+             */
+            note?: string | null;
             /** Label */
             label?: {
                 [key: string]: string | null;
@@ -3604,6 +3636,17 @@ export interface components {
             error: string | null;
         };
         /**
+         * LocalSettingsIn
+         * @description A part's values left on this PC: move them into the part file, or drop them.
+         */
+        LocalSettingsIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "adopt" | "discard";
+        };
+        /**
          * MergeAdjust
          * @description Small manual correction of one camera's mapping onto the canvas, in full-canvas px.
          *
@@ -3970,7 +4013,8 @@ export interface components {
         };
         /**
          * PartGeometryIn
-         * @description Leave a field out to keep it; null = back to the part file's value.
+         * @description Leave a field out to keep it. A part: a value is saved into the part file; null removes this PC's
+         *     leftover value. 日常点検: saved on this PC; null = back to the part file's value.
          */
         PartGeometryIn: {
             /** Mm Per Px */
@@ -3995,6 +4039,11 @@ export interface components {
              * @description Turn the crop frame (degrees, + = clockwise); null / 0 = none
              */
             rotation_deg?: number | null;
+            /**
+             * Variant Only
+             * @description A part: write the crop into this variant only (not the value shared by variants)
+             */
+            variant_only?: boolean | null;
         };
         /**
          * PartGeometryOut
@@ -4101,6 +4150,48 @@ export interface components {
              */
             file?: string | null;
             /**
+             * Storage
+             * @description Where a save goes: the part file (parts) or this PC (日常点検)
+             * @default part_file
+             * @enum {string}
+             */
+            storage: "part_file" | "pc";
+            /**
+             * Part File
+             * @description The part file (relative to the install)
+             */
+            part_file?: string | null;
+            /**
+             * File Rotation Deg
+             * @description Rotation in the part file
+             * @default 0
+             */
+            file_rotation_deg: number;
+            /**
+             * Applies To
+             * @description Variants a crop save changes ('' = no variants): the crop may be shared in the file
+             * @default []
+             */
+            applies_to: string[];
+            /**
+             * Scale Applies To
+             * @description Variants a mm/px save changes ('' = no variants)
+             * @default []
+             */
+            scale_applies_to: string[];
+            /**
+             * Backups
+             * @description Earlier versions of the part file kept for undo
+             * @default 0
+             */
+            backups: number;
+            /**
+             * Leftover
+             * @description A part with crop / scale / window values still set on this PC (from before they moved into the part file): they apply until moved into the part file or discarded
+             * @default false
+             */
+            leftover: boolean;
+            /**
              * Windows Fitted
              * @description After a change: windows moved / shrunk to fit the new shared crop (日常点検)
              * @default []
@@ -4152,7 +4243,7 @@ export interface components {
             kind: "bundle" | "pack";
             /**
              * Every
-             * @description 0 = no prompt; null = back to the part file
+             * @description Saved in the part file (0 = no prompt); null = only drop this PC's old value
              */
             every?: number | null;
             /** Reset Count */
@@ -4167,12 +4258,29 @@ export interface components {
             result_hold: components["schemas"]["ResultHoldOut"];
             /** File */
             file: string | null;
+            /**
+             * Part File
+             * @description The part file the values are saved in
+             */
+            part_file?: string | null;
+            /**
+             * Backups
+             * @description Earlier versions of the part file kept for undo
+             * @default 0
+             */
+            backups: number;
         };
         /**
          * PartPitchIn
-         * @description Leave a field out to keep it; null = back to the part file's value.
+         * @description Saved in the part file. Leave a field out to keep it. ``tol`` / ``display_tol`` null = only drop this
+         *     PC's old value; ``tol_minus`` / ``display_tol_minus`` null (with the + side) = symmetric.
          */
         PartPitchIn: {
+            /**
+             * Variant Only
+             * @description Write into this variant only
+             */
+            variant_only?: boolean | null;
             /**
              * Tol
              * @description Judging tolerance per pitch (mm), + side (and - side)
@@ -4221,16 +4329,22 @@ export interface components {
             file_display_tol_minus?: number[] | null;
             /**
              * Local Judge Tol
-             * @description This station overrides the judging tolerance
+             * @description This PC still has its own judging tolerance (old)
              * @default false
              */
             local_judge_tol: boolean;
             /**
              * Local Display Tol
-             * @description This station overrides the displayed tolerance
+             * @description This PC still has its own displayed tolerance (old)
              * @default false
              */
             local_display_tol: boolean;
+            /**
+             * Applies To
+             * @description Variants a tolerance save changes ('' = no variants)
+             * @default []
+             */
+            applies_to: string[];
             /**
              * File
              * @description The station's settings file, if any
@@ -4365,6 +4479,18 @@ export interface components {
              * @description this station's settings file, if any
              */
             file: string | null;
+            /**
+             * Storage
+             * @description Where a save goes: the part file (parts) or this PC (日常点検)
+             * @default part_file
+             * @enum {string}
+             */
+            storage: "part_file" | "pc";
+            /**
+             * Part File
+             * @description The part file (relative to the install)
+             */
+            part_file?: string | null;
         };
         /**
          * PartStatusOut
@@ -4406,7 +4532,7 @@ export interface components {
             ready: boolean;
             /**
              * Local Crop
-             * @description This PC has its own crop of the part (設定 → 検査領域)
+             * @description A part with crop / window values still on this PC (from before they moved into the part file): move them into the part file or drop them (設定 → 検査領域)
              */
             local_crop: boolean;
         };
@@ -4642,7 +4768,7 @@ export interface components {
             recipe_reset_count: boolean;
             /**
              * Local
-             * @description This station overrides the part file
+             * @description This PC still has its own value from before (a leftover: it applies)
              */
             local: boolean;
         };
@@ -4813,7 +4939,7 @@ export interface components {
         RegionIn: {
             /**
              * Rect
-             * @description [x, y, w, h]; null = back to the part file value
+             * @description [x, y, w, h]: a part saves it into the part file, 日常点検 on this PC; null = drop this PC's value (back to the part file's)
              */
             rect: [
                 number,
@@ -4868,9 +4994,15 @@ export interface components {
             ];
             /**
              * Local
-             * @description set on this station (Settings page)
+             * @description set on this station: 日常点検, or a value left from before 2026-12-10 for a part
              */
             local: boolean;
+            /**
+             * Applies To
+             * @description Variants a save changes ('' = a part without variants); the part file is shared
+             * @default []
+             */
+            applies_to: string[];
         };
         /** RegionTestIn */
         RegionTestIn: {
@@ -4973,9 +5105,14 @@ export interface components {
         ResultHoldIn: {
             /**
              * Seconds
-             * @description null = back to the part file / PC default
+             * @description Saved in the part file; null = only drop this PC's old value
              */
             seconds?: number | null;
+            /**
+             * Pc Default
+             * @description Remove it from the part file (PC default applies)
+             */
+            pc_default?: boolean | null;
         };
         /** ResultHoldOut */
         ResultHoldOut: {
@@ -4996,7 +5133,7 @@ export interface components {
             pc_seconds: number;
             /**
              * Local
-             * @description True when this PC overrides it for the part file
+             * @description This PC still has its own value from before (a leftover: it applies)
              */
             local: boolean;
         };
@@ -5065,9 +5202,9 @@ export interface components {
             detail: string | null;
             /**
              * Code
-             * @description models: AI models not ready (missing / broken / classes); no_crop: no crop here
+             * @description models: AI models not ready (missing / broken / classes); leftover: crop / window values still on this PC (move them into the part file)
              */
-            code?: ("models" | "no_crop") | null;
+            code?: ("models" | "leftover") | null;
             /**
              * Missing
              * @description code=models: model names not registered
@@ -6965,6 +7102,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PartGeometryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartGeometryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    part_local_settings_api_parts__recipe_id__local_settings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalSettingsIn"];
             };
         };
         responses: {

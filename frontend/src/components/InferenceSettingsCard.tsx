@@ -2,10 +2,23 @@
 // each tile is resized to) and the confidence threshold. They live in the part file (every station that uses it).
 // Workflow: on the 検出ビューア, change a value and press 検出する — the run uses the unsaved value — then 保存
 // writes it into the part file (backup kept; 元に戻す puts the previous file back). The part page shows the same
-// card with a link to the viewer.
-import { useState } from "react";
+// card with a link to the viewer. 備考: a one-line note per step, saved with the same button (not a trial value).
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Anchor, Badge, Button, Card, Group, NumberInput, Stack, Table, Text, Tooltip } from "@mantine/core";
+import {
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  Card,
+  Group,
+  NumberInput,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+  Tooltip,
+} from "@mantine/core";
 import { IconArrowBackUp, IconDeviceFloppy, IconFocus2, IconX } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -34,6 +47,8 @@ export function InferenceSettingsCard({
   const [own, setOwn] = useState<InferenceValues>({});
   const draft = outer ?? own;
   const setDraft = onDraft ?? setOwn;
+  const [notes, setNotes] = useState<Record<string, string>>({}); // 備考 being typed, per step
+  useEffect(() => setNotes({}), [recipeId]);
   const q = useQuery({
     queryKey: ["part-inference", recipeId],
     queryFn: () => api.partInference(recipeId),
@@ -42,21 +57,27 @@ export function InferenceSettingsCard({
     void qc.invalidateQueries({ queryKey: ["part-inference", recipeId] });
     void qc.invalidateQueries({ queryKey: ["part-pitch", recipeId] });
   };
+  const noteChanged = (s: InferenceStep) =>
+    notes[s.step] !== undefined && notes[s.step]!.trim() !== (s.note ?? "");
   const save = useMutation({
     mutationFn: async () => {
-      for (const [step, values] of Object.entries(draft)) await api.setPartInference(recipeId, step, values);
+      for (const s of q.data?.steps ?? []) {
+        const values = draft[s.step];
+        const note = noteChanged(s) ? notes[s.step]!.trim() : undefined;
+        if (values || note !== undefined) await api.setPartInference(recipeId, s.step, values ?? {}, note);
+      }
     },
-    onSuccess: () => (setDraft({}), refresh()),
+    onSuccess: () => (setDraft({}), setNotes({}), refresh()),
     onSettled: refresh,
   });
   const undo = useMutation({
     mutationFn: () => api.undoPartNominal(recipeId),
-    onSuccess: () => (setDraft({}), refresh()),
+    onSuccess: () => (setDraft({}), setNotes({}), refresh()),
   });
 
   const data = q.data;
   const steps = data?.steps ?? [];
-  const dirty = Object.keys(draft).length > 0;
+  const dirty = Object.keys(draft).length > 0 || steps.some(noteChanged);
 
   const change = (s: InferenceStep, patch: Row) => {
     const next: Row = { ...draft[s.step], ...patch };
@@ -94,7 +115,7 @@ export function InferenceSettingsCard({
       {q.error && <Alert color="red">{q.error.message}</Alert>}
       {data && steps.length === 0 && <Text c="dimmed">{t("infer.none")}</Text>}
       {steps.length > 0 && (
-        <Table.ScrollContainer minWidth={760}>
+        <Table.ScrollContainer minWidth={980}>
           <Table verticalSpacing={6}>
             <Table.Thead>
               <Table.Tr>
@@ -103,6 +124,7 @@ export function InferenceSettingsCard({
                 <Table.Th w={190}>{t("infer.imgsz")}</Table.Th>
                 <Table.Th w={150}>{t("infer.conf")}</Table.Th>
                 <Table.Th>{t("infer.appliesTo")}</Table.Th>
+                <Table.Th miw={220}>{t("infer.note")}</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -110,7 +132,7 @@ export function InferenceSettingsCard({
                 const d = draft[s.step] ?? {};
                 const size = d.imgsz !== undefined ? d.imgsz : s.imgsz;
                 const conf = d.conf !== undefined ? d.conf : s.conf;
-                const changed = d.imgsz !== undefined || d.conf !== undefined;
+                const changed = d.imgsz !== undefined || d.conf !== undefined || noteChanged(s);
                 return (
                   <Table.Tr
                     key={s.step}
@@ -208,6 +230,18 @@ export function InferenceSettingsCard({
                         {scopeText(s)}
                       </Text>
                     </Table.Td>
+                    <Table.Td>
+                      <TextInput
+                        size="xs"
+                        maxLength={500}
+                        value={notes[s.step] ?? s.note ?? ""}
+                        placeholder={t("infer.notePlaceholder")}
+                        onChange={(e) => {
+                          const v = e.currentTarget.value;
+                          setNotes((n) => ({ ...n, [s.step]: v }));
+                        }}
+                      />
+                    </Table.Td>
                   </Table.Tr>
                 );
               })}
@@ -241,7 +275,7 @@ export function InferenceSettingsCard({
               variant="default"
               leftSection={<IconX size={16} />}
               disabled={!dirty}
-              onClick={() => setDraft({})}
+              onClick={() => (setDraft({}), setNotes({}))}
             >
               {t("infer.discard")}
             </Button>
