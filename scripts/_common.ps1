@@ -23,14 +23,18 @@ function Find-BasePython {
     foreach ($p in @("$env:ProgramData\miniconda3\python.exe", "$env:LOCALAPPDATA\Programs\Python\Python311\python.exe")) {
         if (Test-Path $p) { return @($p) }
     }
-    throw 'Python 3.11 not found. Install Python 3.11 (64-bit) from python.org first.'
+    throw ('Python 3.11 not found (needed once, to install uv). Install Python 3.11 (64-bit) from python.org ' +
+        '(installer: tick "Add python.exe to PATH" and keep "py launcher"), then run setup again.')
 }
 
 function Get-UvCommand {
     # Returns the command (as an array) that runs uv.
     if (Get-Command uv -ErrorAction SilentlyContinue) { return @('uv') }
-    $userUv = Join-Path $env:APPDATA 'Python\Python311\Scripts\uv.exe'
-    if (Test-Path $userUv) { return @($userUv) }
+    # pip --user install, then the standalone uv installer / winget location
+    foreach ($userUv in @((Join-Path $env:APPDATA 'Python\Python311\Scripts\uv.exe'),
+                          (Join-Path $env:USERPROFILE '.local\bin\uv.exe'))) {
+        if (Test-Path $userUv) { return @($userUv) }
+    }
     $py = @(Find-BasePython)
     $exe = $py[0]; $pre = @(); if ($py.Count -gt 1) { $pre = $py[1..($py.Count - 1)] }
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
@@ -83,7 +87,7 @@ function Invoke-VenvPy {
 }
 
 function Assert-Venv {
-    if (-not (Test-Path $VenvPy)) { throw "Backend environment missing. Run scripts\setup.ps1 first." }
+    if (-not (Test-Path $VenvPy)) { throw "Backend environment missing. Install first: double-click bat\setup.bat (or run scripts\setup.ps1)." }
 }
 
 # --- GPU / PyTorch build selection (used by setup.ps1) ---------------------------------------------

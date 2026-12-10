@@ -36,6 +36,14 @@ param(
 )
 . "$PSScriptRoot\_common.ps1"
 
+# Prerequisites first: fail in seconds, not after the long backend install
+Write-Step 'Prerequisites'
+$null = Get-UvCommand   # uv (installed with pip from Python 3.11 when missing)
+if (-not $SkipFrontend -and -not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
+    throw 'Node.js (npm) not found. Install Node.js LTS from nodejs.org, then run setup again (a new window: PATH changed).'
+}
+Write-Host 'Prerequisites OK.'
+
 $withMl = $Extras -contains 'ml'
 $build = $null
 if ($withMl) {
@@ -98,7 +106,6 @@ if ($withMl) {
 }
 
 if (-not $SkipFrontend) {
-    if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) { throw 'Node.js (npm) not found. Install Node.js LTS.' }
     Write-Step 'Frontend: npm install'
     if (Test-Path (Join-Path $Frontend 'package-lock.json')) { Invoke-Npm ci --no-fund --no-audit }
     else { Invoke-Npm install --no-fund --no-audit }

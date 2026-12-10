@@ -14,8 +14,10 @@ screens) + **MCP server** for AI agents (planned).
 
 ## Requirements (Windows 10/11)
 
-- Python 3.11 (64-bit) — python.org or Miniconda
-- Node.js LTS (only to build the UI)
+- Python 3.11 (64-bit) from python.org — only used once to install `uv` (AIKENSA itself runs on uv's own Python 3.11);
+  not needed if `uv` is already installed
+- Node.js LTS (to build the UI)
+- Git (to install with `git clone` and for the automatic update)
 - For real cameras: The Imaging Source **IC4 GenTL driver for USB3Vision** (IC Imaging Control 4)
 - Windows 11 includes Microsoft Edge WebView2 (used by the full-screen station window)
 
@@ -25,6 +27,10 @@ screens) + **MCP server** for AI agents (planned).
 .\scripts\setup.ps1                                   # one time (and after every update)
 .\scripts\run.ps1 -Station dev                        # simulated cameras + virtual inspect button
 ```
+
+Without a PowerShell prompt: double-click **`bat\setup.bat`**. Its window stays open at the end and shows
+`SETUP OK` or the error. (Double-clicking / "Run with PowerShell" on `setup.ps1` itself closes the window as soon as it
+stops, so an error cannot be read.)
 
 Open http://127.0.0.1:8000 — or add `-App` for the full-screen station window.
 
@@ -40,11 +46,12 @@ Which physical camera is cam1 (left) / cam2 (right) is chosen on the **Settings*
 
 ## Double-click start and shortcuts
 
-**First time on a PC:** double-click `bat\create-desktop-shortcut.bat`. It puts an **AIKENSA** shortcut (with the
+**First time on a PC:** double-click `bat\setup.bat` (install), then `bat\create-desktop-shortcut.bat`. It puts an **AIKENSA** shortcut (with the
 AIKENSA logo) on the Desktop; double-clicking that shortcut starts AIKENSA and opens it.
 
 | File (`bat\` folder) | Does |
 |---|---|
+| `setup.bat` | installs / updates everything (`setup.ps1`); window stays open with the result (`setup.bat -Torch cpu` without an NVIDIA GPU) |
 | `create-desktop-shortcut.bat` | creates the Desktop shortcut to `AIKENSA.bat` (`… 7go` for a station, `-Browser` to open the web browser instead, `-StartMenu` to add Start-menu entries too) |
 | `remove-desktop-shortcut.bat` | removes those shortcuts again (`… 7go` for the station one) |
 | `AIKENSA.bat` | server + full-screen station window (`AIKENSA.bat 7go` for a specific station) |
