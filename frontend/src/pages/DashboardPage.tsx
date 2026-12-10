@@ -2,7 +2,7 @@
 // At the station window size (1920 x 1080) everything fits without scrolling; the parts table and the event list
 // scroll inside their cards.
 import { ActionIcon, Box, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
-import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
+import { IconBell, IconChevronLeft, IconChevronRight, IconPlugConnected } from "@tabler/icons-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EventList } from "@/components/EventList";
@@ -16,6 +16,9 @@ import {
   PartsTable,
   ReasonsCard,
   useRefreshOnResult,
+  METRIC_COLOR,
+  MetricTitle,
+  tint,
 } from "@/components/ProductionMetrics";
 import { StateBadge } from "@/components/StateBadge";
 import { useProduction, useProductionSummary } from "@/hooks/useProduction";
@@ -108,9 +111,11 @@ export function DashboardPage() {
         </Stack>
         <Stack gap="sm" mih={0}>
           {sum && <ReasonsCard sum={sum} lang={lang} />}
-          <Card withBorder padding="sm">
+          <Card withBorder padding="sm" style={tint(METRIC_COLOR.io)}>
             <Group justify="space-between" mb="xs">
-              <Text fw={600}>{t("dashboard.io")}</Text>
+              <MetricTitle color={METRIC_COLOR.io} icon={<IconPlugConnected size={14} />} mb={0}>
+                {t("dashboard.io")}
+              </MetricTitle>
               {status.io && <StateBadge state={status.io.connected ? "connected" : "disconnected"} />}
             </Group>
             {status.io && <IoBits bits={status.io.inputs} prefix="IN" highlight={status.io.trigger_bit} />}
@@ -118,11 +123,14 @@ export function DashboardPage() {
           <Card
             withBorder
             padding="sm"
-            style={fit ? { flex: 1, minHeight: 120, display: "flex", flexDirection: "column" } : undefined}
+            style={{
+              ...tint(METRIC_COLOR.events),
+              ...(fit ? { flex: 1, minHeight: 120, display: "flex", flexDirection: "column" } : {}),
+            }}
           >
-            <Text fw={600} mb="xs">
+            <MetricTitle color={METRIC_COLOR.events} icon={<IconBell size={14} />} mb="xs">
               {t("dashboard.recentEvents")}
-            </Text>
+            </MetricTitle>
             <EventList height={180} fill={fit} />
           </Card>
         </Stack>
