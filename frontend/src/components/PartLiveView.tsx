@@ -11,10 +11,55 @@ import { api, wsUrl } from "@/api/client";
 type Rect = [number, number, number, number];
 const WIN_W = 420; // px on screen, small window views
 const WIN_H = 150;
-const COLORS = ["#fab005", "#40c057", "#e64980", "#7950f2", "#fd7e14", "#22b8cf"];
+const COLORS = [
+  "#fab005",
+  "#40c057",
+  "#e64980",
+  "#7950f2",
+  "#fd7e14",
+  "#22b8cf",
+];
+const WIN_GAP = 8;
+
+/** Width of a small window view on screen (its own shape, at most WIN_W x WIN_H, + card padding). */
+const cardWidth = (aspect: number) => Math.min(WIN_W, WIN_H * aspect) + 10;
+
+/** Left edge of each small view so it sits under its window on the picture: centred on the window's x, kept
+ *  inside the row, never overlapping (pushed right, then back left if the row is too short). */
+export function placeUnder(
+  centres: number[],
+  widths: number[],
+  rowWidth: number,
+  gap = WIN_GAP,
+): number[] {
+  const order = centres
+    .map((_, i) => i)
+    .sort((a, b) => centres[a]! - centres[b]!);
+  const left = new Array<number>(centres.length).fill(0);
+  let edge = 0;
+  for (const i of order) {
+    const want = Math.min(
+      Math.max(centres[i]! - widths[i]! / 2, 0),
+      Math.max(rowWidth - widths[i]!, 0),
+    );
+    left[i] = Math.max(want, edge);
+    edge = left[i]! + widths[i]! + gap;
+  }
+  let limit = rowWidth;
+  for (const i of [...order].reverse()) {
+    left[i] = Math.max(Math.min(left[i]!, limit - widths[i]!), 0);
+    limit = left[i]! - gap;
+  }
+  return left;
+}
 
 /** Live JPEG frames of one part (or one window of it); ``error`` while the server reports a problem. */
-export function useLiveJpeg(part: string, window: string | null, maxWidth: number, fps: number) {
+export function useLiveJpeg(
+  part: string,
+  window: string | null,
+  maxWidth: number,
+  fps: number,
+) {
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
@@ -34,7 +79,9 @@ export function useLiveJpeg(part: string, window: string | null, maxWidth: numbe
       ws.onmessage = (msg) => {
         if (typeof msg.data === "string") {
           try {
-            setError((JSON.parse(msg.data) as { error?: string }).error ?? msg.data);
+            setError(
+              (JSON.parse(msg.data) as { error?: string }).error ?? msg.data,
+            );
           } catch {
             setError(msg.data);
           }
@@ -85,7 +132,10 @@ function useWindows(part: string, size: [number, number] | null): Win[] {
     if (w.kind === "rect" && w.rect) r = w.rect as Rect;
     if (w.kind === "strip" && w.px && size) {
       const px = Math.min(w.px, size[0]);
-      r = w.strip === "left" ? [0, 0, px, size[1]] : [size[0] - px, 0, px, size[1]];
+      r =
+        w.strip === "left"
+          ? [0, 0, px, size[1]]
+          : [size[0] - px, 0, px, size[1]];
       strip = true;
     }
     if (!r) continue;
@@ -119,13 +169,43 @@ export function PartLiveView({
     queryFn: () => api.partGeometry(part),
     staleTime: 30_000,
   });
-  const size = (geo.data?.part_image_size as [number, number] | null | undefined) ?? null;
+  const size =
+    (geo.data?.part_image_size as [number, number] | null | undefined) ?? null;
   const wins = useWindows(part, size);
   const rects = wins.filter((w) => !w.strip);
+  // where the picture is drawn (object-fit: contain), so each small view can sit under its window
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [box, setBox] = useState<[number, number] | null>(null);
+  useEffect(() => {
+    const el = imgRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() =>
+      setBox([el.clientWidth, el.clientHeight]),
+    );
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [src != null]); // eslint-disable-line react-hooks/exhaustive-deps
+  let lefts: number[] | null = null;
+  if (box && size && box[0] > 0 && box[1] > 0) {
+    const [ew, eh] = box;
+    const drawn = Math.min(ew, eh * (size[0] / size[1])); // picture width on screen
+    const x0 = (ew - drawn) / 2;
+    lefts = placeUnder(
+      rects.map((w) => x0 + ((w.r[0] + w.r[2] / 2) / size[0]) * drawn),
+      rects.map((w) => cardWidth(w.r[2] / w.r[3])),
+      ew,
+    );
+  }
 
   if (error) return <>{fallback(error)}</>;
   return (
-    <Box style={fill ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } : undefined}>
+    <Box
+      style={
+        fill
+          ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }
+          : undefined
+      }
+    >
       <Box
         pos="relative"
         bg="dark.8"
@@ -138,33 +218,70 @@ export function PartLiveView({
       >
         {src ? (
           <img
+            ref={imgRef}
             src={src}
             alt={part}
             style={
               fill
-                ? { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }
-                : { display: "block", width: "100%", maxHeight, objectFit: "contain" }
+                ? {
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "contain",
+                  }
+                : {
+                    display: "block",
+                    width: "100%",
+                    maxHeight,
+                    objectFit: "contain",
+                  }
             }
           />
         ) : (
-          <Center h={fill ? undefined : 160} pos={fill ? "absolute" : undefined} inset={fill ? 0 : undefined}>
+          <Center
+            h={fill ? undefined : 160}
+            pos={fill ? "absolute" : undefined}
+            inset={fill ? 0 : undefined}
+          >
             <Loader color="gray" size="sm" />
           </Center>
         )}
         {src && areas && size && <WindowFrames size={size} wins={wins} />}
       </Box>
       {rects.length > 0 && (
-        <Group gap="xs" mt="xs" align="flex-start" wrap={fill ? "nowrap" : "wrap"} style={{ flex: "none", overflowX: fill ? "auto" : undefined }}>
-          {rects.map((w) => (
-            <WindowLive
-              key={w.r.join(",")}
-              part={part}
-              step={w.steps[0]!}
-              label={w.steps.join(" · ")}
-              color={COLORS[wins.indexOf(w) % COLORS.length]!}
-              aspect={w.r[2] / w.r[3]}
-            />
-          ))}
+        // each view under its window (x of the window on the picture); left to right until the picture is measured
+        <Group
+          gap={0}
+          mt="xs"
+          align="flex-start"
+          wrap="nowrap"
+          style={{ flex: "none", overflowX: "auto" }}
+        >
+          {(lefts
+            ? rects
+                .map((w, i) => ({ w, i }))
+                .sort((a, b) => lefts![a.i]! - lefts![b.i]!)
+            : rects.map((w, i) => ({ w, i }))
+          ).map(({ w, i }, k, arr) => {
+            const prev = k > 0 ? arr[k - 1]! : null;
+            const prevEnd =
+              prev && lefts
+                ? lefts[prev.i]! + cardWidth(prev.w.r[2] / prev.w.r[3])
+                : 0;
+            const ml = lefts ? lefts[i]! - prevEnd : k > 0 ? WIN_GAP : 0;
+            return (
+              <Box key={w.r.join(",")} style={{ marginLeft: ml, flex: "none" }}>
+                <WindowLive
+                  part={part}
+                  step={w.steps[0]!}
+                  label={w.steps.join(" · ")}
+                  color={COLORS[wins.indexOf(w) % COLORS.length]!}
+                  aspect={w.r[2] / w.r[3]}
+                />
+              </Box>
+            );
+          })}
         </Group>
       )}
     </Box>
@@ -240,7 +357,11 @@ function WindowLive({
   const { src, error } = useLiveJpeg(part, step, 640, 4);
   return (
     // small views (legacy: 256 x 128): at most WIN_H high, the window's own shape
-    <Card withBorder padding={4} style={{ borderColor: color, width: Math.min(WIN_W, WIN_H * aspect) + 10, flex: "none" }}>
+    <Card
+      withBorder
+      padding={4}
+      style={{ borderColor: color, width: cardWidth(aspect), flex: "none" }}
+    >
       <Text size="xs" fw={700} c={color} px={4} truncate>
         {label}
       </Text>
