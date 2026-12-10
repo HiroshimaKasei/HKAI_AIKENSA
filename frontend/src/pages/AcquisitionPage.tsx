@@ -46,6 +46,7 @@ import {
 import { LivePreview } from "@/components/LivePreview";
 import { MergePreview } from "@/components/MergePreview";
 import { useNewEvents } from "@/hooks/useProduction";
+import { partOptions } from "@/partLabel";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const ARM_RENEW_MS = 8000; // the server lease is 20 s
@@ -172,10 +173,6 @@ export function AcquisitionPage() {
   if (!q.data || !s) return null;
   const a = q.data;
   const validParts = (parts.data ?? []).filter((p) => p.valid);
-  const partLabel = (id: string) => {
-    const p = validParts.find((x) => x.id === id);
-    return p ? `${p.name?.[lang] ?? p.name?.ja ?? id} (${id})` : id;
-  };
   const folderOptions = (folders.data ?? []).map((f) => f.folder);
   const folderCount = Object.fromEntries(
     (folders.data ?? []).map((f) => [f.folder, f.images]),
@@ -379,10 +376,7 @@ export function AcquisitionPage() {
                     label={t("acq.part")}
                     searchable
                     placeholder={t("acq.choosePart")}
-                    data={validParts.map((p) => ({
-                      value: p.id,
-                      label: partLabel(p.id),
-                    }))}
+                    data={partOptions(validParts, t("nav.dailyCheck"), lang)}
                     value={s.part ?? null}
                     onChange={(v) => set({ part: v })}
                   />

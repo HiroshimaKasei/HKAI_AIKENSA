@@ -20,7 +20,7 @@ export const partNumber = (p: {
   display_number?: string | null;
 }) => p.display_number || p.part_number;
 
-/** "82832W080P · 5A45 · W/STRIP-RR DOOR,RH" (日常点検 positions: "<prefix> · ① 左カメラ中央"). */
+/** "5A45 · 82832W080P · W/STRIP-RR DOOR,RH" (日常点検 positions: "<prefix> · ① 左カメラ中央"). */
 export function partLabel(
   p: RecipeInfo,
   lang: Lang,
@@ -31,7 +31,7 @@ export function partLabel(
   const num = partNumber(p);
   const name = partName(p, lang);
   // a part file whose name is only its number (808387UA1A) does not repeat it
-  return [num, p.vehicle_code, name !== num && name !== p.part_number ? name : null]
+  return [p.vehicle_code, num, name !== num && name !== p.part_number ? name : null]
     .filter(Boolean)
     .join(" · ");
 }

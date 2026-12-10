@@ -98,7 +98,7 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
     (`data/samples/merged/<profile>/*.png`) instead of the live canvas; parts cut with **4 corners** (warp) can be
     moved; a **rotation** (−45…45°, around the frame centre) levels a part when the template board is not level;
     **他の品番にコピー** copies area (+ rotation) and/or mm/px to parts with the same part image size. Part names read
-    "82832W080P · 5A45 · W/STRIP-RR DOOR,RH" everywhere. 出来高 is shown in 本/h. Checked with tests and on devcalib
+    "5A45 · 82832W080P · W/STRIP-RR DOOR,RH" everywhere (vehicle first since 2026-12-10). 出来高 is shown in 本/h. Checked with tests and on devcalib
     with the user's saved merged image (test settings removed); not yet used on lab with a real part.
   - **Logo recoloured**: mid-blue tile, white eye outline (was dark: invisible on the dark theme).
   - **切り出しツール** (`/engineering/crop`): every step's window on the part image, move / resize, test the
