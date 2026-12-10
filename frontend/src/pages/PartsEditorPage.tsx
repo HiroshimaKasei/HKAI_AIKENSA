@@ -19,7 +19,7 @@ import {
 } from "@mantine/core";
 import { IconArrowBackUp, IconDeviceFloppy } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { InferenceSettingsCard } from "@/components/InferenceSettingsCard";
 import { useSearchParams } from "react-router-dom";
@@ -29,26 +29,61 @@ import { PartPictureCard } from "@/components/PartPictureCard";
 import { PartPitchCard } from "@/components/PartPitchCard";
 import { PartScaleCard } from "@/components/PartScaleCard";
 import { PartTransferPanel } from "@/components/PartTransferPanel";
-import { sideOf, variantColor } from "@/parts";
-import { partLabel, uiLang } from "@/partLabel";
+import { SIDE_COLOR, type Side, sideOf, variantColor } from "@/parts";
+import { partLabel, partName, partNumber, uiLang } from "@/partLabel";
+
+import classes from "./PartsEditorPage.module.css";
 
 type Kind = "bundle" | "pack";
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** A card of the part page in its own colour (left stripe, light tint, coloured title). Not green / red: those mean OK / NG. */
+function Tinted({ color, children }: { color: string; children: ReactNode }) {
+  return (
+    <div className={classes.tint} style={{ "--tint": `var(--mantine-color-${color}-5)` } as CSSProperties}>
+      {children}
+    </div>
+  );
+}
+
+type VariantItem ={ variant: string; number: string; side: Side | null; name: string };
+
+/** What the names of a file's variants share: "W/STRIP, HOOD RR SIDE LH" + "… RH" -> "W/STRIP, HOOD RR SIDE". */
+function commonName(names: string[]): string {
+  if (!names.length) return "";
+  let p = names[0]!;
+  for (const n of names.slice(1)) while (!n.startsWith(p)) p = p.slice(0, -1);
+  if (p === names[0] && names.every((n) => n === p)) return p;
+  p = p.replace(/[\s,(（・/-]+$/u, "").trim();
+  return p.length >= 3 ? p : names[0]!;
+}
+
 export function PartsEditorPage() {
   const { t } = useTranslation();
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts });
-  // one entry per part file: the prompts apply to all its variants
+  // one entry per part file: the prompts apply to all its variants. A file holds several part numbers
+  // (5902A509 = LH, 5902A510 = RH): the list names every one of them with its side.
   const files = useMemo(() => {
-    const m = new Map<string, { id: string; part_number: string; label: string; variants: string[] }>();
+    const lang = uiLang();
+    const m = new Map<string, { id: string; part_number: string; label: string; variants: string[]; items: VariantItem[] }>();
     for (const p of parts.data ?? []) {
       if (!p.valid) continue;
       const [file = p.id, variant] = p.id.split("/");
-      const e = m.get(file) ?? { id: p.id, part_number: p.part_number, label: partLabel(p, uiLang()), variants: [] };
-      if (variant) e.variants.push(variant);
+      const e = m.get(file) ?? { id: p.id, part_number: p.part_number, label: partLabel(p, lang), variants: [], items: [] };
+      if (variant) {
+        e.variants.push(variant);
+        e.items.push({ variant, number: partNumber(p), side: (p.side as Side | null) ?? sideOf(variant), name: partName(p, lang) });
+      }
       m.set(file, e);
     }
-    return [...m.entries()].map(([file, e]) => ({ file, ...e }));
+    return [...m.entries()].map(([file, e]) => {
+      if (e.items.length < 2) return { file, ...e, label: e.label + (e.part_number === file ? "" : `  (${file})`) };
+      const p = (parts.data ?? []).find((x) => x.id === e.id);
+      const numbers = [...new Set(e.items.map((i) => (i.side ? `${i.number} (${i.side})` : i.number)))].join(" / ");
+      const name = commonName(e.items.map((i) => i.name));
+      const own = e.items.some((i) => i.number === file) ? "" : `  (${file})`;
+      return { file, ...e, label: [p?.vehicle_code, numbers, name].filter(Boolean).join(" · ") + own };
+    });
   }, [parts.data]);
   // ?part=<file>/<variant> opens that part (link from the 日常点検 page)
   const [params] = useSearchParams();
@@ -64,6 +99,7 @@ export function PartsEditorPage() {
     setVariant(sel && wf === sel.file && wv && sel.variants.includes(wv) ? wv : (sel?.variants[0] ?? null));
   }, [sel?.file]); // eslint-disable-line react-hooks/exhaustive-deps
   const recipeId = sel ? (variant && sel.variants.includes(variant) ? `${sel.file}/${variant}` : sel.id) : null;
+  const cur = sel?.items.find((i) => i.variant === (variant ?? sel.variants[0]));
 
   return (
     <Stack>
@@ -83,10 +119,10 @@ export function PartsEditorPage() {
               <Select
                 label={t("parts.pick")}
                 searchable
-                w={420}
+                w={620}
                 value={file}
                 onChange={setFile}
-                data={files.map((f) => ({ value: f.file, label: `${f.label}  (${f.file})` }))}
+                data={files.map((f) => ({ value: f.file, label: f.label }))}
               />
               {sel && sel.variants.length > 0 && (
                 <Stack gap={2}>
@@ -96,25 +132,52 @@ export function PartsEditorPage() {
                   <SegmentedControl
                     value={variant ?? sel.variants[0]}
                     onChange={setVariant}
-                    data={sel.variants.map((v) => ({
-                      value: v,
-                      label: sideOf(v) ? t(`parts.side.${sideOf(v)}`) : v,
-                    }))}
-                    color={variantColor(variant)}
+                    data={sel.items.map((i) => {
+                      const side = i.side ? t(`parts.side.${i.side}`) : null;
+                      const head = sideOf(i.variant) ? side : side ? `${i.variant} ${side}` : i.variant;
+                      return { value: i.variant, label: `${head} · ${i.number}` };
+                    })}
+                    color={variantColor(variant) ?? (cur?.side ? SIDE_COLOR[cur.side] : undefined)}
                   />
                 </Stack>
               )}
             </Group>
+            {sel && cur && sel.items.length > 1 && (
+              <Text size="sm" c="dimmed">
+                {t("parts.fileHolds", {
+                  file: sel.file,
+                  list: sel.items
+                    .map((i) => (i.side ? `${i.number} (${t(`parts.side.${i.side}`)})` : `${i.number} (${i.variant})`))
+                    .join(" · "),
+                  number: cur.number,
+                  name: cur.name,
+                })}
+              </Text>
+            )}
             {recipeId && (
               <>
                 <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md">
-                  <PartPictureCard recipeId={recipeId} />
-                  {sel && <PromptsCard recipeId={sel.id} />}
+                  <Tinted color="grape">
+                    <PartPictureCard recipeId={recipeId} />
+                  </Tinted>
+                  {sel && (
+                    <Tinted color="yellow">
+                      <PromptsCard recipeId={sel.id} />
+                    </Tinted>
+                  )}
                 </SimpleGrid>
-                <PartScaleCard recipeId={recipeId} />
-                <ClipChainCard recipeId={recipeId} />
-                <PartPitchCard recipeId={recipeId} />
-                <InferenceSettingsCard recipeId={recipeId} viewerLink />
+                <Tinted color="teal">
+                  <PartScaleCard recipeId={recipeId} />
+                </Tinted>
+                <Tinted color="blue">
+                  <ClipChainCard recipeId={recipeId} />
+                </Tinted>
+                <Tinted color="orange">
+                  <PartPitchCard recipeId={recipeId} />
+                </Tinted>
+                <Tinted color="pink">
+                  <InferenceSettingsCard recipeId={recipeId} viewerLink />
+                </Tinted>
               </>
             )}
           </Stack>

@@ -73,8 +73,10 @@ backend/src/aikensa/
                     acquisition.py: データ収集 = save images only (raw cameras / merged / part region) into a folder
                     for training; settings per PC in data/settings/<station>/acquisition.yaml, default folder
                     data/datasets; the page can lease the PLC button (captures instead of inspecting, 20 s lease);
+                    image_retention.py: deletes nama / kekka images older than N days (Settings → 画像の保存,
+                    default 30, 0 = keep; only image files in data/images/<YYYYMMDD>/, never the DB / outbox);
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
-                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, parts/<part>.yaml = 日常点検 crop / windows / mm/px only (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
+                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px only (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
                     data/settings/mysql.yaml = MySQL connection of this PC)
   vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import

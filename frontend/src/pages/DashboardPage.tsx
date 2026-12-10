@@ -1,10 +1,13 @@
-import { ActionIcon, Button, Card, Grid, Group, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+// ダッシュボード: the day's production numbers on one screen (no camera views: the 検査 page shows the part live).
+// At the station window size (1920 x 1080) everything fits without scrolling; the parts table and the event list
+// scroll inside their cards.
+import { ActionIcon, Box, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EventList } from "@/components/EventList";
+import { FitScreen, useFitScreen } from "@/components/FitScreen";
 import { IoBits } from "@/components/IoBits";
-import { LivePreview } from "@/components/LivePreview";
 import {
   CurrentPartBar,
   HealthRow,
@@ -32,6 +35,7 @@ function shiftDay(day: string, n: number): string {
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const fit = useFitScreen();
   const { data: status } = useStatus();
   const { data: prod } = useProduction();
   const today = isoDay(new Date());
@@ -42,35 +46,41 @@ export function DashboardPage() {
   if (!status) return null;
 
   return (
-    <Stack>
-      <Group justify="space-between">
-        <Title order={2}>{t("nav.dashboard")}</Title>
-        <Group>
-          <Text c="dimmed">{t("dashboard.triggers")}</Text>
-          <Text fw={700} size="xl">
-            {status.trigger_count}
-          </Text>
+    <FitScreen fit={fit}>
+      <Group justify="space-between" wrap="nowrap">
+        <Group gap="lg" wrap="nowrap" align="baseline">
+          <Title order={2}>{t("nav.dashboard")}</Title>
+          <Title order={4}>{isToday ? t("metrics.today", { day }) : t("metrics.ofDay", { day })}</Title>
         </Group>
-      </Group>
-
-      <Group justify="space-between">
-        <Title order={4}>{isToday ? t("metrics.today", { day }) : t("metrics.ofDay", { day })}</Title>
-        <Group gap="xs">
-          <ActionIcon variant="default" size="lg" aria-label={t("metrics.prevDay")} onClick={() => setDay(shiftDay(day, -1))}>
-            <IconChevronLeft size={18} />
-          </ActionIcon>
-          <Button variant="default" disabled={isToday} onClick={() => setDay(today)}>
-            {t("metrics.backToday")}
-          </Button>
-          <ActionIcon
-            variant="default"
-            size="lg"
-            aria-label={t("metrics.nextDay")}
-            disabled={isToday}
-            onClick={() => setDay(shiftDay(day, 1))}
-          >
-            <IconChevronRight size={18} />
-          </ActionIcon>
+        <Group gap="lg" wrap="nowrap">
+          <Group gap="xs" wrap="nowrap">
+            <ActionIcon
+              variant="default"
+              size="lg"
+              aria-label={t("metrics.prevDay")}
+              onClick={() => setDay(shiftDay(day, -1))}
+            >
+              <IconChevronLeft size={18} />
+            </ActionIcon>
+            <Button variant="default" disabled={isToday} onClick={() => setDay(today)}>
+              {t("metrics.backToday")}
+            </Button>
+            <ActionIcon
+              variant="default"
+              size="lg"
+              aria-label={t("metrics.nextDay")}
+              disabled={isToday}
+              onClick={() => setDay(shiftDay(day, 1))}
+            >
+              <IconChevronRight size={18} />
+            </ActionIcon>
+          </Group>
+          <Group gap="xs" wrap="nowrap">
+            <Text c="dimmed">{t("dashboard.triggers")}</Text>
+            <Text fw={700} size="xl">
+              {status.trigger_count}
+            </Text>
+          </Group>
         </Group>
       </Group>
       {error && (
@@ -78,63 +88,47 @@ export function DashboardPage() {
           {error instanceof Error ? error.message : String(error)}
         </Text>
       )}
-      {sum && (
-        <>
-          {isToday && <CurrentPartBar prod={prod} sum={sum} lang={lang} />}
-          <KpiRow sum={sum} />
-          <Grid gutter="sm">
-            <Grid.Col span={{ base: 12, md: 7 }}>
-              <HourlyChart sum={sum} />
-            </Grid.Col>
-            <Grid.Col span={{ base: 12, md: 5 }}>
-              <ReasonsCard sum={sum} lang={lang} />
-            </Grid.Col>
-          </Grid>
-          <PartsTable sum={sum} lang={lang} />
-          {isToday && <HealthRow sum={sum} prod={prod} status={status} />}
-        </>
-      )}
+      {sum && isToday && <CurrentPartBar prod={prod} sum={sum} lang={lang} />}
+      {sum && <KpiRow sum={sum} />}
 
-      <SimpleGrid cols={Math.min(status.cameras.length, 2) || 1} spacing="sm">
-        {status.cameras.map((c) => (
-          <Card key={c.camera_id} withBorder padding="sm">
+      {/* the free height: chart + parts (left), NG reasons + I/O + events (right) */}
+      <Box
+        style={{
+          flex: fit ? 1 : undefined,
+          minHeight: fit ? 0 : undefined,
+          display: "grid",
+          gridTemplateColumns: fit ? "minmax(0, 7fr) minmax(0, 5fr)" : "minmax(0, 1fr)",
+          gridTemplateRows: fit ? "minmax(0, 1fr)" : undefined,
+          gap: "var(--mantine-spacing-sm)",
+        }}
+      >
+        <Stack gap="sm" mih={0}>
+          {sum && <HourlyChart sum={sum} />}
+          {sum && <PartsTable sum={sum} lang={lang} fill={fit} />}
+        </Stack>
+        <Stack gap="sm" mih={0}>
+          {sum && <ReasonsCard sum={sum} lang={lang} />}
+          <Card withBorder padding="sm">
             <Group justify="space-between" mb="xs">
-              <Text fw={600}>{c.camera_id}</Text>
-              <Group gap="xs">
-                <Text size="sm" c="dimmed">
-                  {c.width && c.height ? `${c.width}×${c.height}` : ""} · {t("camera.captureFps", { fps: c.fps.toFixed(1) })}{" "}
-                  {t("camera.fpsLimit", { max: c.max_fps })}
-                </Text>
-                <StateBadge state={c.state} />
-              </Group>
+              <Text fw={600}>{t("dashboard.io")}</Text>
+              {status.io && <StateBadge state={status.io.connected ? "connected" : "disconnected"} />}
             </Group>
-            <LivePreview cameraId={c.camera_id} height="min(40vh, 420px)" maxWidth={960} fps={8} />
-            {c.last_error && (
-              <Text size="xs" c="red" mt={4}>
-                {c.last_error}
-              </Text>
-            )}
+            {status.io && <IoBits bits={status.io.inputs} prefix="IN" highlight={status.io.trigger_bit} />}
           </Card>
-        ))}
-      </SimpleGrid>
+          <Card
+            withBorder
+            padding="sm"
+            style={fit ? { flex: 1, minHeight: 120, display: "flex", flexDirection: "column" } : undefined}
+          >
+            <Text fw={600} mb="xs">
+              {t("dashboard.recentEvents")}
+            </Text>
+            <EventList height={180} fill={fit} />
+          </Card>
+        </Stack>
+      </Box>
 
-      <SimpleGrid cols={{ base: 1, md: 2 }}>
-        <Card withBorder>
-          <Group justify="space-between" mb="sm">
-            <Text fw={600}>{t("dashboard.io")}</Text>
-            {status.io && (
-              <StateBadge state={status.io.connected ? "connected" : "disconnected"} />
-            )}
-          </Group>
-          {status.io && <IoBits bits={status.io.inputs} prefix="IN" highlight={status.io.trigger_bit} />}
-        </Card>
-        <Card withBorder>
-          <Text fw={600} mb="sm">
-            {t("dashboard.recentEvents")}
-          </Text>
-          <EventList height={180} />
-        </Card>
-      </SimpleGrid>
-    </Stack>
+      {sum && isToday && <HealthRow sum={sum} prod={prod} status={status} />}
+    </FitScreen>
   );
 }

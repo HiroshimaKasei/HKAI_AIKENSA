@@ -1,0 +1,21 @@
+/* Each card of the part page has its own colour (stripe, tint, title), so the sections are easy to tell apart.
+   The colour comes from --tint, set by <Tinted color="…"> in PartsEditorPage.tsx. */
+.tint {
+  display: flex;
+  flex-direction: column;
+}
+
+.tint > :global(.mantine-Card-root) {
+  flex: 1;
+  border-left: 6px solid var(--tint);
+  background-color: color-mix(in srgb, var(--tint) 7%, var(--mantine-color-body));
+}
+
+:global([data-mantine-color-scheme="dark"]) .tint > :global(.mantine-Card-root) {
+  background-color: color-mix(in srgb, var(--tint) 10%, var(--mantine-color-dark-6));
+}
+
+/* the card's own title (the first heading in it) takes the colour too */
+.tint > :global(.mantine-Card-root) :global(.mantine-Title-root):first-of-type {
+  color: var(--tint);
+}

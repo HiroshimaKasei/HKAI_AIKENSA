@@ -12,7 +12,6 @@ import {
   Card,
   Center,
   Checkbox,
-  Grid,
   Group,
   Image,
   NumberInput,
@@ -34,7 +33,8 @@ import {
   IconPlayerStop,
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { useMediaQuery } from "@mantine/hooks";
 import { useTranslation } from "react-i18next";
 import {
   acquisitionImageUrl,
@@ -43,6 +43,7 @@ import {
   type AcquisitionSettings,
   type AikensaEvent,
 } from "@/api/client";
+import { FitScreen, useFitScreen } from "@/components/FitScreen";
 import { LivePreview } from "@/components/LivePreview";
 import { MergePreview } from "@/components/MergePreview";
 import { useNewEvents } from "@/hooks/useProduction";
@@ -79,6 +80,8 @@ export function AcquisitionPage() {
   const [howMany, setHowMany] = useState<number>(20);
   const [auto, setAuto] = useState<{ left: number } | null>(null);
   const autoRef = useRef<number | undefined>(undefined);
+  const fit = useFitScreen("75em");
+  const wide = !!useMediaQuery("(min-width: 75em)", undefined, { getInitialValueInEffect: false });
 
   const saved = q.data?.settings;
   useEffect(() => {
@@ -179,9 +182,9 @@ export function AcquisitionPage() {
   );
 
   return (
-    <Stack gap="md">
+    <FitScreen fit={fit} minHeight={640}>
       <Title order={2}>{t("acq.title")}</Title>
-      <Alert icon={<IconInfoCircle />} color="blue" variant="light">
+      <Alert icon={<IconInfoCircle />} color="blue" variant="light" py={fit ? 6 : undefined}>
         {t("acq.explain")}
       </Alert>
       {notice && (
@@ -194,19 +197,38 @@ export function AcquisitionPage() {
           {notice.text}
         </Alert>
       )}
-      <Grid>
-        <Grid.Col span={{ base: 12, lg: 8 }}>
-          <Stack gap="md">
-            <Card withBorder padding="xs">
-              <Preview s={s} />
-            </Card>
-            <Card withBorder>
-              <Group justify="space-between" mb="xs">
-                <Text fw={700}>{t("acq.recent")}</Text>
-                <Text size="sm" c="dimmed">
-                  {t("acq.inFolder", { n: a.target_images })}
-                </Text>
-              </Group>
+      {/* 1920 x 1080: live preview + last saved left, capture and settings right; lists scroll in their box */}
+      <Box
+        style={{
+          display: "grid",
+          gridTemplateColumns: wide ? "minmax(0, 7fr) minmax(0, 5fr)" : "minmax(0, 1fr)",
+          gap: "var(--mantine-spacing-md)",
+          ...(fit ? { flex: 1, minHeight: 0 } : {}),
+        }}
+      >
+        <Box
+          style={
+            fit
+              ? {
+                  display: "grid",
+                  gridTemplateRows: "minmax(0, 3fr) minmax(0, 2fr)",
+                  gap: "var(--mantine-spacing-md)",
+                  minHeight: 0,
+                }
+              : column
+          }
+        >
+          <Card withBorder padding="xs" style={fit ? fillColumn : undefined}>
+            <Preview s={s} fit={fit} />
+          </Card>
+          <Card withBorder style={fit ? fillColumn : undefined}>
+            <Group justify="space-between" mb="xs">
+              <Text fw={700}>{t("acq.recent")}</Text>
+              <Text size="sm" c="dimmed">
+                {t("acq.inFolder", { n: a.target_images })}
+              </Text>
+            </Group>
+            <Box style={fit ? { flex: 1, minHeight: 0, overflowY: "auto" } : undefined}>
               {recent.data?.length ? (
                 <SimpleGrid cols={{ base: 3, md: 4, xl: 6 }} spacing="xs">
                   {recent.data.map((f) => (
@@ -231,13 +253,13 @@ export function AcquisitionPage() {
                   {t("acq.empty")}
                 </Text>
               )}
-            </Card>
-          </Stack>
-        </Grid.Col>
+            </Box>
+          </Card>
+        </Box>
 
-        <Grid.Col span={{ base: 12, lg: 4 }}>
-          <Stack gap="md">
-            <Card withBorder>
+        <Box style={fit ? { ...column, minHeight: 0, overflowY: "auto" } : column}>
+          <Card withBorder style={{ flex: "none" }}>
+            <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md" verticalSpacing="sm">
               <Stack gap="sm">
                 <Button
                   size="xl"
@@ -265,6 +287,8 @@ export function AcquisitionPage() {
                     {t("acq.session", { n: a.count })}
                   </Badge>
                 </Group>
+              </Stack>
+              <Stack gap="sm">
                 <Group align="flex-end" gap="xs" wrap="nowrap">
                   <NumberInput
                     label={t("acq.every")}
@@ -272,7 +296,7 @@ export function AcquisitionPage() {
                     max={600}
                     step={0.5}
                     decimalScale={1}
-                    w={110}
+                    w={100}
                     value={every}
                     onChange={(v) => setEvery(Number(v) || 1)}
                     disabled={!!auto}
@@ -281,7 +305,7 @@ export function AcquisitionPage() {
                     label={t("acq.howMany")}
                     min={1}
                     max={10000}
-                    w={110}
+                    w={100}
                     value={howMany}
                     onChange={(v) => setHowMany(Number(v) || 1)}
                     disabled={!!auto}
@@ -316,9 +340,11 @@ export function AcquisitionPage() {
                   </Badge>
                 )}
               </Stack>
-            </Card>
+            </SimpleGrid>
+          </Card>
 
-            <Card withBorder>
+          <Card withBorder style={{ flex: "none" }}>
+            <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md" verticalSpacing="sm">
               <Stack gap="sm">
                 <Text fw={700}>{t("acq.what")}</Text>
                 <SegmentedControl
@@ -381,10 +407,18 @@ export function AcquisitionPage() {
                     onChange={(v) => set({ part: v })}
                   />
                 )}
+                <SegmentedControl
+                  value={s.format ?? "png"}
+                  onChange={(v) => set({ format: v as "png" | "jpg" })}
+                  data={[
+                    { value: "png", label: t("acq.png") },
+                    { value: "jpg", label: t("acq.jpg") },
+                  ]}
+                />
+              </Stack>
 
-                <Text fw={700} mt="xs">
-                  {t("acq.where")}
-                </Text>
+              <Stack gap="sm">
+                <Text fw={700}>{t("acq.where")}</Text>
                 <TextInput
                   label={t("acq.root")}
                   description={t("acq.rootHelp")}
@@ -433,50 +467,63 @@ export function AcquisitionPage() {
                     </Group>
                   }
                 />
-                <SegmentedControl
-                  value={s.format ?? "png"}
-                  onChange={(v) => set({ format: v as "png" | "jpg" })}
-                  data={[
-                    { value: "png", label: t("acq.png") },
-                    { value: "jpg", label: t("acq.jpg") },
-                  ]}
-                />
-                <Group gap="xs">
-                  <Button
-                    leftSection={<IconDeviceFloppy size={16} />}
-                    disabled={!dirty}
-                    loading={save.isPending}
-                    onClick={() => draft && save.mutate(draft)}
-                  >
-                    {t("common.save")}
-                  </Button>
-                  {dirty && (
-                    <Button variant="default" onClick={() => setDraft(saved!)}>
-                      {t("acq.undo")}
-                    </Button>
-                  )}
-                </Group>
-                {dirty && (
-                  <Text size="xs" c="orange">
-                    {t("acq.unsaved")}
-                  </Text>
-                )}
-                {save.error && (
-                  <Text size="sm" c="red">
-                    {errText(save.error)}
-                  </Text>
-                )}
               </Stack>
-            </Card>
-          </Stack>
-        </Grid.Col>
-      </Grid>
-    </Stack>
+            </SimpleGrid>
+            <Group gap="xs" mt="md">
+              <Button
+                leftSection={<IconDeviceFloppy size={16} />}
+                disabled={!dirty}
+                loading={save.isPending}
+                onClick={() => draft && save.mutate(draft)}
+              >
+                {t("common.save")}
+              </Button>
+              {dirty && (
+                <Button variant="default" onClick={() => setDraft(saved!)}>
+                  {t("acq.undo")}
+                </Button>
+              )}
+              {dirty && (
+                <Text size="xs" c="orange">
+                  {t("acq.unsaved")}
+                </Text>
+              )}
+            </Group>
+            {save.error && (
+              <Text size="sm" c="red" mt="xs">
+                {errText(save.error)}
+              </Text>
+            )}
+          </Card>
+        </Box>
+      </Box>
+    </FitScreen>
+  );
+}
+
+const column: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "var(--mantine-spacing-md)",
+};
+const fillColumn: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  minHeight: 0,
+};
+
+/** The free space of a flex column (``fit``); its child is laid exactly over it. Else the child as it is. */
+function FillBox({ fit, children }: { fit: boolean; children: ReactNode }) {
+  if (!fit) return <>{children}</>;
+  return (
+    <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
+      <div style={{ position: "absolute", inset: 0 }}>{children}</div>
+    </div>
   );
 }
 
 /** What the next capture will look like (live). */
-function Preview({ s }: { s: AcquisitionSettings }) {
+function Preview({ s, fit }: { s: AcquisitionSettings; fit: boolean }) {
   const { t } = useTranslation();
   const source = s.source ?? "cameras";
   const cams = useQuery({
@@ -486,35 +533,53 @@ function Preview({ s }: { s: AcquisitionSettings }) {
   });
   if (source === "cameras") {
     const ids = s.cameras?.length ? s.cameras : (cams.data ?? []);
+    const cols = Math.min(Math.max(ids.length, 1), 2);
     return (
-      <SimpleGrid cols={Math.min(Math.max(ids.length, 1), 2)} spacing="xs">
+      <Box
+        style={{
+          display: "grid",
+          gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+          gap: "var(--mantine-spacing-xs)",
+          ...(fit ? { flex: 1, minHeight: 0 } : {}),
+        }}
+      >
         {ids.map((id) => (
-          <Stack key={id} gap={2}>
+          <Stack key={id} gap={2} style={fit ? { minHeight: 0 } : undefined}>
             <Text size="sm" fw={600}>
               {id}
             </Text>
-            <LivePreview cameraId={id} fps={3} maxWidth={960} height={300} />
+            <FillBox fit={fit}>
+              <LivePreview cameraId={id} fps={3} maxWidth={960} height={fit ? "100%" : 300} />
+            </FillBox>
           </Stack>
         ))}
-      </SimpleGrid>
+      </Box>
     );
   }
   if (source === "merged")
     return (
-      <MergePreview profile={s.profile ?? "default"} fps={2} height={420} />
+      <FillBox fit={fit}>
+        <MergePreview profile={s.profile ?? "default"} fps={2} height={fit ? "100%" : 420} />
+      </FillBox>
     );
   if (!s.part) {
     return (
-      <Center h={300}>
-        <Text c="dimmed">{t("acq.choosePart")}</Text>
-      </Center>
+      <FillBox fit={fit}>
+        <Center h={fit ? "100%" : 300}>
+          <Text c="dimmed">{t("acq.choosePart")}</Text>
+        </Center>
+      </FillBox>
     );
   }
-  return <PartLive id={s.part} />;
+  return (
+    <FillBox fit={fit}>
+      <PartLive id={s.part} fit={fit} />
+    </FillBox>
+  );
 }
 
 /** The part's image region, refreshed after each load (what the part's models see). */
-function PartLive({ id }: { id: string }) {
+function PartLive({ id, fit }: { id: string; fit: boolean }) {
   const { t } = useTranslation();
   const [src, setSrc] = useState(() => partImageUrl(id, 1200));
   const [err, setErr] = useState(false);
@@ -531,13 +596,13 @@ function PartLive({ id }: { id: string }) {
     );
   };
   return (
-    <Box pos="relative">
+    <Box pos="relative" h={fit ? "100%" : undefined}>
       <img
         src={src}
         alt={id}
         style={{
           width: "100%",
-          maxHeight: 460,
+          ...(fit ? { height: "100%" } : { maxHeight: 460 }),
           objectFit: "contain",
           display: err ? "none" : "block",
         }}
@@ -551,7 +616,7 @@ function PartLive({ id }: { id: string }) {
         }}
       />
       {err && (
-        <Center h={260}>
+        <Center h={fit ? "100%" : 260}>
           <Text c="orange" size="sm" ta="center">
             {t("acq.noPartImage")}
           </Text>

@@ -325,6 +325,21 @@ def test_production_cycle(prod_home: Path) -> None:
         for kind in ("nama", "kekka"):
             r = client.get(f"/api/results/{rows[0]['id']}/{kind}.jpg")
             assert r.status_code == 200 and r.content[:2] == b"\xff\xd8"
+        first = client.get(f"/api/results/{rows[0]['id']}").json()
+        assert first["image_raw_exists"] and first["image_result_exists"]
+        # an image deleted after the retention days: the row stays, the page is told the file is gone
+        (rt.images_root / first["image_result"]).unlink()
+        gone = client.get(f"/api/results/{rows[0]['id']}").json()
+        assert gone["image_raw_exists"] and not gone["image_result_exists"]
+        assert client.get(f"/api/results/{rows[0]['id']}/kekka.jpg").status_code == 404
+        # retention setting (this PC): default 30 days, 0 = keep forever, null = station file
+        img = client.get("/api/settings/images").json()
+        assert (img["keep_images_days"], img["local"]) == (30, False) and img["usage"]["files"] >= 7
+        assert client.put("/api/settings/images", json={"keep_images_days": -1}).status_code == 422
+        assert (
+            client.put("/api/settings/images", json={"keep_images_days": 0}).json()["keep_images_days"] == 0
+        )
+        assert not client.put("/api/settings/images", json={}).json()["local"]
         assert client.get("/api/results/999").status_code == 404
         assert client.get(f"/api/results/{rows[0]['id']}/x.jpg").status_code == 404
 

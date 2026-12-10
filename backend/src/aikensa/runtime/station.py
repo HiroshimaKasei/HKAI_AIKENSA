@@ -45,6 +45,7 @@ from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter, resolve_
 from aikensa.results.store import ResultStore
 from aikensa.results.summary import summarize
 from aikensa.runtime.acquisition import AcquisitionService
+from aikensa.runtime.image_retention import ImageRetention
 from aikensa.runtime.local_settings import (
     load_camera_controls,
     load_display,
@@ -88,6 +89,10 @@ class StationRuntime:
         self.inspector = Inspector(paths, config.inference.device, config.inference.half, station=config.id)
         self.results = ResultStore(paths.resolve_data(config.storage.db_file))
         self.images_root = paths.resolve_data(config.storage.images_dir)
+        # deletes nama / kekka images older than N days (Settings page); the results DB keeps its rows
+        self.image_retention = ImageRetention(
+            paths, config.id, config.storage.keep_images_days, self.images_root, bus
+        )
         self._env_mysql = mysql or MySqlCredentials(None, None, None)
         creds = self._apply_mysql_local()
         self.mysql = MySqlWriter(self.results, self.config.mysql, creds, machine_no=self._machine_no)
@@ -116,6 +121,7 @@ class StationRuntime:
             io.start()
             self.cameras, self.io, self._started = cams, io, True
         self.mysql.start()
+        self.image_retention.start()
         if self.production.part:  # the part remembered from the last run
             self.production.warm_up(self.production.part)
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
@@ -132,6 +138,7 @@ class StationRuntime:
             self._started = False
         self.acquisition.close()
         self.mysql.stop()
+        self.image_retention.stop()
         log.info("station '%s' stopped", self.config.id)
         self.bus.publish("station.stopped", station=self.config.id)
 

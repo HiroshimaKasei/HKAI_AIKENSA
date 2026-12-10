@@ -1325,6 +1325,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Image Settings
+         * @description How long the inspection images (nama / kekka) are kept, and how much space they use now.
+         */
+        get: operations["get_image_settings_api_settings_images_get"];
+        /**
+         * Put Image Settings
+         * @description Save on this PC (null = station file value, 0 = keep forever). The cleanup then runs in the background:
+         *     images of older days are deleted, the results DB keeps every row.
+         */
+        put: operations["put_image_settings_api_settings_images_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/mysql": {
         parameters: {
             query?: never;
@@ -3427,6 +3452,63 @@ export interface components {
             ok: number;
             /** Ng */
             ng: number;
+        };
+        /** ImageCleanupOut */
+        ImageCleanupOut: {
+            /** Ts */
+            ts: string;
+            /** Keep Images Days */
+            keep_images_days: number;
+            /** Deleted Files */
+            deleted_files: number;
+            /** Freed Bytes */
+            freed_bytes: number;
+            /**
+             * Days
+             * @description YYYYMMDD folders that were emptied
+             */
+            days: string[];
+            /** Failed */
+            failed: number;
+        };
+        /** ImageSettingsIn */
+        ImageSettingsIn: {
+            /**
+             * Keep Images Days
+             * @description None = the station file's value
+             */
+            keep_images_days?: number | null;
+        };
+        /** ImageSettingsOut */
+        ImageSettingsOut: {
+            /**
+             * Keep Images Days
+             * @description Images older than this many days are deleted; 0 = keep forever
+             */
+            keep_images_days: number;
+            /** Station Keep Images Days */
+            station_keep_images_days: number;
+            /**
+             * Local
+             * @description True when this PC overrides the station file
+             */
+            local: boolean;
+            /** Images Dir */
+            images_dir: string;
+            usage: components["schemas"]["ImageUsageOut"];
+            /** @description The last cleanup since the server started */
+            last_cleanup?: components["schemas"]["ImageCleanupOut"] | null;
+        };
+        /** ImageUsageOut */
+        ImageUsageOut: {
+            /** Bytes */
+            bytes: number;
+            /** Files */
+            files: number;
+            /** Oldest Day */
+            oldest_day: string | null;
+            /** Newest Day */
+            newest_day: string | null;
         };
         /** ImportChoice */
         ImportChoice: {
@@ -5601,6 +5683,17 @@ export interface components {
             trace: {
                 [key: string]: unknown;
             }[] | null;
+            /**
+             * Image Raw Exists
+             * @description False when the file was deleted (retention) or never saved
+             * @default false
+             */
+            image_raw_exists: boolean;
+            /**
+             * Image Result Exists
+             * @default false
+             */
+            image_result_exists: boolean;
         };
         /** ResultHoldIn */
         ResultHoldIn: {
@@ -8342,6 +8435,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DisplaySettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_image_settings_api_settings_images_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageSettingsOut"];
+                };
+            };
+        };
+    };
+    put_image_settings_api_settings_images_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImageSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageSettingsOut"];
                 };
             };
             /** @description Validation Error */

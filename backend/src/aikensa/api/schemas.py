@@ -1254,6 +1254,10 @@ class ResultRowOut(BaseModel):
 
 class ResultDetailOut(ResultRowOut):
     trace: list[dict[str, Any]] | None
+    image_raw_exists: bool = Field(
+        False, description="False when the file was deleted (retention) or never saved"
+    )
+    image_result_exists: bool = False
 
 
 # --------------------------------------------------------------------------------------------
@@ -1283,6 +1287,39 @@ class DisplaySettingsOut(BaseModel):
 
 class DisplaySettingsIn(BaseModel):
     result_hold_s: float | None = Field(None, ge=0, le=600, description="None = the station file's value")
+
+
+class ImageUsageOut(BaseModel):
+    bytes: int
+    files: int
+    oldest_day: str | None
+    newest_day: str | None
+
+
+class ImageCleanupOut(BaseModel):
+    ts: str
+    keep_images_days: int
+    deleted_files: int
+    freed_bytes: int
+    days: list[str] = Field(description="YYYYMMDD folders that were emptied")
+    failed: int
+
+
+class ImageSettingsOut(BaseModel):
+    keep_images_days: int = Field(
+        description="Images older than this many days are deleted; 0 = keep forever"
+    )
+    station_keep_images_days: int
+    local: bool = Field(description="True when this PC overrides the station file")
+    images_dir: str
+    usage: ImageUsageOut
+    last_cleanup: ImageCleanupOut | None = Field(
+        None, description="The last cleanup since the server started"
+    )
+
+
+class ImageSettingsIn(BaseModel):
+    keep_images_days: int | None = Field(None, ge=0, le=3650, description="None = the station file's value")
 
 
 class MetricsSettingsIn(BaseModel):

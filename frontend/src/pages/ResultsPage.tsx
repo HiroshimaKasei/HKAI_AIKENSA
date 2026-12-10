@@ -1,13 +1,14 @@
 // 検査結果: the inspections stored on this PC (local SQLite), newest first. Filter by day range, part,
 // verdict and text (part number / inspector / PPMS), page back, open one result (images, pitch values,
 // models, step errors) and download the filtered list as CSV.
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
   Anchor,
   Badge,
+  Box,
   Button,
   Card,
   Code,
@@ -27,6 +28,7 @@ import {
 import { IconDownload, IconSearch } from "@tabler/icons-react";
 
 import { api, resultImageUrl, resultsCsvUrl, type ResultQuery, type ResultRow } from "@/api/client";
+import { FitScreen, fillStyle, useFitScreen } from "@/components/FitScreen";
 import { partLabel, partOptions, uiLang } from "@/partLabel";
 
 const PAGE = 100;
@@ -60,6 +62,8 @@ export function ResultsPage() {
   const [status, setStatus] = useState("all");
   const [text, setText] = useState("");
   const [open, setOpen] = useState<number | null>(null);
+  // 1920 x 1080: header, filters and the table header stay; only the rows scroll (in the space that is left)
+  const fit = useFitScreen();
 
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts });
   const reasons = useQuery({
@@ -109,11 +113,13 @@ export function ResultsPage() {
   };
 
   return (
-    <Stack>
-      <Title order={2}>{t("results.title")}</Title>
-      <Text c="dimmed" size="sm">
-        {t("results.help")}
-      </Text>
+    <FitScreen fit={fit} minHeight={560}>
+      <Group gap="md" align="baseline" wrap="wrap">
+        <Title order={2}>{t("results.title")}</Title>
+        <Text c="dimmed" size="sm">
+          {t("results.help")}
+        </Text>
+      </Group>
 
       <Card withBorder>
         <Stack gap="sm">
@@ -190,7 +196,7 @@ export function ResultsPage() {
         </Stack>
       </Card>
 
-      <Card withBorder>
+      <Card withBorder style={fit ? fillStyle(240) : undefined}>
         <Group justify="space-between" mb="xs">
           <Text size="sm">
             {t("results.shown", { n: rows.length })}
@@ -203,8 +209,8 @@ export function ResultsPage() {
         ) : rows.length === 0 && !list.isLoading ? (
           <Text c="dimmed">{t("results.none")}</Text>
         ) : (
-          <Table.ScrollContainer minWidth={900}>
-            <Table striped highlightOnHover verticalSpacing={4}>
+          <TableScroll fit={fit}>
+            <Table striped highlightOnHover verticalSpacing={4} stickyHeader={fit} miw={900}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>{t("results.time")}</Table.Th>
@@ -238,20 +244,26 @@ export function ResultsPage() {
                 ))}
               </Table.Tbody>
             </Table>
-          </Table.ScrollContainer>
-        )}
-        {list.hasNextPage && (
-          <Group justify="center" mt="sm">
-            <Button variant="light" loading={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
-              {t("results.more")}
-            </Button>
-          </Group>
+            {list.hasNextPage && (
+              <Group justify="center" my="sm">
+                <Button variant="light" loading={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
+                  {t("results.more")}
+                </Button>
+              </Group>
+            )}
+          </TableScroll>
         )}
       </Card>
 
       <ResultModal id={open} onClose={() => setOpen(null)} reasonText={reasonText} partText={partText} />
-    </Stack>
+    </FitScreen>
   );
+}
+
+/** The result rows: their own scroll box filling the card (`fit`), else a horizontal scroll container. */
+function TableScroll({ fit, children }: { fit: boolean; children: ReactNode }) {
+  if (!fit) return <Table.ScrollContainer minWidth={900}>{children}</Table.ScrollContainer>;
+  return <Box style={{ flex: 1, minHeight: 0, overflow: "auto" }}>{children}</Box>;
 }
 
 /** Pitch values in one line; NG values red. */
@@ -322,16 +334,22 @@ function ResultModal({
             )}
           </Group>
 
-          {r.image_result ? (
+          {/* an image may have been deleted after the retention days (Settings → 画像の保存); the row stays */}
+          {r.image_result && r.image_result_exists ? (
             <Image src={resultImageUrl(r.id, "kekka")} alt="kekka" radius="sm" fit="contain" mah="55vh" />
           ) : (
-            <Text c="dimmed">{t("results.noImage")}</Text>
+            <Text c="dimmed">{t(r.image_result ? "results.imageDeleted" : "results.noImage")}</Text>
           )}
-          {r.image_raw && (
-            <Anchor href={resultImageUrl(r.id, "nama")} target="_blank" size="sm">
-              {t("results.rawImage")}
-            </Anchor>
-          )}
+          {r.image_raw &&
+            (r.image_raw_exists ? (
+              <Anchor href={resultImageUrl(r.id, "nama")} target="_blank" size="sm">
+                {t("results.rawImage")}
+              </Anchor>
+            ) : (
+              <Text size="sm" c="dimmed">
+                {t("results.rawDeleted")}
+              </Text>
+            ))}
 
           {(m.values ?? []).length > 0 && (
             <Table.ScrollContainer minWidth={500}>

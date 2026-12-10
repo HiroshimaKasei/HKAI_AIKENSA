@@ -16,7 +16,9 @@ import {
   Collapse,
   Group,
   Loader,
+  Modal,
   NumberInput,
+  SegmentedControl,
   SimpleGrid,
   Stack,
   Stepper,
@@ -44,6 +46,7 @@ import {
   type DailyPosition,
   type PartGeometry,
 } from "@/api/client";
+import { AspectFit, FitScreen, useFitScreen } from "@/components/FitScreen";
 import { WindowsFittedNote } from "@/components/WindowsFittedNote";
 import { useLiveJpeg } from "@/components/PartLiveView";
 import { playSound, useNewEvents, useProduction } from "@/hooks/useProduction";
@@ -59,6 +62,8 @@ const LIVE_WIDTH = 900;
 export function DailyCheckPage() {
   const { t, i18n } = useTranslation();
   const lang: Lang = i18n.language.startsWith("en") ? "en" : "ja";
+  // the page fits the window: the shared crop and the zoom / result share the free height
+  const fit = useFitScreen();
   const qc = useQueryClient();
   const { data: prod } = useProduction();
   const dc = useQuery({ queryKey: ["daily-check"], queryFn: api.dailyCheck });
@@ -156,7 +161,7 @@ export function DailyCheckPage() {
   );
 
   return (
-    <Stack gap="sm">
+    <FitScreen fit={fit}>
       <Group justify="space-between" wrap="nowrap">
         <Title order={2}>{t("daily.title")}</Title>
         {busy && (
@@ -231,12 +236,37 @@ export function DailyCheckPage() {
         </Stepper>
       )}
 
-      {positions[0] && <CropLive part={positions[0].recipe_id} overlay={overlay} />}
+      {/* the free height: the shared crop and the live zoom of the current position above, its result below at
+          the full width (the result image is the whole crop: it needs the width to be readable) */}
+      <Box
+        style={
+          fit
+            ? {
+                flex: 1,
+                minHeight: 0,
+                display: "grid",
+                gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)",
+                gridTemplateRows: "minmax(0, 4fr) minmax(0, 5fr)",
+                gridTemplateAreas: '"crop zoom" "result result"',
+                gap: "var(--mantine-spacing-sm)",
+              }
+            : { display: "flex", flexDirection: "column", gap: "var(--mantine-spacing-sm)" }
+        }
+      >
+      {positions[0] && (
+        <Box style={fit ? { gridArea: "crop", minHeight: 0, display: "flex", flexDirection: "column" } : undefined}>
+          <CropLive part={positions[0].recipe_id} overlay={overlay} fit={fit} />
+        </Box>
+      )}
 
       {cur && (
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
-          <Card withBorder padding="sm">
-            <Stack gap={6}>
+        <>
+          <Card
+            withBorder
+            padding="sm"
+            style={fit ? { gridArea: "zoom", minHeight: 0, overflowY: "auto" } : undefined}
+          >
+            <Stack gap={6} style={fit ? { flex: 1, minHeight: 0 } : undefined}>
               <Group justify="space-between">
                 <Text fw={700}>{t("daily.zoom", { name: cur.name[lang] ?? cur.name.ja })}</Text>
                 <Group gap={4}>
@@ -247,23 +277,33 @@ export function DailyCheckPage() {
                   </Text>
                 </Group>
               </Group>
-              {cur.valid ? <LiveGauge p={cur} /> : <Alert color="red">{cur.error}</Alert>}
+              {cur.valid ? <LiveGauge p={cur} fit={fit} /> : <Alert color="red">{cur.error}</Alert>}
               <AdjustToggle p={cur} />
             </Stack>
           </Card>
-          <ResultCard p={cur} lang={lang} busy={busy} fresh={showResult} />
-        </SimpleGrid>
+          <ResultCard p={cur} lang={lang} busy={busy} fresh={showResult} fit={fit} />
+        </>
       )}
+      </Box>
       <Text size="xs" c="dimmed">
         {t("daily.plcHint")}
       </Text>
-    </Stack>
+    </FitScreen>
   );
 }
 
 /** The shared crop, live, as the model sees it (every position uses the same crop; only the window differs). The
- *  box keeps the crop's shape so the overlay lies exactly on the image; the measure buttons sit under it. */
-function CropLive({ part, overlay }: { part: string; overlay: (size: [number, number]) => ReactNode }) {
+ *  box keeps the crop's shape so the overlay lies exactly on the image; the measure buttons sit under it. With
+ *  ``fit`` the crop is as large as the free height allows. */
+function CropLive({
+  part,
+  overlay,
+  fit,
+}: {
+  part: string;
+  overlay: (size: [number, number]) => ReactNode;
+  fit: boolean;
+}) {
   const { t } = useTranslation();
   const { src, error } = useLiveJpeg(part, null, 1600, 3);
   const geo = useQuery({
@@ -275,11 +315,18 @@ function CropLive({ part, overlay }: { part: string; overlay: (size: [number, nu
   if (!size) return <Loader />;
   const [pw, ph] = size;
   return (
-    <Box style={{ width: `min(100%, calc(50vh * ${pw / ph}))`, marginInline: "auto", paddingBottom: 46 }}>
-      <Text size="sm" c="dimmed" mb={4}>
+    <Box
+      style={
+        fit
+          ? { flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }
+          : { width: `min(100%, calc(50vh * ${pw / ph}))`, marginInline: "auto" }
+      }
+    >
+      <Text size="sm" c="dimmed" mb={4} ta={fit ? "center" : undefined}>
         {t("daily.sharedCrop")}
       </Text>
-      <Box pos="relative" style={{ aspectRatio: `${pw} / ${ph}` }}>
+      {/* the padding under the picture holds the measure buttons */}
+      <AspectFit aspect={pw / ph} fit={fit} style={{ paddingBottom: 46 }}>
         <Box pos="absolute" inset={0} bg="dark.8" style={{ borderRadius: 8, overflow: "hidden" }}>
           {src && !error ? (
             <img src={src} alt={part} style={{ display: "block", width: "100%", height: "100%" }} />
@@ -296,7 +343,7 @@ function CropLive({ part, overlay }: { part: string; overlay: (size: [number, nu
           )}
         </Box>
         {overlay(size)}
-      </Box>
+      </AspectFit>
     </Box>
   );
 }
@@ -410,52 +457,100 @@ function PositionsOverlay(props: {
 const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥"];
 const pts = (q: ReadonlyArray<ReadonlyArray<number>>) => q.map(([a, b]) => `${a},${b}`).join(" ");
 
-/** Result of the position on screen: verdict, value, deviation and the kekka image. */
-function ResultCard({ p, lang, busy, fresh }: { p: DailyPosition; lang: Lang; busy: boolean; fresh: boolean }) {
+/** Result of the position on screen: verdict, value, deviation and its image, as large as the space allows:
+ *  the result image (verdict drawn) or the raw image as captured (both are saved with every measurement, like
+ *  any inspection: data/images/<date>/<position>/). A click shows it full size. */
+function ResultCard(props: { p: DailyPosition; lang: Lang; busy: boolean; fresh: boolean; fit: boolean }) {
+  const { p, lang, busy, fresh, fit } = props;
   const { t } = useTranslation();
+  const [kind, setKind] = useState<"kekka" | "nama">("kekka");
+  const [zoom, setZoom] = useState(false);
   const last = p.today;
   const dev = last?.value_mm != null && p.spec_mm != null ? last.value_mm - p.spec_mm : null;
   const tol = p.display_tol_mm ?? p.tol_mm;
   const color = last ? (STATUS_COLOR[last.status] ?? "gray") : "gray";
+  const src = last ? resultImageUrl(last.id, kind) : null;
   return (
     <Card
       withBorder
       padding="sm"
-      style={last && fresh ? { borderColor: `var(--mantine-color-${color}-6)`, borderWidth: 3 } : undefined}
+      style={{
+        ...(last && fresh ? { borderColor: `var(--mantine-color-${color}-6)`, borderWidth: 3 } : {}),
+        ...(fit ? { gridArea: "result", minHeight: 0 } : {}),
+      }}
     >
-      <Stack gap={6}>
-        <Group justify="space-between">
-          <Text fw={700}>{t("daily.resultOf", { name: p.name[lang] ?? p.name.ja })}</Text>
-          <Badge size="xl" color={color} variant={last ? "filled" : "light"}>
-            {busy ? t("daily.measuring") : last ? last.status : t("daily.notYet")}
-          </Badge>
-        </Group>
-        <Group gap="xs" align="baseline">
-          <Text fz={44} fw={800} ff="monospace" c={last ? color : "dimmed"}>
-            {last?.value_mm != null ? last.value_mm.toFixed(2) : "—"}
-          </Text>
-          <Text size="lg">mm</Text>
-          {dev != null && (
-            <Text ff="monospace" size="lg" c={color}>
-              ({dev >= 0 ? "+" : ""}
-              {dev.toFixed(2)})
+      <Stack gap={6} style={fit ? { flex: 1, minHeight: 0 } : undefined}>
+        <Group justify="space-between" wrap="nowrap" align="center">
+          <Group gap="md" wrap="nowrap" align="baseline">
+            <Text fw={700}>{t("daily.resultOf", { name: p.name[lang] ?? p.name.ja })}</Text>
+            <Badge size="xl" color={color} variant={last ? "filled" : "light"} style={{ alignSelf: "center" }}>
+              {busy ? t("daily.measuring") : last ? last.status : t("daily.notYet")}
+            </Badge>
+            <Text fz={36} fw={800} ff="monospace" lh={1} c={last ? color : "dimmed"}>
+              {last?.value_mm != null ? last.value_mm.toFixed(2) : "—"}
             </Text>
+            <Text size="lg">mm</Text>
+            {dev != null && (
+              <Text ff="monospace" size="lg" c={color}>
+                ({dev >= 0 ? "+" : ""}
+                {dev.toFixed(2)})
+              </Text>
+            )}
+            <Text size="sm" c="dimmed">
+              {t("daily.spec", { spec: p.spec_mm ?? 100, tol: tol ?? "-" })}
+              {last ? ` · ${t("daily.at", { time: last.ts.slice(11, 19) })}` : ""}
+            </Text>
+          </Group>
+          {last && (
+            <SegmentedControl
+              size="xs"
+              value={kind}
+              onChange={(v) => setKind(v as "kekka" | "nama")}
+              data={[
+                { value: "kekka", label: t("daily.showResult") },
+                { value: "nama", label: t("daily.showRaw") },
+              ]}
+            />
           )}
         </Group>
-        <Text size="sm" c="dimmed">
-          {t("daily.spec", { spec: p.spec_mm ?? 100, tol: tol ?? "-" })}
-          {last ? ` · ${t("daily.at", { time: last.ts.slice(11, 19) })}` : ""}
-        </Text>
-        {last ? (
-          <Box style={{ background: "#000", borderRadius: 4 }}>
-            <img src={resultImageUrl(last.id, "kekka")} alt="kekka" style={{ width: "100%", display: "block" }} />
-          </Box>
+        {src ? (
+          <Tooltip label={t("daily.enlarge")} openDelay={500}>
+            <Box
+              onClick={() => setZoom(true)}
+              style={{
+                background: "#000",
+                borderRadius: 4,
+                cursor: "zoom-in",
+                ...(fit ? { flex: 1, minHeight: 80, position: "relative" } : {}),
+              }}
+            >
+              <img
+                src={src}
+                alt={kind}
+                style={
+                  fit
+                    ? { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }
+                    : { width: "100%", display: "block" }
+                }
+              />
+            </Box>
+          </Tooltip>
         ) : (
           <Text size="sm" c="dimmed">
             {t("daily.howTo")}
           </Text>
         )}
       </Stack>
+      <Modal opened={zoom && !!src} onClose={() => setZoom(false)} size="95%" centered withCloseButton={false} padding={4}>
+        {src && (
+          <img
+            src={src}
+            alt={kind}
+            onClick={() => setZoom(false)}
+            style={{ width: "100%", maxHeight: "88vh", objectFit: "contain", display: "block", cursor: "zoom-out" }}
+          />
+        )}
+      </Modal>
     </Card>
   );
 }
@@ -480,7 +575,7 @@ function AdjustToggle({ p }: { p: DailyPosition }) {
 }
 
 /** Live image of the position, refreshed about once a second, with the 100 mm ruler on top. */
-function LiveGauge({ p }: { p: DailyPosition }) {
+function LiveGauge({ p, fit }: { p: DailyPosition; fit: boolean }) {
   const { t } = useTranslation();
   // only this position's window of the shared crop
   const url = () => partImageUrl(p.recipe_id, LIVE_WIDTH, null, p.zone_step);
@@ -497,14 +592,8 @@ function LiveGauge({ p }: { p: DailyPosition }) {
   };
   const [w, h] = p.zone ? [p.zone[2], p.zone[3]] : p.rect ? [p.rect[2], p.rect[3]] : [1600, 1000];
   return (
-    <Box
-      pos="relative"
-      style={{
-        background: "#000",
-        borderRadius: 4,
-        aspectRatio: `${w} / ${h}`,
-      }}
-    >
+    <AspectFit aspect={w / h} fit={fit}>
+      <Box pos="absolute" inset={0} style={{ background: "#000", borderRadius: 4 }}>
       <img
         src={src}
         alt=""
@@ -551,7 +640,8 @@ function LiveGauge({ p }: { p: DailyPosition }) {
           tol={p.display_tol_mm ?? p.tol_mm ?? 1}
         />
       </svg>
-    </Box>
+      </Box>
+    </AspectFit>
   );
 }
 

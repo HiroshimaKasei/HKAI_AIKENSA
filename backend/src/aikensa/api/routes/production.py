@@ -272,7 +272,13 @@ def result(rid: int, state: AppState = Depends(get_state)) -> dict[str, Any]:
     r = state.runtime.results.inspection(rid)
     if r is None:
         raise HTTPException(404, f"result {rid} not found")
-    return r
+    root = state.runtime.images_root
+    # a recorded image may be gone: deleted after the retention days (Settings page)
+    return {
+        **r,
+        "image_raw_exists": bool(r.get("image_raw")) and resolve(root, r["image_raw"]) is not None,
+        "image_result_exists": bool(r.get("image_result")) and resolve(root, r["image_result"]) is not None,
+    }
 
 
 @router.get("/api/results/{rid}/{kind}.jpg", response_class=FileResponse)

@@ -184,8 +184,13 @@ class PartsSelection(_Strict):
 class StorageConfig(_Strict):
     db_file: Path = Path("db/aikensa.sqlite3")
     images_dir: Path = Path("images")
-    keep_ok_images_days: int | None = Field(None, ge=1, description="None = keep forever")
-    keep_ng_images_days: int | None = Field(None, ge=1)
+    keep_images_days: int = Field(
+        30,
+        ge=0,
+        le=3650,
+        description="Inspection images (nama / kekka) older than this many days are deleted; the results DB "
+        "keeps every row. 0 = keep forever. Settings page overrides it per PC (storage.yaml).",
+    )
 
 
 class MySqlConfig(_Strict):
@@ -275,6 +280,13 @@ class DisplayFile(_Strict):
     """Machine-local override of ``ui.result_hold_s`` (Settings;data/settings/<station>/display.yaml)."""
 
     result_hold_s: float | None = Field(None, ge=0, le=600)
+    updated_at: datetime | None = None
+
+
+class StorageFile(_Strict):
+    """Machine-local ``storage.keep_images_days`` (Settings page; data/settings/<station>/storage.yaml)."""
+
+    keep_images_days: int | None = Field(None, ge=0, le=3650)
     updated_at: datetime | None = None
 
 

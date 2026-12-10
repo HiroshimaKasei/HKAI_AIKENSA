@@ -61,6 +61,7 @@ export type ResultDetail = Schemas["ResultDetailOut"];
 export type IoTiming = Schemas["IoTimingOut"];
 export type MetricsSettings = Schemas["MetricsSettingsOut"];
 export type DisplaySettings = Schemas["DisplaySettingsOut"];
+export type ImageSettings = Schemas["ImageSettingsOut"];
 export type ProductionSummary = Schemas["ProductionSummaryOut"];
 export type PartRate = Schemas["PartRateOut"];
 export type IoTimingIn = Schemas["IoTimingIn"];
@@ -323,6 +324,12 @@ export const api = {
         body: JSON.stringify(body),
       },
     ),
+  imageSettings: () => request<ImageSettings>("/api/settings/images"),
+  setImageSettings: (keep_images_days: number | null) =>
+    request<ImageSettings>("/api/settings/images", {
+      method: "PUT",
+      body: JSON.stringify({ keep_images_days }),
+    }),
   displaySettings: () => request<DisplaySettings>("/api/settings/display"),
   setDisplaySettings: (result_hold_s: number | null) =>
     request<DisplaySettings>("/api/settings/display", {

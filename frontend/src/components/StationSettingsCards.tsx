@@ -19,7 +19,14 @@ import { IconDeviceFloppy, IconPlugConnected, IconRestore } from "@tabler/icons-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type DisplaySettings, type IoTiming, type MetricsSettings, type MySqlSettings } from "@/api/client";
+import {
+  api,
+  type DisplaySettings,
+  type ImageSettings,
+  type IoTiming,
+  type MetricsSettings,
+  type MySqlSettings,
+} from "@/api/client";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -73,6 +80,110 @@ export function DisplayCard() {
             disabled={!dirty}
             loading={save.isPending}
             onClick={() => save.mutate(hold)}
+          >
+            {t("settings.save")}
+          </Button>
+          <Button variant="default" leftSection={<IconRestore size={16} />} disabled={!d.local} onClick={() => save.mutate(null)}>
+            {t("settings.plcReset")}
+          </Button>
+          {save.isSuccess && !dirty && <Text c="green">{t("settings.saved")}</Text>}
+        </Group>
+        {save.error && <Alert color="red">{errText(save.error)}</Alert>}
+      </Stack>
+    </Card>
+  );
+}
+
+const fmtSize = (b: number) =>
+  b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`;
+
+/** Inspection images (raw + result per inspection): how many days they are kept on this PC, and the space they
+ *  use. Older days are deleted by the server (at start, every few hours and right after saving); the results
+ *  DB keeps its rows. */
+export function ImageRetentionCard() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["imageSettings"], queryFn: api.imageSettings });
+  const [days, setDays] = useState<number>(30);
+  useEffect(() => {
+    if (q.data) setDays(q.data.keep_images_days);
+  }, [q.data]);
+  const save = useMutation({
+    mutationFn: (v: number | null) => api.setImageSettings(v),
+    onSuccess: (d: ImageSettings) => {
+      qc.setQueryData(["imageSettings"], d);
+      // the cleanup runs in the background: show the new usage a little later
+      window.setTimeout(() => void qc.invalidateQueries({ queryKey: ["imageSettings"] }), 3000);
+    },
+  });
+  const d = q.data;
+  if (!d) return q.error ? <Alert color="red">{errText(q.error)}</Alert> : null;
+  const dirty = days !== d.keep_images_days;
+  const u = d.usage;
+  const last = d.last_cleanup;
+  return (
+    <Card withBorder>
+      <Stack>
+        <Group justify="space-between">
+          <Title order={4}>{t("settings.storageTitle")}</Title>
+          {d.local && <Badge color="orange">{t("settings.plcLocal")}</Badge>}
+        </Group>
+        <Text size="sm" c="dimmed">
+          {t("settings.storageHelp")}
+        </Text>
+        <Group align="flex-end">
+          <NumberInput
+            maw={260}
+            label={t("settings.storageDays")}
+            description={t("settings.storageForever")}
+            value={days}
+            min={0}
+            max={3650}
+            step={1}
+            allowDecimal={false}
+            suffix={t("settings.storageDaysSuffix")}
+            onChange={(v) => setDays(Math.max(0, Math.round(Number(v) || 0)))}
+          />
+          {days === 0 && <Badge color="gray">{t("settings.storageKeepForever")}</Badge>}
+        </Group>
+        <Text size="sm" c="dimmed">
+          {d.station_keep_images_days
+            ? t("settings.storageStation", { n: d.station_keep_images_days })
+            : t("settings.storageStationForever")}
+        </Text>
+        <Stack gap={2}>
+          <Text size="sm">
+            {u.files
+              ? t("settings.storageUsage", { files: u.files.toLocaleString(), size: fmtSize(u.bytes) })
+              : t("settings.storageNone")}
+            {u.oldest_day && u.newest_day && ` (${t("settings.storageRange", { from: u.oldest_day, to: u.newest_day })})`}
+          </Text>
+          <Text size="xs" c="dimmed" ff="monospace">
+            {t("settings.storageFolder", { dir: d.images_dir })}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {!last
+              ? t("settings.storageLastNotYet")
+              : last.deleted_files
+                ? t("settings.storageLast", {
+                    ts: last.ts.replace("T", " "),
+                    files: last.deleted_files,
+                    size: fmtSize(last.freed_bytes),
+                  })
+                : t("settings.storageLastNothing", { ts: last.ts.replace("T", " ") })}
+          </Text>
+        </Stack>
+        {dirty && days > 0 && (
+          <Alert color="orange" variant="light" py="xs">
+            {t("settings.storageWarn", { n: days })}
+          </Alert>
+        )}
+        <Group>
+          <Button
+            leftSection={<IconDeviceFloppy size={16} />}
+            disabled={!dirty}
+            loading={save.isPending}
+            onClick={() => save.mutate(days)}
           >
             {t("settings.save")}
           </Button>

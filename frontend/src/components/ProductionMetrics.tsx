@@ -1,6 +1,6 @@
 // Production metrics (GET /api/production/summary): the dashboard blocks and the 出来高 line of the 検査 page.
 // 稼働時間 is derived from the inspection times on the server (a gap longer than the Settings value = stopped).
-import { Badge, Card, Group, Paper, SimpleGrid, Stack, Table, Text, Tooltip } from "@mantine/core";
+import { Badge, Box, Card, Group, Paper, SimpleGrid, Stack, Table, Text, Tooltip } from "@mantine/core";
 import {
   IconCamera,
   IconCheck,
@@ -149,46 +149,63 @@ export function KpiRow({ sum }: { sum: ProductionSummary }) {
   );
 }
 
-/** Inspections per hour of the day, NG stacked on top (hours without inspections = stopped). */
+/** Inspections per hour, all 24 hours of the day (work may start at any time): one bar per hour (NG stacked on
+ * top of OK), the hour under it as 08:00 (the bar covers 08:00–08:59); hours without inspections = stopped. */
 export function HourlyChart({ sum }: { sum: ProductionSummary }) {
   const { t } = useTranslation();
-  const used = sum.hours.filter((h) => h.ok + h.ng > 0).map((h) => h.hour);
-  const from = Math.min(8, ...used);
-  const to = Math.max(17, ...used);
-  const hours = sum.hours.filter((h) => h.hour >= from && h.hour <= to);
+  const byHour = new Map(sum.hours.map((h) => [h.hour, h]));
+  const hours = Array.from({ length: 24 }, (_, hour) => byHour.get(hour) ?? { hour, ok: 0, ng: 0 });
   const max = Math.max(1, ...hours.map((h) => h.ok + h.ng));
-  const W = 600;
-  const H = 150;
-  const bw = W / hours.length;
-  const y = (v: number) => (v / max) * (H - 24);
+  const W = 960; // viewBox units; about 1:1 with the screen on the 1920 x 1080 dashboard
+  const H = 180; // baseline of the bars
+  const top = 16; // room for the count over the highest bar
+  const bw = W / 24;
+  const y = (v: number) => (v / max) * (H - top);
+  const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
   return (
     <Card withBorder padding="sm">
       <Group justify="space-between" mb={4}>
         <Text fw={600}>{t("metrics.hourly")}</Text>
         <Text size="xs" c="dimmed">
-          <Text span c="green.6">■</Text> OK <Text span c="red.6">■</Text> NG · {t("metrics.hourlyHelp")}
+          <Text span c="green.6">
+            ■
+          </Text>{" "}
+          OK{" "}
+          <Text span c="red.6">
+            ■
+          </Text>{" "}
+          NG · {t("metrics.hourlyHelp")}
         </Text>
       </Group>
-      <svg viewBox={`0 0 ${W} ${H + 16}`} width="100%" role="img" aria-label={t("metrics.hourly")}>
+      <svg viewBox={`0 0 ${W} ${H + 40}`} width="100%" role="img" aria-label={t("metrics.hourly")}>
         {hours.map((h, i) => {
-          const x = i * bw + 3;
+          const x = i * bw + 4;
           const ok = y(h.ok);
           const ng = y(h.ng);
+          const cx = i * bw + bw / 2;
           return (
             <g key={h.hour}>
-              <rect x={x} y={H - ok} width={bw - 6} height={ok} fill="var(--mantine-color-green-6)" rx={2} />
-              <rect x={x} y={H - ok - ng} width={bw - 6} height={ng} fill="var(--mantine-color-red-6)" rx={1} />
+              <title>{t("metrics.hourTip", { from: hh(h.hour), to: `${String(h.hour).padStart(2, "0")}:59`, ok: h.ok, ng: h.ng })}</title>
+              {/* the whole hour's column: hover target, every other hour shaded so the columns read as hours */}
+              <rect x={i * bw} y={0} width={bw} height={H} fill={i % 2 ? "var(--mantine-color-default-hover)" : "transparent"} />
+              <rect x={x} y={H - ok} width={bw - 8} height={ok} fill="var(--mantine-color-green-6)" rx={2} />
+              <rect x={x} y={H - ok - ng} width={bw - 8} height={ng} fill="var(--mantine-color-red-6)" rx={1} />
               {h.ok + h.ng > 0 && (
-                <text x={x + (bw - 6) / 2} y={H - ok - ng - 4} textAnchor="middle" fontSize={11} fill="currentColor">
+                <text x={cx} y={H - ok - ng - 4} textAnchor="middle" fontSize={12} fontWeight={700} fill="currentColor">
                   {h.ok + h.ng}
                 </text>
               )}
-              <text x={x + (bw - 6) / 2} y={H + 13} textAnchor="middle" fontSize={11} fill="var(--mantine-color-dimmed)">
-                {h.hour}
+              <line x1={i * bw} x2={i * bw} y1={H} y2={H + 5} stroke="var(--mantine-color-dimmed)" strokeWidth={1} />
+              <text x={cx} y={H + 18} textAnchor="middle" fontSize={12} fill="var(--mantine-color-dimmed)">
+                {hh(h.hour)}
               </text>
             </g>
           );
         })}
+        <line x1={0} x2={W} y1={H} y2={H} stroke="var(--mantine-color-dimmed)" strokeWidth={1} />
+        <text x={W / 2} y={H + 36} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--mantine-color-dimmed)">
+          {t("metrics.hourAxis")}
+        </text>
       </svg>
     </Card>
   );
@@ -223,11 +240,18 @@ export function ReasonsCard({ sum, lang }: { sum: ProductionSummary; lang: Lang 
   );
 }
 
-export function PartsTable({ sum, lang }: { sum: ProductionSummary; lang: Lang }) {
+/** Inspections per part of the day; ``fill``: takes the free height of a flex column and scrolls inside. */
+export function PartsTable({ sum, lang, fill = false }: { sum: ProductionSummary; lang: Lang; fill?: boolean }) {
   const { t } = useTranslation();
   const partInfo = usePartInfo();
+  const scroll = (table: ReactNode) =>
+    fill ? (
+      <Box style={{ flex: 1, minHeight: 0, overflow: "auto" }}>{table}</Box>
+    ) : (
+      <Table.ScrollContainer minWidth={640}>{table}</Table.ScrollContainer>
+    );
   return (
-    <Card withBorder padding="sm">
+    <Card withBorder padding="sm" style={fill ? { flex: 1, minHeight: 120, display: "flex", flexDirection: "column" } : undefined}>
       <Text fw={600} mb={4}>
         {t("metrics.byPart")}
       </Text>
@@ -236,8 +260,8 @@ export function PartsTable({ sum, lang }: { sum: ProductionSummary; lang: Lang }
           {t("metrics.noInspections")}
         </Text>
       ) : (
-        <Table.ScrollContainer minWidth={640}>
-          <Table striped verticalSpacing={4}>
+        scroll(
+          <Table striped verticalSpacing={4} stickyHeader={fill} miw={640}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t("metrics.part")}</Table.Th>
@@ -280,8 +304,8 @@ export function PartsTable({ sum, lang }: { sum: ProductionSummary; lang: Lang }
                 </Table.Tr>
               ))}
             </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+          </Table>,
+        )
       )}
     </Card>
   );

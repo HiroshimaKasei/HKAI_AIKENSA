@@ -22,6 +22,7 @@ from aikensa.domain.station import (
     MetricsFile,
     MySqlConnectionFile,
     StationConfig,
+    StorageFile,
     apply_camera_assignment,
     apply_camera_controls,
     apply_io_timing,
@@ -182,6 +183,26 @@ def load_display(paths: AppPaths, station_id: str) -> DisplayFile | None:
 def save_display(paths: AppPaths, station_id: str, display: DisplayFile) -> Path:
     body = display.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
     return _write_yaml(_display_file(paths, station_id), body.model_dump(mode="json"))
+
+
+def _storage_file(paths: AppPaths, station_id: str) -> Path:
+    return settings_dir(paths, station_id) / "storage.yaml"
+
+
+def load_storage(paths: AppPaths, station_id: str) -> StorageFile | None:
+    f = _storage_file(paths, station_id)
+    if not f.is_file():
+        return None
+    try:
+        return StorageFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+    except ValueError as exc:
+        log.error("ignoring %s: %s", f, exc)
+        return None
+
+
+def save_storage(paths: AppPaths, station_id: str, storage: StorageFile) -> Path:
+    body = storage.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
+    return _write_yaml(_storage_file(paths, station_id), body.model_dump(mode="json"))
 
 
 def mysql_file(paths: AppPaths) -> Path:

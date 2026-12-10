@@ -1,0 +1,5 @@
+/* The rows of a fitted page keep their own height; only the row given flex: 1 (inline style) takes or gives
+   the free space. On a window too small for the content the page scrolls instead of squeezing rows. */
+.fit > * {
+  flex-shrink: 0;
+}

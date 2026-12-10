@@ -62,11 +62,14 @@ export function QuitButton() {
 
   return (
     <>
+      {/* solid red with white text: stands out on the dark and the light header alike */}
       <Button
-        size="xs"
-        variant="light"
-        color="red"
-        leftSection={<IconPower size={16} />}
+        size="sm"
+        variant="filled"
+        color="red.7"
+        fw={700}
+        leftSection={<IconPower size={18} stroke={2.4} />}
+        style={{ boxShadow: "0 0 0 2px var(--mantine-color-red-4)" }}
         onClick={() => {
           quit.reset();
           setOpen(true);

@@ -101,12 +101,15 @@ export function PartLiveView({
   part,
   areas,
   maxHeight,
+  fill = false,
   fallback,
 }: {
   part: string;
   /** Draw the windows on the crop. */
   areas: boolean;
   maxHeight: string;
+  /** Take the free height of a flex column (the picture fits it) instead of ``maxHeight``. */
+  fill?: boolean;
   /** Shown while the merged part image is not possible (e.g. not calibrated yet); the stream keeps trying. */
   fallback: (error: string) => ReactNode;
 }) {
@@ -122,36 +125,36 @@ export function PartLiveView({
 
   if (error) return <>{fallback(error)}</>;
   return (
-    <Box>
+    <Box style={fill ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } : undefined}>
       <Box
         pos="relative"
         bg="dark.8"
         style={{
           borderRadius: 8,
           overflow: "hidden",
-          minHeight: src ? undefined : 160,
+          minHeight: fill ? 80 : src ? undefined : 160,
+          flex: fill ? 1 : undefined,
         }}
       >
         {src ? (
           <img
             src={src}
             alt={part}
-            style={{
-              display: "block",
-              width: "100%",
-              maxHeight,
-              objectFit: "contain",
-            }}
+            style={
+              fill
+                ? { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }
+                : { display: "block", width: "100%", maxHeight, objectFit: "contain" }
+            }
           />
         ) : (
-          <Center h={160}>
+          <Center h={fill ? undefined : 160} pos={fill ? "absolute" : undefined} inset={fill ? 0 : undefined}>
             <Loader color="gray" size="sm" />
           </Center>
         )}
         {src && areas && size && <WindowFrames size={size} wins={wins} />}
       </Box>
       {rects.length > 0 && (
-        <Group gap="xs" mt="xs" align="flex-start">
+        <Group gap="xs" mt="xs" align="flex-start" wrap={fill ? "nowrap" : "wrap"} style={{ flex: "none", overflowX: fill ? "auto" : undefined }}>
           {rects.map((w) => (
             <WindowLive
               key={w.r.join(",")}
@@ -237,7 +240,7 @@ function WindowLive({
   const { src, error } = useLiveJpeg(part, step, 640, 4);
   return (
     // small views (legacy: 256 x 128): at most WIN_H high, the window's own shape
-    <Card withBorder padding={4} style={{ borderColor: color, width: Math.min(WIN_W, WIN_H * aspect) + 10 }}>
+    <Card withBorder padding={4} style={{ borderColor: color, width: Math.min(WIN_W, WIN_H * aspect) + 10, flex: "none" }}>
       <Text size="xs" fw={700} c={color} px={4} truncate>
         {label}
       </Text>

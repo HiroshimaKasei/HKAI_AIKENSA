@@ -28,6 +28,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { api, lastResultUrl, type AikensaEvent, type LastResult, type PitchSpec, type Production } from "@/api/client";
+import { FitScreen, fillStyle, useFitScreen } from "@/components/FitScreen";
 import { spanText } from "@/components/pitchSpan";
 import { LivePreview } from "@/components/LivePreview";
 import { PartLiveView } from "@/components/PartLiveView";
@@ -56,6 +57,8 @@ interface PitchTable {
 export function InspectionPage() {
   const { t, i18n } = useTranslation();
   const lang: Lang = i18n.language.startsWith("en") ? "en" : "ja";
+  // wide enough for the three columns under the image: the page fits the window, the image takes the free height
+  const fit = useFitScreen("75em");
   const { data: prod } = useProduction();
   const partInfo = usePartInfo();
   const [view, setViewState] = useState<"result" | "live">("live");
@@ -122,7 +125,7 @@ export function InspectionPage() {
   const last = prod.last;
   const busy = prod.state === "busy";
   return (
-    <Stack gap="sm">
+    <FitScreen fit={fit}>
       <Group justify="space-between" wrap="nowrap">
         <Group gap="md" wrap="nowrap">
           <Title order={2} ff="monospace">
@@ -144,7 +147,6 @@ export function InspectionPage() {
         </Group>
       </Group>
 
-      <OperatorInputs prod={prod} />
       {notice && (
         <Alert
           color={notice.color}
@@ -156,9 +158,10 @@ export function InspectionPage() {
         </Alert>
       )}
 
-      <Stack gap="sm">
-        <Card withBorder padding="xs">
-          <Group justify="space-between" mb={6}>
+      {/* the image takes the free height; the pitch table and the operator row stay under it */}
+      {/* never smaller than its content (window views stay whole): on a short window the page scrolls instead */}
+      <Card withBorder padding="xs" style={fit ? { ...fillStyle(), minHeight: "auto", overflow: "visible" } : undefined}>
+          <Group justify="space-between" mb={6} style={{ flex: "none" }}>
             <Group gap="sm">
               <SegmentedControl
                 size="md"
@@ -188,11 +191,11 @@ export function InspectionPage() {
               </Text>
             )}
           </Group>
-          <Box pos="relative">
+          <Box pos="relative" style={fit ? fillStyle() : undefined}>
             {view === "live" ? (
-              <LiveView profile={prod.part.profile ?? null} part={prod.part.id} areas={areas} />
+              <LiveView profile={prod.part.profile ?? null} part={prod.part.id} areas={areas} fill={fit} />
             ) : (
-              <ResultImage last={last} />
+              <ResultImage last={last} fill={fit} />
             )}
             {busy && (
               <Center pos="absolute" inset={0} bg="rgba(0,0,0,0.35)" style={{ borderRadius: 8 }}>
@@ -205,18 +208,17 @@ export function InspectionPage() {
               </Center>
             )}
           </Box>
-        </Card>
-        <PitchStrip spec={prod.part.pitch} m={(last?.measurements ?? {}) as PitchTable} />
-      </Stack>
+      </Card>
+      <PitchStrip spec={prod.part.pitch} m={(last?.measurements ?? {}) as PitchTable} />
 
-      {/* under the image (it gets the full width): verdict + inspect button, counters, output */}
+      {/* under the image (it gets the full width): verdict + inspect button, counters, output + operator */}
       <Grid gutter="sm">
         <Grid.Col span={{ base: 12, md: 6, lg: 4 }}>
           <Stack gap="sm">
             <Verdict last={last} lang={lang} />
             <Button
               size="xl"
-              h={72}
+              h={64}
               fz={28}
               leftSection={<IconPlayerPlay size={30} />}
               loading={busy || inspect.isPending}
@@ -230,7 +232,10 @@ export function InspectionPage() {
           <CounterCard prod={prod} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, lg: 4 }}>
-          <PartRate partId={prod.part.id} />
+          <Stack gap="sm">
+            <PartRate partId={prod.part.id} />
+            <OperatorInputs prod={prod} />
+          </Stack>
         </Grid.Col>
       </Grid>
 
@@ -258,33 +263,33 @@ export function InspectionPage() {
           </Stack>
         )}
       </Modal>
-    </Stack>
+    </FitScreen>
   );
 }
 
-function ResultImage({ last }: { last: LastResult | null | undefined }) {
+function ResultImage({ last, fill }: { last: LastResult | null | undefined; fill: boolean }) {
   const { t } = useTranslation();
   if (!last) {
     return (
-      <Center h={VIEW_H}>
+      <Center h={fill ? undefined : VIEW_H} style={fill ? { flex: 1 } : undefined}>
         <Text c="dimmed" size="xl">
           {t("prod.noResult")}
         </Text>
       </Center>
     );
   }
-  return (
+  const img = (
     <img
       src={lastResultUrl(last.id)}
       alt="kekka"
-      style={{
-        display: "block",
-        width: "100%",
-        maxHeight: VIEW_H,
-        objectFit: "contain",
-      }}
+      style={
+        fill
+          ? { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }
+          : { display: "block", width: "100%", maxHeight: VIEW_H, objectFit: "contain" }
+      }
     />
   );
+  return fill ? <Box style={{ flex: 1, minHeight: 80, position: "relative" }}>{img}</Box> : img;
 }
 
 const VIEW_H = "min(56vh, 620px)";
@@ -293,17 +298,29 @@ const AREAS_KEY = "aikensa.inspection.showAreas";
 /** The part's crop of both cameras merged (its calibration profile, its own adjustment applied) and its windows.
  * Without a calibration profile, or while the merge is not possible (e.g. not calibrated yet), the single camera
  * images are shown side by side. */
-function LiveView({ profile, part, areas }: { profile: string | null; part: string; areas: boolean }) {
+function LiveView({
+  profile,
+  part,
+  areas,
+  fill,
+}: {
+  profile: string | null;
+  part: string;
+  areas: boolean;
+  /** Take the free height of the view card (the page fits the window). */
+  fill: boolean;
+}) {
   const { t } = useTranslation();
-  if (!profile) return <LiveCameras />;
+  if (!profile) return <LiveCameras fill={fill} />;
   return (
     <PartLiveView
       part={part}
       areas={areas}
       maxHeight={VIEW_H}
+      fill={fill}
       fallback={(error) => (
-        <Stack gap={6}>
-          <Alert color="yellow" variant="light" py={6} icon={<IconAlertTriangle size={18} />}>
+        <Stack gap={6} style={fill ? { flex: 1, minHeight: 0 } : undefined}>
+          <Alert color="yellow" variant="light" py={6} icon={<IconAlertTriangle size={18} />} style={{ flex: "none" }}>
             <Text size="sm" fw={600}>
               {t("prod.mergeUnavailable")}
             </Text>
@@ -311,20 +328,30 @@ function LiveView({ profile, part, areas }: { profile: string | null; part: stri
               {error}
             </Text>
           </Alert>
-          <LiveCameras height={`calc(${VIEW_H} - 70px)`} />
+          <LiveCameras height={`calc(${VIEW_H} - 70px)`} fill={fill} />
         </Stack>
       )}
     />
   );
 }
 
-function LiveCameras({ height = VIEW_H }: { height?: string }) {
+function LiveCameras({ height = VIEW_H, fill }: { height?: string; fill: boolean }) {
   const { data: status } = useStatus();
   const cams = status?.cameras ?? [];
   return (
-    <SimpleGrid cols={Math.min(cams.length, 2) || 1} spacing="xs">
+    <SimpleGrid
+      cols={Math.min(cams.length, 2) || 1}
+      spacing="xs"
+      style={fill ? { flex: 1, minHeight: 80, gridTemplateRows: "minmax(0, 1fr)" } : undefined}
+    >
       {cams.map((c) => (
-        <LivePreview key={c.camera_id} cameraId={c.camera_id} height={height} maxWidth={1280} fps={8} />
+        <LivePreview
+          key={c.camera_id}
+          cameraId={c.camera_id}
+          height={fill ? "100%" : height}
+          maxWidth={1280}
+          fps={8}
+        />
       ))}
     </SimpleGrid>
   );
@@ -340,7 +367,7 @@ function Verdict({ last, lang }: { last: LastResult | null | undefined; lang: La
       withBorder={!last}
       style={{ textAlign: "center" }}
     >
-      <Text fz={88} fw={900} lh={1} c={last ? "white" : "dimmed"}>
+      <Text fz={76} fw={900} lh={1} c={last ? "white" : "dimmed"}>
         {last ? t(`prod.status.${last.status}`) : "—"}
       </Text>
       <Text fz="xl" fw={700} c={last ? "white" : "dimmed"} mt={4} mih={30}>
@@ -375,7 +402,7 @@ function OperatorInputs({ prod }: { prod: Production }) {
           onBlur={commit}
           onKeyDown={onKey}
           size="md"
-          w={200}
+          style={{ flex: "2 1 150px" }}
           error={!prod.operator.inspector_id}
         />
         <TextInput
@@ -385,7 +412,7 @@ function OperatorInputs({ prod }: { prod: Production }) {
           onBlur={commit}
           onKeyDown={onKey}
           size="md"
-          w={260}
+          style={{ flex: "3 1 200px" }}
           placeholder={t("prod.ppmsOptional")}
         />
         {/* PPMS is optional (it may not be available): only a missing inspector number is flagged */}
@@ -513,7 +540,7 @@ function PitchStrip({ spec, m }: { spec: PitchSpec | null | undefined; m: PitchT
   const fmt = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toFixed(1));
   if (n === 0) {
     return (
-      <Card withBorder padding="xs" mt="sm">
+      <Card withBorder padding="xs">
         <Text c="dimmed" ta="center">
           {t("prod.noPitch")}
         </Text>
@@ -527,7 +554,7 @@ function PitchStrip({ spec, m }: { spec: PitchSpec | null | undefined; m: PitchT
     </Table.Td>
   );
   return (
-    <Card withBorder padding="xs" mt="sm">
+    <Card withBorder padding="xs">
       <Table.ScrollContainer minWidth={n * 76 + 120}>
         <Table withColumnBorders withRowBorders ta="center" verticalSpacing={2}>
           <Table.Thead>

@@ -16,6 +16,8 @@ from aikensa.api.schemas import (
     DiscoveredCamera,
     DisplaySettingsIn,
     DisplaySettingsOut,
+    ImageSettingsIn,
+    ImageSettingsOut,
     IoTimingIn,
     IoTimingOut,
     MetricsSettingsIn,
@@ -208,6 +210,22 @@ async def put_display_settings(
     """Save on this PC (null = station file value). A part can override it (part page)."""
     return DisplaySettingsOut.model_validate(
         await run_in_threadpool(lambda: state.runtime.set_display(body.result_hold_s))
+    )
+
+
+# -- inspection image retention --------------------------------------------------------------------
+@router.get("/api/settings/images", response_model=ImageSettingsOut)
+async def get_image_settings(state: AppState = Depends(get_state)) -> ImageSettingsOut:
+    """How long the inspection images (nama / kekka) are kept, and how much space they use now."""
+    return ImageSettingsOut.model_validate(await run_in_threadpool(state.runtime.image_retention.settings))
+
+
+@router.put("/api/settings/images", response_model=ImageSettingsOut)
+async def put_image_settings(body: ImageSettingsIn, state: AppState = Depends(get_state)) -> ImageSettingsOut:
+    """Save on this PC (null = station file value, 0 = keep forever). The cleanup then runs in the background:
+    images of older days are deleted, the results DB keeps every row."""
+    return ImageSettingsOut.model_validate(
+        await run_in_threadpool(state.runtime.image_retention.set_keep_days, body.keep_images_days)
     )
 
 

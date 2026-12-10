@@ -81,6 +81,9 @@ The local results DB adds (Phase 2): station id, recipe id (+ variant), recipe/c
 `ppms` as real NULLs, `input_status` (`complete` / `no_inspector` / `no_ppms` / `missing`), verdict status
 including `RECHECK`, reason **code**, measured values unrounded (pitches, deltas, total, cycle time), model
 alias → SHA256 per model used, image paths (`nama` / `kekka`), MySQL outbox state.
+Images are kept N days (設定 → 画像の保存, default 30, 0 = keep); after that the files are deleted but the DB row
+keeps its paths, so an image path may point to a deleted file (the API reports `image_raw_exists` /
+`image_result_exists`). Rows and the MySQL outbox are never deleted by this cleanup.
 
 | Local DB | → MySQL column |
 |---|---|

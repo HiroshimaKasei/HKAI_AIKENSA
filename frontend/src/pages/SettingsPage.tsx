@@ -3,6 +3,7 @@
 import {
   Alert,
   Badge,
+  Box,
   Button,
   Card,
   Checkbox,
@@ -25,16 +26,23 @@ import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, snapshotUrl, type CameraSettings } from "@/api/client";
 import { CameraControlsCard } from "@/components/CameraControlsCard";
+import { FitScreen, fillStyle, useFitScreen } from "@/components/FitScreen";
 import { FpsText } from "@/components/FpsText";
 import { LivePreview } from "@/components/LivePreview";
 import { PartAreaCard } from "@/components/PartAreaCard";
 import { PartRegionsCard } from "@/components/PartRegionsCard";
 import { StateBadge } from "@/components/StateBadge";
-import { DisplayCard, MetricsCard, MySqlSettingsCard, PlcTimingCard } from "@/components/StationSettingsCards";
+import {
+  DisplayCard,
+  ImageRetentionCard,
+  MetricsCard,
+  MySqlSettingsCard,
+  PlcTimingCard,
+} from "@/components/StationSettingsCards";
 import { CanvasSourcePicker } from "@/components/CanvasSourcePicker";
 import { useStatus } from "@/hooks/useStatus";
 
-function CameraRoles({ data }: { data: CameraSettings }) {
+function CameraRoles({ data, fit = false }: { data: CameraSettings; fit?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const { data: status } = useStatus(); // frame count and the driver's own values (was the カメラ page)
@@ -127,7 +135,7 @@ function CameraRoles({ data }: { data: CameraSettings }) {
                       </Button>
                     </Group>
                   </Group>
-                  <LivePreview cameraId={c.id} height={340} maxWidth={1280} fps={4} />
+                  <LivePreview cameraId={c.id} height={fit ? "min(340px, 30vh)" : 340} maxWidth={1280} fps={4} />
                   <Group gap="lg">
                     <FpsText fps={c.fps} maxFps={c.max_fps} />
                     <Text size="sm">
@@ -370,16 +378,25 @@ export function SettingsPage() {
     queryFn: api.cameraSettings,
     refetchInterval: 5000,
   });
+  const [tab, setTab] = useState<string | null>(params.get("tab") ?? "cameras");
+  // 1920 x 1080: every tab fits the screen (long parts scroll in their own box), except 検査領域 which flows
+  const fit = useFitScreen("75em") && tab !== "regions";
+  const panel = fit ? { flex: 1, minHeight: 0, overflowY: "auto" as const } : undefined;
   return (
-    <Stack>
-      <Group justify="space-between">
-        <Title order={2}>{t("nav.settings")}</Title>
+    <FitScreen fit={fit} minHeight={640}>
+      <Group justify="space-between" wrap="nowrap">
+        <Group gap="md" align="baseline">
+          <Title order={2}>{t("nav.settings")}</Title>
+          <Text size="sm" c="dimmed">
+            {t("settings.more")}
+          </Text>
+        </Group>
         <Button variant="default" leftSection={<IconRefresh size={16} />} onClick={() => void q.refetch()}>
           {t("common.refresh")}
         </Button>
       </Group>
       {q.error && <Alert color="red">{q.error instanceof Error ? q.error.message : String(q.error)}</Alert>}
-      <Tabs defaultValue={params.get("tab") ?? "cameras"} keepMounted={false}>
+      <Tabs value={tab} onChange={setTab} keepMounted={false} style={fit ? fillStyle() : undefined}>
         <Tabs.List mb="md">
           <Tabs.Tab value="cameras">{t("settings.tabCameras")}</Tabs.Tab>
           <Tabs.Tab value="image">{t("settings.tabImage")}</Tabs.Tab>
@@ -387,39 +404,47 @@ export function SettingsPage() {
           <Tabs.Tab value="plc">{t("settings.tabPlc")}</Tabs.Tab>
           <Tabs.Tab value="display">{t("settings.tabDisplay")}</Tabs.Tab>
           <Tabs.Tab value="metrics">{t("settings.tabMetrics")}</Tabs.Tab>
+          <Tabs.Tab value="storage">{t("settings.tabStorage")}</Tabs.Tab>
           <Tabs.Tab value="mysql">{t("settings.tabMysql")}</Tabs.Tab>
         </Tabs.List>
-        <Tabs.Panel value="cameras">
+        <Tabs.Panel value="cameras" style={panel}>
           {q.data && (
-            <Stack>
-              <CameraRoles data={q.data} />
+            <Box
+              style={{
+                display: "grid",
+                gap: "var(--mantine-spacing-md)",
+                alignItems: "start",
+                gridTemplateColumns: fit ? "minmax(0, 3fr) minmax(360px, 1fr)" : "minmax(0, 1fr)",
+              }}
+            >
+              <CameraRoles data={q.data} fit={fit} />
               <DevicesCard data={q.data} />
-            </Stack>
+            </Box>
           )}
         </Tabs.Panel>
-        <Tabs.Panel value="image">
-          {q.data && <CameraControlsCard cameraIds={q.data.cameras.map((c) => c.id)} />}
+        <Tabs.Panel value="image" style={fit ? fillStyle() : undefined}>
+          {q.data && <CameraControlsCard cameraIds={q.data.cameras.map((c) => c.id)} fit={fit} />}
         </Tabs.Panel>
         <Tabs.Panel value="regions">
           <RegionsTab />
         </Tabs.Panel>
-        <Tabs.Panel value="plc">
+        <Tabs.Panel value="plc" style={panel}>
           <PlcTimingCard />
         </Tabs.Panel>
-        <Tabs.Panel value="display">
+        <Tabs.Panel value="display" style={panel}>
           <DisplayCard />
         </Tabs.Panel>
-        <Tabs.Panel value="metrics">
+        <Tabs.Panel value="metrics" style={panel}>
           <MetricsCard />
         </Tabs.Panel>
-        <Tabs.Panel value="mysql">
+        <Tabs.Panel value="storage" style={panel}>
+          <ImageRetentionCard />
+        </Tabs.Panel>
+        <Tabs.Panel value="mysql" style={panel}>
           <MySqlSettingsCard />
         </Tabs.Panel>
       </Tabs>
-      <Text size="sm" c="dimmed">
-        {t("settings.more")}
-      </Text>
-    </Stack>
+    </FitScreen>
   );
 }
 

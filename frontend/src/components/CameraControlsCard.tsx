@@ -19,7 +19,7 @@ import {
 } from "@mantine/core";
 import { IconArrowBackUp, IconDeviceFloppy } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type CameraControl, type CameraControlsIn } from "@/api/client";
 import { LivePreview } from "@/components/LivePreview";
@@ -102,7 +102,9 @@ function NumberControl({
   );
 }
 
-export function CameraControlsCard({ cameraIds }: { cameraIds: string[] }) {
+/** `fit`: fill the height it is given (Settings page at 1920 x 1080): the live view takes the free space and the
+ * controls scroll in their own column. */
+export function CameraControlsCard({ cameraIds, fit = false }: { cameraIds: string[]; fit?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [camera, setCamera] = useState<string>(cameraIds[0] ?? "cam1");
@@ -170,8 +172,8 @@ export function CameraControlsCard({ cameraIds }: { cameraIds: string[] }) {
   const byName = Object.fromEntries(controls.map((c) => [c.name, c]));
 
   return (
-    <Card withBorder>
-      <Stack>
+    <Card withBorder style={fit ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } : undefined}>
+      <Stack style={fit ? { flex: 1, minHeight: 0 } : undefined}>
         <Group justify="space-between">
           <div>
             <Title order={4}>{t("settings.imageTitle")}</Title>
@@ -183,11 +185,18 @@ export function CameraControlsCard({ cameraIds }: { cameraIds: string[] }) {
             <SegmentedControl value={camera} onChange={setCamera} data={cameraIds.map((id) => ({ value: id, label: id }))} />
           )}
         </Group>
-        <Grid>
-          <Grid.Col span={{ base: 12, lg: 8 }}>
-            <LivePreview cameraId={camera} height="min(66vh, 720px)" maxWidth={1920} fps={8} />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, lg: 4 }}>
+        <Columns
+          fit={fit}
+          left={
+            fit ? (
+              <div style={{ position: "absolute", inset: 0 }}>
+                <LivePreview cameraId={camera} height="100%" maxWidth={1920} fps={8} />
+              </div>
+            ) : (
+              <LivePreview cameraId={camera} height="min(66vh, 720px)" maxWidth={1920} fps={8} />
+            )
+          }
+        >
             {q.error && <Alert color="red">{String(q.error)}</Alert>}
             {q.data?.error && <Alert color="orange">{q.data.error}</Alert>}
             {q.data && !q.data.error && controls.length === 0 && (
@@ -253,9 +262,36 @@ export function CameraControlsCard({ cameraIds }: { cameraIds: string[] }) {
                 {apply.error && <Alert color="red">{String(apply.error)}</Alert>}
               </Stack>
             )}
-          </Grid.Col>
-        </Grid>
+        </Columns>
       </Stack>
     </Card>
+  );
+}
+
+/** Live view left (8/12), controls right (4/12). `fit`: one row exactly as high as the free space, the controls
+ * scroll in their own column. */
+function Columns({ fit, left, children }: { fit: boolean; left: ReactNode; children: ReactNode }) {
+  if (!fit) {
+    return (
+      <Grid>
+        <Grid.Col span={{ base: 12, lg: 8 }}>{left}</Grid.Col>
+        <Grid.Col span={{ base: 12, lg: 4 }}>{children}</Grid.Col>
+      </Grid>
+    );
+  }
+  return (
+    <div
+      style={{
+        flex: 1,
+        minHeight: 0,
+        display: "grid",
+        gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)",
+        gridTemplateRows: "minmax(0, 1fr)",
+        gap: "var(--mantine-spacing-md)",
+      }}
+    >
+      <div style={{ position: "relative", minHeight: 0 }}>{left}</div>
+      <div style={{ minHeight: 0, overflowY: "auto", paddingRight: 4 }}>{children}</div>
+    </div>
   );
 }

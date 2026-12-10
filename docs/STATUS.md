@@ -19,7 +19,7 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
     is DPAPI-encrypted. Also ON / OFF, a read-only 接続テスト, and the test partName `AIKENSA_TEST` on dev /
     devcalib / lab.
   - **品番・レシピ管理 page** (`/engineering/parts`): 拘束 / 梱包 interval per part per station (0 = none).
-  - Dashboard: cam1 / cam2 side by side.
+  - Dashboard: no camera views since 2026-12-10 (metrics only; the cameras are on 検査 and 設定 → カメラ).
   - `mysql-connector-python` installed; `mysql` is now a default extra of `setup.ps1`.
 - **This PC's GPU is now an RTX 5060** (8 GB, driver 621.47, compute 12.0, Blackwell):
   - The venv was rebuilt on uv's own CPython 3.11.18 (`backend\.python`) with torch 2.11 + cu128.
@@ -119,6 +119,23 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
     ①②③ windows + rulers instead of the whole canvas. The model (SAHI, step `detect`) always looks at the whole
     crop — the same image for ①②③ — and step `gauge` (filter_sort with `roi`) keeps the gauge whose centre is in
     the position's window (per-PC window overrides keep their step id `gauge`). Needs a server restart.
+  - **Fit to one screen at 1920×1080** (2026-12-10): ダッシュボード (no camera views), 検査 and 日常点検 use the
+    screen height without scrolling (`components/FitScreen.tsx`: the image takes the free space, tables scroll
+    inside their card). Below ~1240×700 the pages scroll as before. The hourly chart always shows 00:00–23:00
+    with `08:00`-style labels and an axis title. Checked in the browser on lab at 1920×1080 and 1280×800.
+    Also fitted (2026-12-10): 検査結果 (only the table rows scroll, sticky header), データ収集 (preview + last saved
+    left, capture and settings right) and 設定 (every tab but 検査領域; the 画質 controls scroll in their own
+    column). Checked in the browser on lab at 1920×1080 (and 1280×800): no page scrollbar, nothing cut off.
+  - **日常点検 result image** (2026-12-10): larger (the lower half of the page), 結果画像 / 元画像 switch, click =
+    full-size view. Each 日常点検 measurement is an ordinary inspection, so both images were already saved:
+    `data/images/<YYYYMMDD>/GAUGE_100MM_<position>/<time>_<status>_{nama,kekka}.jpg`, paths in the results DB.
+  - **Image retention** (2026-12-10): 設定 → 画像の保存 = delete inspection images older than N days (default 30,
+    `storage.keep_images_days` in the station file; per PC in `data/settings/<station>/storage.yaml`; 0 = keep).
+    `runtime/image_retention.py` runs 30 s after start, every 6 h and after a save; it deletes only image files in
+    `data/images/<YYYYMMDD>/` folders (and the emptied folders), never the results DB or the MySQL outbox. The page
+    shows the space the images use. 検査結果 says 画像は削除済み for a deleted image. Tested (pytest); seen on lab
+    (56 images, 49 MB, first cleanup at start deleted nothing); not yet seen deleting real old images (the oldest on
+    lab are from 2026-12-08).
   - **検査 layout** (2026-12-10): the image (live / result) takes the full width, the pitch table under it, then
     one row with verdict + 検査 button, 現在数, output. Result images of long thin parts (wider than ~9:1, e.g.
     6528×431) size their text by the width and put the pitch labels in dark lanes above / below the part (before,

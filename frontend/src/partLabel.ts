@@ -5,6 +5,7 @@ import { useMemo } from "react";
 
 import { api, type RecipeInfo } from "@/api/client";
 import i18n from "@/i18n";
+import { sideOf, variantOf } from "@/parts";
 
 type Lang = "ja" | "en";
 /** The UI language now (components re-render on a change through their useTranslation()). */
@@ -30,8 +31,16 @@ export function partLabel(
     return [dailyPrefix, partName(p, lang)].filter(Boolean).join(" · ");
   const num = partNumber(p);
   const name = partName(p, lang);
+  // the side (LH / RH) when the name does not say it already ("5A45 · 5902A510 · … (RH)")
+  const side = p.side ?? sideOf(variantOf(p.id));
+  const said = side && new RegExp(`(^|[^A-Za-z])${side}([^A-Za-z]|$)`).test(name);
   // a part file whose name is only its number (808387UA1A) does not repeat it
-  return [p.vehicle_code, num, name !== num && name !== p.part_number ? name : null]
+  return [
+    p.vehicle_code,
+    num,
+    name !== num && name !== p.part_number ? name : null,
+    side && !said ? `(${side})` : null,
+  ]
     .filter(Boolean)
     .join(" · ");
 }
