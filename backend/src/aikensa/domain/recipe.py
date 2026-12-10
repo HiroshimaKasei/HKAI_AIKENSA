@@ -1,4 +1,4 @@
-"""Part files (recipes): ``config/parts/<CUSTOMER>/<VEHICLE>/<PART>.yaml`` (library) or ``data/parts/``.
+"""Part files (recipes): ``data/parts/<CUSTOMER>/<VEHICLE>/<PART>.yaml`` (this PC; filled from part packages).
 
 A part file describes one product (or a family of variants, e.g. RH / LH): how its image is cut from the
 merged canvas, the models it uses, its spec tables, an ordered **pipeline** of steps and the ordered

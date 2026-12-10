@@ -32,7 +32,7 @@ from aikensa.inference.registry import ModelRegistry
 
 from .conftest import REPO_ROOT
 
-PARTS = REPO_ROOT / "config" / "parts"
+PARTS = REPO_ROOT / "backend" / "tests" / "fixtures" / "library"
 # Parts no longer in production whose recipes stay as legacy-parity references (KENGEN, removed 2026-12-09)
 FIXTURE_PARTS = Path(__file__).parent / "fixtures" / "parts"
 CTR_NAMES = {0: "WHITECLIP", 1: "BROWNCLIP", 2: "YELLOWCLIP", 3: "ORANGECLIP", 4: "HOLE"}
@@ -520,7 +520,7 @@ TEST_PART = {
 
 @pytest.fixture
 def part_home(home: Path) -> Path:
-    d = home / "config" / "parts" / "TEST"
+    d = home / "data" / "parts" / "TEST"
     d.mkdir(parents=True)
     reasons = (REPO_ROOT / "config" / "reasons.yaml").read_text(encoding="utf-8")
     (home / "config" / "reasons.yaml").write_text(reasons, encoding="utf-8")

@@ -35,6 +35,8 @@ import { StateBadge } from "./StateBadge";
 import { AikensaLogo, CompanyLogo } from "@/components/Brand";
 import { QuitButton } from "@/components/QuitButton";
 import { CameraProblems } from "@/components/CameraProblems";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { NoPartsBanner } from "@/components/NoPartsBanner";
 import { useEvents } from "@/hooks/useEvents";
 import { useStatus } from "@/hooks/useStatus";
 import { setLanguage } from "@/i18n";
@@ -121,6 +123,7 @@ export function AppLayout() {
   const { t, i18n } = useTranslation();
   const { state: wsState } = useEvents();
   const { data: status } = useStatus();
+  const { pathname } = useLocation();
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
 
   return (
@@ -195,7 +198,12 @@ export function AppLayout() {
 
       <AppShell.Main>
         <CameraProblems problems={status?.camera_problems ?? []} />
-        <Outlet />
+        {/* a new PC has no parts until a part package (.zip) is imported */}
+        <NoPartsBanner showButton={pathname !== "/engineering/parts"} />
+        {/* a page that crashes shows its error instead of a blank window; another page clears it */}
+        <ErrorBoundary key={pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </AppShell.Main>
     </AppShell>
   );

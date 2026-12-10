@@ -12,14 +12,15 @@ from aikensa.engine.library import Inspector
 from aikensa.engine.part_settings import PartRegions, apply_regions, check_rect, rect_steps, save_regions
 
 REPO = Path(__file__).resolve().parents[2]
-YA6A = REPO / "config" / "parts" / "NISSAN" / "M_J42U" / "828387YA6A.yaml"
+YA6A = REPO / "backend" / "tests" / "fixtures" / "library" / "NISSAN" / "M_J42U" / "828387YA6A.yaml"
 
 
 @pytest.fixture
 def paths(tmp_path: Path) -> AppPaths:
-    parts = tmp_path / "config" / "parts" / "N"
+    parts = tmp_path / "data" / "parts" / "N"
     parts.mkdir(parents=True)
     shutil.copy(YA6A, parts / YA6A.name)
+    (tmp_path / "config").mkdir()
     shutil.copy(REPO / "config" / "reasons.yaml", tmp_path / "config" / "reasons.yaml")
     return AppPaths(tmp_path, tmp_path / "data")
 

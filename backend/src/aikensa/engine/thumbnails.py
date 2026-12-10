@@ -1,7 +1,7 @@
 """Part pictures shown on the part selection screen (品番選択).
 
-A picture is an image file **next to the part file** in ``config/parts/...``, so it travels with the part
-library (git, export / import packages). Which file is used for a recipe, first match wins:
+A picture is an image file **next to the part file** in ``data/parts/...``, so it travels with the part
+(export / import packages). Which file is used for a recipe, first match wins:
 
 1. ``thumbnail: <file>`` in the part file (a variant can set its own: ``variants: {RH: {thumbnail: ...}}``);
 2. ``<part file>.<variant>.jpg|jpeg|png|webp`` (a picture for one variant, e.g. ``828387YA6A.RH.jpg``);

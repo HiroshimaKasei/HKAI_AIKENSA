@@ -1,4 +1,4 @@
-"""Edit a part file in place (``config/parts/``): nominal pitch values, AI settings, crops, windows, notes.
+"""Edit a part file in place (``data/parts/``): nominal pitch values, AI settings, crops, windows, notes.
 
 Values that are the same on every station live in the part file itself (one copy): the nominal values
 (2026-12-09), the AI settings of each step, and since 2026-12-10 the part crop, its rotation, the windows of
@@ -42,7 +42,7 @@ def _yaml() -> YAML:
 
 
 def history_dir(paths: AppPaths, file_id: str) -> Path:
-    return paths.data_dir / "parts" / file_id / "history"
+    return paths.part_history_dir / file_id
 
 
 def _num(v: float) -> str:

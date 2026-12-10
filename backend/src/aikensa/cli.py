@@ -343,8 +343,11 @@ def ml_check(
 
 def _settings(station: str | None = None):  # type: ignore[no-untyped-def]
     from aikensa.core.settings import load_settings
+    from aikensa.engine.library import adopt_legacy_parts
 
-    return load_settings(station=station)
+    settings = load_settings(station=station)
+    adopt_legacy_parts(settings.paths)
+    return settings
 
 
 @models_app.command("add")

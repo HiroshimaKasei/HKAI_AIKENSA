@@ -25,6 +25,7 @@ import { api, partPictureUrl, type PartStatus, type RecipeInfo } from "@/api/cli
 import { useProduction } from "@/hooks/useProduction";
 import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
 import { partNumber } from "@/partLabel";
+import { useNoParts } from "@/components/NoPartsBanner";
 
 type Row = { kind: "single"; part: RecipeInfo } | { kind: "pair"; lh: RecipeInfo; rh: RecipeInfo };
 
@@ -72,6 +73,7 @@ export function PartSelectPage() {
     select: (list) => list.filter((p) => p.kind !== "daily_check"), // 日常点検 has its own page
   });
   const { data: prod } = useProduction();
+  const noPartsOnPc = useNoParts(); // the banner above says it: import a part package
   // AI models of each part (file, task, class ids): a part that cannot be inspected shows a warning
   const status = useQuery({ queryKey: ["part-status"], queryFn: api.partStatus, staleTime: 60_000 });
   const statusOf = new Map((status.data ?? []).map((s) => [s.recipe_id, s]));
@@ -106,7 +108,7 @@ export function PartSelectPage() {
         </Alert>
       )}
       {parts.isLoading && <Loader />}
-      {parts.data?.length === 0 && <Alert color="yellow">{t("prod.noParts")}</Alert>}
+      {parts.data?.length === 0 && !noPartsOnPc && <Alert color="yellow">{t("prod.noParts")}</Alert>}
       {groupParts(parts.data ?? []).map(([group, items]) => (
         <Stack key={group} gap="xs">
           <Text fw={700} size="lg">

@@ -20,7 +20,7 @@ from aikensa.inference.backend import ClassProbs, FakeBackend
 from .test_recipe_engine import BASE, det, run_recipe
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PARTS = REPO_ROOT / "config" / "parts"
+PARTS = REPO_ROOT / "backend" / "tests" / "fixtures" / "library"
 J42U_NAMES = {0: "CLIPBROWN", 1: "CLIPWHITE", 2: "HOLE"}
 
 
@@ -291,7 +291,7 @@ def test_clip_chain_api(tmp_path: Path) -> None:
     from .test_part_transfer import PART, app_client, make_home, png
 
     home = make_home(tmp_path, part=PART)
-    f = home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+    f = home / "data" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
     before = f.read_bytes()
     with app_client(home) as c:
         ch = c.get("/api/parts/TP1/RH/clip-chain").json()

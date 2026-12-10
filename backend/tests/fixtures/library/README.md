@@ -1,6 +1,8 @@
-# config/parts
+# Part library fixtures (the part files as they left git on 2026-12-11)
 
-One YAML file per part (or part family with `variants:`): `config/parts/<CUSTOMER>/<VEHICLE>/<NAME>.yaml`.
+Part files are per PC since 2026-12-11: `data/parts/<CUSTOMER>/<VEHICLE>/<NAME>.yaml` (not in git; a new PC gets them
+from a part package .zip). These copies are reference recipes for the tests (legacy parity, MySQL texts, editors);
+the app never reads this folder. One YAML file per part (or part family with `variants:`).
 Schema: `backend/src/aikensa/domain/recipe.py`; step types: `GET /api/steps` or `backend/src/aikensa/engine/steps.py`.
 
 | File | Recipes | Legacy |

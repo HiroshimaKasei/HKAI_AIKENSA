@@ -4960,7 +4960,7 @@ export interface components {
             file_id: string;
             /**
              * Target
-             * @description Where the part file goes, relative to config/parts
+             * @description Where the part file goes, relative to the parts folder (data/parts)
              */
             target: string;
             /** Recipes */

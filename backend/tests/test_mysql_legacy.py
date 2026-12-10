@@ -191,7 +191,7 @@ def test_reason_texts_are_one_english_text_per_code() -> None:
         assert text == text.upper() and text.isascii(), code  # English upper case, like the legacy texts
     assert mysql_reason_texts(None) == {}
 
-    lib = PartLibrary(REPO_ROOT / "config" / "parts", cat)
+    lib = PartLibrary(REPO_ROOT / "backend" / "tests" / "fixtures" / "library", cat)
     fixtures = Path(__file__).parent / "fixtures" / "parts"
     kengen_file = load_part_file(fixtures / "MMC" / "M_5A45" / "828XXW0X0P_KENGEN.yaml")
     assert legacy_part_name(kengen_file.resolve("080P")) == "82832W080PKENGEN"
@@ -209,7 +209,7 @@ def test_reason_texts_are_one_english_text_per_code() -> None:
 def test_every_recipe_maps_its_legacy_texts() -> None:
     """Recipes keep legacy text -> code for replaying old results; 828387YA6A / 808387UA1A included."""
     cat = load_reasons(REPO_ROOT / "config" / "reasons.yaml")
-    lib = PartLibrary(REPO_ROOT / "config" / "parts", cat)
+    lib = PartLibrary(REPO_ROOT / "backend" / "tests" / "fixtures" / "library", cat)
     for rid, text, code in [
         ("828387YA6A/RH", "KATABU CLIP FLIP NG", "KATABU_CLIP_FLIPPED"),
         ("828387YA6A/RH", "CLIP TYPE NG", "CLIP_COLOR_MISMATCH"),

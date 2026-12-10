@@ -348,7 +348,7 @@ Status = Literal["new", "same", "changed"]
 
 class PartPlan(_M):
     file_id: str
-    target: str = Field(description="Where the part file goes, relative to config/parts")
+    target: str = Field(description="Where the part file goes, relative to the parts folder (data/parts)")
     recipes: list[str]
     status: Status
     changed_files: list[str] = Field([], description="Files that differ from this machine's")

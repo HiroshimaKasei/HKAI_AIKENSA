@@ -73,7 +73,7 @@ BAD = [det(130), det(50), det(100)]  # 25 / 15 mm
 @pytest.fixture
 def prod_home(home: Path) -> Path:
     (home / "config" / "stations" / "prod.yaml").write_text(PROD_STATION, encoding="utf-8")
-    d = home / "config" / "parts" / "TEST"
+    d = home / "data" / "parts" / "TEST"
     d.mkdir(parents=True)
     (d / "TP1.yaml").write_text(yaml.safe_dump(TEST_PART, allow_unicode=True), encoding="utf-8")
     for f in ("reasons.yaml", "sounds/sounds.yaml"):
@@ -520,7 +520,7 @@ def test_part_operator_in_part_file(prod_home: Path) -> None:
     from aikensa.domain.recipe import CountPrompt, OperatorConfig
     from aikensa.domain.sounds import due_prompt
 
-    part_file = prod_home / "config" / "parts" / "TEST" / "TP1.yaml"
+    part_file = prod_home / "data" / "parts" / "TEST" / "TP1.yaml"
     app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
     with TestClient(app) as client:
         o = client.get("/api/parts/TP1/operator").json()
@@ -634,7 +634,7 @@ def test_result_hold_time_pc_and_part(prod_home: Path) -> None:
         assert op == {"seconds": 0.0, "recipe_seconds": 0.0, "pc_seconds": 1.5, "local": False}  # part file
         assert client.get("/api/production").json()["part"]["result_hold_s"] == 0  # stays until switched
         assert client.put("/api/parts/TP1/result-hold", json={"seconds": 9999}).status_code == 422
-        part_file = prod_home / "config" / "parts" / "TEST" / "TP1.yaml"
+        part_file = prod_home / "data" / "parts" / "TEST" / "TP1.yaml"
         assert yaml.safe_load(part_file.read_text(encoding="utf-8"))["operator"]["result_hold_s"] == 0
         # a value left on this PC from before applies until dropped
         left = prod_home / "data" / "settings" / "prod" / "parts" / "TP1.yaml"

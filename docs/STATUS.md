@@ -5,6 +5,10 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
 
 ## Where the project stands
 
+- **Parts are per PC since 2026-12-11** (`data/parts/`, not in git): a new PC starts empty and works after a part
+  package (.zip) is imported; this lab PC's 16 part files were moved there. Clients updating from git lose the parts
+  that were in git (import the .zip again); files they had imported into `config/parts` are copied once.
+  Not verified on a client PC yet. A screen that crashes now shows its error (no more blank window).
 - **Phase 0 / 1a / 1b done:** station config, cameras (IC4 / OpenCV / simulated), SiO + simulated I/O, calibration
   (lens + homography + merge, legacy import), recipe engine with legacy parity, model registry / import / linking,
   Settings page (camera roles, image controls, crop regions).
@@ -55,7 +59,7 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
   - **日常点検 page** (`/daily-check`): one page, the merged live view with the 3 gauge positions (① left camera,
     ② seam, ③ right camera), a 100 mm ruler + tolerance window drawn at each, a 測定 button under each, a zoom of
     the current position, its result, and a completion card when all 3 pass. Part file
-    `config/parts/DAILY_CHECK/GAUGE/GAUGE_100MM.yaml`, one detection measured by its box width (step `span`).
+    `data/parts/DAILY_CHECK/GAUGE/GAUGE_100MM.yaml`, one detection measured by its box width (step `span`).
     Checked in the browser on lab (no calibration there: positions and rulers drawn, measuring fails cleanly with
     "no homographies"). **Not run on real gauge images** (none in the legacy repos).
   - 品番・レシピ管理 → **スケール (mm/px)** per part per PC, with an explanation and a calculator; the 日常点検 page

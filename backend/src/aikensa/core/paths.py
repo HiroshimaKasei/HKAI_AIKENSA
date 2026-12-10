@@ -43,7 +43,8 @@ class AppPaths:
         return self.config_dir / "stations"
 
     @property
-    def parts_dir(self) -> Path:
+    def legacy_parts_dir(self) -> Path:
+        """Where part files were shipped (git) before 2026-12-11; read once to fill ``parts_dir``."""
         return self.config_dir / "parts"
 
     @property
@@ -73,6 +74,18 @@ class AppPaths:
     @property
     def db_dir(self) -> Path:
         return self.data_dir / "db"
+
+    @property
+    def parts_dir(self) -> Path:
+        """This PC's part files (recipes) + pictures: ``<CUSTOMER>/<VEHICLE>/<PART>.yaml``. Not in git:
+        a new PC starts empty and gets its parts from a part package (.zip, 品番・レシピ管理 →
+        エクスポート / インポート)."""
+        return self.data_dir / "parts"
+
+    @property
+    def part_history_dir(self) -> Path:
+        """Previous versions of edited part files, one folder per part file."""
+        return self.data_dir / "part_history"
 
     @property
     def images_dir(self) -> Path:

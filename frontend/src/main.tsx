@@ -7,6 +7,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { hkBlue, hkRed } from "@/brand";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppLayout } from "@/components/AppLayout";
 import { EventsProvider } from "@/hooks/useEvents";
 import { CalibrationPage } from "@/pages/CalibrationPage";
@@ -47,50 +48,59 @@ createRoot(document.getElementById("root")!).render(
     <MantineProvider theme={theme} defaultColorScheme="dark">
       <QueryClientProvider client={queryClient}>
         <EventsProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route element={<AppLayout />}>
-                <Route index element={<DashboardPage />} />
-                <Route path="/parts" element={<PartSelectPage />} />
-                <Route path="/inspection" element={<InspectionPage />} />
-                <Route path="/daily-check" element={<DailyCheckPage />} />
-                <Route
-                  path="/engineering/acquisition"
-                  element={<AcquisitionPage />}
-                />
-                <Route
-                  path="/cameras"
-                  element={<Navigate to="/settings" replace />}
-                />
-                <Route
-                  path="/engineering/calibration"
-                  element={<CalibrationPage />}
-                />
-                <Route path="/io" element={<IoPage />} />
-                <Route path="/system" element={<SystemPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/engineering/models" element={<ModelsPage />} />
-                <Route path="/engineering/crop" element={<CropToolPage />} />
-                <Route path="/engineering/detection" element={<DetectionPage />} />
-                <Route path="/engineering/setup" element={<SetupPage />} />
-                <Route path="/results" element={<ResultsPage />} />
-                <Route
-                  path="/engineering/parts"
-                  element={<PartsEditorPage />}
-                />
-                {PLANNED.map((p) => (
+          {/* last resort: an error outside a page (header, menu) still shows a message, never a blank window */}
+          <ErrorBoundary>
+            <BrowserRouter>
+              <Routes>
+                <Route element={<AppLayout />}>
+                  <Route index element={<DashboardPage />} />
+                  <Route path="/parts" element={<PartSelectPage />} />
+                  <Route path="/inspection" element={<InspectionPage />} />
+                  <Route path="/daily-check" element={<DailyCheckPage />} />
                   <Route
-                    key={p.path}
-                    path={p.path}
-                    element={
-                      <PlaceholderPage titleKey={p.titleKey} phase={p.phase} />
-                    }
+                    path="/engineering/acquisition"
+                    element={<AcquisitionPage />}
                   />
-                ))}
-                <Route path="*" element={<DashboardPage />} />
-              </Route>
-            </Routes>
-          </BrowserRouter>
+                  <Route
+                    path="/cameras"
+                    element={<Navigate to="/settings" replace />}
+                  />
+                  <Route
+                    path="/engineering/calibration"
+                    element={<CalibrationPage />}
+                  />
+                  <Route path="/io" element={<IoPage />} />
+                  <Route path="/system" element={<SystemPage />} />
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/engineering/models" element={<ModelsPage />} />
+                  <Route path="/engineering/crop" element={<CropToolPage />} />
+                  <Route
+                    path="/engineering/detection"
+                    element={<DetectionPage />}
+                  />
+                  <Route path="/engineering/setup" element={<SetupPage />} />
+                  <Route path="/results" element={<ResultsPage />} />
+                  <Route
+                    path="/engineering/parts"
+                    element={<PartsEditorPage />}
+                  />
+                  {PLANNED.map((p) => (
+                    <Route
+                      key={p.path}
+                      path={p.path}
+                      element={
+                        <PlaceholderPage
+                          titleKey={p.titleKey}
+                          phase={p.phase}
+                        />
+                      }
+                    />
+                  ))}
+                  <Route path="*" element={<DashboardPage />} />
+                </Route>
+              </Routes>
+            </BrowserRouter>
+          </ErrorBoundary>
         </EventsProvider>
       </QueryClientProvider>
     </MantineProvider>

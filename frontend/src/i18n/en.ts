@@ -46,6 +46,17 @@ const en: Translation = {
         "Wait a few seconds (it retries by itself).\nIf it continues, replug the cable and restart AIKENSA.\nGive the detail below to an engineer.",
     },
   },
+  noParts: {
+    title: "This PC has no parts",
+    help: "Parts and recipes are not installed with AIKENSA. Import a part package (.zip) to start inspecting and running the daily check. The .zip is made on a PC that has the parts: 品番・レシピ管理 → Export / import.",
+    button: "Import a part package",
+  },
+  pageError: {
+    title: "This screen hit an error",
+    help: "Something failed while drawing this screen. Reload it. If it happens again, take a photo of the text below and send it to the person in charge.",
+    reload: "Reload",
+    retry: "Try again",
+  },
   metrics: {
     today: "Today ({{day}})",
     ofDay: "Results of {{day}}",
@@ -744,7 +755,7 @@ const en: Translation = {
   },
   parts: {
     title: "Parts & recipes",
-    help: "Settings per part. Nominal values, tolerances, prompts and the result time are saved in the part file (config/parts): every station that uses the part gets them (earlier versions can be restored). Pictures are saved next to the part file. Full recipe editing arrives in Phase 1c.",
+    help: "Settings per part. Nominal values, tolerances, prompts and the result time are saved in this PC's part file (data/parts; earlier versions can be restored). Other stations get them through an export / import .zip. Pictures are saved next to the part file. Full recipe editing arrives in Phase 1c.",
     pick: "Part",
     promptsTitle: "Bundle / pack prompts",
     promptsHelp:

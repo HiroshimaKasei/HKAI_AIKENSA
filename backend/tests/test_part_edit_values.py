@@ -13,7 +13,7 @@ from aikensa.domain.recipe import load_part_file
 from aikensa.engine.part_edit import PartEditError, set_values, undo_last, value_text, where_written
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PARTS = REPO_ROOT / "config" / "parts"
+PARTS = REPO_ROOT / "backend" / "tests" / "fixtures" / "library"
 
 
 @pytest.fixture

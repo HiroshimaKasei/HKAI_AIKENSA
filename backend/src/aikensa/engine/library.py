@@ -1,9 +1,10 @@
-"""Part library (``config/parts/**.yaml``) and the inspection service that runs recipes on images."""
+"""Part library (``data/parts/**.yaml``, this PC's parts) and the inspection service that runs recipes."""
 
 from __future__ import annotations
 
 import copy
 import logging
+import shutil
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -78,7 +79,7 @@ class RecipeInfo:
 
 
 class PartLibrary:
-    """Every ``*.yaml`` under ``config/parts`` (README.md and files starting with ``_`` are ignored).
+    """Every ``*.yaml`` under ``data/parts`` (README.md and files starting with ``_`` are ignored).
     File stems must be unique; a recipe id is ``<stem>`` or ``<stem>/<variant>``."""
 
     def __init__(
@@ -168,6 +169,29 @@ class PartLibrary:
         return out
 
 
+def adopt_legacy_parts(paths: AppPaths) -> int:
+    """Part files used to ship in git (``config/parts``). The first time this PC runs with ``data/parts``, the
+    files still in ``config/parts`` (e.g. imported from a package, so not in git) are copied there once. Once
+    ``data/parts`` exists nothing is copied again: an empty folder means "no parts", not "copy them again".
+    Returns the number of files copied."""
+    dest, src = paths.parts_dir, paths.legacy_parts_dir
+    if dest.exists() or not src.is_dir() or not any(src.rglob("*.yaml")):
+        return 0
+    tmp = dest.with_name(dest.name + ".adopting")
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    n = 0
+    for f in sorted(src.rglob("*")):
+        if f.is_file() and f.name.lower() != "readme.md":
+            out = tmp / f.relative_to(src)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, out)
+            n += 1
+    tmp.rename(dest)  # all or nothing
+    log.warning("part files moved to %s: %d file(s) copied from %s (no longer read)", dest, n, src)
+    return n
+
+
 class Inspector:
     """Compiles recipes (cached until the part file changes) and runs them with the station's backend."""
 
@@ -175,6 +199,7 @@ class Inspector:
                  backend: InferenceBackend | None = None, station: str | None = None) -> None:  # fmt: skip
         self.paths = paths
         self.station = station  # machine-local part settings (crop rectangles) are per station
+        adopt_legacy_parts(paths)
         self.library = PartLibrary(paths.parts_dir, reasons_file=paths.reasons_file)
         self.registry = ModelRegistry(paths.models_dir)
         self.device = device

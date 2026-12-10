@@ -83,10 +83,9 @@ more simple. The setting could be made only for the daily inspection."
   「品番ファイルへ移す」 / 「破棄」. Until then they keep applying, so nothing changes without the engineer
   seeing it. On this lab PC there are none (only `GAUGE_100MM`).
   Settings → 検査領域 then only edits 日常点検.
-* **Git:** a part-file edit on a station leaves `config/parts` changed. `update.ps1` then refuses to fast-forward:
-  it never discards an edit. This is already true for nominal / AI-setting saves. The parts page lists
-  「この PC で変更された品番ファイル」 with a package export. The engineer commits those files from an office PC;
-  a later button could commit them on the station.
+* **Git:** since 2026-12-11 part files are not in git: they live in `data/parts/` of each PC, so a part-file
+  edit never blocks `update.ps1`. Parts move between PCs only as part packages (.zip); a new PC starts empty.
+  (Before, an edit left `config/parts` changed and `update.ps1` refused to fast-forward.)
 
 ---
 

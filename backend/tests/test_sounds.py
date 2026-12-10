@@ -18,7 +18,7 @@ from aikensa.engine.runner import RecipeError, compile_recipe
 from .conftest import REPO_ROOT
 
 SOUNDS = REPO_ROOT / "config" / "sounds"
-PARTS = REPO_ROOT / "config" / "parts"
+PARTS = REPO_ROOT / "backend" / "tests" / "fixtures" / "library"
 WAV = b"RIFF\x24\x00\x00\x00WAVEfmt "  # enough bytes to be recognisable; never decoded here
 
 

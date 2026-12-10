@@ -62,7 +62,7 @@ def make_home(root: Path, *, part: dict[str, Any] | None = None, model: bytes = 
         (root / "config" / f).parent.mkdir(parents=True, exist_ok=True)
         (root / "config" / f).write_text((REPO_ROOT / "config" / f).read_text(encoding="utf-8"), "utf-8")
     if part is not None:
-        d = root / "config" / "parts" / "TEST" / "M_T1"
+        d = root / "data" / "parts" / "TEST" / "M_T1"
         d.mkdir(parents=True)
         (d / "TP1.yaml").write_text(yaml.safe_dump(part, allow_unicode=True), encoding="utf-8")
         with (root / "config" / "reasons.yaml").open("a", encoding="utf-8") as f:
@@ -99,7 +99,7 @@ def info(c: TestClient, rid: str) -> dict[str, Any]:
 # -- part pictures ----------------------------------------------------------------------------------
 def test_part_pictures(tmp_path: Path) -> None:
     home = make_home(tmp_path / "a", part=PART)
-    folder = home / "config" / "parts" / "TEST" / "M_T1"
+    folder = home / "data" / "parts" / "TEST" / "M_T1"
     with app_client(home) as c:
         assert info(c, "TP1/RH")["thumbnail"] is None
         r = c.put("/api/parts/TP1/RH/thumbnail", content=png((0, 0, 255)))
@@ -142,7 +142,7 @@ def test_thumbnail_name_must_stay_next_to_the_part() -> None:
 # -- pitch table ------------------------------------------------------------------------------------
 def test_pitch_table_and_tolerances(tmp_path: Path) -> None:
     home = make_home(tmp_path / "a", part=PART)
-    part_file = home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+    part_file = home / "data" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
     with app_client(home) as c:
         r = c.get("/api/parts/TP1/RH/pitch").json()
         assert r["table"]["labels"] == ["P1", "P2", "TOTAL"]
@@ -213,7 +213,7 @@ def test_display_tolerance_in_the_recipe(tmp_path: Path) -> None:
     assert sp is not None and sp["tol"] == [0.4, 0.4, 0.9] and sp["judge_tol"] == [0.5, 0.5, 1.0]
 
     part["spec"]["shown"] = [0.4]
-    (home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml").write_text(yaml.safe_dump(part), "utf-8")
+    (home / "data" / "parts" / "TEST" / "M_T1" / "TP1.yaml").write_text(yaml.safe_dump(part), "utf-8")
     with pytest.raises(RecipeError, match="display_tol has 1 values"):
         insp.compiled("TP1/LH")
 
@@ -256,7 +256,7 @@ def test_export_import_roundtrip(tmp_path: Path) -> None:
         assert res["aliases_set"] == ["TP1/clip@current"] and res["reasons_added"] == ["ZZ_TEST_ONLY"]
         assert res["settings_written"] == []  # station settings only when asked
         assert (Path(res["backup"]) / "config" / "reasons.yaml").is_file()  # changed: kept first
-        assert (b / "config" / "parts" / "TEST" / "M_T1" / "TP1.RH.jpg").is_file()
+        assert (b / "data" / "parts" / "TEST" / "M_T1" / "TP1.RH.jpg").is_file()
         assert {p["id"]: p["valid"] for p in c.get("/api/parts").json()} == {"TP1/RH": True, "TP1/LH": True}
         assert c.get("/api/parts/TP1/RH/pitch").json()["table"]["tol"] == [0.5, 0.5, 1.0]
         reg = ModelRegistry(b / "data" / "models")
@@ -281,7 +281,7 @@ def test_import_never_replaces_without_overwrite(tmp_path: Path) -> None:
         package = export(c, settings=False)
     local = {**PART, "part_number": "TP-LOCAL"}
     b = make_home(tmp_path / "b", part=local, model=b"model-v1")
-    part_file = b / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+    part_file = b / "data" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
     with app_client(b) as c:
         up = c.post("/api/transfer/import", content=package).json()
         assert up["plan"]["parts"][0]["status"] == "changed"
@@ -294,7 +294,7 @@ def test_import_never_replaces_without_overwrite(tmp_path: Path) -> None:
         res = c.post(f"/api/transfer/import/{up['token']}/apply", json={"overwrite": True}).json()
         assert res["imported"] == ["TP1"] and res["backup"]
         assert "TP-LOCAL" not in part_file.read_text(encoding="utf-8")
-        assert "TP-LOCAL" in (Path(res["backup"]) / "config/parts/TEST/M_T1/TP1.yaml").read_text("utf-8")
+        assert "TP-LOCAL" in (Path(res["backup"]) / "data/parts/TEST/M_T1/TP1.yaml").read_text("utf-8")
         alias = ModelRegistry(b / "data" / "models").alias_detail("TP1/clip@current")
         assert len(alias["history"]) == 1  # the previous checkpoint stays for a rollback
 
@@ -362,7 +362,7 @@ GAUGE: dict[str, Any] = {
 
 def test_part_scale_and_rect_per_pc(tmp_path: Path) -> None:
     home = make_home(tmp_path / "a", part=PART)
-    d = home / "config" / "parts" / "DAILY" / "G"
+    d = home / "data" / "parts" / "DAILY" / "G"
     d.mkdir(parents=True)
     (d / "GAUGE.yaml").write_text(yaml.safe_dump(GAUGE, allow_unicode=True), encoding="utf-8")
     with app_client(home) as c:
@@ -384,11 +384,11 @@ def test_part_scale_and_rect_per_pc(tmp_path: Path) -> None:
         assert lh["image_rect"] == [10, 5, 200, 60] and lh["rotation_deg"] == 0.4
         assert c.put("/api/parts/TP1/RH/geometry", json={"image_rect": [0, 0, 0, 60]}).status_code == 422
         assert c.put("/api/parts/TP1/RH/geometry", json={"mm_per_px": -1}).status_code == 422
-        text = (home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml").read_text(encoding="utf-8")
+        text = (home / "data" / "parts" / "TEST" / "M_T1" / "TP1.yaml").read_text(encoding="utf-8")
         assert "rotation: 0.4" in text and "mm_per_px: 0.51" in text
         g = c.put("/api/parts/TP1/RH/geometry", json={"rotation_deg": 0}).json()  # straight: line removed
         assert g["rotation_deg"] == 0 and "rotation:" not in (
-            home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+            home / "data" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
         ).read_text(encoding="utf-8")
         # values left on this PC from before (per-PC crops): they apply until moved in or dropped
         left = home / "data" / "settings" / "st" / "parts" / "TP1.yaml"
@@ -466,7 +466,7 @@ def test_part_scale_and_rect_per_pc(tmp_path: Path) -> None:
 
 def test_asymmetric_tolerance_in_part_file(tmp_path: Path) -> None:
     home = make_home(tmp_path / "a", part=PART)
-    part_file = home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+    part_file = home / "data" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
     with app_client(home) as c:
         r = c.get("/api/parts/TP1/RH/pitch").json()
         assert r["table"]["judge_tol_minus"] == r["table"]["judge_tol"] == [0.5, 0.5, 1.0]
@@ -485,11 +485,11 @@ def test_asymmetric_tolerance_in_part_file(tmp_path: Path) -> None:
 
 def test_nominal_saved_in_part_file(tmp_path: Path) -> None:
     home = make_home(tmp_path / "a", part=PART)
-    f = home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+    f = home / "data" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
     with app_client(home) as c:
         r = c.get("/api/parts/TP1/RH/pitch").json()
         assert r["table"]["spec"] == [20.0, 20.0, 40.0] and r["nominal_backups"] == 0
-        assert r["part_file"] == "config/parts/TEST/M_T1/TP1.yaml"
+        assert r["part_file"] == "data/parts/TEST/M_T1/TP1.yaml"
         # RH and LH share the base list: the change goes into RH only
         r = c.put("/api/parts/TP1/RH/nominal", json={"spec": [21, 19.5, 40.5]}).json()
         assert r["table"]["spec"] == [21.0, 19.5, 40.5] and r["nominal_backups"] == 1
@@ -521,7 +521,7 @@ def test_inference_settings_saved_in_part_file(tmp_path: Path) -> None:
     """Confidence and image size of a model step: listed, written into the part file (all variants), checked,
     undone like the nominal values."""
     home = make_home(tmp_path / "a", part=PART)
-    f = home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+    f = home / "data" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
     with app_client(home) as c:
         r = c.get("/api/parts/TP1/RH/inference").json()
         assert [s["step"] for s in r["steps"]] == ["raw"]  # only steps that run a model
@@ -568,9 +568,9 @@ def test_tolerances_of_a_real_variant_file(tmp_path: Path) -> None:
     import difflib
 
     home = make_home(tmp_path / "a")
-    d = home / "config" / "parts" / "MMC" / "M_5A45"
+    d = home / "data" / "parts" / "MMC" / "M_5A45"
     d.mkdir(parents=True)
-    src = REPO_ROOT / "config" / "parts" / "MMC" / "M_5A45" / "828XXW0X0P.yaml"
+    src = REPO_ROOT / "backend" / "tests" / "fixtures" / "library" / "MMC" / "M_5A45" / "828XXW0X0P.yaml"
     f = d / "828XXW0X0P.yaml"
     f.write_bytes(src.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))  # a Windows checkout
     before = f.read_bytes().decode("utf-8").replace("\r\n", "\n")

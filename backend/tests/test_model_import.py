@@ -68,7 +68,7 @@ def client(home: Path) -> Iterator[TestClient]:
     from aikensa.api.app import create_app
     from aikensa.core.settings import Settings
 
-    d = home / "config" / "parts" / "TEST"
+    d = home / "data" / "parts" / "TEST"
     d.mkdir(parents=True)
     reasons = (REPO_ROOT / "config" / "reasons.yaml").read_text(encoding="utf-8")
     (home / "config" / "reasons.yaml").write_text(reasons, encoding="utf-8")
@@ -166,7 +166,7 @@ def test_link_a_model_from_a_check(client: TestClient, checkpoints: dict[str, Pa
     assert dry["model_classes"] == ["GOOD", "HALF"] and dry["classes"] == {"GOOD": "NG", "HALF": "NG"}
     assert dry["mapping_changes"] and dry["check"]["ok"] and not dry["applied"]  # its own classes: replaced
 
-    f = home / "config" / "parts" / "TEST" / "TP2.yaml"
+    f = home / "data" / "parts" / "TEST" / "TP2.yaml"
     before = f.read_text(encoding="utf-8")
     r = client.post(
         "/api/parts/TP2/clip-chain/link-model",

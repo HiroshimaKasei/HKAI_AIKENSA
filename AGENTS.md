@@ -92,12 +92,12 @@ backend/src/aikensa/
   inference/        backend interface + FakeBackend, ultralytics/SAHI backend, model registry, environment (GPU)
   desktop.py        full-screen station window (pywebview / WebView2)
   imageio.py        unicode-safe imread/imwrite/encode_jpeg
-backend/tests/      pytest (uses temp install roots; no hardware needed); fixtures/parts = retired recipes kept as
+backend/tests/      pytest (uses temp install roots; no hardware needed); fixtures/library = the part files as they
+                    left git on 2026-12-11 (reference recipes for tests); fixtures/parts = retired recipes kept as
                     legacy-parity references (KENGEN)
 frontend/src/       api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en)
 config/stations/    dev.yaml (simulated), devcalib.yaml (simulated calibration boards), lab.yaml (this PC: 2 real
                     IC4 cameras), 7go.yaml, 23go.yaml
-config/parts/       <CUSTOMER>/<VEHICLE>/<PART>.yaml recipes (variants inside one file)
 config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en text (the only place reason texts live)
 config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy)
 config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
@@ -106,7 +106,10 @@ bat/                double-click launchers: setup.bat (install; window stays ope
                     remove-desktop-shortcut.bat (all call scripts/*.ps1)
 assets/             aikensa-logo.svg (the AIKENSA mark, master) + aikensa.ico (shortcuts use a copy data\iconsikensa-<hash>.ico: Windows caches icons by path); the same mark is
                     frontend/public/favicon.svg / aikensa-logo.svg (browser tab icon, header)
-data/               runtime output, gitignored (db, images, models, calibration, samples, logs)
+data/               runtime output, gitignored (db, images, models, calibration, samples, logs) and this PC's parts:
+                    data/parts/<CUSTOMER>/<VEHICLE>/<PART>.yaml recipes (variants inside one file) + pictures.
+                    Parts are NOT installed with the program: a new PC starts empty (banner on every screen) and
+                    gets them from a part package (.zip). Files left in config/parts (old layout) are copied once.
 ```
 
 ## 4. Commands (Windows PowerShell, from the repo root)
@@ -194,8 +197,10 @@ canvas). Both legacy boards use OpenCV's *new* ChArUco layout (`legacy_pattern: 
 with a homography whose lens id / canvas no longer matches — the service recomputes from stored corners or
 reports it stale. Calibration files are per station and bound to the physical camera (`camera_key`).
 
-**Add a part:** a YAML file in `config/parts/<CUSTOMER>/<VEHICLE>/` (schema `domain/recipe.py`; examples: the ported
-parts). Variants (RH/LH, 080P/090P) go under `variants:`; `steps: {<id>: {...}}` patches single steps. Run
+**Add a part:** a YAML file in `data/parts/<CUSTOMER>/<VEHICLE>/` of a PC (schema `domain/recipe.py`; examples:
+`backend/tests/fixtures/library/`), then move it to other PCs with a part package (.zip). Never add part files to
+git: parts are per PC (`config/parts/` is gitignored). Variants (RH/LH, 080P/090P) go under `variants:`;
+`steps: {<id>: {...}}` patches single steps. Run
 `aikensa parts check`, then `parts run` / `parts replay` on stored images. Record legacy deviations in `legacy.notes`.
 Verdict rules name a reason **code** from `config/reasons.yaml` (no `msg:` text in recipes).
 

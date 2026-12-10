@@ -17,7 +17,7 @@ from tests.test_part_transfer import PART, app_client, info, make_home
 
 
 def _add_part(home: Path, name: str, part: dict[str, Any]) -> None:
-    d = home / "config" / "parts" / "TEST" / "M_T1"
+    d = home / "data" / "parts" / "TEST" / "M_T1"
     (d / f"{name}.yaml").write_text(yaml.safe_dump(part, allow_unicode=True), encoding="utf-8")
 
 
