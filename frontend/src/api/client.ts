@@ -92,6 +92,8 @@ export type ClipCheck = Schemas["ClipCheckOut"];
 export type ClipModel = Schemas["ClipModelOut"];
 export type ClipChainPreview = Schemas["ClipChainPreviewOut"];
 export type ClipChainTest = Schemas["ClipChainTestOut"];
+export type LinkCheckModelIn = Schemas["LinkCheckModelIn"];
+export type LinkCheckModel = Schemas["LinkCheckModelOut"];
 /** One edit of the clip chain (engine/clip_chain.py): ``op`` + its fields. */
 export type ClipOp = { op: string } & Record<string, unknown>;
 export type ClipChainEdit = { ops: ClipOp[]; variant_only: boolean };
@@ -247,6 +249,12 @@ export const api = {
   /** Saved into the part file (every station); undo = undoPartNominal. */
   saveClipChain: (id: string, edit: ClipChainEdit) =>
     request<ClipChain>(`/api/parts/${partPath(id)}/clip-chain`, { method: "PUT", body: JSON.stringify(edit) }),
+  /** Link a checkpoint to a check's model slot + save the check's class mapping (dry_run: only report). */
+  linkCheckModel: (id: string, body: LinkCheckModelIn) =>
+    request<LinkCheckModel>(`/api/parts/${partPath(id)}/clip-chain/link-model`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   /** 試す with the unsaved edits: clips found, every check per clip, measured columns. */
   testClipChain: (id: string, src: TestSource, edit?: ClipChainEdit) => {
     const q = new URLSearchParams({ source: src.kind });

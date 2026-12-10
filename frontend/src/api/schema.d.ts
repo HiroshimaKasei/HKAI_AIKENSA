@@ -1005,6 +1005,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/clip-chain/link-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Check Model
+         * @description Link a checkpoint to a check's model slot (the slot's alias moves, as on the Models page) and save the
+         *     check's class mapping for the new model's classes into the part file (backup first) in the same step.
+         *     ``dry_run`` only reports. The mapping is written first: should the link then fail, the old model's
+         *     classes without OK / NG count as NG (never OK).
+         */
+        post: operations["link_check_model_api_parts__recipe_id__clip_chain_link_model_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/clip-chain/test": {
         parameters: {
             query?: never;
@@ -2623,7 +2646,7 @@ export interface components {
          *     add_clip {after}, remove_clip {clip}, set_type {clip, type}, exclude {segment, on, nominal?},
          *     nominal {column, value}, teach {clips?, types?, nominal{column: value}}, positions {check, clips|null},
          *     add_check {id, model, classes, crop_size, min_confidence, below, reason, after{check, outcome}?, clips?},
-         *     remove_check {check}.
+         *     remove_check {check}, enable_check {check, on}, set_classes {check, classes}.
          */
         ClipChainEditIn: {
             /** Ops */
@@ -2830,6 +2853,19 @@ export interface components {
              * @default []
              */
             reasons: string[];
+            /**
+             * Model State
+             * @description Its model on this PC: ok | missing (nothing linked to the slot) | error (unreadable / wrong task) | classes (classes of the model without OK / NG)
+             * @default ok
+             * @enum {string}
+             */
+            model_state: "ok" | "missing" | "error" | "classes";
+            /**
+             * Unmapped
+             * @description Classes of the model that have no OK / NG in this check
+             * @default []
+             */
+            unmapped: string[];
         };
         /**
          * ClipColumnOut
@@ -2888,6 +2924,28 @@ export interface components {
             classes?: {
                 [key: string]: string;
             } | null;
+            /**
+             * Sha256
+             * @description The checkpoint the alias points at on this PC
+             */
+            sha256?: string | null;
+            /** File */
+            file?: string | null;
+            /**
+             * Since
+             * @description When it was linked
+             */
+            since?: string | null;
+            /**
+             * Note
+             * @description Why (the note given when linking)
+             */
+            note?: string | null;
+            /**
+             * Imgsz
+             * @description Training image size
+             */
+            imgsz?: number | number[] | string | null;
         };
         /** ClipResultOut */
         ClipResultOut: {
@@ -4011,6 +4069,72 @@ export interface components {
              * @description Why there is no coverage map (e.g. no views kept)
              */
             error: string | null;
+        };
+        /**
+         * LinkCheckModelIn
+         * @description Link a checkpoint to the model slot of a check on the clips, with its class mapping.
+         */
+        LinkCheckModelIn: {
+            /** Check */
+            check: string;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Classes
+             * @description Each class of the model -> OK / NG (None = keep the check's, guess new classes)
+             */
+            classes?: {
+                [key: string]: "OK" | "NG";
+            } | null;
+            /**
+             * Note
+             * @description why (kept in the alias history)
+             */
+            note?: string | null;
+            /**
+             * Dry Run
+             * @default true
+             */
+            dry_run: boolean;
+            /**
+             * Force
+             * @description link despite class warnings of other steps
+             * @default false
+             */
+            force: boolean;
+        };
+        /** LinkCheckModelOut */
+        LinkCheckModelOut: {
+            /** @description The checks of the link (task, loadable, other steps' classes) */
+            check: components["schemas"]["AssignOut"];
+            /**
+             * Model Classes
+             * @description Class names of the checkpoint, in class id order
+             */
+            model_classes: string[];
+            /**
+             * Classes
+             * @description The mapping that is saved: each class -> OK / NG
+             */
+            classes: {
+                [key: string]: string;
+            };
+            /**
+             * Mapping Changes
+             * @description The check's mapping in the part file changes
+             */
+            mapping_changes: boolean;
+            /**
+             * Unmapped
+             * @description Classes without OK / NG (linking is refused)
+             * @default []
+             */
+            unmapped: string[];
+            /**
+             * Applied
+             * @default false
+             */
+            applied: boolean;
         };
         /**
          * LocalSettingsIn
@@ -7524,6 +7648,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClipChainPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_check_model_api_parts__recipe_id__clip_chain_link_model_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkCheckModelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkCheckModelOut"];
                 };
             };
             /** @description Validation Error */

@@ -31,8 +31,14 @@ PART = {
             "model": "hanire",
             "classes": {"OK": "OK", "HANIRE": "NG"},
         },
+        {"id": "pitch", "step": "pitch_chain", "chain": "clips"},  # the clip chain (クリップ構成)
+        {"id": "pitch_ok", "step": "tolerance_check", "source": "pitch", "spec": "pitch", "tol": "tol"},
     ],
-    "verdict": [{"when": "fail(hanire)", "reason": "CLIP_HALF_INSERTED"}],
+    "spec": {"pitch": [20.0, 20.0], "tol": [0.5, 0.5]},
+    "verdict": [
+        {"when": "fail(hanire)", "reason": "CLIP_HALF_INSERTED"},
+        {"when": "fail(pitch_ok)", "reason": "CLIP_PITCH_NG"},
+    ],
 }
 
 
@@ -141,3 +147,58 @@ def test_import_rejects_non_checkpoints(client: TestClient, tmp_path: Path) -> N
     assert r.status_code == 422 and "cannot read" in r.json()["detail"]
     assert _import(client, junk, "model.exe").status_code == 422
     assert client.get("/api/models/all").json() == []
+
+
+def test_link_a_model_from_a_check(client: TestClient, checkpoints: dict[str, Path], home: Path) -> None:
+    """クリップ構成 → check panel → モデル: link a checkpoint with other class names and the check's class
+    mapping in one step; a check cannot be switched on before its model is ready."""
+    chain = client.get("/api/parts/TP2/clip-chain").json()
+    row = next(c for c in chain["checks"] if c["id"] == "hanire")
+    assert row["model_state"] == "missing" and row["enabled"]
+    off_on = {"ops": [{"op": "enable_check", "check": "hanire", "on": False},
+                      {"op": "enable_check", "check": "hanire", "on": True}]}  # fmt: skip
+    r = client.post("/api/parts/TP2/clip-chain/preview", json=off_on)
+    assert r.status_code == 422 and "no model is linked to 'hanire'" in r.json()["detail"]
+
+    sha = _import(client, checkpoints["renamed"]).json()["sha256"]  # classes GOOD / HALF
+    body = {"check": "hanire", "sha256": sha}
+    dry = client.post("/api/parts/TP2/clip-chain/link-model", json=body).json()
+    assert dry["model_classes"] == ["GOOD", "HALF"] and dry["classes"] == {"GOOD": "NG", "HALF": "NG"}
+    assert dry["mapping_changes"] and dry["check"]["ok"] and not dry["applied"]  # its own classes: replaced
+
+    f = home / "config" / "parts" / "TEST" / "TP2.yaml"
+    before = f.read_text(encoding="utf-8")
+    r = client.post(
+        "/api/parts/TP2/clip-chain/link-model",
+        json={**body, "dry_run": False, "classes": {"GOOD": "OK"}},
+    )
+    assert r.status_code == 409 and "HALF" in r.json()["detail"]
+    assert f.read_text(encoding="utf-8") == before  # nothing written
+
+    done = client.post(
+        "/api/parts/TP2/clip-chain/link-model",
+        json={**body, "dry_run": False, "classes": {"GOOD": "OK", "HALF": "NG"}, "note": "retrained"},
+    ).json()
+    assert done["applied"]
+    assert yaml.safe_load(f.read_text(encoding="utf-8"))["pipeline"][2]["classes"] == {
+        "GOOD": "OK",
+        "HALF": "NG",
+    }
+    alias = client.get("/api/models/alias", params={"alias": "TP2/hanire@current"}).json()
+    assert alias["sha256"] == sha and alias["note"] == "retrained"
+    chain = client.get("/api/parts/TP2/clip-chain").json()
+    row = next(c for c in chain["checks"] if c["id"] == "hanire")
+    assert row["model_state"] == "ok" and row["unmapped"] == []
+    slot = next(m for m in chain["classifiers"] if m["name"] == "hanire")
+    assert slot["sha256"] == sha and slot["note"] == "retrained" and slot["file"].endswith("hanire_v3.pt")
+    assert client.post("/api/parts/TP2/clip-chain/preview", json=off_on).status_code == 200  # ready now
+
+    # the model linked again with the old classes: the mapping no longer covers them
+    good = _import(client, checkpoints["good"]).json()["sha256"]
+    client.post("/api/models/assign", json={"recipe_id": "TP2", "model": "hanire", "sha256": good,
+                                            "dry_run": False, "force": True})  # fmt: skip
+    row = next(c for c in client.get("/api/parts/TP2/clip-chain").json()["checks"] if c["id"] == "hanire")
+    assert row["model_state"] == "classes" and row["unmapped"] == ["OK", "HANIRE"]
+    assert (
+        client.post("/api/parts/TP2/clip-chain/link-model", json={**body, "check": "nope"}).status_code == 404
+    )

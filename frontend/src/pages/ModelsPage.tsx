@@ -430,7 +430,7 @@ export function ModelsPage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "status";
-  const [part, setPart] = useState<string | null>(null);
+  const [part, setPart] = useState<string | null>(params.get("part")); // ?part=: opened from a part's check
   const setTab = (v: string | null) => setParams({ tab: v ?? "status" }, { replace: true });
   return (
     <Stack>

@@ -5,7 +5,8 @@
 //
 // Layout: one grid that scrolls sideways as a whole. Row 1 = the chain (ends, clips, segments); one row per check
 // below it, with its tick box straight under each clip. A check's name opens its panel (what it does, which clips,
-// unsure clips, NG reason, on / off, checks that run after it).
+// unsure clips, NG reason, on / off, checks that run after it) and its モデル (§5.5: the checkpoint linked to the
+// check's slot on this PC; a check whose model is not ready cannot be switched on).
 import {
   Alert,
   Badge,
@@ -26,6 +27,7 @@ import {
   Select,
   Stack,
   Switch,
+  Table,
   Text,
   TextInput,
   Title,
@@ -39,15 +41,23 @@ import {
   IconDeviceFloppy,
   IconFileDiff,
   IconFocus2,
+  IconHistory,
   IconPhoto,
   IconPlus,
   IconSchool,
   IconTrash,
+  IconUpload,
   IconX,
 } from "@tabler/icons-react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import {
   api,
   type ClipChain,
@@ -55,6 +65,7 @@ import {
   type ClipChainTest,
   type ClipCheck,
   type ClipColumn,
+  type ClipModel,
   type ClipOp,
   type TestSource,
 } from "@/api/client";
@@ -62,7 +73,11 @@ import { SaveTargetBadge } from "@/components/PartFileNote";
 import { spanText } from "@/components/pitchSpan";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i);
+/** "store/7a9fc04e8b0c-hanire.pt" -> "hanire.pt" (the registry keeps files under their SHA-256 prefix). */
+const modelName = (file: string) =>
+  file.replace(/^store\//, "").replace(/^[0-9a-f]{12}-/, "");
+const range = (a: number, b: number) =>
+  Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i);
 const LABEL_W = 250; // the sticky first column (row names)
 const CLIP_W = 112;
 const SEG_W = 92;
@@ -77,6 +92,7 @@ function pushOp(ops: ClipOp[], op: ClipOp): ClipOp[] {
     if (
       (op.op === "nominal" && last.column === op.column) ||
       (op.op === "positions" && last.check === op.check) ||
+      (op.op === "set_classes" && last.check === op.check) ||
       (op.op === "set_type" && last.clip === op.clip)
     )
       return [...ops.slice(0, -1), op];
@@ -92,10 +108,19 @@ function pushOp(ops: ClipOp[], op: ClipOp): ClipOp[] {
 }
 
 /** "operation 3 (exclude): msg" from the server -> which change, in words, and why. */
-function opError(t: (k: string, o?: Record<string, unknown>) => string, e: unknown): { what: string; why: string } {
+function opError(
+  t: (k: string, o?: Record<string, unknown>) => string,
+  e: unknown,
+): { what: string; why: string } {
   const m = /^operation (\d+) \((\w+)\): ([\s\S]*)$/.exec(errText(e));
   if (!m) return { what: "", why: errText(e) };
-  return { what: t("clipChain.opWhat", { n: m[1], op: t(`clipChain.ops.${m[2]}`, { defaultValue: m[2] }) }), why: m[3]! };
+  return {
+    what: t("clipChain.opWhat", {
+      n: m[1],
+      op: t(`clipChain.ops.${m[2]}`, { defaultValue: m[2] }),
+    }),
+    why: m[3]!,
+  };
 }
 
 /** 1, 2, 3, 5 -> "C1–C3, C5" */
@@ -117,7 +142,10 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith("ja") ? "ja" : "en";
   const qc = useQueryClient();
-  const base = useQuery({ queryKey: ["clip-chain", recipeId], queryFn: () => api.clipChain(recipeId) });
+  const base = useQuery({
+    queryKey: ["clip-chain", recipeId],
+    queryFn: () => api.clipChain(recipeId),
+  });
   const reasons = useQuery({ queryKey: ["reasons"], queryFn: api.reasons });
   const reasonText = (code: string) => {
     const r = reasons.data?.[code];
@@ -128,6 +156,7 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
   const [showDiff, setShowDiff] = useState(false);
   const [adding, setAdding] = useState<AddInit | null>(null);
   const [panel, setPanel] = useState<string | null>(null);
+  const [linking, setLinking] = useState<ClipCheck | null>(null);
   const [test, setTest] = useState<ClipChainTest | null>(null);
   useEffect(() => {
     setOps([]);
@@ -148,7 +177,17 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
   const flagged = new Set(dirty ? (preview.data?.flagged ?? []) : []);
   const add = (op: ClipOp) => setOps((o) => pushOp(o, op));
   const refresh = () => {
-    for (const k of ["clip-chain", "part-pitch", "production", "daily-check", "part-inference", "part-models"])
+    for (const k of [
+      "clip-chain",
+      "part-pitch",
+      "production",
+      "daily-check",
+      "part-inference",
+      "part-models",
+      "models",
+      "checkpoints",
+      "part-status",
+    ])
       void qc.invalidateQueries({ queryKey: [k] });
   };
   const save = useMutation({
@@ -184,7 +223,9 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
           {t("clipChain.help")}
         </Text>
         {base.error && <Alert color="red">{errText(base.error)}</Alert>}
-        {base.data && !base.data.available && <Alert color="gray">{t("clipChain.none")}</Alert>}
+        {base.data && !base.data.available && (
+          <Alert color="gray">{t("clipChain.none")}</Alert>
+        )}
         {chain?.available && (
           <>
             <ChainInfo chain={chain} test={test} />
@@ -197,7 +238,12 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
               onOpenCheck={setPanel}
               onAddCheck={() => setAdding({})}
             />
-            <OtherColumns chain={chain} flagged={flagged} test={test} onOp={add} />
+            <OtherColumns
+              chain={chain}
+              flagged={flagged}
+              test={test}
+              onOp={add}
+            />
             {failed && (
               <Alert color="red" title={t("clipChain.opFailed")}>
                 <Stack gap={6} align="flex-start">
@@ -207,7 +253,11 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
                     </Text>
                   )}
                   <Text size="sm">{failed.why}</Text>
-                  <Button size="xs" variant="default" onClick={() => setOps((o) => o.slice(0, -1))}>
+                  <Button
+                    size="xs"
+                    variant="default"
+                    onClick={() => setOps((o) => o.slice(0, -1))}
+                  >
                     {t("clipChain.dropLast")}
                   </Button>
                 </Stack>
@@ -229,12 +279,18 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
             <Group gap="md">
               <SaveTargetBadge
                 storage="part_file"
-                appliesTo={dirty ? (preview.data?.applies_to ?? chain.applies_to) : chain.applies_to}
+                appliesTo={
+                  dirty
+                    ? (preview.data?.applies_to ?? chain.applies_to)
+                    : chain.applies_to
+                }
               />
               {(base.data?.applies_to ?? []).filter(Boolean).length > 1 && (
                 <Switch
                   size="sm"
-                  label={t("partFile.variantOnly", { v: recipeId.split("/")[1] ?? "" })}
+                  label={t("partFile.variantOnly", {
+                    v: recipeId.split("/")[1] ?? "",
+                  })}
                   checked={variantOnly}
                   onChange={(e) => setVariantOnly(e.currentTarget.checked)}
                 />
@@ -242,7 +298,9 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
             </Group>
             {dirty && (preview.data?.touched ?? []).length > 0 && (
               <Text size="xs" c="dimmed">
-                {t("clipChain.allVariants", { checks: (preview.data?.touched ?? []).join(", ") })}
+                {t("clipChain.allVariants", {
+                  checks: (preview.data?.touched ?? []).join(", "),
+                })}
               </Text>
             )}
             <Group gap="xs">
@@ -253,8 +311,18 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
                 disabled={!dirty || !!preview.error || preview.isFetching}
                 loading={save.isPending}
                 onClick={() => {
-                  const applies = (preview.data?.applies_to ?? []).filter(Boolean).join(", ") || recipeId;
-                  if (window.confirm(t("clipChain.saveConfirm", { file: chain.part_file ?? "", applies })))
+                  const applies =
+                    (preview.data?.applies_to ?? [])
+                      .filter(Boolean)
+                      .join(", ") || recipeId;
+                  if (
+                    window.confirm(
+                      t("clipChain.saveConfirm", {
+                        file: chain.part_file ?? "",
+                        applies,
+                      }),
+                    )
+                  )
                     save.mutate();
                 }}
               >
@@ -269,7 +337,12 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
               >
                 {t("clipChain.diff")}
               </Button>
-              <Button size="xs" variant="subtle" disabled={!dirty} onClick={() => setOps([])}>
+              <Button
+                size="xs"
+                variant="subtle"
+                disabled={!dirty}
+                onClick={() => setOps([])}
+              >
                 {t("parts.discard")}
               </Button>
               <Button
@@ -279,7 +352,8 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
                 disabled={dirty || !chain.backups}
                 loading={undo.isPending}
                 onClick={() => {
-                  if (window.confirm(t("parts.nominalUndoConfirm"))) undo.mutate();
+                  if (window.confirm(t("parts.nominalUndoConfirm")))
+                    undo.mutate();
                 }}
               >
                 {t("parts.nominalUndo", { n: chain.backups })}
@@ -293,7 +367,12 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
                 {errText(save.error ?? undo.error)}
               </Text>
             )}
-            <Modal opened={showDiff} onClose={() => setShowDiff(false)} title={t("clipChain.diff")} size="xl">
+            <Modal
+              opened={showDiff}
+              onClose={() => setShowDiff(false)}
+              title={t("clipChain.diff")}
+              size="xl"
+            >
               <ScrollArea.Autosize mah="70vh">
                 <Code block>
                   {(preview.data?.diff ?? []).map((l, i) => (
@@ -303,7 +382,13 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
                       ff="monospace"
                       size="xs"
                       display="block"
-                      c={l.startsWith("+") ? "green" : l.startsWith("-") ? "red" : undefined}
+                      c={
+                        l.startsWith("+")
+                          ? "green"
+                          : l.startsWith("-")
+                            ? "red"
+                            : undefined
+                      }
                     >
                       {l}
                     </Text>
@@ -312,14 +397,29 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
               </ScrollArea.Autosize>
             </Modal>
             <CheckPanel
+              recipeId={recipeId}
               chain={chain}
               check={panelCheck}
+              dirty={dirty}
               onClose={() => setPanel(null)}
               onOp={add}
               reasonText={reasonText}
               onOpenCheck={setPanel}
               onAddAfter={(init) => setAdding(init)}
+              onLink={setLinking}
             />
+            {linking && (
+              <LinkModelModal
+                recipeId={recipeId}
+                check={linking}
+                slot={chain.classifiers.find((m) => m.name === linking.model)}
+                onClose={() => setLinking(null)}
+                onDone={() => {
+                  setLinking(null);
+                  refresh();
+                }}
+              />
+            )}
             {adding && (
               <AddCheckModal
                 chain={chain}
@@ -338,7 +438,13 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
   );
 }
 
-function ChainInfo({ chain, test }: { chain: ClipChain; test: ClipChainTest | null }) {
+function ChainInfo({
+  chain,
+  test,
+}: {
+  chain: ClipChain;
+  test: ClipChainTest | null;
+}) {
   const { t } = useTranslation();
   return (
     <Group gap="xs">
@@ -358,7 +464,10 @@ function ChainInfo({ chain, test }: { chain: ClipChain; test: ClipChainTest | nu
       )}
       {test && test.detected !== chain.clips && (
         <Badge color="orange" variant="light">
-          {t("clipChain.countDiffers", { found: test.detected, n: chain.clips })}
+          {t("clipChain.countDiffers", {
+            found: test.detected,
+            n: chain.clips,
+          })}
         </Badge>
       )}
     </Group>
@@ -374,18 +483,31 @@ type El =
   | { kind: "clip"; k: number }
   | { kind: "seg"; key: string; inner: number | null };
 
-const WIDTH: Record<El["kind"], number> = { end: END_W, plus: PLUS_W, clip: CLIP_W, seg: SEG_W };
+const WIDTH: Record<El["kind"], number> = {
+  end: END_W,
+  plus: PLUS_W,
+  clip: CLIP_W,
+  seg: SEG_W,
+};
 
 function elements(chain: ClipChain): El[] {
   const n = chain.clips;
   const els: El[] = [];
-  if (chain.has_start) els.push({ kind: "end", side: "L" }, { kind: "seg", key: "L-C1", inner: null });
+  if (chain.has_start)
+    els.push(
+      { kind: "end", side: "L" },
+      { kind: "seg", key: "L-C1", inner: null },
+    );
   els.push({ kind: "plus", after: 0 });
   for (const k of range(1, n)) {
     els.push({ kind: "clip", k }, { kind: "plus", after: k });
     if (k < n) els.push({ kind: "seg", key: `C${k}-C${k + 1}`, inner: k });
   }
-  if (chain.has_end) els.push({ kind: "seg", key: `C${n}-R`, inner: null }, { kind: "end", side: "R" });
+  if (chain.has_end)
+    els.push(
+      { kind: "seg", key: `C${n}-R`, inner: null },
+      { kind: "end", side: "R" },
+    );
   return els;
 }
 
@@ -398,18 +520,27 @@ function orderChecks(checks: ClipCheck[]): { c: ClipCheck; depth: number }[] {
     out.push({ c, depth });
     checks.filter((x) => x.parent === c.id).forEach((x) => visit(x, depth + 1));
   };
-  checks.filter((c) => !c.parent || !byId.has(c.parent)).forEach((c) => visit(c, 0));
+  checks
+    .filter((c) => !c.parent || !byId.has(c.parent))
+    .forEach((c) => visit(c, 0));
   return out;
 }
 
-function typeName(chain: ClipChain, ty: number | string | null | undefined): string {
+function typeName(
+  chain: ClipChain,
+  ty: number | string | null | undefined,
+): string {
   if (ty === null || ty === undefined) return "—";
-  if (typeof ty === "number") return chain.detector?.classes?.[ty] ?? String(ty);
+  if (typeof ty === "number")
+    return chain.detector?.classes?.[ty] ?? String(ty);
   return ty;
 }
 
 /** What a check looks at, in words: "全クリップ" / "C1–C3, C5" / "hanire が OK のクリップのうち C1". */
-function targetText(t: (k: string, o?: Record<string, unknown>) => string, c: ClipCheck): string {
+function targetText(
+  t: (k: string, o?: Record<string, unknown>) => string,
+  c: ClipCheck,
+): string {
   const which = c.all_clips
     ? t("clipChain.allClipsShort")
     : c.clips.length === 0
@@ -451,17 +582,29 @@ function ChainGrid({
     background: "var(--mantine-color-body)",
     borderRight: "1px solid var(--mantine-color-default-border)",
   };
-  const rowLine = { borderTop: "1px solid var(--mantine-color-default-border)" };
+  const rowLine = {
+    borderTop: "1px solid var(--mantine-color-default-border)",
+  };
   const classes = chain.detector?.classes;
   const typeData = classes
-    ? Object.entries(classes).map(([id, name]) => ({ value: chain.type_by === "id" ? id : name, label: name }))
+    ? Object.entries(classes).map(([id, name]) => ({
+        value: chain.type_by === "id" ? id : name,
+        label: name,
+      }))
     : null;
 
   const chainCell = (e: El, i: number): ReactNode => {
     if (e.kind === "end")
       return (
         <Box key={i} p={4} style={{ alignSelf: "center" }}>
-          <Text size="xs" ta="center" c="dimmed" p={4} bg="var(--mantine-color-default-hover)" style={{ borderRadius: 4 }}>
+          <Text
+            size="xs"
+            ta="center"
+            c="dimmed"
+            p={4}
+            bg="var(--mantine-color-default-hover)"
+            style={{ borderRadius: 4 }}
+          >
             {e.side === "L" ? t("parts.spanLeft") : t("parts.spanRight")}
           </Text>
         </Box>
@@ -469,8 +612,19 @@ function ChainGrid({
     if (e.kind === "plus")
       return (
         <Box key={i} style={{ alignSelf: "center", textAlign: "center" }}>
-          <Tooltip label={e.after === 0 ? t("clipChain.addFirst") : t("clipChain.addAfter", { k: e.after })}>
-            <Button size="compact-xs" variant="subtle" px={2} onClick={() => onOp({ op: "add_clip", after: e.after })}>
+          <Tooltip
+            label={
+              e.after === 0
+                ? t("clipChain.addFirst")
+                : t("clipChain.addAfter", { k: e.after })
+            }
+          >
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              px={2}
+              onClick={() => onOp({ op: "add_clip", after: e.after })}
+            >
               <IconPlus size={12} />
             </Button>
           </Tooltip>
@@ -490,7 +644,11 @@ function ChainGrid({
             </Text>
           )}
           {measured !== undefined && (
-            <Text size="xs" ff="monospace" c={measured === null ? "dimmed" : undefined}>
+            <Text
+              size="xs"
+              ff="monospace"
+              c={measured === null ? "dimmed" : undefined}
+            >
               {measured === null ? "—" : measured.toFixed(1)}
             </Text>
           )}
@@ -509,7 +667,13 @@ function ChainGrid({
                 size="xs"
                 label={t("clipChain.skip")}
                 checked={excluded}
-                onChange={(ev) => onOp({ op: "exclude", segment: e.inner, on: ev.currentTarget.checked })}
+                onChange={(ev) =>
+                  onOp({
+                    op: "exclude",
+                    segment: e.inner,
+                    on: ev.currentTarget.checked,
+                  })
+                }
                 styles={{ label: { fontSize: 11, paddingLeft: 4 } }}
               />
             </Tooltip>
@@ -520,7 +684,12 @@ function ChainGrid({
     const k = e.k;
     const f = found?.[k - 1];
     const want = chain.types?.[k - 1];
-    const wrong = f && want !== undefined && want !== null && f.cls !== want && f.name !== want;
+    const wrong =
+      f &&
+      want !== undefined &&
+      want !== null &&
+      f.cls !== want &&
+      f.name !== want;
     return (
       <Box key={i} p={3}>
         <Card withBorder padding={6} h="100%">
@@ -537,7 +706,8 @@ function ChainGrid({
                   px={2}
                   disabled={n < 2}
                   onClick={() => {
-                    if (window.confirm(t("clipChain.removeConfirm", { k }))) onOp({ op: "remove_clip", clip: k });
+                    if (window.confirm(t("clipChain.removeConfirm", { k })))
+                      onOp({ op: "remove_clip", clip: k });
                   }}
                 >
                   <IconX size={12} />
@@ -548,12 +718,23 @@ function ChainGrid({
               <Select
                 size="xs"
                 data={typeData}
-                value={want === null || want === undefined ? null : String(want)}
+                value={
+                  want === null || want === undefined ? null : String(want)
+                }
                 allowDeselect={false}
                 comboboxProps={{ width: 200 }}
-                title={want === null || want === undefined ? "" : `${typeName(chain, want)} (${want})`}
+                title={
+                  want === null || want === undefined
+                    ? ""
+                    : `${typeName(chain, want)} (${want})`
+                }
                 onChange={(v) =>
-                  v !== null && onOp({ op: "set_type", clip: k, type: chain.type_by === "id" ? Number(v) : v })
+                  v !== null &&
+                  onOp({
+                    op: "set_type",
+                    clip: k,
+                    type: chain.type_by === "id" ? Number(v) : v,
+                  })
                 }
               />
             ) : (
@@ -581,7 +762,14 @@ function ChainGrid({
     const on = row.clips.includes(k);
     const r = found?.[k - 1]?.checks.find((s) => s.check === row.id);
     return (
-      <Stack key={i} gap={0} align="center" justify="center" style={rowLine} py={4}>
+      <Stack
+        key={i}
+        gap={0}
+        align="center"
+        justify="center"
+        style={rowLine}
+        py={4}
+      >
         <Checkbox
           size="sm"
           checked={on}
@@ -595,8 +783,20 @@ function ChainGrid({
           }}
         />
         {r && (
-          <Tooltip label={`${r.label ?? ""} ${r.conf?.toFixed(2) ?? ""} → ${r.final}`}>
-            <Text size="sm" fw={800} c={r.outcome === "OK" ? "teal" : r.outcome === "NG" ? "red" : "orange"}>
+          <Tooltip
+            label={`${r.label ?? ""} ${r.conf?.toFixed(2) ?? ""} → ${r.final}`}
+          >
+            <Text
+              size="sm"
+              fw={800}
+              c={
+                r.outcome === "OK"
+                  ? "teal"
+                  : r.outcome === "NG"
+                    ? "red"
+                    : "orange"
+              }
+            >
               {r.outcome === "OK" ? "✓" : r.outcome === "NG" ? "✗" : "?"}
             </Text>
           </Tooltip>
@@ -609,7 +809,13 @@ function ChainGrid({
     <Stack gap={6}>
       <CheckFlow chain={chain} onOpenCheck={onOpenCheck} />
       <ScrollArea type="auto" offsetScrollbars>
-        <Box style={{ display: "grid", gridTemplateColumns: template, width: "max-content" }}>
+        <Box
+          style={{
+            display: "grid",
+            gridTemplateColumns: template,
+            width: "max-content",
+          }}
+        >
           {/* chain row */}
           <Stack gap={2} justify="center" p={6} style={sticky}>
             <Text size="sm" fw={700}>
@@ -647,12 +853,24 @@ function ChainGrid({
                           {t("clipChain.off")}
                         </Badge>
                       )}
+                      {c.model_state !== "ok" && (
+                        <Badge
+                          size="xs"
+                          color={c.model_state === "classes" ? "orange" : "red"}
+                          variant="light"
+                        >
+                          {t(`clipChain.model_${c.model_state}`)}
+                        </Badge>
+                      )}
                       {skipped && (
                         <Badge size="xs" color="orange">
                           {t("clipChain.skippedCount")}
                         </Badge>
                       )}
-                      <IconChevronRight size={14} style={{ marginLeft: "auto", flex: "none" }} />
+                      <IconChevronRight
+                        size={14}
+                        style={{ marginLeft: "auto", flex: "none" }}
+                      />
                     </Group>
                     <Text size="xs" c="dimmed" lineClamp={1}>
                       {targetText(t, c)}
@@ -670,7 +888,12 @@ function ChainGrid({
           })}
           {/* add a check */}
           <Box p={6} style={{ ...sticky, ...rowLine }}>
-            <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={onAddCheck}>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconPlus size={14} />}
+              onClick={onAddCheck}
+            >
               {t("clipChain.addCheck")}
             </Button>
           </Box>
@@ -689,7 +912,13 @@ function ChainGrid({
 }
 
 /** 検査の流れ: each check and the checks that run after it, as one readable line per chain of checks. */
-function CheckFlow({ chain, onOpenCheck }: { chain: ClipChain; onOpenCheck: (id: string) => void }) {
+function CheckFlow({
+  chain,
+  onOpenCheck,
+}: {
+  chain: ClipChain;
+  onOpenCheck: (id: string) => void;
+}) {
   const { t } = useTranslation();
   if (!chain.checks.length) return null;
   const rows = orderChecks(chain.checks);
@@ -717,7 +946,13 @@ function CheckFlow({ chain, onOpenCheck }: { chain: ClipChain; onOpenCheck: (id:
         <Group key={c.id} gap={4} wrap="nowrap">
           <IconArrowRight size={12} />
           {depth > 0 && (
-            <Badge size="xs" variant="dot" color={c.after === "ng" ? "red" : c.after === "ok" ? "teal" : "orange"}>
+            <Badge
+              size="xs"
+              variant="dot"
+              color={
+                c.after === "ng" ? "red" : c.after === "ok" ? "teal" : "orange"
+              }
+            >
               {t(`clipChain.flowAfter_${c.after ?? "ok"}`, { p: c.parent })}
             </Badge>
           )}
@@ -728,16 +963,27 @@ function CheckFlow({ chain, onOpenCheck }: { chain: ClipChain; onOpenCheck: (id:
   );
 }
 
-function NominalInput({ col, flagged, onOp }: { col: ClipColumn; flagged: boolean; onOp: (op: ClipOp) => void }) {
+function NominalInput({
+  col,
+  flagged,
+  onOp,
+}: {
+  col: ClipColumn;
+  flagged: boolean;
+  onOp: (op: ClipOp) => void;
+}) {
   const { t } = useTranslation();
   const [v, setV] = useState<number | string>(col.nominal);
   useEffect(() => setV(col.nominal), [col.nominal, col.key]);
   const commit = () => {
     const x = Number(v);
-    if (Number.isFinite(x) && Math.abs(x - col.nominal) > 1e-9) onOp({ op: "nominal", column: col.key, value: x });
+    if (Number.isFinite(x) && Math.abs(x - col.nominal) > 1e-9)
+      onOp({ op: "nominal", column: col.key, value: x });
   };
   return (
-    <Tooltip label={`${col.label} · ${col.key}${flagged ? ` · ${t("clipChain.checkValue")}` : ""}`}>
+    <Tooltip
+      label={`${col.label} · ${col.key}${flagged ? ` · ${t("clipChain.checkValue")}` : ""}`}
+    >
       <NumberInput
         size="xs"
         w={SEG_W - 14}
@@ -754,8 +1000,12 @@ function NominalInput({ col, flagged, onOp }: { col: ClipColumn; flagged: boolea
             textAlign: "center",
             fontFamily: "monospace",
             fontWeight: 700,
-            background: flagged ? "var(--mantine-color-yellow-light)" : undefined,
-            borderColor: flagged ? "var(--mantine-color-yellow-filled)" : undefined,
+            background: flagged
+              ? "var(--mantine-color-yellow-light)"
+              : undefined,
+            borderColor: flagged
+              ? "var(--mantine-color-yellow-filled)"
+              : undefined,
           },
         }}
       />
@@ -776,7 +1026,9 @@ function OtherColumns({
   onOp: (op: ClipOp) => void;
 }) {
   const { t } = useTranslation();
-  const other = chain.columns.filter((c) => c.kind !== "inner" && c.kind !== "end");
+  const other = chain.columns.filter(
+    (c) => c.kind !== "inner" && c.kind !== "end",
+  );
   if (!other.length) return null;
   return (
     <Group gap="md" align="flex-end">
@@ -788,7 +1040,9 @@ function OtherColumns({
           <NominalInput col={c} flagged={flagged.has(c.key)} onOp={onOp} />
           {test && c.key in test.measured && (
             <Text size="xs" ff="monospace">
-              {test.measured[c.key] === null ? "—" : test.measured[c.key]!.toFixed(1)}
+              {test.measured[c.key] === null
+                ? "—"
+                : test.measured[c.key]!.toFixed(1)}
             </Text>
           )}
         </Stack>
@@ -811,61 +1065,218 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** モデル: the checkpoint linked to the check's slot on this PC, its state, link / history. */
+function ModelSection({
+  recipeId,
+  check: c,
+  slot,
+  dirty,
+  onLink,
+}: {
+  recipeId: string;
+  check: ClipCheck;
+  slot: ClipModel | undefined;
+  dirty: boolean;
+  onLink: () => void;
+}) {
+  const { t } = useTranslation();
+  const color =
+    c.model_state === "ok"
+      ? "teal"
+      : c.model_state === "classes"
+        ? "orange"
+        : "red";
+  const linked = slot?.status !== "not_registered" && !!slot?.sha256;
+  return (
+    <Section title={t("clipChain.pModel")}>
+      <Group gap={6}>
+        <Text size="sm">{t("clipChain.slot", { s: c.model })}</Text>
+        <Badge color={color} variant="light">
+          {t(`clipChain.model_${c.model_state}`)}
+        </Badge>
+      </Group>
+      {c.model_state !== "ok" && (
+        <Alert color={color} variant="light" py={6}>
+          {c.model_state === "classes"
+            ? t("clipChain.modelClassesHelp", { cls: c.unmapped.join(", ") })
+            : t(`clipChain.model_${c.model_state}Help`)}
+        </Alert>
+      )}
+      {linked && slot && (
+        <Table withRowBorders={false} verticalSpacing={2} fz="xs">
+          <Table.Tbody>
+            <Table.Tr>
+              <Table.Td c="dimmed" w={110}>
+                {t("clipChain.modelFile")}
+              </Table.Td>
+              <Table.Td ff="monospace">
+                <Text span size="xs" ff="monospace" title={slot.sha256 ?? ""}>
+                  {modelName(slot.file ?? slot.sha256 ?? "")}
+                </Text>
+              </Table.Td>
+            </Table.Tr>
+            {slot.since && (
+              <Table.Tr>
+                <Table.Td c="dimmed">{t("clipChain.modelSince")}</Table.Td>
+                <Table.Td>{slot.since.replace("T", " ").slice(0, 16)}</Table.Td>
+              </Table.Tr>
+            )}
+            {slot.note && (
+              <Table.Tr>
+                <Table.Td c="dimmed">{t("clipChain.modelNote")}</Table.Td>
+                <Table.Td>{slot.note}</Table.Td>
+              </Table.Tr>
+            )}
+            {slot.classes && (
+              <Table.Tr>
+                <Table.Td c="dimmed">{t("clipChain.modelClasses")}</Table.Td>
+                <Table.Td>
+                  {Object.entries(slot.classes)
+                    .map(([id, name]) => `${id} ${name}`)
+                    .join(" · ")}
+                </Table.Td>
+              </Table.Tr>
+            )}
+            {slot.imgsz != null && (
+              <Table.Tr>
+                <Table.Td c="dimmed">{t("clipChain.modelImgsz")}</Table.Td>
+                <Table.Td>{String(slot.imgsz)}</Table.Td>
+              </Table.Tr>
+            )}
+          </Table.Tbody>
+        </Table>
+      )}
+      <Group gap="xs">
+        <Button
+          size="xs"
+          leftSection={<IconUpload size={14} />}
+          disabled={dirty}
+          onClick={onLink}
+        >
+          {t("clipChain.linkModel")}
+        </Button>
+        <Button
+          size="xs"
+          variant="default"
+          leftSection={<IconHistory size={14} />}
+          component={Link}
+          to={`/engineering/models?tab=part&part=${encodeURIComponent(recipeId)}`}
+        >
+          {t("clipChain.modelHistory")}
+        </Button>
+      </Group>
+      {dirty && (
+        <Text size="xs" c="dimmed">
+          {t("clipChain.linkSaveFirst")}
+        </Text>
+      )}
+    </Section>
+  );
+}
+
 function CheckPanel({
+  recipeId,
   chain,
   check,
+  dirty,
   onClose,
   onOp,
   reasonText,
   onOpenCheck,
   onAddAfter,
+  onLink,
 }: {
+  recipeId: string;
   chain: ClipChain;
   check: ClipCheck | null;
+  dirty: boolean;
   onClose: () => void;
   onOp: (op: ClipOp) => void;
   reasonText: (code: string) => string;
   onOpenCheck: (id: string) => void;
   onAddAfter: (init: AddInit) => void;
+  onLink: (c: ClipCheck) => void;
 }) {
   const { t } = useTranslation();
   const c = check;
   const n = chain.clips;
   const children = c ? chain.checks.filter((x) => x.parent === c.id) : [];
   const second = c?.after === "uncertain";
-  const unsure = c ? chain.checks.find((x) => x.parent === c.id && x.after === "uncertain") : undefined;
+  const unsure = c
+    ? chain.checks.find((x) => x.parent === c.id && x.after === "uncertain")
+    : undefined;
   const quick = (label: string, clips: number[] | null) => (
-    <Button size="compact-sm" variant="default" onClick={() => c && onOp({ op: "positions", check: c.id, clips })}>
+    <Button
+      size="compact-sm"
+      variant="default"
+      onClick={() => c && onOp({ op: "positions", check: c.id, clips })}
+    >
       {label}
     </Button>
   );
   const classes = c ? Object.entries(c.classes) : [];
 
   return (
-    <Drawer opened={!!c} onClose={onClose} position="right" size="md" title={c ? `${t("clipChain.check")}: ${c.id}` : ""}>
+    <Drawer
+      opened={!!c}
+      onClose={onClose}
+      position="right"
+      size="md"
+      title={c ? `${t("clipChain.check")}: ${c.id}` : ""}
+    >
       {c && (
         <Stack gap="md">
           <Group justify="space-between">
             <Switch
               size="md"
               checked={c.enabled}
-              onChange={(e) => onOp({ op: "enable_check", check: c.id, on: e.currentTarget.checked })}
-              label={c.enabled ? t("clipChain.onLabel") : t("clipChain.offLabel")}
+              disabled={!c.enabled && c.model_state !== "ok"}
+              onChange={(e) =>
+                onOp({
+                  op: "enable_check",
+                  check: c.id,
+                  on: e.currentTarget.checked,
+                })
+              }
+              label={
+                c.enabled ? t("clipChain.onLabel") : t("clipChain.offLabel")
+              }
+              description={
+                !c.enabled && c.model_state !== "ok"
+                  ? t("clipChain.switchNeedsModel")
+                  : undefined
+              }
             />
           </Group>
-          {!c.enabled && (
+          {!c.enabled && c.model_state === "ok" && (
             <Alert color="gray" variant="light" py={6}>
               {t("clipChain.offHelp")}
             </Alert>
           )}
 
+          <ModelSection
+            recipeId={recipeId}
+            check={c}
+            slot={chain.classifiers.find((m) => m.name === c.model)}
+            dirty={dirty}
+            onLink={() => onLink(c)}
+          />
+
+          <Divider />
           <Section title={t("clipChain.pWhat")}>
             <Text size="sm">
-              {t("clipChain.pWhatText", { size: c.crop_size ?? "—", model: c.model })}
+              {t("clipChain.pWhatText", {
+                size: c.crop_size ?? "—",
+                model: c.model,
+              })}
             </Text>
             <Group gap={6}>
               {classes.map(([cls, res]) => (
-                <Badge key={cls} variant="light" color={res === "OK" ? "teal" : "red"}>
+                <Badge
+                  key={cls}
+                  variant="light"
+                  color={res === "OK" ? "teal" : "red"}
+                >
                   {cls} → {res}
                 </Badge>
               ))}
@@ -881,8 +1292,14 @@ function CheckPanel({
           <Section title={t("clipChain.pWhich")}>
             {c.parent && (
               <Group gap={6}>
-                <Text size="sm">{t(`clipChain.from_${c.after ?? "ok"}`, { p: c.parent })}</Text>
-                <Button size="compact-xs" variant="subtle" onClick={() => onOpenCheck(c.parent!)}>
+                <Text size="sm">
+                  {t(`clipChain.from_${c.after ?? "ok"}`, { p: c.parent })}
+                </Text>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  onClick={() => onOpenCheck(c.parent!)}
+                >
                   {t("clipChain.openParent", { p: c.parent })}
                 </Button>
               </Group>
@@ -894,11 +1311,19 @@ function CheckPanel({
             ) : (
               <>
                 <Text size="sm">
-                  {c.all_clips ? t("clipChain.allClipsLong") : c.clips.length ? clipRanges(c.clips) : t("clipChain.noClipsShort")}
+                  {c.all_clips
+                    ? t("clipChain.allClipsLong")
+                    : c.clips.length
+                      ? clipRanges(c.clips)
+                      : t("clipChain.noClipsShort")}
                 </Text>
                 {c.class_filter && (
                   <Text size="xs" c="dimmed">
-                    {t("clipChain.onlyType", { types: c.class_filter.map((x) => typeName(chain, x)).join(", ") })}
+                    {t("clipChain.onlyType", {
+                      types: c.class_filter
+                        .map((x) => typeName(chain, x))
+                        .join(", "),
+                    })}
                   </Text>
                 )}
                 <Group gap={4}>
@@ -920,10 +1345,16 @@ function CheckPanel({
             <Text size="sm">
               {c.min_confidence > 0
                 ? unsure
-                  ? t("clipChain.unsureNext", { conf: c.min_confidence, next: unsure.id })
-                  : t(`clipChain.unsure_${c.below === "recheck" ? "recheck" : c.below === "OK" ? "ok" : "ng"}`, {
+                  ? t("clipChain.unsureNext", {
                       conf: c.min_confidence,
+                      next: unsure.id,
                     })
+                  : t(
+                      `clipChain.unsure_${c.below === "recheck" ? "recheck" : c.below === "OK" ? "ok" : "ng"}`,
+                      {
+                        conf: c.min_confidence,
+                      },
+                    )
                 : t("clipChain.unsureOff")}
             </Text>
           </Section>
@@ -960,7 +1391,8 @@ function CheckPanel({
                 rightSection={<IconChevronRight size={14} />}
                 onClick={() => onOpenCheck(x.id)}
               >
-                {t(`clipChain.flowAfter_${x.after ?? "ok"}`, { p: c.id })} → {x.id}
+                {t(`clipChain.flowAfter_${x.after ?? "ok"}`, { p: c.id })} →{" "}
+                {x.id}
               </Button>
             ))}
             {!second && (
@@ -994,13 +1426,17 @@ function CheckPanel({
             leftSection={<IconTrash size={14} />}
             disabled={children.length > 0}
             onClick={() => {
-              if (window.confirm(t("clipChain.removeCheckConfirm", { c: c.id }))) {
+              if (
+                window.confirm(t("clipChain.removeCheckConfirm", { c: c.id }))
+              ) {
                 onOp({ op: "remove_check", check: c.id });
                 onClose();
               }
             }}
           >
-            {children.length > 0 ? t("clipChain.removeFirst") : t("clipChain.removeCheck")}
+            {children.length > 0
+              ? t("clipChain.removeFirst")
+              : t("clipChain.removeCheck")}
           </Button>
           <Text size="xs" c="dimmed">
             {t("clipChain.panelDraft")}
@@ -1008,6 +1444,227 @@ function CheckPanel({
         </Stack>
       )}
     </Drawer>
+  );
+}
+
+/** モデルを割り当て from a check: a checkpoint (uploaded here or already imported) -> the check's slot, with OK / NG
+ * for each of its classes. The mapping is saved into the part file, the slot's alias moves on this PC. */
+function LinkModelModal({
+  recipeId,
+  check,
+  slot,
+  onClose,
+  onDone,
+}: {
+  recipeId: string;
+  check: ClipCheck;
+  slot: ClipModel | undefined;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const [source, setSource] = useState<"upload" | "pick">("upload");
+  const [file, setFile] = useState<File | null>(null);
+  const [sha, setSha] = useState<string | null>(null);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
+  const [force, setForce] = useState(false);
+  const all = useQuery({
+    queryKey: ["checkpoints"],
+    queryFn: api.allCheckpoints,
+    enabled: source === "pick",
+  });
+  const picks = (all.data ?? []).filter(
+    (m) => m.info?.task === "classify" && !m.error,
+  );
+  const upload = useMutation({
+    mutationFn: (f: File) => api.importModel(f),
+    onSuccess: (m) => setSha(m.sha256),
+  });
+  const dry = useQuery({
+    queryKey: ["link-model-dry", recipeId, check.id, sha],
+    queryFn: () =>
+      api.linkCheckModel(recipeId, {
+        check: check.id,
+        sha256: sha ?? "",
+        dry_run: true,
+        force: false,
+      }),
+    enabled: !!sha,
+    retry: false,
+  });
+  useEffect(() => {
+    if (dry.data) setMapping(dry.data.classes);
+  }, [dry.data]);
+  const apply = useMutation({
+    mutationFn: () =>
+      api.linkCheckModel(recipeId, {
+        check: check.id,
+        sha256: sha ?? "",
+        classes: mapping as Record<string, "OK" | "NG">,
+        note: note.trim() || null,
+        dry_run: false,
+        force,
+      }),
+    onSuccess: onDone,
+  });
+  const r = dry.data;
+  const blocking = r?.check.blocking ?? [];
+  const warnings = r?.check.warnings ?? [];
+  const fileName =
+    source === "upload"
+      ? (file?.name ?? "")
+      : modelName(picks.find((m) => m.sha256 === sha)?.file ?? "");
+  const ready =
+    !!r && !blocking.length && (!warnings.length || force) && !apply.isPending;
+
+  return (
+    <Modal
+      opened
+      onClose={onClose}
+      title={t("clipChain.linkTitle", { c: check.id })}
+      size="lg"
+    >
+      <Stack gap="sm">
+        <Text size="sm" c="dimmed">
+          {t("clipChain.linkIntro", {
+            slot: check.model,
+            alias: slot?.alias ?? "",
+          })}
+        </Text>
+        <SegmentedControl
+          value={source}
+          onChange={(v) => {
+            setSource(v as "upload" | "pick");
+            setSha(null);
+            setFile(null);
+          }}
+          data={[
+            { value: "upload", label: t("clipChain.linkUpload") },
+            { value: "pick", label: t("clipChain.linkPick") },
+          ]}
+        />
+        {source === "upload" ? (
+          <FileInput
+            label={t("clipChain.linkFile")}
+            accept=".pt"
+            leftSection={<IconUpload size={14} />}
+            value={file}
+            onChange={(f) => {
+              setFile(f);
+              setSha(null);
+              if (f) upload.mutate(f);
+            }}
+            clearable
+          />
+        ) : (
+          <Select
+            label={t("clipChain.linkPickLabel")}
+            placeholder={
+              all.isSuccess && !picks.length
+                ? t("clipChain.linkNone")
+                : undefined
+            }
+            value={sha}
+            onChange={setSha}
+            searchable
+            data={picks.map((m) => ({
+              value: m.sha256,
+              label: `${modelName(m.file)}${m.aliases.length ? `  (${m.aliases.join(", ")})` : ""}`,
+            }))}
+          />
+        )}
+        {upload.isPending && (
+          <Text size="sm">{t("clipChain.linkUploading")}</Text>
+        )}
+        {(upload.error || dry.error) && (
+          <Alert color="red" py={6}>
+            {errText(upload.error ?? dry.error)}
+          </Alert>
+        )}
+        {r && (
+          <>
+            {blocking.map((b) => (
+              <Alert key={b} color="red" py={6}>
+                {b}
+              </Alert>
+            ))}
+            <Stack gap={4}>
+              <Text size="sm" fw={500}>
+                {t("clipChain.linkMap")}
+              </Text>
+              <Group gap="md">
+                {r.model_classes.map((cls) => (
+                  <Stack key={cls} gap={2}>
+                    <Text size="xs" fw={600}>
+                      {cls}
+                    </Text>
+                    <SegmentedControl
+                      size="xs"
+                      value={mapping[cls] ?? "NG"}
+                      onChange={(v) => setMapping({ ...mapping, [cls]: v })}
+                      data={["OK", "NG"]}
+                    />
+                  </Stack>
+                ))}
+              </Group>
+              <Text size="xs" c="dimmed">
+                {t("clipChain.linkMapSaved")}
+              </Text>
+            </Stack>
+            {warnings.length > 0 && (
+              <Alert color="yellow" py={6}>
+                <Stack gap={4}>
+                  {warnings.map((w) => (
+                    <Text key={w} size="sm">
+                      {w}
+                    </Text>
+                  ))}
+                  <Checkbox
+                    label={t("clipChain.linkForce")}
+                    checked={force}
+                    onChange={(e) => setForce(e.currentTarget.checked)}
+                  />
+                </Stack>
+              </Alert>
+            )}
+            <TextInput
+              label={t("clipChain.linkNote")}
+              maxLength={200}
+              value={note}
+              onChange={(e) => setNote(e.currentTarget.value)}
+            />
+          </>
+        )}
+        {apply.error && (
+          <Alert color="red" py={6}>
+            {errText(apply.error)}
+          </Alert>
+        )}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            disabled={!ready}
+            loading={apply.isPending}
+            onClick={() => {
+              if (
+                window.confirm(
+                  t("clipChain.linkConfirm", {
+                    file: fileName,
+                    slot: check.model,
+                  }),
+                )
+              )
+                apply.mutate();
+            }}
+          >
+            {t("clipChain.linkApply")}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
   );
 }
 
@@ -1026,7 +1683,9 @@ function AddCheckModal({
   const reasons = useQuery({ queryKey: ["reasons"], queryFn: api.reasons });
   const NEW = "\u0000new";
   const [id, setId] = useState("");
-  const [slot, setSlot] = useState<string | null>(chain.classifiers[0]?.name ?? NEW);
+  const [slot, setSlot] = useState<string | null>(
+    chain.classifiers[0]?.name ?? NEW,
+  );
   const [newSlot, setNewSlot] = useState("");
   const [newClasses, setNewClasses] = useState("OK, NG");
   const [map, setMap] = useState<Record<string, "OK" | "NG">>({});
@@ -1049,19 +1708,33 @@ function AddCheckModal({
     [slot, slotInfo, newClasses, NEW],
   );
   const mapping = Object.fromEntries(
-    classNames.map((c) => [c, map[c] ?? (c.toUpperCase() === "OK" ? "OK" : "NG")]),
+    classNames.map((c) => [
+      c,
+      map[c] ?? (c.toUpperCase() === "OK" ? "OK" : "NG"),
+    ]),
   );
   const model = slot === NEW ? newSlot.trim() : (slot ?? "");
-  const idOk = /^[a-z][a-z0-9_]*$/.test(id) && !chain.checks.some((c) => c.id === id);
-  const ready = idOk && /^[a-z][a-z0-9_]*$/.test(model) && !!reason && classNames.length > 0;
+  const idOk =
+    /^[a-z][a-z0-9_]*$/.test(id) && !chain.checks.some((c) => c.id === id);
+  const ready =
+    idOk &&
+    /^[a-z][a-z0-9_]*$/.test(model) &&
+    !!reason &&
+    classNames.length > 0;
   const lang = i18n.language.startsWith("ja") ? "ja" : "en";
   const parents = chain.checks.filter((c) => c.after !== "uncertain");
 
   return (
     <Modal opened onClose={onClose} title={t("clipChain.addCheck")} size="lg">
       <Stack gap="sm">
-        <Alert variant="light" color={parent ? (outcome === "ng" ? "red" : "teal") : "blue"} py={6}>
-          {parent ? t(`clipChain.addIntro_${outcome}`, { p: parent }) : t("clipChain.addIntro")}
+        <Alert
+          variant="light"
+          color={parent ? (outcome === "ng" ? "red" : "teal") : "blue"}
+          py={6}
+        >
+          {parent
+            ? t(`clipChain.addIntro_${outcome}`, { p: parent })
+            : t("clipChain.addIntro")}
         </Alert>
         <TextInput
           label={t("clipChain.checkId")}
@@ -1101,6 +1774,11 @@ function AddCheckModal({
             onChange={(e) => setNewClasses(e.currentTarget.value)}
           />
         )}
+        {(slot === NEW || slotInfo?.status !== "ok") && (
+          <Alert color="yellow" variant="light" py={6}>
+            {t("clipChain.addNoModel")}
+          </Alert>
+        )}
         <Stack gap={4}>
           <Text size="sm" fw={500}>
             {t("clipChain.classMap")}
@@ -1122,7 +1800,14 @@ function AddCheckModal({
           </Group>
         </Stack>
         <Group align="flex-end">
-          <NumberInput label={t("clipChain.cropSize")} w={120} min={8} max={2048} value={size} onChange={setSize} />
+          <NumberInput
+            label={t("clipChain.cropSize")}
+            w={120}
+            min={8}
+            max={2048}
+            value={size}
+            onChange={setSize}
+          />
           <NumberInput
             label={t("clipChain.minConf")}
             description={t("clipChain.minConfHelp")}
@@ -1178,7 +1863,11 @@ function AddCheckModal({
             />
           )}
         </Group>
-        <TextInput label={t("clipChain.note")} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
+        <TextInput
+          label={t("clipChain.note")}
+          value={note}
+          onChange={(e) => setNote(e.currentTarget.value)}
+        />
         <Text size="xs" c="dimmed">
           {t("clipChain.addCheckNote")}
         </Text>
@@ -1257,15 +1946,35 @@ function TestPanel({
     },
     onSuccess: setTest,
   });
-  const ready = kind === "canvas" || (kind === "sample" && !!sample) || (kind === "upload" && !!file);
+  const ready =
+    kind === "canvas" ||
+    (kind === "sample" && !!sample) ||
+    (kind === "upload" && !!file);
   const teach = () => {
     if (!test) return;
     const nominal = Object.fromEntries(
-      Object.entries(test.measured).filter(([, v]) => v !== null) as [string, number][],
+      Object.entries(test.measured).filter(([, v]) => v !== null) as [
+        string,
+        number,
+      ][],
     );
-    const types = chain.types ? test.clips.map((c) => (chain.type_by === "id" ? c.cls : c.name)) : undefined;
-    if (window.confirm(t("clipChain.teachConfirm", { n: test.detected, cols: Object.keys(nominal).length })))
-      onTeach({ op: "teach", clips: test.detected, ...(types ? { types } : {}), nominal });
+    const types = chain.types
+      ? test.clips.map((c) => (chain.type_by === "id" ? c.cls : c.name))
+      : undefined;
+    if (
+      window.confirm(
+        t("clipChain.teachConfirm", {
+          n: test.detected,
+          cols: Object.keys(nominal).length,
+        }),
+      )
+    )
+      onTeach({
+        op: "teach",
+        clips: test.detected,
+        ...(types ? { types } : {}),
+        nominal,
+      });
   };
 
   return (
@@ -1294,8 +2003,13 @@ function TestPanel({
               w={220}
               value={sample}
               onChange={setSample}
-              placeholder={samples.data?.length === 0 ? t("detect.noSamples") : undefined}
-              data={(samples.data ?? []).map((s) => ({ value: s.name, label: s.saved_at.replace("T", " ").slice(0, 19) }))}
+              placeholder={
+                samples.data?.length === 0 ? t("detect.noSamples") : undefined
+              }
+              data={(samples.data ?? []).map((s) => ({
+                value: s.name,
+                label: s.saved_at.replace("T", " ").slice(0, 19),
+              }))}
             />
           )}
           {kind === "upload" && (
@@ -1351,21 +2065,39 @@ function TestPanel({
         {test && (
           <Stack gap={4}>
             <Group gap="xs">
-              <Badge color={test.inspection.status === "OK" ? "teal" : test.inspection.status === "NG" ? "red" : "orange"}>
+              <Badge
+                color={
+                  test.inspection.status === "OK"
+                    ? "teal"
+                    : test.inspection.status === "NG"
+                      ? "red"
+                      : "orange"
+                }
+              >
                 {test.inspection.status}
               </Badge>
               {test.inspection.reason && (
-                <Text size="sm">{test.inspection.message[lang] ?? test.inspection.reason}</Text>
+                <Text size="sm">
+                  {test.inspection.message[lang] ?? test.inspection.reason}
+                </Text>
               )}
               <Text size="xs" c="dimmed">
                 {t("clipChain.found", { n: test.detected })}
               </Text>
-              <Button size="compact-xs" variant="subtle" onClick={() => setTest(null)}>
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                onClick={() => setTest(null)}
+              >
                 {t("clipChain.clearTest")}
               </Button>
             </Group>
             {test.inspection.image_jpeg_b64 && (
-              <Image src={`data:image/jpeg;base64,${test.inspection.image_jpeg_b64}`} fit="contain" mah={360} />
+              <Image
+                src={`data:image/jpeg;base64,${test.inspection.image_jpeg_b64}`}
+                fit="contain"
+                mah={360}
+              />
             )}
           </Stack>
         )}

@@ -534,6 +534,40 @@ def _replace_list(txt: _Text, m: CommentedMap, key: str, vt: str) -> None:
     del txt.lines[kline + 1 : last + 1]
 
 
+def _replace_map(txt: _Text, m: CommentedMap, key: str, vt: str) -> None:
+    """A small map of plain values (``classes: { OK: OK, NG: NG }``, or as a block) -> ``vt`` (flow)."""
+    cur = m[key]
+    if any(isinstance(v, (dict, list)) for v in cur.values()):
+        raise PartEditError(f"'{key}' has another form in the file: edit it there")
+    if cur.fa.flow_style():
+        full = txt.text()
+        i = txt.offset(cur.lc.line, cur.lc.col)
+        if full[i] != "{":
+            raise PartEditError(f"cannot locate the map '{key}' in the file")
+        depth, j, quote = 0, i, ""
+        while j < len(full):
+            ch = full[j]
+            if quote:
+                quote = "" if ch == quote else quote
+            elif ch in "\"'":
+                quote = ch
+            else:
+                depth += {"{": 1, "}": -1}.get(ch, 0)
+                if depth == 0:
+                    break
+            j += 1
+        txt.lines = (full[:i] + vt + full[j + 1 :]).split("\n")
+        return
+    kline, kcol = m.lc.key(key)
+    last = max(cur.lc.value(k)[0] for k in cur)
+    row = txt.lines[kline]
+    colon = row.index(":", kcol)
+    rest = row[colon + 1 :]
+    comment = rest[rest.index("#") :] if "#" in rest else ""
+    txt.lines[kline] = row[: colon + 1] + " " + vt + ("   " + comment if comment else "")
+    del txt.lines[kline + 1 : last + 1]
+
+
 def _end_line(seq: CommentedSeq, key: str) -> int:
     """Last line of a block list whose items are numbers or lists (``- [a, b]``, or nested ``- - a``)."""
     item = seq[len(seq) - 1]
@@ -566,6 +600,9 @@ def _replace_any(txt: _Text, m: CommentedMap, key: str, value: Any) -> None:
     if isinstance(cur, CommentedSeq) and isinstance(value, (list, tuple)):
         _replace_list(txt, m, key, vt)
         return
+    if isinstance(cur, CommentedMap) and isinstance(value, dict) and cur:
+        _replace_map(txt, m, key, vt)
+        return
     if isinstance(cur, (dict, list)) or isinstance(value, (list, tuple)):
         raise PartEditError(f"'{key}' has another form in the file: edit it there")
     line, col = m.lc.value(key)
@@ -587,7 +624,10 @@ def _delete_key(txt: _Text, m: CommentedMap, key: str) -> None:
     row = txt.lines[line]
     cur = m[key]
     one_line = (
-        isinstance(cur, (CommentedMap, CommentedSeq)) and cur.fa.flow_style() and m.lc.value(key)[0] == line
+        isinstance(cur, (CommentedMap, CommentedSeq))
+        and (cur.fa.flow_style() or not cur)  # ruamel does not mark an empty `{ }` / `[]` as flow
+        and m.lc.value(key)[0] == line
+        and row[m.lc.value(key)[1] : m.lc.value(key)[1] + 1] in ("{", "[")
     )
     if isinstance(cur, (dict, list)) and not one_line:
         raise PartEditError(f"cannot remove '{key}' from the file")
@@ -621,6 +661,8 @@ def _delete_key(txt: _Text, m: CommentedMap, key: str) -> None:
     before = row[:kcol].rstrip()
     if before.endswith(","):
         txt.lines[line] = before[:-1] + " " + row[end:].lstrip()
+    elif before.endswith("{") and row[end:].lstrip().startswith("}"):  # the last key: `{ }` -> `{}`
+        txt.lines[line] = before + row[end:].lstrip()
     else:
         txt.lines[line] = row[:kcol] + row[end:].lstrip()
 
@@ -703,6 +745,14 @@ def _apply_changes(text: str, changes: dict[ValuePath, Any], variant: str | None
                 n = _node(doc, path, v)
                 if n is not None and path[-1] in n:
                     _delete_key(txt, n, path[-1])
+            if target is not None:  # a variant patch left empty (`steps: { hanire: { } }`): remove it too
+                for i in range(len(path) - 1, 0, -1):
+                    doc = _yaml().load(txt.text())
+                    n = _node(doc, path[:i], target)
+                    k = path[i - 1]
+                    if n is None or k not in n or not isinstance(n[k], dict) or n[k]:
+                        break
+                    _delete_key(txt, n, k)
             continue
         if node is not None and path[-1] in node:
             _replace_any(txt, node, path[-1], value)

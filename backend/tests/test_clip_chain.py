@@ -373,3 +373,46 @@ def test_switch_a_check_on_and_off(env: tuple[Path, AppPaths, Any]) -> None:
     assert (d.chain or pytest.fail()).checks[0].enabled and "enabled: false" not in d.text
     cc.apply_ops(d, [{"op": "enable_check", "check": "hanire", "on": False}])
     assert not (d.chain or pytest.fail()).checks[0].enabled and d.text.count("enabled: false") == 1
+
+
+def test_a_check_waits_for_its_model(env: tuple[Path, AppPaths, Any]) -> None:
+    """With the models of this PC known: a new check without a usable model is saved switched off, a check
+    cannot be switched on before its model and mapping are ready, and the mapping is one edit (flow map)."""
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "NISSAN" / "M_J42U" / "808387YA0A.yaml", tmp / "808387YA0A.yaml")
+    before = f.read_bytes()
+
+    def draft(models: dict[str, list[str]] | None) -> cc.Draft:
+        return cc.start_draft(load_part_file(f), "FR", False, J42U_NAMES, models)
+
+    add = {"op": "add_check", "id": "flip", "model": "flip", "classes": {"OK": "OK", "FLIPPED": "NG"},
+           "crop_size": 96, "reason": "KATABU_CLIP_FLIPPED",
+           "after": {"check": "hanire", "outcome": "ok"}}  # fmt: skip
+    d = cc.apply_ops(draft({"hanire": ["NG", "OK"]}), [add])
+    row = next(r for r in (d.chain.checks if d.chain else []) if r.id == "flip")
+    assert not row.enabled  # nothing linked to 'flip' yet: off, or every part would be NG
+    with pytest.raises(cc.ChainError, match="no model is linked to 'flip'"):
+        cc.apply_ops(draft({"hanire": ["NG", "OK"]}), [add, {"op": "enable_check", "check": "flip"}])
+    d = cc.apply_ops(draft({"hanire": ["NG", "OK"], "flip": ["OK", "FLIPPED"]}), [add])
+    assert next(r for r in (d.chain.checks if d.chain else []) if r.id == "flip").enabled  # model ready
+    assert cc.apply_ops(draft(None), [add]).chain is not None  # models not known: no rule
+
+    # hanire: the model linked here has other class names -> the mapping first, then on
+    off = {"op": "enable_check", "check": "hanire", "on": False}
+    on = {"op": "enable_check", "check": "hanire", "on": True}
+    with pytest.raises(cc.ChainError, match="classes inserted, half of the model 'hanire' have no OK / NG"):
+        cc.apply_ops(draft({"hanire": ["inserted", "half"]}), [off, on])
+    mapping = {"op": "set_classes", "check": "hanire", "classes": {"inserted": "OK", "half": "NG"}}
+    d = cc.apply_ops(draft({"hanire": ["inserted", "half"]}), [off, mapping, on])
+    assert "classes: { inserted: OK, half: NG }" in d.text
+    assert sum(x.startswith("+") for x in d.diff()) == 1  # one line changed
+    cc.save(d, reasons, paths)
+    rr = load_part_file(f).resolve("RR")
+    assert next(s for s in rr.pipeline if s.id == "hanire").params["classes"] == {
+        "inserted": "OK",
+        "half": "NG",
+    }  # shared by both variants
+    with pytest.raises(cc.ChainError, match="each class of the classifier -> OK or NG"):
+        cc.apply_ops(draft(None), [{"op": "set_classes", "check": "hanire", "classes": {"x": "maybe"}}])
+    undo_last(load_part_file(f), reasons, paths)
+    assert f.read_bytes() == before

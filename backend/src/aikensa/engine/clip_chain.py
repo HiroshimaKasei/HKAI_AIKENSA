@@ -214,6 +214,9 @@ class Draft:
     variant: str | None
     scope: list[str | None]  # variants whose chain the edits change
     names: dict[int, str] | None = None  # detector class id -> name (for clip types)
+    # classifier slot -> class names of the model linked to it here (a slot without a usable model is left
+    # out); None = not known (no rule about models, e.g. offline tools)
+    models: dict[str, list[str]] | None = None
     flagged: set[str] = field(default_factory=set)  # column keys whose values were guessed: check them
     touched: set[str] = field(default_factory=set)  # checks added / removed (every variant)
     added_models: set[str] = field(default_factory=set)
@@ -252,14 +255,21 @@ def scope_of(pf: PartFile, variant: str | None, variant_only: bool) -> list[str 
 
 
 def start_draft(
-    pf: PartFile, variant: str | None, variant_only: bool = False, names: dict[int, str] | None = None
+    pf: PartFile,
+    variant: str | None,
+    variant_only: bool = False,
+    names: dict[int, str] | None = None,
+    models: dict[str, list[str]] | None = None,
 ) -> Draft:
+    """``models``: classifier slot -> class names of its linked model (slots without a usable model left out);
+    with it, a check is added switched off until its model is ready, and cannot be switched on before."""
     if pf.path is None:
         raise ChainError(f"{pf.file_id}: no part file to edit")
     if pf.variants and variant is None:
         raise ChainError(f"{pf.file_id}: choose a variant")
     text = pf.path.read_text(encoding="utf-8")
-    return Draft(pf, pf_parse(pf, text), text, variant, scope_of(pf, variant, variant_only), names)
+    scope = scope_of(pf, variant, variant_only)
+    return Draft(pf, pf_parse(pf, text), text, variant, scope, names, models)
 
 
 def pf_parse(pf: PartFile, text: str) -> PartFile:
@@ -475,10 +485,15 @@ def _current(rec: Recipe, path: tuple[str, ...]) -> Any:
 _EMPTY_IS_DEFAULT = {"exclude_inner"}  # step keys whose [] is the default: written as no key
 
 
-def _write(d: Draft, per_variant: dict[str | None, dict[tuple[str, ...], Any]]) -> None:
+def _write(
+    d: Draft,
+    per_variant: dict[str | None, dict[tuple[str, ...], Any]],
+    scope_of_write: list[str | None] | None = None,
+) -> None:
     """Write each variant's values: where the value is shared only by variants in the scope it is written
-    once for all of them, otherwise into that variant's own patch."""
-    scope = {_names_of(v) for v in d.scope}
+    once for all of them, otherwise into that variant's own patch. ``scope_of_write``: another scope (every
+    variant, for a value that belongs to a model slot shared by all of them)."""
+    scope = {_names_of(v) for v in (d.scope if scope_of_write is None else scope_of_write)}
     for v, writes in per_variant.items():
         for path, value in writes.items():
             value = _tidy(value, _current(d.pf.resolve(v), path))
@@ -884,6 +899,8 @@ def op_add_check(d: Draft, op: dict[str, Any]) -> None:
             raise ChainError(f"clips: clip numbers from 1 to {ch.clips}")
         if sorted(set(clips)) != list(range(1, ch.clips + 1)):
             step["select"] = {"positions": sorted(set(clips))}
+    if model_problem(d, model, classes):  # no usable model yet: saved switched off (else every part NG)
+        step["enabled"] = False
     step.update(crop={"mode": "fixed", "size": size}, model=model, classes=dict(classes))
     if conf > 0:
         step.update(min_confidence=conf, below_confidence=below)
@@ -932,6 +949,12 @@ def op_enable_check(d: Draft, op: dict[str, Any]) -> None:
     """Switch a check on or off (``enabled: false`` in the file; on = the key removed, the default)."""
     cid = str(op.get("check"))
     on = bool(op.get("on", True))
+    if on:
+        for v in d.scope:
+            _, row = _row(d, v, cid)
+            problem = model_problem(d, row.model, row.classes)
+            if problem:
+                raise ChainError(problem)
 
     def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
         _, row = _row(d, v, cid)
@@ -942,6 +965,41 @@ def op_enable_check(d: Draft, op: dict[str, Any]) -> None:
         _, row = _row(d, v, cid)
         if row.enabled != on:
             _write(d, {v: {("steps", cid, "enabled"): on}})
+
+
+def model_problem(d: Draft, slot: str, classes: dict[str, Any]) -> str | None:
+    """Why a check on ``slot`` with this class mapping cannot run yet (None = it can, or not known here)."""
+    if d.models is None:
+        return None
+    names = d.models.get(slot)
+    if names is None:
+        return f"no model is linked to '{slot}' on this PC yet: link one first (the check's panel, モデル)"
+    unmapped = [c for c in names if c not in classes]
+    if unmapped:
+        return f"the classes {', '.join(unmapped)} of the model '{slot}' have no OK / NG yet"
+    return None
+
+
+def op_set_classes(d: Draft, op: dict[str, Any]) -> None:
+    """The class mapping of a check: each class of its model -> OK or NG (an unmapped class counts as NG).
+    Written for every variant of the file that has the check: the model slot is shared by all of them."""
+    cid = str(op.get("check"))
+    classes = op.get("classes")
+    if (
+        not isinstance(classes, dict)
+        or not classes
+        or any(not isinstance(k, str) or not k.strip() or v not in ("OK", "NG") for k, v in classes.items())
+    ):
+        raise ChainError("classes: each class of the classifier -> OK or NG")
+    want = {str(k): str(v) for k, v in classes.items()}
+    _row(d, d.variant, cid)  # a check on the clips of this variant
+    every: list[str | None] = list(d.pf.variants) or [None]
+    for v in every:
+        rec = d.pf.resolve(v)
+        step = next((s for s in rec.pipeline if s.id == cid), None)
+        if step is not None and step.params.get("classes") != want:
+            _write(d, {v: {("steps", cid, "classes"): want}}, every)
+    d.touched.add(cid)  # other variants change too (verify: expected)
 
 
 def op_remove_check(d: Draft, op: dict[str, Any]) -> None:
@@ -979,4 +1037,5 @@ _OPS: dict[str, Callable[[Draft, dict[str, Any]], None]] = {
     "add_check": op_add_check,
     "remove_check": op_remove_check,
     "enable_check": op_enable_check,
+    "set_classes": op_set_classes,
 }

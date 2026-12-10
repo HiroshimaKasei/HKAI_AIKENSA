@@ -670,6 +670,11 @@ class ClipModelOut(BaseModel):
     alias: str | None = None
     status: str = Field(description="ok | not_registered | error")
     classes: dict[int, str] | None = Field(None, description="class id -> name (None = model not available)")
+    sha256: str | None = Field(None, description="The checkpoint the alias points at on this PC")
+    file: str | None = None
+    since: str | None = Field(None, description="When it was linked")
+    note: str | None = Field(None, description="Why (the note given when linking)")
+    imgsz: int | list[int] | str | None = Field(None, description="Training image size")
 
 
 class ClipCheckOut(BaseModel):
@@ -692,6 +697,12 @@ class ClipCheckOut(BaseModel):
     enabled: bool = True
     note: str | None = None
     reasons: list[str] = Field([], description="Reason codes of the verdict rules that use it")
+    model_state: Literal["ok", "missing", "error", "classes"] = Field(
+        "ok",
+        description="Its model on this PC: ok | missing (nothing linked to the slot) | error (unreadable / "
+        "wrong task) | classes (classes of the model without OK / NG)",
+    )
+    unmapped: list[str] = Field([], description="Classes of the model that have no OK / NG in this check")
 
 
 class ClipChainOut(BaseModel):
@@ -724,7 +735,7 @@ class ClipChainEditIn(BaseModel):
     add_clip {after}, remove_clip {clip}, set_type {clip, type}, exclude {segment, on, nominal?},
     nominal {column, value}, teach {clips?, types?, nominal{column: value}}, positions {check, clips|null},
     add_check {id, model, classes, crop_size, min_confidence, below, reason, after{check, outcome}?, clips?},
-    remove_check {check}."""
+    remove_check {check}, enable_check {check, on}, set_classes {check, classes}."""
 
     ops: list[dict[str, Any]] = Field(max_length=200)
     variant_only: bool = Field(False, description="Change only this variant (its own copy of the lists)")
@@ -1082,6 +1093,28 @@ class AssignOut(BaseModel):
     blocking: list[str]
     warnings: list[str]
     ok: bool
+    applied: bool = False
+
+
+class LinkCheckModelIn(BaseModel):
+    """Link a checkpoint to the model slot of a check on the clips, with its class mapping."""
+
+    check: str
+    sha256: str
+    classes: dict[str, Literal["OK", "NG"]] | None = Field(
+        None, description="Each class of the model -> OK / NG (None = keep the check's, guess new classes)"
+    )
+    note: str | None = Field(None, max_length=200, description="why (kept in the alias history)")
+    dry_run: bool = True
+    force: bool = Field(False, description="link despite class warnings of other steps")
+
+
+class LinkCheckModelOut(BaseModel):
+    check: AssignOut = Field(description="The checks of the link (task, loadable, other steps' classes)")
+    model_classes: list[str] = Field(description="Class names of the checkpoint, in class id order")
+    classes: dict[str, str] = Field(description="The mapping that is saved: each class -> OK / NG")
+    mapping_changes: bool = Field(description="The check's mapping in the part file changes")
+    unmapped: list[str] = Field([], description="Classes without OK / NG (linking is refused)")
     applied: bool = False
 
 

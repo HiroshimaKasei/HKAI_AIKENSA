@@ -36,6 +36,8 @@ from aikensa.api.schemas import (
     InferenceStepIn,
     InferenceStepOut,
     InspectionOut,
+    LinkCheckModelIn,
+    LinkCheckModelOut,
     LocalSettingsIn,
     ModelAliasOut,
     ModelDetailOut,
@@ -891,6 +893,11 @@ def _model_slot(insp: Inspector, rec: Any, name: str) -> ClipModelOut:
         if info is None:
             info = checkpoint_info(handle.path)
         out["classes"] = {int(k): str(v) for k, v in (info.get("names") or {}).items()}
+        out["imgsz"] = info.get("imgsz")
+        out["sha256"] = handle.sha256
+        if ref.alias:
+            a = insp.registry.alias_detail(ref.alias)
+            out.update(since=a.get("since"), note=a.get("note"), file=insp.registry.entry(handle.sha256).file)
         if info.get("task") != ref.task:
             out["status"] = "error"
     except (KeyError, FileNotFoundError):
@@ -937,31 +944,56 @@ def _chain_view(
                 nominal=ch.nominal[i],
             )
         )  # fmt: skip
-    checks = [
-        ClipCheckOut(
-            id=r.id, model=r.model, parent=r.parent, after=r.after, clips=r.clips, all_clips=r.all_clips,  # type: ignore[arg-type]
-            which=r.which, class_filter=r.class_filter, classes=r.classes, min_confidence=r.min_confidence,
-            below=r.below, crop_size=r.crop_size, enabled=r.enabled, note=r.note,
-            reasons=list(dict.fromkeys(x for x, _ in r.rules)),
-        )
-        for r in ch.checks
-    ]  # fmt: skip
+    slots = {n: _model_slot(insp, rec, n) for n, m in rec.models.items() if m.task == "classify"}
+    checks = []
+    for r in ch.checks:
+        slot = slots.get(r.model)
+        names = list((slot.classes or {}).values()) if slot else []
+        unmapped = [c for c in names if c not in r.classes]
+        state = (
+            "missing" if slot is None or slot.status == "not_registered"
+            else "error" if slot.status != "ok"
+            else "classes" if unmapped
+            else "ok"
+        )  # fmt: skip
+        checks.append(
+            ClipCheckOut(
+                id=r.id, model=r.model, parent=r.parent, after=r.after, clips=r.clips, all_clips=r.all_clips,  # type: ignore[arg-type]
+                which=r.which, class_filter=r.class_filter, classes=r.classes,
+                min_confidence=r.min_confidence,
+                below=r.below, crop_size=r.crop_size, enabled=r.enabled, note=r.note,
+                reasons=list(dict.fromkeys(x for x, _ in r.rules)), model_state=state, unmapped=unmapped,  # type: ignore[arg-type]
+            )
+        )  # fmt: skip
     if scope is None:
         scope = clip_chain.scope_of(pf, variant, False)
     return ClipChainOut(
         **base, available=True, clips=ch.clips, columns=cols, exclude=[i + 1 for i in ch.exclude],
         has_start=ch.has_start, has_end=ch.has_end, types=ch.types, type_by=ch.type_by,  # type: ignore[arg-type]
-        keep=ch.keep, detector=det, checks=checks,
-        classifiers=[_model_slot(insp, rec, n) for n, m in rec.models.items() if m.task == "classify"],
+        keep=ch.keep, detector=det, checks=checks, classifiers=list(slots.values()),
         applies_to=[v or "" for v in scope],
     )  # fmt: skip
+
+
+def _ready_models(insp: Inspector, rec: Any) -> dict[str, list[str]]:
+    """Classifier slots with a usable model on this PC -> its class names (for the draft's model rules)."""
+    out = {}
+    for n, m in rec.models.items():
+        if m.task == "classify":
+            s = _model_slot(insp, rec, n)
+            if s.status == "ok" and s.classes is not None:
+                out[n] = list(s.classes.values())
+    return out
 
 
 def _chain_draft(state: AppState, recipe_id: str, body: ClipChainEditIn) -> clip_chain.Draft:
     insp = _insp(state)
     pf, variant = _part_file(state, recipe_id)
-    det = _detector(insp, pf.resolve(variant))
-    d = clip_chain.start_draft(pf, variant, body.variant_only, det.classes if det else None)
+    rec = pf.resolve(variant)
+    det = _detector(insp, rec)
+    d = clip_chain.start_draft(
+        pf, variant, body.variant_only, det.classes if det else None, _ready_models(insp, rec)
+    )
     clip_chain.apply_ops(d, body.ops)
     clip_chain.verify(d, insp.library.reasons)
     return d
@@ -1012,6 +1044,68 @@ async def save_clip_chain(
         state.runtime.bus.publish("production.settings", part=recipe_id)
         pf, variant = _part_file(state, recipe_id)
         return _chain_view(state, recipe_id, pf, variant, None)
+
+    return await _call(work)
+
+
+@router.post("/api/parts/{recipe_id:path}/clip-chain/link-model", response_model=LinkCheckModelOut)
+async def link_check_model(
+    recipe_id: str, body: LinkCheckModelIn, state: AppState = Depends(get_state)
+) -> LinkCheckModelOut:
+    """Link a checkpoint to a check's model slot (the slot's alias moves, as on the Models page) and save the
+    check's class mapping for the new model's classes into the part file (backup first) in the same step.
+    ``dry_run`` only reports. The mapping is written first: should the link then fail, the old model's
+    classes without OK / NG count as NG (never OK)."""
+    insp = _insp(state)
+
+    def work() -> LinkCheckModelOut:
+        pf, variant = _part_file(state, recipe_id)
+        rec = pf.resolve(variant)
+        det = _detector(insp, rec)
+        ch = clip_chain.describe(rec, det.classes if det else None)
+        row = next((r for r in ch.checks if r.id == body.check), None) if ch else None
+        if row is None:
+            raise HTTPException(404, f"'{body.check}' is not a check on the clips of {recipe_id}")
+        try:
+            info = insp.registry.info(body.sha256)
+        except KeyError:
+            raise HTTPException(404, f"model {body.sha256[:12]} is not imported on this PC") from None
+        names = [str(v) for _, v in sorted((info.get("names") or {}).items())]
+        given = body.classes or {}
+        mapping = {
+            n: given.get(n) or row.classes.get(n) or ("OK" if n.upper() == "OK" else "NG") for n in names
+        }
+        unmapped = [n for n in names if body.classes is not None and n not in body.classes]
+        chk = check_assignment(insp.registry, insp.compiled(recipe_id), row.model, body.sha256, row.id)
+        out = LinkCheckModelOut(
+            check=AssignOut.model_validate(chk.to_json()),
+            model_classes=names,
+            classes=mapping,
+            mapping_changes=mapping != row.classes,
+            unmapped=unmapped,
+        )
+        if body.dry_run:
+            return out
+        if chk.blocking:
+            raise HTTPException(409, "; ".join(chk.blocking))
+        if unmapped:
+            raise HTTPException(409, f"choose OK or NG for: {', '.join(unmapped)}")
+        if chk.warnings and not body.force:
+            raise HTTPException(409, "; ".join(chk.warnings) + " (confirm to link anyway)")
+        if out.mapping_changes:
+            d = clip_chain.start_draft(pf, variant, False, det.classes if det else None)
+            clip_chain.apply_ops(d, [{"op": "set_classes", "check": row.id, "classes": mapping}])
+            clip_chain.verify(d, insp.library.reasons)
+            clip_chain.save(d, insp.library.reasons, insp.paths)
+        assert chk.alias is not None
+        insp.registry.set_alias(chk.alias, body.sha256, body.note)
+        log.info(
+            "model %s linked to %s/%s (check %s), classes %s", body.sha256[:12], recipe_id, row.model, row.id,
+            mapping,
+        )  # fmt: skip
+        state.runtime.bus.publish("production.settings", part=recipe_id)
+        out.applied = True
+        return out
 
     return await _call(work)
 

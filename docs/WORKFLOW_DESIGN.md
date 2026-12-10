@@ -200,7 +200,8 @@ Code: `engine/clip_chain.py` (reads the chain, applies operations to the part-fi
 …/clip-chain/test` (試す with the unsaved edits), undo = `POST …/nominal/undo`. UI: `ClipChainCard` on 品番・レシピ管理.
 
 * **Edits are operations** (`add_clip`, `remove_clip`, `set_type`, `exclude`, `nominal`, `teach`, `positions`,
-  `add_check`, `remove_check`, `enable_check`), applied in order to the file text and saved as one change. A
+  `add_check`, `remove_check`, `enable_check`, `set_classes`), applied in order to the file text and saved as one
+  change (`set_classes` = a check's class → OK / NG, written for every variant: the model slot is shared). A
   switch flipped back (測定しない, on / off) cancels out in the draft; nothing left out = no `exclude_inner` key.
 * **Layout (2026-12-10, after the first try):** one grid that scrolls sideways as a whole: the chain row (ends,
   clips, segments), then one row per check with its tick box straight under each clip. Above it 検査の流れ
@@ -477,6 +478,113 @@ another check.
 * **「この検査の後で」:** makes the row compound: run only on the clips another check found OK / NG / unsure. The row
   is drawn indented under its parent, with the outcome it waits for.
 * 試す shows each clip's result in its column (✓ / ✗ / ? with confidence); clicking opens the crop.
+
+### 5.5 Linking clip detection and the checks per clip to AI models (proposed 2026-12-10)
+
+User (2026-12-10): "design how to link the clip detection and the clip OK / NG or clip flip with the AI model."
+
+**The chain of links (already built, this only names it).** Each arrow is one setting in the part file:
+
+```
+検出モデル (slot clip, detect) ──> C1 … Cn, each with a type   (filter_sort: keep_classes, sort x)
+   └─ check hanire: cut S×S px around each chosen clip ──> 分類モデル (slot hanire, classify)
+        └─ model class ──> OK / NG (classes:) ──> NG reason (verdict rule)
+        └─ check flip (source hanire.ok): only the clips hanire found OK ──> 分類モデル (slot flip) ──> OK / NG
+```
+
+* The **detector** decides *where* the clips are and *which type* each is. It never decides OK / NG of one clip.
+* A **check** decides the state of *one clip* (半入れ, 反転, 異物 …) from a small crop around its centre. The crop
+  is in part-image px (`crop.size`), so it is the same for every PC of the part.
+* The **slot** is the only link between a check and a model (§5.1): the part file names `model: hanire`, the slot
+  names the alias `808387UA1A/hanire@current`, the alias names one checkpoint (SHA). Retraining moves the alias.
+* The **class mapping** (`classes: {inserted: OK, half: NG}`) is the only link between the model's class names and
+  OK / NG. A class missing from the mapping counts as NG.
+
+**What is missing, and the proposal:**
+
+1. **The model, shown where the check is.** The check panel (§3.6) gets a モデル section: slot name, alias, the
+   linked checkpoint (file, date linked, classes, input size), and its state:
+   - **未割り当て** (no checkpoint for the alias): the check **is saved switched off** and cannot be switched on.
+     Today a check whose model is missing makes every inspection NG (`STEP_ERROR`).
+   - **クラス不一致**: the model's classes are not the ones the mapping names. Linking such a model asks for the
+     mapping of each new class first (OK / NG), in the same dialog.
+   - **OK**: the switch is free.
+
+   Buttons: 「モデルを割り当て」 (upload a `.pt` here; the same import → check → link flow as モデル管理, with the
+   slot already chosen) and 「履歴」 (モデル管理 at this slot: earlier versions, rollback). The chain row does the
+   same for the detector: slot `clip`, its classes = the clip types offered in each clip's type menu.
+
+   **As built (2026-12-10), checks only (the detector row is not done):**
+   - `GET …/clip-chain`: each check has `model_state` (`ok | missing | error | classes`) and `unmapped` (model
+     classes without OK / NG); each classifier slot its checkpoint (`sha256`, `file`, `since`, `note`, `imgsz`).
+   - The draft knows the models of this PC (`start_draft(…, models)`): `add_check` writes `enabled: false` when the
+     slot has no usable model; `enable_check` on is refused while the model is missing or a class is unmapped
+     (the panel's switch is greyed with the reason).
+   - `POST /api/parts/{id}/clip-chain/link-model {check, sha256, classes?, note, force, dry_run}`: the same checks
+     as モデル管理 (task, loadable, other steps' class references; the check's own mapping is replaced, so it is not
+     a warning), then **the mapping is saved into the part file first** (`set_classes`, backup / undo as every
+     clip-chain save), **then the alias moves** (this PC). A failure in between leaves classes without OK / NG,
+     which count as NG, never OK. Refused while a class has no OK / NG. The card refuses linking while its draft
+     has unsaved edits.
+   - UI: モデル section in the check panel (state, file, date linked, note, classes, training size; 「モデルを割り当て」
+     = upload a `.pt` or pick an imported classifier → OK / NG per class → note → link; 「履歴 (モデル管理)」 opens
+     the Models page on this part), a badge on the check row (モデルなし / クラス不一致 / モデルエラー), and the add
+     dialog says when a new check will be saved switched off.
+
+2. **Training images cut by the check itself (クリップ画像).** A classifier only works on crops like the ones it
+   will see, so the crops come from the check's own cutting (same centre, size, border, variant), never cut by hand:
+   - **From stored inspections:** 検査結果 keeps every part image (nama). 「クリップ画像を作る」 on a check: pick
+     dates (and NG only / all), and the check's crops are cut from those images. No new photos are needed to start.
+   - **データ収集 page:** a new kind 「クリップ画像 (検査ごと)」 next to cameras / merged / part: the button press
+     saves the chosen check's crops instead of the whole image.
+   - **During production (optional, per PC):** `save_crops: none | ng_and_unsure | all` per check, with a daily cap,
+     so the doubtful clips of real production are collected.
+
+   Folder (the data収集 base folder, default `data/datasets`):
+   `<part>/<check>/未分類/<date>_<time>_<variant>_C3.png` + `crops.csv` (source image, clip number, type, the
+   current model's answer and confidence). Sorted crops move to `<check>/<class>/`: that is the Ultralytics
+   classify layout, so training needs no conversion.
+
+3. **Sorting the crops (ラベル付け).** A grid of crops with the current model's answer and confidence, doubtful
+   first; one click / key per class (OK, NG or the model's own class names), and "skip". Counts per class are
+   shown on the check row (「OK 412 / NG 37 / 未分類 120」).
+
+4. **Training stays outside the app at first** (Ultralytics, as now). The check panel shows the exact command
+   (`yolo classify train data=<folder> imgsz=<crop size> …`) and 「学習用に書き出す」 makes a zip with a train / val
+   split. In-app training is a later option (GPU PC only).
+
+5. **Before switching a new model on: 評価.** The candidate runs on the sorted crops and on 試す images, and shows:
+   - the table *true class × model's answer*: **NG judged OK = 見逃し** (must be 0) and **OK judged NG = 過検出**;
+   - a suggested `min_confidence`: the lowest one with no 見逃し, and how many clips would then be 不確実 (→ 再確認
+     or a second model). Only then 「割り当て」, 試す, switch on, save.
+
+6. **Flip (反転) — two ways, the panel explains both:**
+   - **By the detector:** a flipped clip is its own detector class (CLIP / CLIP_FLIPPED). The chain's type check
+     catches it (C4 expects CLIP, found CLIP_FLIPPED), no extra model. Good when the flip is plain at the detector's
+     scale.
+   - **By a check** (as 828387YA6A `katabu_flip` today): a crop classifier with classes OK / FLIPPED. Better when the
+     difference is a small detail; usually **after 半入れ OK** (`source: hanire.ok`): a half-inserted clip is NG
+     already, and its tilt would confuse the flip model.
+   - **Recommended:** a check, after 半入れ OK, on the clips that can be flipped. The detector stays one model for
+     all parts of the line.
+
+7. **Two smaller options:**
+   - **One model for LH and RH:** `crop.mirror: true` on one variant mirrors its crops, so the model always sees the
+     clip one way round (half the images to collect).
+   - **A model per clip type:** two checks with `select.classes` (white clips → model A, black → model B), or one
+     model trained on all types (simpler; first choice).
+
+**On the check row (クリップ構成)** the model's state is one badge: モデルなし → 画像 n 枚 → 評価済み → 有効. Clicking
+the badge opens the panel at the step that is next.
+
+**Build order:** ① モデル section + "no model = saved off" + class mapping on link (**built 2026-12-10**, checks
+only); ② クリップ画像 from stored
+inspections and from データ収集; ③ ラベル付け; ④ 評価 (table + suggested confidence); ⑤ production `save_crops`;
+⑥ `crop.mirror`. In-app training later.
+
+**To decide (user):** the flip way (recommended: a check after 半入れ OK); the dataset folder (local `data/datasets`
+or a network folder shared by the stations); production `save_crops` on or off by default (proposed: off, switched
+on per check while collecting).
 
 ---
 
