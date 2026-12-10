@@ -12,6 +12,30 @@ function Write-Step([string]$Message) {
     Write-Host "==> $Message" -ForegroundColor Cyan
 }
 
+function Assert-CanCreateFolders([string[]]$Dirs) {
+    # Windows Security "Controlled folder access" protects Documents / Desktop / Pictures: an unknown program
+    # (uv.exe, python.exe, even powershell.exe) then cannot create folders there, and the error it gets is
+    # "file not found" (os error 2), not "access denied". Find out in a second, before the long install.
+    foreach ($dir in $Dirs) {
+        $probe = Join-Path $dir ('.aikensa-write-test-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        try {
+            New-Item -ItemType Directory -Path $probe -ErrorAction Stop | Out-Null
+            Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+        } catch {
+            $cfa = $null
+            try { $cfa = (Get-MpPreference -ErrorAction Stop).EnableControlledFolderAccess } catch { }
+            $why = 'Usually Windows Security "Controlled folder access" (ransomware protection), which protects Documents, Desktop and Pictures.'
+            if ($cfa -eq 1) { $why = 'Windows Security "Controlled folder access" (ransomware protection) is ON on this PC and protects this folder.' }
+            throw ("Windows does not let programs create folders in $dir ($($_.Exception.Message)).`n" +
+                "$why`n" +
+                "Fix: install AIKENSA outside Documents, e.g.`n" +
+                "    git clone https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA`n" +
+                "    C:\AIKENSA\bat\setup.bat`n" +
+                "(or let IT allow uv.exe, python.exe and powershell.exe in Controlled folder access).")
+        }
+    }
+}
+
 function Find-BasePython {
     # Note: a bare `python` on PATH may be another program's interpreter (e.g. Inkscape). Prefer py -3.11.
     if (Get-Command py -ErrorAction SilentlyContinue) {

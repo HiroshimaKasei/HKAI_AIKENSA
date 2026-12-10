@@ -42,6 +42,7 @@ $null = Get-UvCommand   # uv (installed with pip from Python 3.11 when missing)
 if (-not $SkipFrontend -and -not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
     throw 'Node.js (npm) not found. Install Node.js LTS from nodejs.org, then run setup again (a new window: PATH changed).'
 }
+Assert-CanCreateFolders @($Root, $Backend)   # uv, the server and the results need new folders here
 Write-Host 'Prerequisites OK.'
 
 $withMl = $Extras -contains 'ml'

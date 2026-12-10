@@ -137,6 +137,8 @@ back to CPU. Never run a bare `uv sync`: it removes the torch build.
 The venv runs on uv's own CPython 3.11 (`setup.ps1 -Python managed`, the default; installed in `backend\.python`,
 gitignored), so every station has the same interpreter. Do not build it on an Anaconda / Miniconda base Python:
 their old msvcp140.dll stops torch ≥ 2.8 from loading. `aikensa ml check` prints a `hint` when that happens.
+Install outside Documents / Desktop (e.g. `C:\AIKENSA`): Windows "Controlled folder access" stops uv / python from
+creating folders there (uv reports os error 2). `setup.ps1` tests this first (`Assert-CanCreateFolders`).
 
 Direct backend commands use the venv interpreter: `backend\.venv\Scripts\python.exe -m aikensa …`.
 **Never use a bare `python`** — on this PC it resolves to Inkscape's interpreter.
