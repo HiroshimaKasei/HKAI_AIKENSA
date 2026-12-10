@@ -628,6 +628,15 @@ class PartPitchOut(BaseModel):
     nominal_backups: int = Field(0, description="Earlier versions of the part file kept for undo")
 
 
+class WindowFitOut(BaseModel):
+    """A window moved / shrunk to fit a changed shared crop (日常点検)."""
+
+    recipe_id: str
+    step: str
+    before: tuple[int, int, int, int]
+    after: tuple[int, int, int, int]
+
+
 class PartGeometryOut(BaseModel):
     """Scale (mm per pixel) and canvas crop of a part: the part file's value and this station's."""
 
@@ -655,6 +664,9 @@ class PartGeometryOut(BaseModel):
         None, description="Scale of this station's 日常点検 gauge (reference the part value is compared to)"
     )
     file: str | None = Field(None, description="Settings file of this PC, if any")
+    windows_fitted: list[WindowFitOut] = Field(
+        [], description="After a change: windows moved / shrunk to fit the new shared crop (日常点検)"
+    )
 
 
 class PartGeometryIn(BaseModel):

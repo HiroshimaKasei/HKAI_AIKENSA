@@ -114,6 +114,7 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           <NumberInput
             size="xs"
             w={74}
+            mx="auto" // centred under its P1 / P2 … header
             min={0}
             max={1000}
             step={0.1}
@@ -180,6 +181,7 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
                   <NumberInput
                     size="xs"
                     w={74}
+                    mx="auto"
                     min={0}
                     max={100000}
                     step={0.5}

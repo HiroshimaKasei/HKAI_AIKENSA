@@ -25,7 +25,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, type GeometryCopy, mergeSnapshotUrl, partImageUrl, type RecipeInfo } from "@/api/client";
+import {
+  api,
+  type GeometryCopy,
+  mergeSnapshotUrl,
+  type PartGeometry,
+  partImageUrl,
+  type RecipeInfo,
+} from "@/api/client";
+import { WindowsFittedNote } from "@/components/WindowsFittedNote";
 import { partLabel, partOptions } from "@/partLabel";
 
 type Rect4 = [number, number, number, number];
@@ -63,6 +71,7 @@ export function PartAreaCard({
   });
   const g = geo.data;
   const [draft, setDraft] = useState<Rect4 | null>(null);
+  const [fitted, setFitted] = useState<PartGeometry["windows_fitted"] | null>(null);
   useEffect(() => setDraft(null), [part, g?.image_rect?.join(",")]);
   const rect = draft ?? ((g?.image_rect ?? null) as Rect4 | null);
   const dirty = draft != null && g?.image_rect != null && draft.join(",") !== g.image_rect.join(",");
@@ -124,6 +133,8 @@ export function PartAreaCard({
     onSuccess: (data) => {
       qc.setQueryData(["part-geometry", part], data);
       void qc.invalidateQueries({ queryKey: ["daily-check"] });
+      void qc.invalidateQueries({ queryKey: ["part-regions"] }); // 日常点検: windows fitted to the new crop
+      setFitted(data.windows_fitted);
       setDraft(null);
       setRotDraft(null);
     },
@@ -500,6 +511,7 @@ export function PartAreaCard({
               </Text>
             </Group>
             {save.error && <Alert color="red">{String(save.error)}</Alert>}
+            <WindowsFittedNote items={fitted} onClose={() => setFitted(null)} />
             <div>
               <Text size="sm" fw={500} mb={4}>
                 {t("settings.areaResult")}

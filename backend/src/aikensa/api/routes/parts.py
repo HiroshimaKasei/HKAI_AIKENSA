@@ -46,6 +46,7 @@ from aikensa.api.schemas import (
     RegionTestOut,
     ResultHoldIn,
     StepTypeOut,
+    WindowFitOut,
 )
 from aikensa.calibration.service import CalibrationError
 from aikensa.domain.recipe import PartFile
@@ -67,7 +68,7 @@ from aikensa.engine.part_settings import (
     check_image_rect,
     check_rect,
     check_tolerances,
-    check_windows_fit,
+    fit_window,
     geometry_key,
     load_regions,
     part_image_size,
@@ -805,7 +806,8 @@ def _quad_out(q: Any) -> list[tuple[float, float]] | None:
     return None if q is None else [(round(x, 1), round(y, 1)) for x, y in q]
 
 
-def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> None:
+def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> list[WindowFitOut]:
+    """Save this station's geometry. Returns the windows moved / shrunk to fit a changed shared crop."""
     insp = _insp(state)
     station = state.runtime.config.id
     file_id = recipe_id.partition("/")[0]
@@ -814,6 +816,8 @@ def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> No
     key = geometry_key(base, recipe_id)  # 日常点検: the crop of every position at once
     scale, rects, quads = dict(data.scale), dict(data.image_rect), dict(data.image_quad)
     rotation = dict(data.rotation)
+    regions = {k: dict(v) for k, v in data.regions.items()}
+    fitted: list[WindowFitOut] = []
     if "rotation_deg" in body.model_fields_set:
         if not body.rotation_deg:  # null or 0
             rotation.pop(key, None)
@@ -826,16 +830,31 @@ def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> No
             scale[key] = body.mm_per_px
     if "image_rect" in body.model_fields_set:
         canvas = state.runtime.calibration.cfg.canvas
+        old_rect = rects.get(key) or base.image.rect
         if body.image_rect is None or tuple(body.image_rect) == base.image.rect:
             rects.pop(key, None)
         else:
             check_image_rect(base, body.image_rect, (canvas.width, canvas.height))
-            if key == SHARED_KEY:  # the positions' windows must stay inside the shared crop
-                size = (int(body.image_rect[2]), int(body.image_rect[3]))
-                pf = insp.library.files()[file_id]
-                for rid in pf.recipe_ids():
-                    check_windows_fit(insp.recipe(rid), size)
             rects[key] = body.image_rect
+        new_rect = rects.get(key) or base.image.rect
+        if key == SHARED_KEY and old_rect is not None and new_rect is not None:
+            # 日常点検: the crop is set first; the positions' windows (left / centre / right of it) move with
+            # it and are fitted inside it (pushed in, shrunk if larger) instead of blocking the change
+            size = (int(new_rect[2]), int(new_rect[3]))
+            for rid in insp.library.files()[file_id].recipe_ids():
+                vk = variant_key(rid)
+                own = regions.setdefault(vk, {})
+                for step, file_rect in rect_windows(insp.recipe(rid, local=False)).items():
+                    cur = tuple(own.get(step) or file_rect)
+                    new = fit_window(cur, size)  # type: ignore[arg-type]
+                    if new == tuple(file_rect):
+                        own.pop(step, None)
+                    else:
+                        own[step] = new
+                    if new != cur:
+                        fitted.append(WindowFitOut(recipe_id=rid, step=step, before=cur, after=new))  # type: ignore[arg-type]
+                if not own:
+                    regions.pop(vk, None)
     if "warp_quad" in body.model_fields_set:
         canvas = state.runtime.calibration.cfg.canvas
         fq = warp_quad(base.image)
@@ -850,10 +869,17 @@ def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> No
             check_image_quad(base, quad, (canvas.width, canvas.height))  # type: ignore[arg-type]
             quads[key] = quad  # type: ignore[assignment]
     new = data.model_copy(
-        update={"scale": scale, "image_rect": rects, "image_quad": quads, "rotation": rotation}
+        update={
+            "scale": scale,
+            "image_rect": rects,
+            "image_quad": quads,
+            "rotation": rotation,
+            "regions": regions,
+        }
     )
     save_regions(insp.paths, station, file_id, new)
     state.runtime.bus.publish("production.settings", part=recipe_id)
+    return fitted
 
 
 def _area_for(src: PartGeometryOut, tg: PartGeometryOut) -> dict[str, Any]:
@@ -915,8 +941,10 @@ async def set_part_geometry(
     part file's value."""
 
     def work() -> PartGeometryOut:
-        _apply_geometry(state, recipe_id, body)
-        return _geometry(state, recipe_id)
+        fitted = _apply_geometry(state, recipe_id, body)
+        out = _geometry(state, recipe_id)
+        out.windows_fitted = fitted
+        return out
 
     return await _call(work)
 

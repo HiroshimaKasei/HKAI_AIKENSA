@@ -1058,6 +1058,8 @@ const en: Translation = {
     at: "measured at {{time}}",
     measure: "Measure",
     adjust: "Adjust the position (this PC)",
+    windowsFitted: "The position windows were fitted to the crop (moved inside / made smaller):",
+    windowsFittedHint: "Fine-tune the windows on Daily check → adjust position or Settings → Inspection regions.",
     sharedCrop: "Daily-check crop: the same for 1 2 3, the AI looks at this whole image. Frame = where to place the gauge for each position",
     zoneTitle: "This position's window (where the gauge goes)",
     zoneHint:

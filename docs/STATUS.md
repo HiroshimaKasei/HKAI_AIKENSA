@@ -112,6 +112,9 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
     endings kept), a value a variant overrides is changed in that variant, backup + undo shared with the nominal
     values (`GET /api/parts/{id}/inference`, `PUT …/inference/{step}`, `POST …/test?values=`). Checked on devcalib
     (trial run); saving checked by tests only (not pressed on the real part files).
+  - **日常点検: crop first, windows follow** (2026-12-10): changing the shared crop no longer refuses when a
+    position's window would stick out; every window (① ② ③, this PC's or the part file's) moves with the crop and is
+    pushed inside / shrunk to fit, saved as this PC's window and listed on the page (`windows_fitted`).
   - **日常点検 = the shared crop only** (2026-12-10): the page shows the crop (live, as the model sees it) with
     ①②③ windows + rulers instead of the whole canvas. The model (SAHI, step `detect`) always looks at the whole
     crop — the same image for ①②③ — and step `gauge` (filter_sort with `roi`) keeps the gauge whose centre is in

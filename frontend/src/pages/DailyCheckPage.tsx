@@ -36,7 +36,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { api, partImageUrl, resultImageUrl, type AikensaEvent, type DailyPosition } from "@/api/client";
+import {
+  api,
+  partImageUrl,
+  resultImageUrl,
+  type AikensaEvent,
+  type DailyPosition,
+  type PartGeometry,
+} from "@/api/client";
+import { WindowsFittedNote } from "@/components/WindowsFittedNote";
 import { useLiveJpeg } from "@/components/PartLiveView";
 import { playSound, useNewEvents, useProduction } from "@/hooks/useProduction";
 
@@ -644,9 +652,10 @@ function PositionAdjust({ p }: { p: DailyPosition }) {
     enabled: !!p.zone_step,
   });
   const zoneStep = reg.data?.steps.find((s) => s.step === p.zone_step);
+  const [fitted, setFitted] = useState<PartGeometry["windows_fitted"] | null>(null);
   const saveCrop = useMutation({
     mutationFn: (r: R4 | null) => api.setPartGeometry(p.recipe_id, { image_rect: r }),
-    onSuccess: refresh,
+    onSuccess: (d) => (setFitted(d.windows_fitted), refresh()),
   });
   const saveZone = useMutation({
     mutationFn: (r: R4 | null) => api.setPartRegion(p.recipe_id, p.zone_step ?? "", r),
@@ -694,6 +703,7 @@ function PositionAdjust({ p }: { p: DailyPosition }) {
           {t("daily.scaleLink")}
         </Button>
       </Group>
+      <WindowsFittedNote items={fitted} onClose={() => setFitted(null)} />
     </Stack>
   );
 }

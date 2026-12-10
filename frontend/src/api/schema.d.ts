@@ -4100,6 +4100,12 @@ export interface components {
              * @description Settings file of this PC, if any
              */
             file?: string | null;
+            /**
+             * Windows Fitted
+             * @description After a change: windows moved / shrunk to fit the new shared crop (日常点検)
+             * @default []
+             */
+            windows_fitted: components["schemas"]["WindowFitOut"][];
         };
         /** PartModelStatusOut */
         PartModelStatusOut: {
@@ -5260,6 +5266,30 @@ export interface components {
             ] | null;
             /** Coverage */
             coverage: number[][];
+        };
+        /**
+         * WindowFitOut
+         * @description A window moved / shrunk to fit a changed shared crop (日常点検).
+         */
+        WindowFitOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /** Step */
+            step: string;
+            /** Before */
+            before: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** After */
+            after: [
+                number,
+                number,
+                number,
+                number
+            ];
         };
         /**
          * WindowStepOut

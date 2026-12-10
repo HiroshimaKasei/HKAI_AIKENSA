@@ -361,9 +361,21 @@ def test_part_scale_and_rect_per_pc(tmp_path: Path) -> None:
         assert p["rect"] == [170, 0, 100, 100] and p0["rect"] == [20, 0, 100, 100]
         g1 = c.get("/api/parts/GAUGE/1_LEFT/geometry").json()
         assert g1["image_rect"] == [20, 0, 280, 100] and g1["local_image_rect"]
-        # a crop too small for a position's window is refused
-        r = c.put("/api/parts/GAUGE/1_LEFT/geometry", json={"image_rect": [0, 0, 200, 100]})
-        assert r.status_code == 422 and "window of step 'g'" in r.text
+        # a crop too small for a window: the windows are fitted into it (reported), not refused
+        c.put("/api/parts/GAUGE/2_SEAM/regions/g", json={"rect": [150, 20, 100, 60]})  # an own window
+        r = c.put("/api/parts/GAUGE/1_LEFT/geometry", json={"image_rect": [20, 10, 200, 50]}).json()
+        fit = [(w["recipe_id"], w["before"], w["after"]) for w in r["windows_fitted"]]
+        assert fit == [
+            ("GAUGE/1_LEFT", [0, 0, 100, 100], [0, 0, 100, 50]),  # shrunk to the crop height
+            ("GAUGE/2_SEAM", [150, 20, 100, 60], [100, 0, 100, 50]),  # pushed in and shrunk
+        ]
+        p0, p = c.get("/api/daily-check").json()["positions"]
+        assert p0["zone"] == [0, 0, 100, 50] and p["zone"] == [100, 0, 100, 50]
+        # back to the crop of before: the windows already fit, nothing changes
+        r = c.put("/api/parts/GAUGE/1_LEFT/geometry", json={"image_rect": [20, 0, 280, 100]}).json()
+        assert r["windows_fitted"] == []
+        c.put("/api/parts/GAUGE/1_LEFT/regions/g", json={"rect": None})
+        c.put("/api/parts/GAUGE/2_SEAM/regions/g", json={"rect": None})
         # each position's window is its own (per PC), checked against this PC's crop
         assert (
             c.put("/api/parts/GAUGE/2_SEAM/regions/g", json={"rect": [180, 0, 100, 100]}).status_code == 200

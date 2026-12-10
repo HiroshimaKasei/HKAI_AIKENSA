@@ -151,14 +151,15 @@ def rect_windows(recipe: Recipe) -> dict[str, Rect]:
     return out
 
 
-def check_windows_fit(recipe: Recipe, size: tuple[int, int]) -> None:
-    """Every step window must lie inside a part image of ``size`` (after a crop change)."""
-    for step, (x, y, w, h) in rect_windows(recipe).items():
-        if x + w > size[0] or y + h > size[1]:
-            raise ValueError(
-                f"{recipe.id}: the window of step '{step}' [{x}, {y}, {w}, {h}] would go outside the "
-                f"{size[0]}x{size[1]} crop: make the crop larger or move the window first"
-            )
+def fit_window(rect: Rect, size: tuple[int, int]) -> Rect:
+    """A window moved by ``shift`` (keeps its canvas place when the crop moved), then made to fit inside a
+    part image of ``size``: shrunk if larger, pushed in if it sticks out."""
+    x, y, w, h = (int(v) for v in rect)
+    big_w, big_h = size
+    w, h = min(w, big_w), min(h, big_h)
+    x = min(max(0, x), big_w - w)
+    y = min(max(0, y), big_h - h)
+    return (x, y, w, h)
 
 
 def part_image_size(recipe: Recipe) -> tuple[int, int] | None:
