@@ -70,7 +70,6 @@ legacy:
   module: core/config/parts/P658207LE0A.py
   widget: 35
   result_dir: P658207LE0A
-  delta_pitch: true                     # legacy wrote measured - nominal into MySQL delta_pitch for this part
   reasons:
     クリップ未検出: CLIP_NOT_FOUND
     クリップ数不良: CLIP_COUNT_MISMATCH
@@ -82,5 +81,5 @@ legacy:
     - "Colour: legacy fed SAHI the R/B-swapped image (InspectionImages_bgr = BGR data, SAHI expects RGB: inspection_thread.py:1800); the clip-height model got true BGR (P658207LE0A.py:229); end keypoints got RGB data as BGR (swapped). Black clips: no swap_rb here (DECISIONS 2026-12-08); verify on real images."
     - "Legacy cam2 H2 offset [5, -8] px (part_registry.yaml:524, uncommitted; HEAD [0, -10]): per-part merge adjustment on the station."
     - "OPERATOR: inspection_thread.py:1853 -> :3961-3972 (uncommitted in the legacy repo): pack every 180 OK (konpou), else every 10 OK (keisoku), text None, pre_silence; lot OK counter, never reset."
-    - "delta_pitch: legacy wrote measured - spec (0.1 mm) into the MySQL delta_pitch column for this part only (P658207LE0A.py:127-130); here legacy.delta_pitch: true (a general option). A table that does not match the spec writes 'None', not legacy's [0]*10."
+    - "delta_pitch: legacy wrote measured - spec (0.1 mm) into the MySQL delta_pitch column for this part only (P658207LE0A.py:127-130); AIKENSA writes the deltas for every part (one MySQL format, 2026-12-10). A table that does not match the spec writes 'None', not legacy's [0]*10."
     - "Legacy also saved debug images every cycle (SAHI render + each clip-height crop) to inspection_results/P658207LE0A/<date>/debug (parts_specifications.yaml:374 debug_save_images: true). Not ported: the trace viewer keeps the crops."

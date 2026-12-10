@@ -30,14 +30,16 @@ export function PartPictureCard({ recipeId }: { recipeId: string }) {
   return (
     <Card withBorder>
       <Stack gap="sm">
-        <Group justify="space-between">
-          <Title order={4}>{t("parts.pictureTitle")}</Title>
+        <Group gap="md" align="baseline" wrap="nowrap">
+          <Title order={4} style={{ whiteSpace: "nowrap" }}>
+            {t("parts.pictureTitle")}
+          </Title>
+          <Text size="sm" c="dimmed" style={{ flex: 1 }}>
+            {t("parts.pictureHelp")}
+          </Text>
           {source && <Badge variant="light">{t(`parts.pictureSource.${source}`)}</Badge>}
         </Group>
-        <Text size="sm" c="dimmed">
-          {t("parts.pictureHelp")}
-        </Text>
-        <Group align="flex-start" gap="lg">
+        <Group align="center" gap="lg" wrap="nowrap">
           <Box
             w={160}
             h={160}
@@ -52,45 +54,47 @@ export function PartPictureCard({ recipeId }: { recipeId: string }) {
               </Text>
             )}
           </Box>
-          <Stack gap="xs">
+          <Stack gap="xs" style={{ flex: 1 }}>
             {fromFile && (
               <Alert color="blue" variant="light" py={6}>
                 {t("parts.pictureInFile")}
               </Alert>
             )}
-            {variant && (
-              <FileButton onChange={pick("variant")} accept="image/png,image/jpeg,image/webp,image/bmp">
+            <Group gap="xs">
+              {variant && (
+                <FileButton onChange={pick("variant")} accept="image/png,image/jpeg,image/webp,image/bmp">
+                  {(props) => (
+                    <Button {...props} leftSection={<IconPhotoUp size={16} />} disabled={fromFile} loading={upload.isPending}>
+                      {t("parts.uploadVariant", { v: variant })}
+                    </Button>
+                  )}
+                </FileButton>
+              )}
+              <FileButton onChange={pick("file")} accept="image/png,image/jpeg,image/webp,image/bmp">
                 {(props) => (
-                  <Button {...props} leftSection={<IconPhotoUp size={16} />} disabled={fromFile} loading={upload.isPending}>
-                    {t("parts.uploadVariant", { v: variant })}
+                  <Button
+                    {...props}
+                    variant={variant ? "default" : "filled"}
+                    leftSection={<IconPhotoUp size={16} />}
+                    disabled={fromFile}
+                    loading={upload.isPending}
+                  >
+                    {t(variant ? "parts.uploadAll" : "parts.upload")}
                   </Button>
                 )}
               </FileButton>
-            )}
-            <FileButton onChange={pick("file")} accept="image/png,image/jpeg,image/webp,image/bmp">
-              {(props) => (
+              {(source === "variant" || source === "file") && (
                 <Button
-                  {...props}
-                  variant={variant ? "default" : "filled"}
-                  leftSection={<IconPhotoUp size={16} />}
-                  disabled={fromFile}
-                  loading={upload.isPending}
+                  variant="subtle"
+                  color="red"
+                  leftSection={<IconTrash size={16} />}
+                  loading={remove.isPending}
+                  onClick={() => remove.mutate(source)}
                 >
-                  {t(variant ? "parts.uploadAll" : "parts.upload")}
+                  {t(source === "variant" ? "parts.removeVariant" : "parts.removeAll")}
                 </Button>
               )}
-            </FileButton>
-            {(source === "variant" || source === "file") && (
-              <Button
-                variant="subtle"
-                color="red"
-                leftSection={<IconTrash size={16} />}
-                loading={remove.isPending}
-                onClick={() => remove.mutate(source)}
-              >
-                {t(source === "variant" ? "parts.removeVariant" : "parts.removeAll")}
-              </Button>
-            )}
+            </Group>
           </Stack>
         </Group>
         {(upload.error || remove.error) && (

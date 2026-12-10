@@ -54,14 +54,26 @@ INSERT names its columns. `deltaTime` is `0` in every row. The database also hol
 
 ## New program
 
-The MySQL row follows the table above (`LegacyRowStyle` reproduces the per-part variants: empty PPMS / inspector
-placeholder, OK reason, delta_pitch). Deliberate differences, all inside the legacy formats:
+The MySQL row keeps the legacy columns and value formats, but in **one format for every part and station**
+(user decision 2026-12-10: the per-part variants above are not reproduced; the server side is adjusted where it
+differed):
+
+- Missing inspector / PPMS: `None` (never `Null`). OK rows: `NGreason` `''` (never `None`).
+- **NGreason** = the reason code's `mysql` text in `config/reasons.yaml`: English upper case, one text per code,
+  the same on every part (e.g. `CLIP PITCH NG`, `PART IS NOT FOUND`, `CLIP TYPE NG`); no Japanese, no per-part
+  text. Recipes' `legacy.reasons` only map old legacy texts to codes (replay / parity reports).
+- **delta_pitch** = measured − nominal per value (0.1 mm) for **every** part whose pitches were measured against
+  the nominal values; `None` otherwise (part not found, table not matching the nominal values).
+- **total_length** = the measured total length (the pitch table's `TOTAL` value) when the part measures one,
+  else `0.0`.
+- **RECHECK** is written with status `RECHECK` (not NG) and its reason; the `[ok, ng]` counters do not include it.
+
+Other deliberate differences, all inside the legacy formats:
 
 - **Measured values as measured** (AGENTS.md rule 6): a part that is not found gives `[]`, not legacy's
   all-zero lists; an unmeasured pitch is `None` inside the list.
-- **Inspector / PPMS** are stripped (`" 10821 "` → `10821`); a missing one is written as the legacy placeholder
-  (`None` / `Null`) — the real `None` and `input_status` are only in the local DB.
-- **RECHECK** is written as `NG` (the reason text says why).
+- **Inspector / PPMS** are stripped (`" 10821 "` → `10821`); a missing one is written as `None` — the real
+  `None` and `input_status` are only in the local DB.
 - **Test stations** (`mysql.part_name_override`, set to `AIKENSA_TEST` in dev / devcalib / lab) write that
   partName instead of the part's, so test rows never count as production. The writer only INSERTs: nothing on
   the server is ever updated, deleted or ALTERed.
@@ -74,8 +86,6 @@ placeholder, OK reason, delta_pitch). Deliberate differences, all inside the leg
   `aikensa mysql add-columns` (dry run) then `--apply`. The sender reads the table's columns on each
   connection and adds `machineNo` to its INSERT only when the column exists. Station `23go` serves both
   2号機 and 3号機, so the number is a per-PC setting, not a station-file field.
-- **NGreason** = recipe `legacy.reasons` inverted (last listed text wins when several map to one code), else
-  the `config/reasons.yaml` text (Japanese by default) for codes with no legacy text.
 
 The local results DB adds (Phase 2): station id, recipe id (+ variant), recipe/config hash, `inspector_id` /
 `ppms` as real NULLs, `input_status` (`complete` / `no_inspector` / `no_ppms` / `missing`), verdict status
@@ -94,10 +104,10 @@ keeps its paths, so an image path may point to a deleted file (the API reports `
 | 号機 number of this PC (`data/settings/mysql.yaml`) | machineNo (added column) |
 | inspector_id (NULL → `None`) | kensainName |
 | pitches (0.1 mm) | detected_pitch |
-| pitch deltas (only for parts that wrote them) | delta_pitch |
-| total length | total_length (`0.0` unless passed) |
+| pitch deltas (every part; `None` when not measured) | delta_pitch |
+| measured TOTAL (when the part has one) | total_length (else `0.0`) |
 | per-pitch OK flags | resultpitch |
-| status (RECHECK → NG) / row kind | status |
-| reason code → legacy text | NGreason |
-| ppms (NULL → `None` / `Null`) | PPMS |
+| status (OK / NG / RECHECK) / row kind | status |
+| reason code → `mysql` text of config/reasons.yaml | NGreason |
+| ppms (NULL → `None`) | PPMS |
 | input_status, recipe id, model SHAs, image paths, … | — (local only) |

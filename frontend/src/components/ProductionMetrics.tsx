@@ -24,6 +24,8 @@ type Lang = "ja" | "en";
 export const fmtHours = (s: number) => (s / 3600).toFixed(1);
 const fmtTime = (iso: string | null | undefined) => (iso ? iso.slice(11, 16) : "—");
 const fmtNum = (v: number | null | undefined, digits = 0) => (v === null || v === undefined ? "—" : v.toFixed(digits));
+/** RECHECK is not NG: counted and shown on its own, in the colour of the RECHECK verdict. */
+const RECHECK_COLOR = "orange";
 
 function fmtAgo(s: number | null | undefined, t: (k: string, o?: Record<string, unknown>) => string): string {
   if (s === null || s === undefined) return "—";
@@ -110,6 +112,12 @@ export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefin
           </Text>
           <Text>
             OK {prod?.counters?.lot.ok ?? 0} / NG {prod?.counters?.lot.ng ?? 0}
+            {(prod?.counters?.lot.recheck ?? 0) > 0 && (
+              <Text span c={RECHECK_COLOR}>
+                {" "}
+                / RECHECK {prod?.counters?.lot.recheck}
+              </Text>
+            )}
           </Text>
         </div>
       </Group>
@@ -123,7 +131,18 @@ export function KpiRow({ sum }: { sum: ProductionSummary }) {
   const prev = sum.previous;
   return (
     <SimpleGrid cols={{ base: 2, sm: 3, lg: 5 }} spacing="sm">
-      <Kpi label={t("metrics.inspected")} value={sum.total} sub={`OK ${sum.ok} · NG ${sum.ng}`} />
+      <Kpi
+        label={t("metrics.inspected")}
+        value={sum.total}
+        sub={
+          <>
+            OK {sum.ok} · NG {sum.ng} ·{" "}
+            <Text span inherit c={sum.recheck ? RECHECK_COLOR : undefined} fw={sum.recheck ? 700 : undefined}>
+              RECHECK {sum.recheck}
+            </Text>
+          </>
+        }
+      />
       <Kpi
         label={t("metrics.yield")}
         value={sum.yield_pct === null ? "—" : `${sum.yield_pct.toFixed(1)}%`}
@@ -149,13 +168,14 @@ export function KpiRow({ sum }: { sum: ProductionSummary }) {
   );
 }
 
-/** Inspections per hour, all 24 hours of the day (work may start at any time): one bar per hour (NG stacked on
- * top of OK), the hour under it as 08:00 (the bar covers 08:00–08:59); hours without inspections = stopped. */
+/** Inspections per hour, all 24 hours of the day (work may start at any time): one bar per hour (RECHECK, then
+ * NG stacked on top of OK), the hour under it as 08:00 (the bar covers 08:00–08:59); hours without inspections = stopped. */
 export function HourlyChart({ sum }: { sum: ProductionSummary }) {
   const { t } = useTranslation();
   const byHour = new Map(sum.hours.map((h) => [h.hour, h]));
-  const hours = Array.from({ length: 24 }, (_, hour) => byHour.get(hour) ?? { hour, ok: 0, ng: 0 });
-  const max = Math.max(1, ...hours.map((h) => h.ok + h.ng));
+  const hours = Array.from({ length: 24 }, (_, hour) => byHour.get(hour) ?? { hour, ok: 0, ng: 0, recheck: 0 });
+  const n = (h: { ok: number; ng: number; recheck?: number }) => h.ok + h.ng + (h.recheck ?? 0);
+  const max = Math.max(1, ...hours.map(n));
   const W = 960; // viewBox units; about 1:1 with the screen on the 1920 x 1080 dashboard
   const H = 180; // baseline of the bars
   const top = 16; // room for the count over the highest bar
@@ -174,7 +194,11 @@ export function HourlyChart({ sum }: { sum: ProductionSummary }) {
           <Text span c="red.6">
             ■
           </Text>{" "}
-          NG · {t("metrics.hourlyHelp")}
+          NG{" "}
+          <Text span c={`${RECHECK_COLOR}.6`}>
+            ■
+          </Text>{" "}
+          RECHECK · {t("metrics.hourlyHelp")}
         </Text>
       </Group>
       <svg viewBox={`0 0 ${W} ${H + 40}`} width="100%" role="img" aria-label={t("metrics.hourly")}>
@@ -182,17 +206,19 @@ export function HourlyChart({ sum }: { sum: ProductionSummary }) {
           const x = i * bw + 4;
           const ok = y(h.ok);
           const ng = y(h.ng);
+          const rc = y(h.recheck ?? 0);
           const cx = i * bw + bw / 2;
           return (
             <g key={h.hour}>
-              <title>{t("metrics.hourTip", { from: hh(h.hour), to: `${String(h.hour).padStart(2, "0")}:59`, ok: h.ok, ng: h.ng })}</title>
+              <title>{t("metrics.hourTip", { from: hh(h.hour), to: `${String(h.hour).padStart(2, "0")}:59`, ok: h.ok, ng: h.ng, recheck: h.recheck ?? 0 })}</title>
               {/* the whole hour's column: hover target, every other hour shaded so the columns read as hours */}
               <rect x={i * bw} y={0} width={bw} height={H} fill={i % 2 ? "var(--mantine-color-default-hover)" : "transparent"} />
               <rect x={x} y={H - ok} width={bw - 8} height={ok} fill="var(--mantine-color-green-6)" rx={2} />
               <rect x={x} y={H - ok - ng} width={bw - 8} height={ng} fill="var(--mantine-color-red-6)" rx={1} />
-              {h.ok + h.ng > 0 && (
-                <text x={cx} y={H - ok - ng - 4} textAnchor="middle" fontSize={12} fontWeight={700} fill="currentColor">
-                  {h.ok + h.ng}
+              <rect x={x} y={H - ok - ng - rc} width={bw - 8} height={rc} fill={`var(--mantine-color-${RECHECK_COLOR}-6)`} rx={1} />
+              {n(h) > 0 && (
+                <text x={cx} y={H - ok - ng - rc - 4} textAnchor="middle" fontSize={12} fontWeight={700} fill="currentColor">
+                  {n(h)}
                 </text>
               )}
               <line x1={i * bw} x2={i * bw} y1={H} y2={H + 5} stroke="var(--mantine-color-dimmed)" strokeWidth={1} />
@@ -267,6 +293,7 @@ export function PartsTable({ sum, lang, fill = false }: { sum: ProductionSummary
                 <Table.Th>{t("metrics.part")}</Table.Th>
                 <Table.Th ta="right">OK</Table.Th>
                 <Table.Th ta="right">NG</Table.Th>
+                <Table.Th ta="right">RECHECK</Table.Th>
                 <Table.Th ta="right">{t("metrics.yield")}</Table.Th>
                 <Table.Th ta="right">{t("metrics.activeTime")}</Table.Th>
                 <Table.Th ta="right">{t("metrics.output")}</Table.Th>
@@ -293,6 +320,9 @@ export function PartsTable({ sum, lang, fill = false }: { sum: ProductionSummary
                   <Table.Td ta="right">{p.ok}</Table.Td>
                   <Table.Td ta="right" c={p.ng ? "red" : undefined}>
                     {p.ng}
+                  </Table.Td>
+                  <Table.Td ta="right" c={p.recheck ? RECHECK_COLOR : undefined} fw={p.recheck ? 700 : undefined}>
+                    {p.recheck}
                   </Table.Td>
                   <Table.Td ta="right">{p.yield_pct === null ? "—" : `${p.yield_pct.toFixed(1)}%`}</Table.Td>
                   <Table.Td ta="right">{fmtHours(p.active_s)} h</Table.Td>

@@ -1140,6 +1140,7 @@ class AliasDetailOut(BaseModel):
 class CountsOut(BaseModel):
     ok: int
     ng: int
+    recheck: int = Field(description="RECHECK verdicts: not NG, counted on their own")
 
 
 class CountersOut(BaseModel):
@@ -1328,8 +1329,9 @@ class MetricsSettingsIn(BaseModel):
 
 class RateOut(BaseModel):
     ok: int
-    ng: int = Field(description="NG + RECHECK")
-    total: int
+    ng: int = Field(description="NG only (RECHECK is counted apart)")
+    recheck: int = Field(description="RECHECK verdicts")
+    total: int = Field(description="OK + NG + RECHECK")
     yield_pct: float | None
     active_s: float = Field(description="稼働時間: running time derived from the inspection times (s)")
     per_hour: float | None = Field(description="出来高: inspections per hour of 稼働時間 (None below 1 min)")
@@ -1349,6 +1351,7 @@ class HourCountOut(BaseModel):
     hour: int
     ok: int
     ng: int
+    recheck: int
 
 
 class ReasonCountOut(BaseModel):
@@ -1361,6 +1364,7 @@ class DailyCheckDoneOut(BaseModel):
     done: bool
     ok: int
     ng: int
+    recheck: int
     last_ts: str | None
 
 

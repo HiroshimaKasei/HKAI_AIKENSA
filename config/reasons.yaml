@@ -2,20 +2,24 @@
 # Recipes write `reason: <CODE>` in their verdict rules; `aikensa parts check` rejects a code that is not here,
 # so the same failure always has the same name and text on every part and station (results DB, dashboard).
 # Add a new code only for a new kind of failure; reuse an existing one whenever the meaning is the same.
+#
+# mysql: the NGreason text written to the central MySQL table (docs/RESULTS_SCHEMA.md). One English upper-case
+# text per code, the same on every part and station (decided 2026-12-10), taken from the legacy texts where
+# they existed. Recipes' legacy.reasons only map old legacy texts to codes (replay / parity reports).
 schema: 1
 reasons:
-  PART_NOT_FOUND:      { ja: 製品認識不良,           en: Part not found }
-  CLIP_NOT_FOUND:      { ja: クリップ未検出,         en: No clips detected }
-  CLIP_COUNT_MISMATCH: { ja: クリップ数不良,         en: Wrong number of clips }
-  CLIP_COLOR_MISMATCH: { ja: クリップ入れ間違い,     en: Wrong clip colour / order }
-  MARKING_COLOR_MISMATCH: { ja: マーキング色不良, en: Wrong marking colour }
-  AIR_HOLE_DIRECTION_NG: { ja: エアー穴の向き不良, en: Air hole facing the wrong way }
-  CLIP_PITCH_NG:       { ja: クリップピッチ不良,     en: Clip pitch out of tolerance }
-  CLIP_HALF_INSERTED:  { ja: クリップ半入れ不良,     en: Clip half inserted }
-  KATABU_NOT_FOUND:    { ja: 型部マーキング認識不良, en: Katabu marking not found }
-  KATABU_CLIP_FLIPPED: { ja: 型部クリップ向き不良,   en: Katabu clip flipped }
-  GAUGE_NOT_FOUND:     { ja: 校正ゲージ認識不良,     en: Gauge not found }
-  GAUGE_COUNT_MISMATCH: { ja: 校正ゲージ検出数不良,   en: Gauge found more than once }
-  GAUGE_LENGTH_NG:     { ja: 校正不良,               en: Gauge length out of tolerance }
+  PART_NOT_FOUND:      { ja: 製品認識不良,           en: Part not found,                mysql: PART IS NOT FOUND }
+  CLIP_NOT_FOUND:      { ja: クリップ未検出,         en: No clips detected,             mysql: CLIP NOT FOUND }
+  CLIP_COUNT_MISMATCH: { ja: クリップ数不良,         en: Wrong number of clips,         mysql: NUMBER OF CLIP MISMATCH }
+  CLIP_COLOR_MISMATCH: { ja: クリップ入れ間違い,     en: Wrong clip colour / order,     mysql: CLIP TYPE NG }
+  MARKING_COLOR_MISMATCH: { ja: マーキング色不良, en: Wrong marking colour,          mysql: MARKING COLOR NG }
+  AIR_HOLE_DIRECTION_NG: { ja: エアー穴の向き不良, en: Air hole facing the wrong way, mysql: HOLE NOT FACING RIGHT DIRECTION }
+  CLIP_PITCH_NG:       { ja: クリップピッチ不良,     en: Clip pitch out of tolerance,   mysql: CLIP PITCH NG }
+  CLIP_HALF_INSERTED:  { ja: クリップ半入れ不良,     en: Clip half inserted,            mysql: CLIP HALF INSERTED }
+  KATABU_NOT_FOUND:    { ja: 型部マーキング認識不良, en: Katabu marking not found,      mysql: KATABU MARKING NOT FOUND }
+  KATABU_CLIP_FLIPPED: { ja: 型部クリップ向き不良,   en: Katabu clip flipped,           mysql: KATABU CLIP FLIP NG }
+  GAUGE_NOT_FOUND:     { ja: 校正ゲージ認識不良,     en: Gauge not found,               mysql: GAUGE NOT FOUND }
+  GAUGE_COUNT_MISMATCH: { ja: 校正ゲージ検出数不良,   en: Gauge found more than once,    mysql: GAUGE COUNT MISMATCH }
+  GAUGE_LENGTH_NG:     { ja: 校正不良,               en: Gauge length out of tolerance, mysql: GAUGE LENGTH NG }
   # set by the engine itself (never written in a recipe)
-  STEP_ERROR:          { ja: 検査処理エラー,         en: Inspection step failed, builtin: true }
+  STEP_ERROR:          { ja: 検査処理エラー,         en: Inspection step failed,        mysql: INSPECTION ERROR, builtin: true }

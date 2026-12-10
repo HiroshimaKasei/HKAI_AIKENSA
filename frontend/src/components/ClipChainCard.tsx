@@ -211,17 +211,19 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
   return (
     <Card withBorder>
       <Stack gap="sm">
-        <Group justify="space-between">
-          <Title order={4}>{t("clipChain.title")}</Title>
+        <Group gap="md" align="baseline" wrap="nowrap">
+          <Title order={4} style={{ whiteSpace: "nowrap" }}>
+            {t("clipChain.title")}
+          </Title>
+          <Text size="sm" c="dimmed" style={{ flex: 1 }}>
+            {t("clipChain.help")}
+          </Text>
           {dirty && (
             <Badge color="blue" variant="light">
               {t("clipChain.unsaved", { n: ops.length })}
             </Badge>
           )}
         </Group>
-        <Text size="sm" c="dimmed">
-          {t("clipChain.help")}
-        </Text>
         {base.error && <Alert color="red">{errText(base.error)}</Alert>}
         {base.data && !base.data.available && (
           <Alert color="gray">{t("clipChain.none")}</Alert>
@@ -276,26 +278,6 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
               setTest={setTest}
               onTeach={add}
             />
-            <Group gap="md">
-              <SaveTargetBadge
-                storage="part_file"
-                appliesTo={
-                  dirty
-                    ? (preview.data?.applies_to ?? chain.applies_to)
-                    : chain.applies_to
-                }
-              />
-              {(base.data?.applies_to ?? []).filter(Boolean).length > 1 && (
-                <Switch
-                  size="sm"
-                  label={t("partFile.variantOnly", {
-                    v: recipeId.split("/")[1] ?? "",
-                  })}
-                  checked={variantOnly}
-                  onChange={(e) => setVariantOnly(e.currentTarget.checked)}
-                />
-              )}
-            </Group>
             {dirty && (preview.data?.touched ?? []).length > 0 && (
               <Text size="xs" c="dimmed">
                 {t("clipChain.allVariants", {
@@ -303,7 +285,7 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
                 })}
               </Text>
             )}
-            <Group gap="xs">
+            <Group gap="xs" align="center">
               <Button
                 size="xs"
                 color="blue"
@@ -358,6 +340,24 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
               >
                 {t("parts.nominalUndo", { n: chain.backups })}
               </Button>
+              <SaveTargetBadge
+                storage="part_file"
+                appliesTo={
+                  dirty
+                    ? (preview.data?.applies_to ?? chain.applies_to)
+                    : chain.applies_to
+                }
+              />
+              {(base.data?.applies_to ?? []).filter(Boolean).length > 1 && (
+                <Switch
+                  size="sm"
+                  label={t("partFile.variantOnly", {
+                    v: recipeId.split("/")[1] ?? "",
+                  })}
+                  checked={variantOnly}
+                  onChange={(e) => setVariantOnly(e.currentTarget.checked)}
+                />
+              )}
               <Text size="xs" c="dimmed">
                 {t("parts.nominalWhere", { file: chain.part_file ?? "—" })}
               </Text>

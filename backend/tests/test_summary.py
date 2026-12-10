@@ -44,14 +44,15 @@ def test_active_time_from_gaps_and_parts_per_hour() -> None:
         is_daily_check=lambda rid: rid == "DAILY",
         reason_text=lambda c: {"ja": f"j{c}", "en": c},
     )
-    assert (s["ok"], s["ng"], s["total"]) == (4, 3, 7)
+    assert (s["ok"], s["ng"], s["recheck"], s["total"]) == (4, 2, 1, 7)  # RECHECK is not NG
     assert s["active_s"] == 182 + 122
     # the daily check at minute 5 is not a production inspection: the gap is 3 -> 60 (57 min)
     assert s["stopped_s"] == 57 * 60
     assert s["per_hour"] == round(7 / (304 / 3600), 1)
     assert s["running"] and s["since_last_s"] == 60 and s["last_hour"] == 4  # minutes 3..62
     assert s["yield_pct"] == round(400 / 7, 1) and s["avg_cycle_ms"] == 2000.0
-    assert s["hours"][8] == {"hour": 8, "ok": 3, "ng": 1} and s["hours"][9] == {"hour": 9, "ok": 1, "ng": 2}
+    assert s["hours"][8] == {"hour": 8, "ok": 3, "ng": 1, "recheck": 0}
+    assert s["hours"][9] == {"hour": 9, "ok": 1, "ng": 1, "recheck": 1}
     assert s["reasons"][0] == {
         "code": "CLIP_PITCH_NG",
         "text": {"ja": "jCLIP_PITCH_NG", "en": "CLIP_PITCH_NG"},
@@ -59,7 +60,7 @@ def test_active_time_from_gaps_and_parts_per_hour() -> None:
     }
     a, b = s["parts"]
     assert (a["recipe_id"], a["total"], a["active_s"]) == ("A", 4, 182)
-    assert (b["recipe_id"], b["total"], b["active_s"], b["ng"]) == ("B", 3, 122, 2)
+    assert (b["recipe_id"], b["total"], b["active_s"], b["ng"], b["recheck"]) == ("B", 3, 122, 1, 1)
     assert s["daily_check"]["done"] and s["daily_check"]["ok"] == 1
 
 

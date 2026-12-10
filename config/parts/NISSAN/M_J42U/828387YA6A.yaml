@@ -75,6 +75,11 @@ legacy:
   module: core/config/parts/NISSAN/M_J42U/P828387YA6A_SEALRRDOORPARTINGRRSTEP.py
   widget: 41
   result_dir: 828387YA6A
+  reasons:                                          # legacy texts (P828387YA6A_…RRSTEP.py:513-529), replay only
+    CLIP TYPE NG: CLIP_COLOR_MISMATCH               # クリップ類不良
+    KATABU CLIP FLIP NG: KATABU_CLIP_FLIPPED        # 型部クリップ向き不良
+    CLIP HALF INSERTED: CLIP_HALF_INSERTED          # クリップ半入れ不良
+    CLIP PITCH NG: CLIP_PITCH_NG                    # クリップピッチ不良
   notes:
     - "Legacy classifiers failed open (an error counted as OK); here a step error makes the part NG."
     - "OPERATOR: 7GO inspection_thread.py:3996-4005 (_maybe_play_widget_41_42_count_sound, called :2126) -> :3927-3959: pack every 50 OK = play_konpou_sound (mixkit-software-interface-back-2575.wav), else every 10 OK = play_ok_count_10_sound (mixkit-software-interface-remove-2576.wav, 7GO core/config/sound/sound.py:17); pack wins. Counter = lot OK count current_numofPart[widget][0] after the OK (:2459-2468), never reset by the prompt; OK results only. Legacy drew no text (text=None) and queued silence.wav before the sound (pre_silence)."

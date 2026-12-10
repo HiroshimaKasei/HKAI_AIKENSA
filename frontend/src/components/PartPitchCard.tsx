@@ -18,10 +18,12 @@ export function PartPitchCard({ recipeId }: { recipeId: string }) {
   return (
     <Card withBorder>
       <Stack gap="sm">
-        <Title order={4}>{t("parts.pitchTitle")}</Title>
-        <Text size="sm" c="dimmed">
-          {t("parts.pitchHelp")}
-        </Text>
+        <Group gap="md" align="baseline">
+          <Title order={4}>{t("parts.pitchTitle")}</Title>
+          <Text size="sm" c="dimmed" style={{ flex: "1 1 400px" }}>
+            {t("parts.pitchHelp")}
+          </Text>
+        </Group>
         {q.error && <Alert color="red">{errText(q.error)}</Alert>}
         {q.data && !q.data.table && <Alert color="gray">{t("parts.noPitchCheck")}</Alert>}
         {q.data?.table && <PitchEditor recipeId={recipeId} data={q.data} />}
@@ -268,18 +270,7 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           {t("parts.looserWarning", { cols: looser.map((i) => table.labels[i] ?? `P${i + 1}`).join(", ") })}
         </Alert>
       )}
-      <Group gap="md">
-        <SaveTargetBadge storage="part_file" appliesTo={variantOnly ? [variantName] : data.applies_to} />
-        {sharedBy.length > 1 && (
-          <Switch
-            size="sm"
-            label={t("partFile.variantOnly", { v: variantName })}
-            checked={variantOnly}
-            onChange={(e) => setVariantOnly(e.currentTarget.checked)}
-          />
-        )}
-      </Group>
-      <Group gap="xs">
+      <Group gap="xs" align="center">
         <Button
           size="xs"
           color="orange"
@@ -312,6 +303,15 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
         >
           {t("parts.displayBack")}
         </Button>
+        <SaveTargetBadge storage="part_file" appliesTo={variantOnly ? [variantName] : data.applies_to} />
+        {sharedBy.length > 1 && (
+          <Switch
+            size="sm"
+            label={t("partFile.variantOnly", { v: variantName })}
+            checked={variantOnly}
+            onChange={(e) => setVariantOnly(e.currentTarget.checked)}
+          />
+        )}
       </Group>
       {save.error && (
         <Text size="sm" c="red">

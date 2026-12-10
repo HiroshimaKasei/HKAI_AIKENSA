@@ -5,8 +5,9 @@ consecutive inspections closer than ``idle_gap_s`` belong to one run and the tim
 running; a longer gap counts as stopped. Each run also counts the cycle time of its first inspection, so a
 single inspection is not 0 s of work. 出来高 = inspections / 稼働時間 (parts per hour).
 
-Daily-check inspections (日常点検 gauge) are reported apart and never counted as production. RECHECK counts as
-NG, like the counters. Counter adjustments made by hand are not inspections and are not counted here.
+Daily-check inspections (日常点検 gauge) are reported apart and never counted as production. RECHECK is
+counted on its own (not NG), like the counters. Counter adjustments made by hand are not inspections and are
+not counted here.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ class Insp:
 class _Acc:
     ok: int = 0
     ng: int = 0
+    recheck: int = 0  # RECHECK: not NG, counted on its own
     active_s: float = 0.0
     cycle_ms: float = 0.0
     cycles: int = 0
@@ -44,6 +46,8 @@ class _Acc:
     def add(self, r: Insp, now: datetime) -> None:
         if r.status == "OK":
             self.ok += 1
+        elif r.status == "RECHECK":
+            self.recheck += 1
         else:
             self.ng += 1
         if r.duration_ms is not None:
@@ -55,10 +59,11 @@ class _Acc:
         self.last = r.ts
 
     def out(self) -> dict[str, Any]:
-        n = self.ok + self.ng
+        n = self.ok + self.ng + self.recheck
         return {
             "ok": self.ok,
             "ng": self.ng,
+            "recheck": self.recheck,
             "total": n,
             "yield_pct": round(100.0 * self.ok / n, 1) if n else None,
             "active_s": round(self.active_s, 1),
@@ -98,7 +103,7 @@ def summarize(
         (daily if is_daily_check(r.recipe_id) else prod).append(r)
 
     total, parts = _Acc(), _Parts()
-    hours = [{"hour": h, "ok": 0, "ng": 0} for h in range(24)]
+    hours = [{"hour": h, "ok": 0, "ng": 0, "recheck": 0} for h in range(24)]
     reasons: Counter[str] = Counter()
     stopped_s = 0.0
     prev: Insp | None = None
@@ -106,7 +111,7 @@ def summarize(
         part = parts.get(r)
         total.add(r, now)
         part.add(r, now)
-        hours[r.ts.hour]["ok" if r.status == "OK" else "ng"] += 1
+        hours[r.ts.hour]["ok" if r.status == "OK" else "recheck" if r.status == "RECHECK" else "ng"] += 1
         if r.status != "OK":
             reasons[r.reason or "UNKNOWN"] += 1
         gap = (r.ts - prev.ts).total_seconds() if prev else None
@@ -154,7 +159,8 @@ def summarize(
             "daily_check": {
                 "done": bool(daily),
                 "ok": sum(r.status == "OK" for r in daily),
-                "ng": sum(r.status != "OK" for r in daily),
+                "ng": sum(r.status == "NG" for r in daily),
+                "recheck": sum(r.status == "RECHECK" for r in daily),
                 "last_ts": daily[-1].ts.isoformat(timespec="seconds") if daily else None,
             },
         }

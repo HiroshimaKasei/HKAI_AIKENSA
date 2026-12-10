@@ -15,22 +15,22 @@ Rules
   ``aikensa mysql add-columns --apply``; the legacy apps name their columns, so they keep working.
 * ``machineNo`` = the 号機 number set on each PC (Settings -> MySQL); the writer sends it only when the
   server table has the column.
-* **Missing inspector / PPMS are written the way the legacy did** - the string ``"None"`` (``str(None)``: the
-  operator never typed into the field) - because the dashboard has always seen that. The truth (a real
-  ``None`` plus ``input_status``) lives only in the local results DB (``domain.results.OperatorEntry``).
-  The placeholders are :class:`LegacyRowStyle` fields so a station / part can reproduce a legacy variant
-  (23GO KENGEN wrote ``"Null"`` for PPMS because that code path never passed it).
+* **One format for every part and station** (user decision 2026-12-10; the legacy apps differed per part:
+  ``Null`` PPMS, ``None`` OK reasons, Japanese reasons, deltas for one part only). The server side is adjusted
+  to it where it differs.
+* A missing inspector / PPMS is the string ``"None"`` (``str(None)``, what legacy wrote most); the truth (a
+  real ``None`` plus ``input_status``) lives only in the local results DB (``domain.results.OperatorEntry``).
+  OK rows have ``NGreason`` ``''``.
 * **Measured values are written as measured** (AGENTS.md rule 6): pitches rounded to 0.1 mm like legacy, a
-  pitch that could not be measured is ``None`` inside the list (as legacy P658207LE0A did), a part that was
-  not found gives an empty list - never the legacy "all zeros" filler. ``deltaTime`` / ``total_length`` were
-  always ``0.0`` in legacy (never measured there; the total, when the spec has one, is the last element of
-  ``detected_pitch``); ``0.0`` is written unless the caller passes a real value. ``deltaTime`` now carries the
+  pitch that could not be measured is ``None`` inside the list, a part that was not found gives an empty list
+  - never the legacy "all zeros" filler. ``delta_pitch`` = measured - nominal per value (0.1 mm) for every
+  part whose pitches were measured against the nominal values, else ``"None"``. ``total_length`` = the
+  measured total length when the part measures one (the ``TOTAL`` value), else ``0.0``. ``deltaTime`` =
   seconds since the previous inspection on the same machine (user decision 2026-12-09); ``0.0`` for the first
   one and for MANUAL / COUNTERRESET rows.
-* NG reason text: recipes map legacy text -> reason code (``legacy.reasons``); :func:`legacy_reason_texts`
-  inverts that, falling back to the reason catalogue (``config/reasons.yaml``) text for a code that has no
-  legacy text. ``RECHECK`` is written as ``NG`` (the legacy table only knows OK / NG / MANUAL /
-  COUNTERRESET); the local DB keeps RECHECK.
+* ``NGreason`` = the reason code's ``mysql`` text in ``config/reasons.yaml`` (English upper case, one per
+  code, every part alike: :meth:`ReasonCatalog.mysql_texts`). ``status`` ``RECHECK`` is written as such (it is
+  not NG; user decision 2026-12-10) with its reason; the ``[ok, ng]`` counters do not include it.
 """
 
 from __future__ import annotations
@@ -88,11 +88,10 @@ INSERT_COLUMNS: tuple[str, ...] = (
 MACHINE_COLUMN = "machineNo"
 ADDED_COLUMNS: dict[str, str] = {MACHINE_COLUMN: "INT NULL DEFAULT NULL"}
 
-LegacyStatus = Literal["OK", "NG", "MANUAL", "COUNTERRESET"]
+LegacyStatus = Literal["OK", "NG", "RECHECK", "MANUAL", "COUNTERRESET"]
 RowKind = Literal["inspection", "manual", "counter_reset"]
 
-LEGACY_NONE = "None"  # str(None): what legacy wrote for a field the operator never filled in
-LEGACY_NULL = "Null"  # legacy default PPMS when the code path did not pass one (23GO KENGEN, daily check)
+LEGACY_NONE = "None"  # str(None): written for a field the operator never filled in (and no deltas)
 
 
 def insert_sql(paramstyle: Literal["format", "qmark"] = "format", extra: Sequence[str] = ()) -> str:
@@ -107,21 +106,6 @@ def add_columns_sql(table: str, missing: Sequence[str]) -> str | None:
     """``ALTER TABLE`` adding the :data:`ADDED_COLUMNS` in ``missing`` at the end (None: nothing to add)."""
     parts = [f"ADD COLUMN `{c}` {ADDED_COLUMNS[c]}" for c in ADDED_COLUMNS if c in missing]
     return f"ALTER TABLE `{table.replace('`', '')}` " + ", ".join(parts) if parts else None
-
-
-class LegacyRowStyle(BaseModel):
-    """Per-part / per-station differences between the legacy apps (defaults: the common case)."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    empty_inspector: str = Field(LEGACY_NONE, description="kensainName when no inspector number was entered")
-    empty_ppms: str = Field(LEGACY_NONE, description="PPMS when none was entered ('Null' = 23GO KENGEN rows)")
-    ok_reason: str = Field(
-        "", description="NGreason on OK rows ('' most parts; 'None' 23GO KENGEN/CLIPSOUNYUUKI)"
-    )
-    delta_pitch: Literal["none", "mm"] = Field(
-        "none", description="'none': the string 'None' (most parts); 'mm': deltas (7GO P658207LE0A)"
-    )
 
 
 class LegacyRecord(BaseModel):
@@ -144,7 +128,9 @@ class LegacyRecord(BaseModel):
     pitches_mm: list[float | None] = Field([], description="Measured pitches in spec order (total last)")
     pitch_ok: list[bool] = Field([], description="Per-pitch result, same order (legacy resultpitch)")
     pitch_deltas_mm: list[float | None] | None = Field(None, description="Measured - spec, per pitch")
-    total_length_mm: float | None = Field(None, description="Legacy never filled this column (0.0)")
+    total_length_mm: float | None = Field(
+        None, description="Measured total length (TOTAL value), when the part measures one"
+    )
     delta_time_s: float | None = Field(
         None, description="Seconds since the previous inspection on this machine (legacy always 0.0)"
     )
@@ -161,8 +147,8 @@ class LegacyRecord(BaseModel):
 
 
 def legacy_status(status: Literal["OK", "NG", "RECHECK"]) -> LegacyStatus:
-    """The engine verdict as the legacy table knows it (RECHECK is not OK, so it counts as NG)."""
-    return "OK" if status == "OK" else "NG"
+    """The engine verdict in the ``status`` column: OK / NG / RECHECK as they are (RECHECK is not NG)."""
+    return status
 
 
 def legacy_part_name(recipe: Recipe) -> str:
@@ -172,23 +158,19 @@ def legacy_part_name(recipe: Recipe) -> str:
     return recipe.part_number
 
 
-def legacy_reason_texts(
-    recipe: Recipe | None, catalogue: ReasonCatalog | None, lang: Literal["ja", "en"] = "ja"
-) -> dict[str, str]:
-    """Reason code -> NGreason text for one recipe.
+def mysql_reason_texts(catalogue: ReasonCatalog | None) -> dict[str, str]:
+    """Reason code -> NGreason text: the catalogue's ``mysql`` text, the same for every part."""
+    return catalogue.mysql_texts() if catalogue is not None else {}
 
-    The recipe's ``legacy.reasons`` (legacy text -> code) inverted; when several legacy texts map to one code
-    the **last one listed wins** (list the text legacy finally wrote last, e.g. 5902A509 ``TOTAL LENGTH NG``
-    was always overwritten by ``CLIP PITCH NG``). A code with no legacy text gets the catalogue text in
-    ``lang`` (Japanese by default: the primary UI language; 7GO already wrote Japanese reasons to this table).
-    """
-    texts: dict[str, str] = {}
-    if catalogue is not None:
-        texts.update({code: getattr(d, lang) for code, d in catalogue.reasons.items()})
-    if recipe is not None and recipe.legacy is not None:
-        for text, code in recipe.legacy.reasons.items():
-            texts[code] = text
-    return texts
+
+def total_length(measurements: Mapping[str, object]) -> float | None:
+    """The measured total length: the ``TOTAL`` value of the pitch table, when the part measures one."""
+    labels, values = measurements.get("labels") or [], measurements.get("values") or []
+    if not isinstance(labels, list) or not isinstance(values, list) or not labels or not values:
+        return None
+    if labels[-1] != "TOTAL" or len(values) != len(labels) or values[-1] is None:
+        return None
+    return float(values[-1])  # type: ignore[arg-type]
 
 
 def _counts(pair: Sequence[int]) -> str:
@@ -207,29 +189,23 @@ def _flags(values: Sequence[bool]) -> str:
 def build_legacy_row(
     record: LegacyRecord,
     reason_texts: Mapping[str, str] | None = None,
-    style: LegacyRowStyle | None = None,
 ) -> dict[str, str | float]:
-    """One legacy row, keys in :data:`INSERT_COLUMNS` order. Pure: no clock, no database."""
-    style = style or LegacyRowStyle()
+    """One row, keys in :data:`INSERT_COLUMNS` order, in the one format of every part. Pure: no clock, no DB.
+    ``reason_texts``: :func:`mysql_reason_texts` (an unknown code is written as the code itself)."""
     ts = record.timestamp.astimezone() if record.timestamp.tzinfo else record.timestamp
-    inspector = record.operator.inspector_id or style.empty_inspector
-    ppms = record.operator.ppms or style.empty_ppms
+    inspector = record.operator.inspector_id or LEGACY_NONE
+    ppms = record.operator.ppms or LEGACY_NONE
 
     if record.kind == "inspection":
         assert record.status is not None  # checked by the model
         status: str = legacy_status(record.status)
-        if status == "OK":
-            reason = style.ok_reason
-        elif record.reason is None:
+        if status == "OK" or record.reason is None:
             reason = ""
         else:
             reason = (reason_texts or {}).get(record.reason, record.reason)
         detected = _mm(record.pitches_mm)
         result = _flags(record.pitch_ok)
-        if style.delta_pitch == "mm" and record.pitch_deltas_mm is not None:
-            delta = _mm(record.pitch_deltas_mm)
-        else:
-            delta = LEGACY_NONE
+        delta = _mm(record.pitch_deltas_mm) if record.pitch_deltas_mm is not None else LEGACY_NONE
     else:
         # legacy fills every text column with the marker; MANUAL rows also overwrite PPMS
         marker = "MANUAL" if record.kind == "manual" else "COUNTERRESET"

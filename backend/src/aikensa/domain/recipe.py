@@ -159,11 +159,6 @@ class LegacyInfo(_Strict):
     widget: int | None = None
     result_dir: str | None = Field(None, description="Legacy partName / result folder, e.g. 82833W090PKENGEN")
     reasons: dict[str, str] = Field({}, description="Legacy NG reason text -> reason code (parity reports)")
-    delta_pitch: bool = Field(
-        False,
-        description="Write measured - nominal per value (0.1 mm) into the MySQL delta_pitch column (legacy "
-        "7GO did this for P658207LE0A only; any part may). False = the legacy 'None'.",
-    )
     notes: list[str] = []
 
 

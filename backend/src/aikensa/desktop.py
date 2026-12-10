@@ -67,6 +67,10 @@ def run_desktop(
 
     from aikensa.core.single_instance import WINDOW_TITLE
 
+    # pywebview blocks downloads by default: the part export (.zip) and the results CSV would do nothing.
+    # Allowed, WebView2 saves them like Edge does (the Downloads folder, with its download bubble).
+    webview.settings["ALLOW_DOWNLOADS"] = True
+
     api = WindowApi()
     window = webview.create_window(
         WINDOW_TITLE,  # found by title when a second start brings it to the front

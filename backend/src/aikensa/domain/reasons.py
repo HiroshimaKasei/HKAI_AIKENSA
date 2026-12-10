@@ -17,6 +17,11 @@ class ReasonDef(BaseModel):
 
     ja: str
     en: str
+    mysql: str | None = Field(
+        None,
+        description="NGreason text in the central MySQL table: English upper case, the same on every part "
+        "(None: the English text in upper case)",
+    )
     builtin: bool = Field(False, description="Set by the engine itself; not allowed in recipes")
 
 
@@ -44,6 +49,10 @@ class ReasonCatalog(BaseModel):
         if d.builtin:
             return f"reason '{code}' is set by the engine and cannot be used in a recipe"
         return None
+
+    def mysql_texts(self) -> dict[str, str]:
+        """Reason code -> the NGreason text written to MySQL (one per code, every part alike)."""
+        return {code: d.mysql or d.en.upper() for code, d in self.reasons.items()}
 
     def text(self, code: str) -> dict[str, str | None]:
         d = self.reasons.get(code)

@@ -235,7 +235,7 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
 
 ## Open questions for the user (docs/DECISIONS.md "Open")
 
-- 11: MySQL details. 13: long-press redo (b, c, and the optional server columns). 14: MCP details.
+- 13: long-press redo (b, c, and the optional server columns). 14: MCP details.
   17: 日常点検 model on 7号機.
 
 ## Local state on this PC (not in git)

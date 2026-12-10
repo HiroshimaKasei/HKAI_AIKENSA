@@ -91,12 +91,13 @@ Status = Literal["OK", "NG", "RECHECK"]
 class Counts:
     ok: int = 0
     ng: int = 0
+    recheck: int = 0  # RECHECK verdicts: not NG, counted on their own (never in the legacy [ok, ng] pair)
 
     def as_pair(self) -> tuple[int, int]:
         return self.ok, self.ng
 
     def to_json(self) -> dict[str, int]:
-        return {"ok": self.ok, "ng": self.ng}
+        return {"ok": self.ok, "ng": self.ng, "recheck": self.recheck}
 
 
 @dataclass(frozen=True)
@@ -258,12 +259,12 @@ class ResultStore:
 
             def insp(where: str, args: tuple[Any, ...]) -> Counts:
                 r = db.execute(
-                    "SELECT SUM(status = 'OK') AS ok, SUM(status != 'OK') AS ng FROM inspections WHERE"
-                    " recipe_id = ?"
+                    "SELECT SUM(status = 'OK') AS ok, SUM(status = 'NG') AS ng, SUM(status = 'RECHECK') AS rc"
+                    " FROM inspections WHERE recipe_id = ?"
                     f" AND {where}",
                     (recipe_id, *args),
                 ).fetchone()
-                return Counts(int(r["ok"] or 0), int(r["ng"] or 0))
+                return Counts(int(r["ok"] or 0), int(r["ng"] or 0), int(r["rc"] or 0))
 
             def adj(where: str, args: tuple[Any, ...]) -> Counts:
                 r = db.execute(
@@ -275,7 +276,7 @@ class ResultStore:
 
             t_i, t_a = insp("day = ?", (day,)), adj("day = ?", (day,))
             l_i, l_a = insp("ts > ?", (since_ts,)), adj("id > ?", (since_id,))
-        clamp = lambda a, b: Counts(max(0, a.ok + b.ok), max(0, a.ng + b.ng))  # noqa: E731
+        clamp = lambda a, b: Counts(max(0, a.ok + b.ok), max(0, a.ng + b.ng), a.recheck)  # noqa: E731
         return Counters(today=clamp(t_i, t_a), lot=clamp(l_i, l_a))
 
     # -- reads -----------------------------------------------------------------------------------

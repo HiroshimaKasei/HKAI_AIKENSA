@@ -97,17 +97,18 @@ def test_store_counters(tmp_path: Path) -> None:
     st.add_inspection(row(now - timedelta(days=1)))  # yesterday: lot only
     st.add_inspection(row(now))
     st.add_inspection(row(now, "NG"))
-    st.add_inspection(row(now, "RECHECK"))  # counts as NG
+    st.add_inspection(row(now, "RECHECK"))  # not NG: counted on its own
     st.add_inspection(row(now, recipe="OTHER"))
     c = st.counters("P")
-    assert (c.today.as_pair(), c.lot.as_pair()) == ((1, 2), (2, 2))
+    assert (c.today.as_pair(), c.lot.as_pair()) == ((1, 1), (2, 1))
+    assert (c.today.recheck, c.lot.recheck) == (1, 1)
 
     st.add_counter_event(now, "s", "P", "reset", outbox={"x": 1})
     st.add_inspection(row(now + timedelta(milliseconds=5)))
     st.add_counter_event(now, "s", "P", "adjust", 5, -1)
     c = st.counters("P")
     assert c.lot.as_pair() == (6, 0)  # clamped at 0
-    assert c.today.as_pair() == (7, 1)
+    assert c.today.as_pair() == (7, 0)  # 1 NG - 1 (the RECHECK is not NG)
     tomorrow = st.counters("P", today=(now + timedelta(days=1)).date())
     assert tomorrow.today.as_pair() == (0, 0) and tomorrow.lot.as_pair() == (6, 0)  # the lot goes on
 
@@ -279,7 +280,7 @@ def test_production_cycle(prod_home: Path) -> None:
 
         last = inspect()
         assert last["status"] == "OK" and last["measurements"]["values"] == [20.0, 20.0]
-        assert last["counters"]["lot"] == {"ok": 1, "ng": 0} and last["prompt"] is None
+        assert last["counters"]["lot"] == {"ok": 1, "ng": 0, "recheck": 0} and last["prompt"] is None
         assert last["sound"] == "positive_interface.wav"
         assert client.get("/api/production/last.jpg").content[:2] == b"\xff\xd8"
         wait_for(lambda: sim.outputs[1] and not sim.outputs[2] and not sim.outputs[3])
@@ -293,26 +294,30 @@ def test_production_cycle(prod_home: Path) -> None:
         dets["clip"] = BAD
         last = inspect()
         assert last["status"] == "NG" and last["reason"] == "CLIP_PITCH_NG" and last["prompt"] is None
-        assert last["counters"]["lot"] == {"ok": 2, "ng": 1}
+        assert last["counters"]["lot"] == {"ok": 2, "ng": 1, "recheck": 0}
         wait_for(lambda: sim.outputs[2] and not sim.outputs[1])
 
         dets["clip"] = GOOD
         last = inspect()
         assert last["prompt"]["kind"] == "pack"  # 3 OK: pack wins over bundle
-        assert client.get("/api/production").json()["counters"]["lot"] == {"ok": 0, "ng": 0}  # reset_count
-        assert client.get("/api/production").json()["counters"]["today"] == {"ok": 3, "ng": 1}
+        assert client.get("/api/production").json()["counters"]["lot"] == {
+            "ok": 0,
+            "ng": 0,
+            "recheck": 0,
+        }  # reset_count
+        assert client.get("/api/production").json()["counters"]["today"] == {"ok": 3, "ng": 1, "recheck": 0}
 
         assert client.post("/api/production/counters", json={"action": "adjust", "ok_delta": 10}).json()[
             "lot"
-        ] == {"ok": 10, "ng": 0}
+        ] == {"ok": 10, "ng": 0, "recheck": 0}
         c = client.post("/api/production/counters", json={"action": "adjust", "ok_delta": -50}).json()
-        assert c["lot"] == {"ok": 0, "ng": 0} and c["today"] == {"ok": 3, "ng": 1}
+        assert c["lot"] == {"ok": 0, "ng": 0, "recheck": 0} and c["today"] == {"ok": 3, "ng": 1, "recheck": 0}
         assert (
             client.post("/api/production/counters", json={"action": "adjust", "ok_delta": -1}).status_code
             == 409
         )
         c = client.post("/api/production/counters", json={"action": "reset"}).json()
-        assert c["lot"] == {"ok": 0, "ng": 0}
+        assert c["lot"] == {"ok": 0, "ng": 0, "recheck": 0}
 
         # results DB + images
         rows = client.get("/api/results").json()

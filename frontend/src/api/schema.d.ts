@@ -3044,6 +3044,11 @@ export interface components {
             ok: number;
             /** Ng */
             ng: number;
+            /**
+             * Recheck
+             * @description RECHECK verdicts: not NG, counted on their own
+             */
+            recheck: number;
         };
         /** DailyCheckDoneOut */
         DailyCheckDoneOut: {
@@ -3053,6 +3058,8 @@ export interface components {
             ok: number;
             /** Ng */
             ng: number;
+            /** Recheck */
+            recheck: number;
             /** Last Ts */
             last_ts: string | null;
         };
@@ -3452,6 +3459,8 @@ export interface components {
             ok: number;
             /** Ng */
             ng: number;
+            /** Recheck */
+            recheck: number;
         };
         /** ImageCleanupOut */
         ImageCleanupOut: {
@@ -4995,10 +5004,18 @@ export interface components {
             ok: number;
             /**
              * Ng
-             * @description NG + RECHECK
+             * @description NG only (RECHECK is counted apart)
              */
             ng: number;
-            /** Total */
+            /**
+             * Recheck
+             * @description RECHECK verdicts
+             */
+            recheck: number;
+            /**
+             * Total
+             * @description OK + NG + RECHECK
+             */
             total: number;
             /** Yield Pct */
             yield_pct: number | null;
@@ -5221,10 +5238,18 @@ export interface components {
             ok: number;
             /**
              * Ng
-             * @description NG + RECHECK
+             * @description NG only (RECHECK is counted apart)
              */
             ng: number;
-            /** Total */
+            /**
+             * Recheck
+             * @description RECHECK verdicts
+             */
+            recheck: number;
+            /**
+             * Total
+             * @description OK + NG + RECHECK
+             */
             total: number;
             /** Yield Pct */
             yield_pct: number | null;
@@ -5371,10 +5396,18 @@ export interface components {
             ok: number;
             /**
              * Ng
-             * @description NG + RECHECK
+             * @description NG only (RECHECK is counted apart)
              */
             ng: number;
-            /** Total */
+            /**
+             * Recheck
+             * @description RECHECK verdicts
+             */
+            recheck: number;
+            /**
+             * Total
+             * @description OK + NG + RECHECK
+             */
             total: number;
             /** Yield Pct */
             yield_pct: number | null;

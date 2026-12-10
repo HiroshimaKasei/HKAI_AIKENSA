@@ -63,6 +63,11 @@ legacy:
   module: parts_config/NISSAN/M_JC2D/P808387UA1A.py
   widget: 17
   result_dir: 808387UA1A
+  reasons:                                       # legacy texts (P808387UA1A.py:114-288), replay only
+    PART IS NOT FOUND: PART_NOT_FOUND            # 製品は見つかりません
+    CLIP HALF INSERTED: CLIP_HALF_INSERTED       # クリップ半入れ不良
+    NUMBER OF CLIP MISMATCH: CLIP_COUNT_MISMATCH # クリップ数不足
+    CLIP PITCH NG: CLIP_PITCH_NG                 # クリップピッチ不良
   notes:
     - "Legacy returned measured pitches as zeros on count mismatch; here the measured values are kept (rule 6)."
     - "Clip pitch with no clips: legacy raised; here the chain is empty and the count check fails."

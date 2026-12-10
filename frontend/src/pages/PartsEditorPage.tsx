@@ -196,10 +196,14 @@ function PromptsCard({ recipeId }: { recipeId: string }) {
   return (
     <Card withBorder>
       <Stack>
-        <Title order={4}>{t("parts.promptsTitle")}</Title>
-        <Text size="sm" c="dimmed">
-          {t("parts.promptsHelp")}
-        </Text>
+        <Group gap="md" align="baseline" wrap="nowrap">
+          <Title order={4} style={{ whiteSpace: "nowrap" }}>
+            {t("parts.promptsTitle")}
+          </Title>
+          <Text size="sm" c="dimmed">
+            {t("parts.promptsHelp")}
+          </Text>
+        </Group>
         {q.error && <Alert color="red">{errText(q.error)}</Alert>}
         {q.data && (
           <SimpleGrid cols={{ base: 1, md: 2 }}>
@@ -233,31 +237,28 @@ function ResultHoldEditor({ recipeId, data }: { recipeId: string; data: PartOper
   return (
     <Card withBorder padding="sm">
       <Stack gap="xs">
-        <Group justify="space-between">
-          <Text fw={700}>{t("parts.holdTitle")}</Text>
+        <Group gap="md" align="baseline" wrap="nowrap">
+          <Text fw={700} style={{ whiteSpace: "nowrap" }}>
+            {t("parts.holdTitle")}
+          </Text>
+          <Text size="xs" c="dimmed" style={{ flex: 1 }}>
+            {t("parts.holdHelp")}
+          </Text>
           {cur.local && <Badge color="orange">{t("parts.local")}</Badge>}
         </Group>
-        <Text size="xs" c="dimmed">
-          {t("parts.holdHelp")}
-        </Text>
-        <NumberInput
-          value={sec}
-          min={0}
-          max={600}
-          step={0.5}
-          decimalScale={1}
-          suffix={t("settings.seconds")}
-          onChange={(v) => setSec(Math.max(0, Number(v) || 0))}
-          rightSection={sec === 0 ? <Text size="xs" c="dimmed" pr={28}>{t("parts.holdStay")}</Text> : undefined}
-          rightSectionWidth={sec === 0 ? 130 : undefined}
-          w={260}
-        />
-        <Text size="xs" c="dimmed">
-          {cur.recipe_seconds != null
-            ? t("parts.holdFile", { v: show(cur.recipe_seconds) })
-            : t("parts.holdPc", { s: cur.pc_seconds })}
-        </Text>
-        <Group gap="xs">
+        <Group gap="xs" align="center">
+          <NumberInput
+            value={sec}
+            min={0}
+            max={600}
+            step={0.5}
+            decimalScale={1}
+            suffix={t("settings.seconds")}
+            onChange={(v) => setSec(Math.max(0, Number(v) || 0))}
+            rightSection={sec === 0 ? <Text size="xs" c="dimmed" pr={28}>{t("parts.holdStay")}</Text> : undefined}
+            rightSectionWidth={sec === 0 ? 130 : undefined}
+            w={200}
+          />
           <Button
             size="xs"
             leftSection={<IconDeviceFloppy size={14} />}
@@ -282,6 +283,11 @@ function ResultHoldEditor({ recipeId, data }: { recipeId: string; data: PartOper
               {t("parts.backToFile")}
             </Button>
           )}
+          <Text size="xs" c="dimmed">
+            {cur.recipe_seconds != null
+              ? t("parts.holdFile", { v: show(cur.recipe_seconds) })
+              : t("parts.holdPc", { s: cur.pc_seconds })}
+          </Text>
         </Group>
         {save.error && (
           <Text size="sm" c="red">
@@ -324,28 +330,27 @@ function PromptEditor({ recipeId, kind, data }: { recipeId: string; kind: Kind; 
           <Text fw={700}>{t(kind === "pack" ? "parts.pack" : "parts.bundle")}</Text>
           {cur.local && <Badge color="orange">{t("parts.local")}</Badge>}
         </Group>
-        <NumberInput
-          value={every}
-          min={0}
-          max={100000}
-          step={kind === "pack" ? 10 : 1}
-          onChange={(v) => setEvery(Number(v) || 0)}
-          rightSection={every === 0 ? <Text size="xs" c="dimmed" pr={28}>{t("parts.off")}</Text> : undefined}
-          rightSectionWidth={every === 0 ? 70 : undefined}
-          w={220}
-        />
-        {kind === "pack" && (
-          <Checkbox
-            label={t("parts.resetCount")}
-            checked={reset}
-            disabled={every === 0}
-            onChange={(e) => setReset(e.currentTarget.checked)}
+        <Group gap="xs" align="center">
+          <NumberInput
+            value={every}
+            min={0}
+            max={100000}
+            step={kind === "pack" ? 10 : 1}
+            onChange={(v) => setEvery(Number(v) || 0)}
+            rightSection={every === 0 ? <Text size="xs" c="dimmed" pr={28}>{t("parts.off")}</Text> : undefined}
+            rightSectionWidth={every === 0 ? 70 : undefined}
+            w={150}
           />
-        )}
-        <Text size="xs" c="dimmed">
-          {t("parts.fileValue", { v: fileValue })}
-        </Text>
-        <Group gap="xs">
+          {kind === "pack" && (
+            <Checkbox
+              label={t("parts.resetCount")}
+              checked={reset}
+              disabled={every === 0}
+              onChange={(e) => setReset(e.currentTarget.checked)}
+            />
+          )}
+        </Group>
+        <Group gap="xs" align="center">
           <Button
             size="xs"
             leftSection={<IconDeviceFloppy size={14} />}
@@ -365,6 +370,9 @@ function PromptEditor({ recipeId, kind, data }: { recipeId: string; kind: Kind; 
               {t("parts.backToFile")}
             </Button>
           )}
+          <Text size="xs" c="dimmed">
+            {t("parts.fileValue", { v: fileValue })}
+          </Text>
         </Group>
         {save.error && (
           <Text size="sm" c="red">

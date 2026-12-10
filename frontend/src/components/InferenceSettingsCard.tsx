@@ -13,13 +13,12 @@ import {
   Card,
   Group,
   NumberInput,
-  Stack,
   Table,
   Text,
   TextInput,
   Tooltip,
 } from "@mantine/core";
-import { IconArrowBackUp, IconDeviceFloppy, IconFocus2, IconX } from "@tabler/icons-react";
+import { IconArrowBackUp, IconDeviceFloppy, IconFocus2, IconInfoCircle, IconX } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
@@ -98,10 +97,22 @@ export function InferenceSettingsCard({
 
   return (
     <Card withBorder>
-      <Group justify="space-between" mb={4}>
-        <Text fw={700}>{t("infer.title")}</Text>
+      <Group justify="space-between" mb="xs" wrap="nowrap" align="baseline">
+        <Group gap="md" align="baseline" wrap="nowrap">
+          <Text fw={700} style={{ whiteSpace: "nowrap" }}>
+            {t("infer.title")}
+          </Text>
+          <Text size="sm" c="dimmed">
+            {t("infer.help")} {tryHint && t("infer.tryHint")}
+          </Text>
+        </Group>
         {viewerLink && (
-          <Anchor component={Link} to={`/engineering/detection?part=${encodeURIComponent(recipeId)}`} size="sm">
+          <Anchor
+            component={Link}
+            to={`/engineering/detection?part=${encodeURIComponent(recipeId)}`}
+            size="sm"
+            style={{ whiteSpace: "nowrap" }}
+          >
             <Group gap={4}>
               <IconFocus2 size={16} />
               {t("infer.openViewer")}
@@ -109,20 +120,17 @@ export function InferenceSettingsCard({
           </Anchor>
         )}
       </Group>
-      <Text size="sm" c="dimmed" mb="xs">
-        {t("infer.help")} {tryHint && t("infer.tryHint")}
-      </Text>
       {q.error && <Alert color="red">{q.error.message}</Alert>}
       {data && steps.length === 0 && <Text c="dimmed">{t("infer.none")}</Text>}
       {steps.length > 0 && (
         <Table.ScrollContainer minWidth={980}>
-          <Table verticalSpacing={6}>
+          <Table verticalSpacing={4} style={{ whiteSpace: "nowrap" }}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t("infer.step")}</Table.Th>
                 <Table.Th>{t("infer.model")}</Table.Th>
-                <Table.Th w={190}>{t("infer.imgsz")}</Table.Th>
-                <Table.Th w={150}>{t("infer.conf")}</Table.Th>
+                <Table.Th w={230}>{t("infer.imgsz")}</Table.Th>
+                <Table.Th w={110}>{t("infer.conf")}</Table.Th>
                 <Table.Th>{t("infer.appliesTo")}</Table.Th>
                 <Table.Th miw={220}>{t("infer.note")}</Table.Th>
               </Table.Tr>
@@ -143,6 +151,9 @@ export function InferenceSettingsCard({
                         <Text ff="monospace" fw={600} size="sm">
                           {s.step}
                         </Text>
+                        <Badge size="xs" variant="light" color="gray" tt="none">
+                          {s.type}
+                        </Badge>
                         {!s.enabled && (
                           <Badge size="xs" color="gray">
                             {t("detect.disabled")}
@@ -154,30 +165,30 @@ export function InferenceSettingsCard({
                           </Badge>
                         )}
                       </Group>
-                      <Text size="xs" c="dimmed">
-                        {s.type}
-                      </Text>
                     </Table.Td>
                     <Table.Td>
                       <Group gap={6} wrap="nowrap">
                         <Text size="sm" fw={600}>
                           {s.model}
                         </Text>
+                        {s.alias && (
+                          <Text size="xs" c="dimmed" ff="monospace" truncate="end" maw={300} title={s.alias}>
+                            {s.alias}
+                          </Text>
+                        )}
                         {s.model_status !== "ok" && (
                           <Badge size="xs" color="red">
                             {t(`models.mst.${s.model_status}`)}
                           </Badge>
                         )}
                       </Group>
-                      <Text size="xs" c="dimmed" ff="monospace">
-                        {s.alias ?? ""}
-                      </Text>
                     </Table.Td>
                     <Table.Td>
                       {s.size_key ? (
-                        <Stack gap={2}>
+                        <Group gap={6} wrap="nowrap">
                           <NumberInput
                             size="xs"
+                            w={96}
                             value={size ?? ""}
                             min={32}
                             max={4096}
@@ -188,18 +199,8 @@ export function InferenceSettingsCard({
                             }
                             onChange={(v) => change(s, { imgsz: v === "" ? null : Number(v) })}
                           />
-                          <Text size="xs" c="dimmed">
-                            {[
-                              size != null && size % 32 !== 0
-                                ? t("infer.runsAt", { n: Math.ceil(size / 32) * 32 })
-                                : null,
-                              s.trained_imgsz ? t("infer.trainedShort", { n: s.trained_imgsz }) : null,
-                              s.slice ? t("infer.tile", { h: s.slice[0], w: s.slice[1] }) : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </Text>
-                        </Stack>
+                          <SizeHint s={s} size={size ?? null} />
+                        </Group>
                       ) : (
                         <Text c="dimmed">—</Text>
                       )}
@@ -218,6 +219,7 @@ export function InferenceSettingsCard({
                             max={1}
                             step={0.05}
                             decimalScale={3}
+                            w={90}
                             onChange={(v) => v !== "" && change(s, { conf: Number(v) })}
                           />
                         </Tooltip>
@@ -293,5 +295,34 @@ export function InferenceSettingsCard({
         </Group>
       )}
     </Card>
+  );
+}
+
+/** Next to the image-size input, on the same line: the size the model really runs at when it is not a multiple of
+ * 32 (orange), the trained size, and an (i) with the whole explanation (SAHI tiles included). */
+function SizeHint({ s, size }: { s: InferenceStep; size: number | null }) {
+  const { t } = useTranslation();
+  const runs = size != null && size % 32 !== 0 ? Math.ceil(size / 32) * 32 : null;
+  const full = [
+    runs != null ? t("infer.runsAt", { n: runs }) : null,
+    s.trained_imgsz ? t("infer.trainedShort", { n: s.trained_imgsz }) : null,
+    s.slice ? t("infer.tile", { h: s.slice[0], w: s.slice[1] }) : null,
+  ].filter(Boolean);
+  if (full.length === 0) return null;
+  return (
+    <Tooltip label={full.join(" · ")} multiline w={280}>
+      <Group gap={4} wrap="nowrap" style={{ cursor: "help" }}>
+        {runs != null ? (
+          <Text size="xs" c="orange" fw={600}>
+            {t("infer.runsAtShort", { n: runs })}
+          </Text>
+        ) : s.trained_imgsz ? (
+          <Text size="xs" c="dimmed">
+            {t("infer.trainedShort", { n: s.trained_imgsz })}
+          </Text>
+        ) : null}
+        <IconInfoCircle size={14} style={{ opacity: 0.6, flex: "none" }} />
+      </Group>
+    </Tooltip>
   );
 }

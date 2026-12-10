@@ -10,7 +10,6 @@ import {
   SimpleGrid,
   Stack,
   Switch,
-  Table,
   Text,
   Title,
 } from "@mantine/core";
@@ -57,8 +56,13 @@ export function PartScaleCard({ recipeId }: { recipeId: string }) {
   return (
     <Card withBorder>
       <Stack gap="sm">
-        <Group justify="space-between">
-          <Title order={4}>{t("scale.title")}</Title>
+        <Group gap="md" align="baseline" wrap="nowrap">
+          <Title order={4} style={{ whiteSpace: "nowrap" }}>
+            {t("scale.title")}
+          </Title>
+          <Text size="sm" c="dimmed" style={{ flex: 1 }}>
+            {t("scale.help")}
+          </Text>
           {g &&
             (g.storage === "part_file" ? (
               <SaveTargetBadge
@@ -72,43 +76,26 @@ export function PartScaleCard({ recipeId }: { recipeId: string }) {
               </Badge>
             ))}
         </Group>
-        <Text size="sm" c="dimmed">
-          {t("scale.help")}
-        </Text>
         {q.error && <Alert color="red">{errText(q.error)}</Alert>}
         {g && (
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
             <Stack gap="xs">
-              <Table withRowBorders={false} verticalSpacing={2}>
-                <Table.Tbody>
-                  <Table.Tr>
-                    <Table.Td c="dimmed">{t("scale.fileValue")}</Table.Td>
-                    <Table.Td ff="monospace">{fmt(g.file_mm_per_px)} mm/px</Table.Td>
-                  </Table.Tr>
-                  <Table.Tr>
-                    <Table.Td c="dimmed">{t("scale.used")}</Table.Td>
-                    <Table.Td ff="monospace" fw={700}>
-                      {fmt(g.mm_per_px)} mm/px
-                    </Table.Td>
-                  </Table.Tr>
-                  <Table.Tr>
-                    <Table.Td c="dimmed">{t("scale.hundred")}</Table.Td>
-                    <Table.Td ff="monospace">{(100 / g.mm_per_px).toFixed(1)} px</Table.Td>
-                  </Table.Tr>
-                  {g.gauge_mm_per_px != null && g.kind === "part" && (
-                    <Table.Tr>
-                      <Table.Td c="dimmed">{t("scale.gauge")}</Table.Td>
-                      <Table.Td ff="monospace">
-                        {fmt(g.gauge_mm_per_px)} mm/px ({vsGauge! >= 0 ? "+" : ""}
-                        {vsGauge!.toFixed(2)} %)
-                      </Table.Td>
-                    </Table.Tr>
-                  )}
-                </Table.Tbody>
-              </Table>
-              <Group align="flex-end" gap="xs">
+              <Group gap="lg" wrap="wrap">
+                <Stat label={t("scale.fileValue")} value={`${fmt(g.file_mm_per_px)} mm/px`} />
+                <Stat label={t("scale.used")} value={`${fmt(g.mm_per_px)} mm/px`} strong />
+                <Stat label={t("scale.hundred")} value={`${(100 / g.mm_per_px).toFixed(1)} px`} />
+                {g.gauge_mm_per_px != null && g.kind === "part" && (
+                  <Stat
+                    label={t("scale.gauge")}
+                    value={`${fmt(g.gauge_mm_per_px)} mm/px (${vsGauge! >= 0 ? "+" : ""}${vsGauge!.toFixed(2)} %)`}
+                  />
+                )}
+              </Group>
+              <Group align="center" gap="xs">
+                <Text size="sm" c="dimmed">
+                  {t("scale.thisPc")}
+                </Text>
                 <NumberInput
-                  label={t("scale.thisPc")}
                   value={value}
                   onChange={setValue}
                   decimalScale={7}
@@ -150,20 +137,36 @@ export function PartScaleCard({ recipeId }: { recipeId: string }) {
             </Stack>
             <Card withBorder bg="var(--mantine-color-default-hover)" padding="sm">
               <Stack gap="xs">
-                <Group gap={6}>
-                  <IconCalculator size={18} />
-                  <Text fw={600}>{t("scale.calcTitle")}</Text>
+                <Group gap={6} wrap="nowrap" align="baseline">
+                  <IconCalculator size={18} style={{ flex: "none", alignSelf: "center" }} />
+                  <Text fw={600} style={{ whiteSpace: "nowrap" }}>
+                    {t("scale.calcTitle")}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {t("scale.calcHelp")}
+                  </Text>
                 </Group>
-                <Text size="xs" c="dimmed">
-                  {t("scale.calcHelp")}
-                </Text>
-                <Group gap="xs" grow>
-                  <NumberInput label={t("scale.calcMeasured")} value={measured} onChange={setMeasured} decimalScale={2} min={0} />
-                  <NumberInput label={t("scale.calcReal")} value={real} onChange={setReal} decimalScale={2} min={0} />
-                </Group>
-                <Group justify="space-between">
-                  <Text ff="monospace">{suggested ? `→ ${fmt(suggested)} mm/px` : "—"}</Text>
-                  <Button size="xs" variant="light" disabled={!suggested} onClick={() => suggested && setValue(Number(fmt(suggested)))}>
+                <Group gap="xs" align="flex-end" wrap="nowrap">
+                  <NumberInput
+                    label={t("scale.calcMeasured")}
+                    value={measured}
+                    onChange={setMeasured}
+                    decimalScale={2}
+                    min={0}
+                    style={{ flex: 1 }}
+                  />
+                  <NumberInput
+                    label={t("scale.calcReal")}
+                    value={real}
+                    onChange={setReal}
+                    decimalScale={2}
+                    min={0}
+                    style={{ flex: 1 }}
+                  />
+                  <Text ff="monospace" mb={6} style={{ whiteSpace: "nowrap" }}>
+                    {suggested ? `→ ${fmt(suggested)} mm/px` : "→ —"}
+                  </Text>
+                  <Button variant="light" disabled={!suggested} onClick={() => suggested && setValue(Number(fmt(suggested)))}>
                     {t("scale.calcUse")}
                   </Button>
                 </Group>
@@ -173,5 +176,19 @@ export function PartScaleCard({ recipeId }: { recipeId: string }) {
         )}
       </Stack>
     </Card>
+  );
+}
+
+/** One value with its label on the same line. */
+function Stat({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <Group gap={6} wrap="nowrap">
+      <Text size="sm" c="dimmed">
+        {label}
+      </Text>
+      <Text size="sm" ff="monospace" fw={strong ? 700 : 400}>
+        {value}
+      </Text>
+    </Group>
   );
 }

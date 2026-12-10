@@ -474,9 +474,22 @@ function CounterCard({ prod }: { prod: Production }) {
   return (
     <Card withBorder padding="sm">
       <Group justify="space-between" mb={4}>
-        <Text fw={700}>{t("prod.lot")}</Text>
+        <Group gap={6}>
+          <Text fw={700}>{t("prod.lot")}</Text>
+          {(c?.lot.recheck ?? 0) > 0 && (
+            <Badge color={VERDICT_COLOR.RECHECK} variant="filled" title={t("prod.recheckHelp")}>
+              RECHECK {c?.lot.recheck}
+            </Badge>
+          )}
+        </Group>
         <Text size="sm" c="dimmed">
           {t("prod.today")}: OK {c?.today.ok ?? 0} / NG {c?.today.ng ?? 0}
+          {(c?.today.recheck ?? 0) > 0 && (
+            <Text span inherit c={VERDICT_COLOR.RECHECK} fw={700}>
+              {" "}
+              / RECHECK {c?.today.recheck}
+            </Text>
+          )}
         </Text>
       </Group>
       <SimpleGrid cols={2} spacing="xs">
