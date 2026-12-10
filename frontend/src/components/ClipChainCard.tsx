@@ -1,7 +1,11 @@
-// クリップ構成 (docs/WORKFLOW_DESIGN.md §3.2, §5.4): the clip chain of one variant - clips and their expected
+// クリップ構成 (docs/WORKFLOW_DESIGN.md §3.2, §3.6, §5.4): the clip chain of one variant - clips and their expected
 // types, the pitch segments, the checks per clip - edited as a list of operations. Every edit is previewed on the
 // server (all lists of the part file change together), can be tried on an image (試す) and is saved into the part
 // file as one change (元に戻す = the file's previous version).
+//
+// Layout: one grid that scrolls sideways as a whole. Row 1 = the chain (ends, clips, segments); one row per check
+// below it, with its tick box straight under each clip. A check's name opens its panel (what it does, which clips,
+// unsure clips, NG reason, on / off, checks that run after it).
 import {
   Alert,
   Badge,
@@ -10,6 +14,8 @@ import {
   Card,
   Checkbox,
   Code,
+  Divider,
+  Drawer,
   FileInput,
   Group,
   Image,
@@ -20,24 +26,27 @@ import {
   Select,
   Stack,
   Switch,
-  Table,
   Text,
   TextInput,
   Title,
   Tooltip,
+  UnstyledButton,
 } from "@mantine/core";
 import {
   IconArrowBackUp,
+  IconArrowRight,
+  IconChevronRight,
   IconDeviceFloppy,
   IconFileDiff,
   IconFocus2,
   IconPhoto,
   IconPlus,
   IconSchool,
+  IconTrash,
   IconX,
 } from "@tabler/icons-react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   api,
@@ -54,34 +63,77 @@ import { spanText } from "@/components/pitchSpan";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i);
-const CLIP_W = 118; // one clip column (the check rows line up under it)
-const SEG_W = 96;
+const LABEL_W = 250; // the sticky first column (row names)
+const CLIP_W = 112;
+const SEG_W = 92;
+const END_W = 54;
+const PLUS_W = 24;
 
-/** Add an operation; a repeated edit of the same value replaces the previous one (no growing list). */
+/** Add an operation. A repeated edit of the same value replaces the previous one; a switch flipped back to how
+ * it was (測定しない, on / off) cancels out, so the draft never holds changes that change nothing. */
 function pushOp(ops: ClipOp[], op: ClipOp): ClipOp[] {
   const last = ops[ops.length - 1];
-  const same =
-    last &&
-    last.op === op.op &&
-    ((op.op === "nominal" && last.column === op.column) ||
+  if (last && last.op === op.op) {
+    if (
+      (op.op === "nominal" && last.column === op.column) ||
       (op.op === "positions" && last.check === op.check) ||
-      (op.op === "set_type" && last.clip === op.clip));
-  return same ? [...ops.slice(0, -1), op] : [...ops, op];
+      (op.op === "set_type" && last.clip === op.clip)
+    )
+      return [...ops.slice(0, -1), op];
+    if (
+      ((op.op === "exclude" && last.segment === op.segment) ||
+        (op.op === "enable_check" && last.check === op.check)) &&
+      last.on !== op.on &&
+      op.nominal === undefined
+    )
+      return ops.slice(0, -1);
+  }
+  return [...ops, op];
 }
 
+/** "operation 3 (exclude): msg" from the server -> which change, in words, and why. */
+function opError(t: (k: string, o?: Record<string, unknown>) => string, e: unknown): { what: string; why: string } {
+  const m = /^operation (\d+) \((\w+)\): ([\s\S]*)$/.exec(errText(e));
+  if (!m) return { what: "", why: errText(e) };
+  return { what: t("clipChain.opWhat", { n: m[1], op: t(`clipChain.ops.${m[2]}`, { defaultValue: m[2] }) }), why: m[3]! };
+}
+
+/** 1, 2, 3, 5 -> "C1–C3, C5" */
+function clipRanges(clips: number[]): string {
+  const out: string[] = [];
+  let i = 0;
+  while (i < clips.length) {
+    let j = i;
+    while (j + 1 < clips.length && clips[j + 1] === clips[j]! + 1) j++;
+    out.push(j > i ? `C${clips[i]}–C${clips[j]}` : `C${clips[i]}`);
+    i = j + 1;
+  }
+  return out.join(", ");
+}
+
+type AddInit = { parent?: string; outcome?: "ok" | "ng" };
+
 export function ClipChainCard({ recipeId }: { recipeId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language.startsWith("ja") ? "ja" : "en";
   const qc = useQueryClient();
   const base = useQuery({ queryKey: ["clip-chain", recipeId], queryFn: () => api.clipChain(recipeId) });
+  const reasons = useQuery({ queryKey: ["reasons"], queryFn: api.reasons });
+  const reasonText = (code: string) => {
+    const r = reasons.data?.[code];
+    return (r?.[lang] ?? r?.ja ?? "") || code;
+  };
   const [ops, setOps] = useState<ClipOp[]>([]);
   const [variantOnly, setVariantOnly] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<AddInit | null>(null);
+  const [panel, setPanel] = useState<string | null>(null);
   const [test, setTest] = useState<ClipChainTest | null>(null);
   useEffect(() => {
     setOps([]);
     setVariantOnly(false);
     setTest(null);
+    setPanel(null);
   }, [recipeId]);
   const edit: ClipChainEdit = { ops, variant_only: variantOnly };
   const preview = useQuery({
@@ -114,6 +166,8 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
       refresh();
     },
   });
+  const failed = preview.error ? opError(t, preview.error) : null;
+  const panelCheck = chain?.checks.find((c) => c.id === panel) ?? null;
 
   return (
     <Card withBorder>
@@ -133,13 +187,26 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
         {base.data && !base.data.available && <Alert color="gray">{t("clipChain.none")}</Alert>}
         {chain?.available && (
           <>
-            <ChainStrip chain={chain} flagged={flagged} test={test} onOp={add} />
+            <ChainInfo chain={chain} test={test} />
+            <ChainGrid
+              chain={chain}
+              flagged={flagged}
+              test={test}
+              onOp={add}
+              reasonText={reasonText}
+              onOpenCheck={setPanel}
+              onAddCheck={() => setAdding({})}
+            />
             <OtherColumns chain={chain} flagged={flagged} test={test} onOp={add} />
-            <ChecksTable chain={chain} test={test} onOp={add} onAdd={() => setAdding(true)} />
-            {preview.error && (
+            {failed && (
               <Alert color="red" title={t("clipChain.opFailed")}>
                 <Stack gap={6} align="flex-start">
-                  <Text size="sm">{errText(preview.error)}</Text>
+                  {failed.what && (
+                    <Text size="sm" fw={600}>
+                      {failed.what}
+                    </Text>
+                  )}
+                  <Text size="sm">{failed.why}</Text>
                   <Button size="xs" variant="default" onClick={() => setOps((o) => o.slice(0, -1))}>
                     {t("clipChain.dropLast")}
                   </Button>
@@ -244,8 +311,25 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
                 </Code>
               </ScrollArea.Autosize>
             </Modal>
+            <CheckPanel
+              chain={chain}
+              check={panelCheck}
+              onClose={() => setPanel(null)}
+              onOp={add}
+              reasonText={reasonText}
+              onOpenCheck={setPanel}
+              onAddAfter={(init) => setAdding(init)}
+            />
             {adding && (
-              <AddCheckModal chain={chain} onClose={() => setAdding(false)} onAdd={(op) => (add(op), setAdding(false))} />
+              <AddCheckModal
+                chain={chain}
+                init={adding}
+                onClose={() => setAdding(null)}
+                onAdd={(op) => {
+                  add(op);
+                  setAdding(null);
+                }}
+              />
             )}
           </>
         )}
@@ -254,184 +338,393 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
   );
 }
 
+function ChainInfo({ chain, test }: { chain: ClipChain; test: ClipChainTest | null }) {
+  const { t } = useTranslation();
+  return (
+    <Group gap="xs">
+      <Text size="sm" fw={600}>
+        {t("clipChain.clips", { n: chain.clips })}
+      </Text>
+      {chain.detector && (
+        <Text size="xs" c="dimmed">
+          {t("clipChain.detector", { m: chain.detector.name })}
+          {!chain.detector.classes && ` — ${t("clipChain.noClasses")}`}
+        </Text>
+      )}
+      {!chain.types && (
+        <Text size="xs" c="dimmed">
+          · {t("clipChain.noTypes")}
+        </Text>
+      )}
+      {test && test.detected !== chain.clips && (
+        <Badge color="orange" variant="light">
+          {t("clipChain.countDiffers", { found: test.detected, n: chain.clips })}
+        </Badge>
+      )}
+    </Group>
+  );
+}
+
 // ------------------------------------------------------------------------------------------------
-// The chain: [end] seg C1 seg C2 … Cn seg [end]
+// The grid: chain row + one row per check, columns shared
 // ------------------------------------------------------------------------------------------------
+type El =
+  | { kind: "end"; side: "L" | "R" }
+  | { kind: "plus"; after: number }
+  | { kind: "clip"; k: number }
+  | { kind: "seg"; key: string; inner: number | null };
+
+const WIDTH: Record<El["kind"], number> = { end: END_W, plus: PLUS_W, clip: CLIP_W, seg: SEG_W };
+
+function elements(chain: ClipChain): El[] {
+  const n = chain.clips;
+  const els: El[] = [];
+  if (chain.has_start) els.push({ kind: "end", side: "L" }, { kind: "seg", key: "L-C1", inner: null });
+  els.push({ kind: "plus", after: 0 });
+  for (const k of range(1, n)) {
+    els.push({ kind: "clip", k }, { kind: "plus", after: k });
+    if (k < n) els.push({ kind: "seg", key: `C${k}-C${k + 1}`, inner: k });
+  }
+  if (chain.has_end) els.push({ kind: "seg", key: `C${n}-R`, inner: null }, { kind: "end", side: "R" });
+  return els;
+}
+
+/** Parents first, each check's children right under it (with their depth). */
+function orderChecks(checks: ClipCheck[]): { c: ClipCheck; depth: number }[] {
+  const byId = new Map(checks.map((c) => [c.id, c]));
+  const out: { c: ClipCheck; depth: number }[] = [];
+  const visit = (c: ClipCheck, depth: number) => {
+    if (out.some((x) => x.c === c) || depth > 10) return;
+    out.push({ c, depth });
+    checks.filter((x) => x.parent === c.id).forEach((x) => visit(x, depth + 1));
+  };
+  checks.filter((c) => !c.parent || !byId.has(c.parent)).forEach((c) => visit(c, 0));
+  return out;
+}
+
 function typeName(chain: ClipChain, ty: number | string | null | undefined): string {
   if (ty === null || ty === undefined) return "—";
   if (typeof ty === "number") return chain.detector?.classes?.[ty] ?? String(ty);
   return ty;
 }
 
-function ChainStrip({
+/** What a check looks at, in words: "全クリップ" / "C1–C3, C5" / "hanire が OK のクリップのうち C1". */
+function targetText(t: (k: string, o?: Record<string, unknown>) => string, c: ClipCheck): string {
+  const which = c.all_clips
+    ? t("clipChain.allClipsShort")
+    : c.clips.length === 0
+      ? t("clipChain.noClipsShort")
+      : clipRanges(c.clips);
+  if (!c.parent) return which;
+  const from = t(`clipChain.from_${c.after ?? "ok"}`, { p: c.parent });
+  return c.after === "uncertain" ? from : `${from} · ${which}`;
+}
+
+function ChainGrid({
   chain,
   flagged,
   test,
   onOp,
+  reasonText,
+  onOpenCheck,
+  onAddCheck,
 }: {
   chain: ClipChain;
   flagged: Set<string>;
   test: ClipChainTest | null;
   onOp: (op: ClipOp) => void;
+  reasonText: (code: string) => string;
+  onOpenCheck: (id: string) => void;
+  onAddCheck: () => void;
 }) {
   const { t } = useTranslation();
   const n = chain.clips;
+  const els = elements(chain);
   const cols = new Map(chain.columns.map((c) => [c.key, c]));
+  const rows = orderChecks(chain.checks);
+  const found = test && test.detected === n ? test.clips : null;
+  const template = `${LABEL_W}px ${els.map((e) => `${WIDTH[e.kind]}px`).join(" ")}`;
+  const sticky = {
+    position: "sticky" as const,
+    left: 0,
+    zIndex: 2,
+    background: "var(--mantine-color-body)",
+    borderRight: "1px solid var(--mantine-color-default-border)",
+  };
+  const rowLine = { borderTop: "1px solid var(--mantine-color-default-border)" };
   const classes = chain.detector?.classes;
   const typeData = classes
-    ? Object.entries(classes).map(([id, name]) => ({
-        value: chain.type_by === "id" ? id : name,
-        label: name, // the id is in the tooltip: the box is narrow
-      }))
+    ? Object.entries(classes).map(([id, name]) => ({ value: chain.type_by === "id" ? id : name, label: name }))
     : null;
-  const found = test && test.detected === n ? test.clips : null;
 
-  const segment = (key: string, inner: number | null) => {
-    const col = cols.get(key);
-    const excluded = inner !== null && chain.exclude.includes(inner);
-    const measured = test?.measured[key];
-    return (
-      <Stack key={`s-${key}`} gap={2} w={SEG_W} align="center" justify="flex-end" style={{ flex: "none" }}>
-        {col ? (
-          <NominalInput col={col} flagged={flagged.has(key)} onOp={onOp} />
-        ) : (
-          <Text size="xs" c="dimmed" h={30} pt={6}>
-            {excluded ? t("clipChain.notMeasured") : t("clipChain.trimmed")}
+  const chainCell = (e: El, i: number): ReactNode => {
+    if (e.kind === "end")
+      return (
+        <Box key={i} p={4} style={{ alignSelf: "center" }}>
+          <Text size="xs" ta="center" c="dimmed" p={4} bg="var(--mantine-color-default-hover)" style={{ borderRadius: 4 }}>
+            {e.side === "L" ? t("parts.spanLeft") : t("parts.spanRight")}
           </Text>
-        )}
-        {measured !== undefined && (
-          <Text size="xs" ff="monospace" c={col && measured !== null ? undefined : "dimmed"}>
-            {measured === null ? "—" : measured.toFixed(1)}
-          </Text>
-        )}
-        <Box h={2} w="100%" bg={col ? "blue.4" : "gray.3"} />
-        {inner !== null && (col || excluded) && (
-          <Checkbox
-            size="xs"
-            label={t("clipChain.skip")}
-            checked={excluded}
-            onChange={(e) => onOp({ op: "exclude", segment: inner, on: e.currentTarget.checked })}
+        </Box>
+      );
+    if (e.kind === "plus")
+      return (
+        <Box key={i} style={{ alignSelf: "center", textAlign: "center" }}>
+          <Tooltip label={e.after === 0 ? t("clipChain.addFirst") : t("clipChain.addAfter", { k: e.after })}>
+            <Button size="compact-xs" variant="subtle" px={2} onClick={() => onOp({ op: "add_clip", after: e.after })}>
+              <IconPlus size={12} />
+            </Button>
+          </Tooltip>
+        </Box>
+      );
+    if (e.kind === "seg") {
+      const col = cols.get(e.key);
+      const excluded = e.inner !== null && chain.exclude.includes(e.inner);
+      const measured = test?.measured[e.key];
+      return (
+        <Stack key={i} gap={2} align="center" justify="center" px={2} py={4}>
+          {col ? (
+            <NominalInput col={col} flagged={flagged.has(e.key)} onOp={onOp} />
+          ) : (
+            <Text size="xs" c="dimmed" ta="center" lh={1.2}>
+              {excluded ? t("clipChain.notMeasured") : t("clipChain.trimmed")}
+            </Text>
+          )}
+          {measured !== undefined && (
+            <Text size="xs" ff="monospace" c={measured === null ? "dimmed" : undefined}>
+              {measured === null ? "—" : measured.toFixed(1)}
+            </Text>
+          )}
+          <Box
+            h={0}
+            w="100%"
+            style={{
+              borderTop: col
+                ? "2px solid var(--mantine-color-blue-5)"
+                : "2px dashed var(--mantine-color-gray-6)",
+            }}
           />
+          {e.inner !== null && (col || excluded) && (
+            <Tooltip label={t("clipChain.skipHelp")}>
+              <Checkbox
+                size="xs"
+                label={t("clipChain.skip")}
+                checked={excluded}
+                onChange={(ev) => onOp({ op: "exclude", segment: e.inner, on: ev.currentTarget.checked })}
+                styles={{ label: { fontSize: 11, paddingLeft: 4 } }}
+              />
+            </Tooltip>
+          )}
+        </Stack>
+      );
+    }
+    const k = e.k;
+    const f = found?.[k - 1];
+    const want = chain.types?.[k - 1];
+    const wrong = f && want !== undefined && want !== null && f.cls !== want && f.name !== want;
+    return (
+      <Box key={i} p={3}>
+        <Card withBorder padding={6} h="100%">
+          <Stack gap={4}>
+            <Group justify="space-between" wrap="nowrap">
+              <Text fw={700} size="sm">
+                C{k}
+              </Text>
+              <Tooltip label={t("clipChain.removeClip", { k })}>
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  color="red"
+                  px={2}
+                  disabled={n < 2}
+                  onClick={() => {
+                    if (window.confirm(t("clipChain.removeConfirm", { k }))) onOp({ op: "remove_clip", clip: k });
+                  }}
+                >
+                  <IconX size={12} />
+                </Button>
+              </Tooltip>
+            </Group>
+            {chain.types && typeData ? (
+              <Select
+                size="xs"
+                data={typeData}
+                value={want === null || want === undefined ? null : String(want)}
+                allowDeselect={false}
+                comboboxProps={{ width: 200 }}
+                title={want === null || want === undefined ? "" : `${typeName(chain, want)} (${want})`}
+                onChange={(v) =>
+                  v !== null && onOp({ op: "set_type", clip: k, type: chain.type_by === "id" ? Number(v) : v })
+                }
+              />
+            ) : (
+              chain.types && (
+                <Text size="xs" ff="monospace">
+                  {typeName(chain, want)}
+                </Text>
+              )
+            )}
+            {f && (
+              <Text size="xs" c={wrong ? "red" : "dimmed"} truncate>
+                {f.name} {f.conf.toFixed(2)}
+              </Text>
+            )}
+          </Stack>
+        </Card>
+      </Box>
+    );
+  };
+
+  const checkCell = (row: ClipCheck, e: El, i: number): ReactNode => {
+    if (e.kind !== "clip") return <Box key={i} style={rowLine} />;
+    const k = e.k;
+    const second = row.after === "uncertain";
+    const on = row.clips.includes(k);
+    const r = found?.[k - 1]?.checks.find((s) => s.check === row.id);
+    return (
+      <Stack key={i} gap={0} align="center" justify="center" style={rowLine} py={4}>
+        <Checkbox
+          size="sm"
+          checked={on}
+          disabled={second}
+          aria-label={`${row.id} C${k}`}
+          onChange={(ev) => {
+            const next = ev.currentTarget.checked
+              ? [...row.clips, k].sort((a, b) => a - b)
+              : row.clips.filter((x) => x !== k);
+            onOp({ op: "positions", check: row.id, clips: next });
+          }}
+        />
+        {r && (
+          <Tooltip label={`${r.label ?? ""} ${r.conf?.toFixed(2) ?? ""} → ${r.final}`}>
+            <Text size="sm" fw={800} c={r.outcome === "OK" ? "teal" : r.outcome === "NG" ? "red" : "orange"}>
+              {r.outcome === "OK" ? "✓" : r.outcome === "NG" ? "✗" : "?"}
+            </Text>
+          </Tooltip>
         )}
       </Stack>
     );
   };
-  const plus = (after: number) => (
-    <Tooltip key={`p-${after}`} label={after === 0 ? t("clipChain.addFirst") : t("clipChain.addAfter", { k: after })}>
-      <Button
-        size="compact-xs"
-        variant="subtle"
-        px={2}
-        style={{ alignSelf: "center", flex: "none" }}
-        onClick={() => onOp({ op: "add_clip", after })}
-      >
-        <IconPlus size={12} />
-      </Button>
-    </Tooltip>
-  );
-
-  const items: React.ReactNode[] = [];
-  if (chain.has_start) {
-    items.push(<EndBox key="L" label={t("parts.spanLeft")} />, segment(`L-C1`, null));
-  }
-  items.push(plus(0));
-  for (const k of range(1, n)) {
-    const f = found?.[k - 1];
-    const want = chain.types?.[k - 1];
-    const wrong = f && want !== undefined && want !== null && f.cls !== want && f.name !== want;
-    items.push(
-      <Card key={`c-${k}`} withBorder padding={6} w={CLIP_W} style={{ flex: "none" }}>
-        <Stack gap={4}>
-          <Group justify="space-between" wrap="nowrap">
-            <Text fw={700} size="sm">
-              C{k}
-            </Text>
-            <Tooltip label={t("clipChain.removeClip", { k })}>
-              <Button
-                size="compact-xs"
-                variant="subtle"
-                color="red"
-                px={2}
-                disabled={n < 2}
-                onClick={() => {
-                  if (window.confirm(t("clipChain.removeConfirm", { k }))) onOp({ op: "remove_clip", clip: k });
-                }}
-              >
-                <IconX size={12} />
-              </Button>
-            </Tooltip>
-          </Group>
-          {chain.types && typeData ? (
-            <Select
-              size="xs"
-              data={typeData}
-              value={want === null || want === undefined ? null : String(want)}
-              allowDeselect={false}
-              comboboxProps={{ width: 200 }}
-              title={want === null || want === undefined ? "" : `${typeName(chain, want)} (${want})`}
-              onChange={(v) =>
-                v !== null && onOp({ op: "set_type", clip: k, type: chain.type_by === "id" ? Number(v) : v })
-              }
-            />
-          ) : (
-            chain.types && (
-              <Text size="xs" ff="monospace">
-                {typeName(chain, want)}
-              </Text>
-            )
-          )}
-          {f && (
-            <Text size="xs" c={wrong ? "red" : "dimmed"} truncate>
-              {f.name} {f.conf.toFixed(2)}
-            </Text>
-          )}
-        </Stack>
-      </Card>,
-    );
-    items.push(plus(k));
-    if (k < n) items.push(segment(`C${k}-C${k + 1}`, k));
-  }
-  if (chain.has_end) items.push(segment(`C${n}-R`, null), <EndBox key="R" label={t("parts.spanRight")} />);
 
   return (
-    <Stack gap={4}>
-      <Group gap="xs">
-        <Text size="sm" fw={600}>
-          {t("clipChain.clips", { n })}
-        </Text>
-        {chain.detector && (
-          <Text size="xs" c="dimmed">
-            {t("clipChain.detector", { m: chain.detector.name })}
-            {!chain.detector.classes && ` — ${t("clipChain.noClasses")}`}
-          </Text>
-        )}
-        {!chain.types && (
-          <Text size="xs" c="dimmed">
-            {t("clipChain.noTypes")}
-          </Text>
-        )}
-        {test && test.detected !== n && (
-          <Badge color="orange" variant="light">
-            {t("clipChain.countDiffers", { found: test.detected, n })}
-          </Badge>
-        )}
-      </Group>
+    <Stack gap={6}>
+      <CheckFlow chain={chain} onOpenCheck={onOpenCheck} />
       <ScrollArea type="auto" offsetScrollbars>
-        <Group gap={2} wrap="nowrap" align="stretch" pb={4}>
-          {items}
-        </Group>
+        <Box style={{ display: "grid", gridTemplateColumns: template, width: "max-content" }}>
+          {/* chain row */}
+          <Stack gap={2} justify="center" p={6} style={sticky}>
+            <Text size="sm" fw={700}>
+              {t("clipChain.rowChain")}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {t("clipChain.rowChainHelp")}
+            </Text>
+          </Stack>
+          {els.map(chainCell)}
+          {/* one row per check */}
+          {rows.map(({ c, depth }) => {
+            const skipped = test?.skipped.includes(c.id);
+            return [
+              <UnstyledButton
+                key={`l-${c.id}`}
+                onClick={() => onOpenCheck(c.id)}
+                p={6}
+                pl={6 + depth * 18}
+                style={{ ...sticky, ...rowLine, opacity: c.enabled ? 1 : 0.65 }}
+              >
+                <Group gap={4} wrap="nowrap" align="flex-start">
+                  {depth > 0 && (
+                    <Text size="sm" c="dimmed" lh={1.4}>
+                      ↳
+                    </Text>
+                  )}
+                  <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
+                    <Group gap={6} wrap="nowrap">
+                      <Text size="sm" fw={700} truncate>
+                        {c.id}
+                      </Text>
+                      {!c.enabled && (
+                        <Badge size="xs" color="gray" variant="filled">
+                          {t("clipChain.off")}
+                        </Badge>
+                      )}
+                      {skipped && (
+                        <Badge size="xs" color="orange">
+                          {t("clipChain.skippedCount")}
+                        </Badge>
+                      )}
+                      <IconChevronRight size={14} style={{ marginLeft: "auto", flex: "none" }} />
+                    </Group>
+                    <Text size="xs" c="dimmed" lineClamp={1}>
+                      {targetText(t, c)}
+                    </Text>
+                    {c.reasons.length > 0 && (
+                      <Text size="xs" c="red.4" lineClamp={1}>
+                        NG → {c.reasons.map(reasonText).join(" / ")}
+                      </Text>
+                    )}
+                  </Stack>
+                </Group>
+              </UnstyledButton>,
+              ...els.map((e, i) => checkCell(c, e, i)),
+            ];
+          })}
+          {/* add a check */}
+          <Box p={6} style={{ ...sticky, ...rowLine }}>
+            <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={onAddCheck}>
+              {t("clipChain.addCheck")}
+            </Button>
+          </Box>
+          {els.map((_, i) => (
+            <Box key={`a-${i}`} style={rowLine} />
+          ))}
+        </Box>
       </ScrollArea>
+      {rows.length === 0 && (
+        <Text size="xs" c="dimmed">
+          {t("clipChain.noChecks")}
+        </Text>
+      )}
     </Stack>
   );
 }
 
-function EndBox({ label }: { label: string }) {
+/** 検査の流れ: each check and the checks that run after it, as one readable line per chain of checks. */
+function CheckFlow({ chain, onOpenCheck }: { chain: ClipChain; onOpenCheck: (id: string) => void }) {
+  const { t } = useTranslation();
+  if (!chain.checks.length) return null;
+  const rows = orderChecks(chain.checks);
+  const chip = (c: ClipCheck) => (
+    <Button
+      key={c.id}
+      size="compact-xs"
+      variant={c.enabled ? "light" : "default"}
+      color={c.enabled ? "blue" : "gray"}
+      onClick={() => onOpenCheck(c.id)}
+    >
+      {c.id}
+      {!c.enabled && ` (${t("clipChain.off")})`}
+    </Button>
+  );
   return (
-    <Card withBorder padding={6} w={56} bg="var(--mantine-color-default-hover)" style={{ flex: "none" }}>
-      <Text size="xs" ta="center" c="dimmed">
-        {label}
+    <Group gap={6} wrap="wrap">
+      <Text size="xs" fw={600} c="dimmed">
+        {t("clipChain.flow")}
       </Text>
-    </Card>
+      <Badge size="sm" variant="outline" color="gray">
+        {t("clipChain.flowClips", { n: chain.clips })}
+      </Badge>
+      {rows.map(({ c, depth }) => (
+        <Group key={c.id} gap={4} wrap="nowrap">
+          <IconArrowRight size={12} />
+          {depth > 0 && (
+            <Badge size="xs" variant="dot" color={c.after === "ng" ? "red" : c.after === "ok" ? "teal" : "orange"}>
+              {t(`clipChain.flowAfter_${c.after ?? "ok"}`, { p: c.parent })}
+            </Badge>
+          )}
+          {chip(c)}
+        </Group>
+      ))}
+    </Group>
   );
 }
 
@@ -447,7 +740,7 @@ function NominalInput({ col, flagged, onOp }: { col: ClipColumn; flagged: boolea
     <Tooltip label={`${col.label} · ${col.key}${flagged ? ` · ${t("clipChain.checkValue")}` : ""}`}>
       <NumberInput
         size="xs"
-        w={SEG_W - 12}
+        w={SEG_W - 14}
         min={0}
         max={100000}
         decimalScale={3}
@@ -505,192 +798,227 @@ function OtherColumns({
 }
 
 // ------------------------------------------------------------------------------------------------
-// Checks per clip
+// The panel of one check: what it does, which clips, unsure clips, NG reason, on / off, checks after it
 // ------------------------------------------------------------------------------------------------
-function ChecksTable({
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Stack gap={6}>
+      <Text size="sm" fw={700}>
+        {title}
+      </Text>
+      {children}
+    </Stack>
+  );
+}
+
+function CheckPanel({
   chain,
-  test,
+  check,
+  onClose,
   onOp,
-  onAdd,
+  reasonText,
+  onOpenCheck,
+  onAddAfter,
 }: {
   chain: ClipChain;
-  test: ClipChainTest | null;
+  check: ClipCheck | null;
+  onClose: () => void;
   onOp: (op: ClipOp) => void;
-  onAdd: () => void;
+  reasonText: (code: string) => string;
+  onOpenCheck: (id: string) => void;
+  onAddAfter: (init: AddInit) => void;
 }) {
   const { t } = useTranslation();
+  const c = check;
   const n = chain.clips;
-  const byId = new Map(chain.checks.map((c) => [c.id, c]));
-  const depth = (c: ClipCheck): number => {
-    let d = 0;
-    for (let p = c.parent; p && d < 10; p = byId.get(p)?.parent) d++;
-    return d;
-  };
-  // parents first, each check's children right under it
-  const ordered: ClipCheck[] = [];
-  const visit = (c: ClipCheck) => {
-    if (ordered.includes(c)) return;
-    ordered.push(c);
-    chain.checks.filter((x) => x.parent === c.id).forEach(visit);
-  };
-  chain.checks.filter((c) => !c.parent || !byId.has(c.parent)).forEach(visit);
-  const result = (clip: number, check: string) =>
-    test && test.detected === n ? test.clips[clip - 1]?.checks.find((s) => s.check === check) : undefined;
-  const quick = (c: ClipCheck, label: string, clips: number[] | null) => (
-    <Button
-      key={label}
-      size="compact-xs"
-      variant="default"
-      onClick={() => onOp({ op: "positions", check: c.id, clips })}
-    >
+  const children = c ? chain.checks.filter((x) => x.parent === c.id) : [];
+  const second = c?.after === "uncertain";
+  const unsure = c ? chain.checks.find((x) => x.parent === c.id && x.after === "uncertain") : undefined;
+  const quick = (label: string, clips: number[] | null) => (
+    <Button size="compact-sm" variant="default" onClick={() => c && onOp({ op: "positions", check: c.id, clips })}>
       {label}
     </Button>
   );
+  const classes = c ? Object.entries(c.classes) : [];
 
   return (
-    <Stack gap={4}>
-      <Group justify="space-between">
-        <Text size="sm" fw={600}>
-          {t("clipChain.checks")}
-        </Text>
-        <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={onAdd}>
-          {t("clipChain.addCheck")}
-        </Button>
-      </Group>
-      {ordered.length === 0 && (
-        <Text size="sm" c="dimmed">
-          {t("clipChain.noChecks")}
-        </Text>
+    <Drawer opened={!!c} onClose={onClose} position="right" size="md" title={c ? `${t("clipChain.check")}: ${c.id}` : ""}>
+      {c && (
+        <Stack gap="md">
+          <Group justify="space-between">
+            <Switch
+              size="md"
+              checked={c.enabled}
+              onChange={(e) => onOp({ op: "enable_check", check: c.id, on: e.currentTarget.checked })}
+              label={c.enabled ? t("clipChain.onLabel") : t("clipChain.offLabel")}
+            />
+          </Group>
+          {!c.enabled && (
+            <Alert color="gray" variant="light" py={6}>
+              {t("clipChain.offHelp")}
+            </Alert>
+          )}
+
+          <Section title={t("clipChain.pWhat")}>
+            <Text size="sm">
+              {t("clipChain.pWhatText", { size: c.crop_size ?? "—", model: c.model })}
+            </Text>
+            <Group gap={6}>
+              {classes.map(([cls, res]) => (
+                <Badge key={cls} variant="light" color={res === "OK" ? "teal" : "red"}>
+                  {cls} → {res}
+                </Badge>
+              ))}
+            </Group>
+            {c.note && (
+              <Text size="xs" c="dimmed">
+                {t("clipChain.note")}: {c.note}
+              </Text>
+            )}
+          </Section>
+
+          <Divider />
+          <Section title={t("clipChain.pWhich")}>
+            {c.parent && (
+              <Group gap={6}>
+                <Text size="sm">{t(`clipChain.from_${c.after ?? "ok"}`, { p: c.parent })}</Text>
+                <Button size="compact-xs" variant="subtle" onClick={() => onOpenCheck(c.parent!)}>
+                  {t("clipChain.openParent", { p: c.parent })}
+                </Button>
+              </Group>
+            )}
+            {second ? (
+              <Text size="sm" c="dimmed">
+                {t("clipChain.secondHelp")}
+              </Text>
+            ) : (
+              <>
+                <Text size="sm">
+                  {c.all_clips ? t("clipChain.allClipsLong") : c.clips.length ? clipRanges(c.clips) : t("clipChain.noClipsShort")}
+                </Text>
+                {c.class_filter && (
+                  <Text size="xs" c="dimmed">
+                    {t("clipChain.onlyType", { types: c.class_filter.map((x) => typeName(chain, x)).join(", ") })}
+                  </Text>
+                )}
+                <Group gap={4}>
+                  {quick(t("clipChain.all"), null)}
+                  {quick(t("clipChain.noneTick"), [])}
+                  {quick(t("clipChain.first"), [1])}
+                  {quick(t("clipChain.last"), [n])}
+                  {n > 2 && quick(t("clipChain.inner"), range(2, n - 1))}
+                </Group>
+                <Text size="xs" c="dimmed">
+                  {t("clipChain.pWhichHelp")}
+                </Text>
+              </>
+            )}
+          </Section>
+
+          <Divider />
+          <Section title={t("clipChain.pUnsure")}>
+            <Text size="sm">
+              {c.min_confidence > 0
+                ? unsure
+                  ? t("clipChain.unsureNext", { conf: c.min_confidence, next: unsure.id })
+                  : t(`clipChain.unsure_${c.below === "recheck" ? "recheck" : c.below === "OK" ? "ok" : "ng"}`, {
+                      conf: c.min_confidence,
+                    })
+                : t("clipChain.unsureOff")}
+            </Text>
+          </Section>
+
+          <Divider />
+          <Section title={t("clipChain.pReason")}>
+            {c.reasons.length ? (
+              c.reasons.map((r) => (
+                <Group key={r} gap={6}>
+                  <Badge color="red" variant="light">
+                    {r}
+                  </Badge>
+                  <Text size="sm">{reasonText(r)}</Text>
+                </Group>
+              ))
+            ) : (
+              <Text size="sm" c="dimmed">
+                {t("clipChain.noReason")}
+              </Text>
+            )}
+          </Section>
+
+          <Divider />
+          <Section title={t("clipChain.pAfter")}>
+            <Text size="xs" c="dimmed">
+              {t("clipChain.pAfterHelp")}
+            </Text>
+            {children.map((x) => (
+              <Button
+                key={x.id}
+                variant="default"
+                size="xs"
+                justify="space-between"
+                rightSection={<IconChevronRight size={14} />}
+                onClick={() => onOpenCheck(x.id)}
+              >
+                {t(`clipChain.flowAfter_${x.after ?? "ok"}`, { p: c.id })} → {x.id}
+              </Button>
+            ))}
+            {!second && (
+              <Stack gap={6}>
+                <Button
+                  variant="light"
+                  color="teal"
+                  leftSection={<IconPlus size={14} />}
+                  justify="flex-start"
+                  onClick={() => onAddAfter({ parent: c.id, outcome: "ok" })}
+                >
+                  {t("clipChain.addAfterOk")}
+                </Button>
+                <Button
+                  variant="light"
+                  color="red"
+                  leftSection={<IconPlus size={14} />}
+                  justify="flex-start"
+                  onClick={() => onAddAfter({ parent: c.id, outcome: "ng" })}
+                >
+                  {t("clipChain.addAfterNg")}
+                </Button>
+              </Stack>
+            )}
+          </Section>
+
+          <Divider />
+          <Button
+            variant="subtle"
+            color="red"
+            leftSection={<IconTrash size={14} />}
+            disabled={children.length > 0}
+            onClick={() => {
+              if (window.confirm(t("clipChain.removeCheckConfirm", { c: c.id }))) {
+                onOp({ op: "remove_check", check: c.id });
+                onClose();
+              }
+            }}
+          >
+            {children.length > 0 ? t("clipChain.removeFirst") : t("clipChain.removeCheck")}
+          </Button>
+          <Text size="xs" c="dimmed">
+            {t("clipChain.panelDraft")}
+          </Text>
+        </Stack>
       )}
-      {ordered.length > 0 && (
-        <Table.ScrollContainer minWidth={n * 44 + 420}>
-          <Table withColumnBorders verticalSpacing={4} fz="xs">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th miw={220}>{t("clipChain.check")}</Table.Th>
-                {range(1, n).map((k) => (
-                  <Table.Th key={k} ta="center" w={44}>
-                    C{k}
-                  </Table.Th>
-                ))}
-                <Table.Th />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {ordered.map((c) => {
-                const second = c.after === "uncertain";
-                const skipped = test?.skipped.includes(c.id);
-                return (
-                  <Table.Tr key={c.id} opacity={c.enabled ? 1 : 0.5}>
-                    <Table.Td>
-                      <Stack gap={2} pl={depth(c) * 16}>
-                        <Group gap={6} wrap="nowrap">
-                          {c.parent && <Text size="xs">↳</Text>}
-                          <Text size="sm" fw={600}>
-                            {c.id}
-                          </Text>
-                          <Text size="xs" c="dimmed">
-                            {c.model}
-                          </Text>
-                          {c.reasons.map((r) => (
-                            <Badge key={r} size="xs" variant="light" color="red">
-                              {r}
-                            </Badge>
-                          ))}
-                          {skipped && (
-                            <Badge size="xs" color="orange">
-                              {t("clipChain.skippedCount")}
-                            </Badge>
-                          )}
-                        </Group>
-                        {c.parent && (
-                          <Text size="xs" c="dimmed">
-                            {t(`clipChain.after_${c.after ?? "ok"}`, { p: c.parent })}
-                          </Text>
-                        )}
-                        {c.class_filter && (
-                          <Text size="xs" c="dimmed">
-                            {t("clipChain.onlyType", { types: c.class_filter.map((x) => typeName(chain, x)).join(", ") })}
-                          </Text>
-                        )}
-                        {!second && (
-                          <Group gap={4}>
-                            {quick(c, t("clipChain.all"), null)}
-                            {quick(c, t("clipChain.noneTick"), [])}
-                            {quick(c, t("clipChain.first"), [1])}
-                            {quick(c, t("clipChain.last"), [n])}
-                            {n > 2 && quick(c, t("clipChain.inner"), range(2, n - 1))}
-                            {c.all_clips && (
-                              <Text size="xs" c="dimmed">
-                                {t("clipChain.allLater")}
-                              </Text>
-                            )}
-                          </Group>
-                        )}
-                      </Stack>
-                    </Table.Td>
-                    {range(1, n).map((k) => {
-                      const r = result(k, c.id);
-                      return (
-                        <Table.Td key={k} ta="center">
-                          <Stack gap={0} align="center">
-                            <Checkbox
-                              size="xs"
-                              checked={c.clips.includes(k)}
-                              disabled={second}
-                              onChange={(e) => {
-                                const on = e.currentTarget.checked;
-                                const next = on ? [...c.clips, k].sort((a, b) => a - b) : c.clips.filter((x) => x !== k);
-                                onOp({ op: "positions", check: c.id, clips: next });
-                              }}
-                            />
-                            {r && (
-                              <Tooltip label={`${r.label ?? ""} ${r.conf?.toFixed(2) ?? ""} → ${r.final}`}>
-                                <Text
-                                  size="xs"
-                                  fw={700}
-                                  c={r.outcome === "OK" ? "teal" : r.outcome === "NG" ? "red" : "orange"}
-                                >
-                                  {r.outcome === "OK" ? "✓" : r.outcome === "NG" ? "✗" : "?"}
-                                </Text>
-                              </Tooltip>
-                            )}
-                          </Stack>
-                        </Table.Td>
-                      );
-                    })}
-                    <Table.Td>
-                      <Tooltip label={t("clipChain.removeCheck")}>
-                        <Button
-                          size="compact-xs"
-                          variant="subtle"
-                          color="red"
-                          onClick={() => {
-                            if (window.confirm(t("clipChain.removeCheckConfirm", { c: c.id })))
-                              onOp({ op: "remove_check", check: c.id });
-                          }}
-                        >
-                          <IconX size={12} />
-                        </Button>
-                      </Tooltip>
-                    </Table.Td>
-                  </Table.Tr>
-                );
-              })}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-      )}
-    </Stack>
+    </Drawer>
   );
 }
 
 function AddCheckModal({
   chain,
+  init,
   onClose,
   onAdd,
 }: {
   chain: ClipChain;
+  init: AddInit;
   onClose: () => void;
   onAdd: (op: ClipOp) => void;
 }) {
@@ -706,8 +1034,8 @@ function AddCheckModal({
   const [conf, setConf] = useState<number | string>(0);
   const [below, setBelow] = useState<string>("NG");
   const [reason, setReason] = useState<string | null>(null);
-  const [parent, setParent] = useState<string | null>(null);
-  const [outcome, setOutcome] = useState("ok");
+  const [parent, setParent] = useState<string | null>(init.parent ?? null);
+  const [outcome, setOutcome] = useState<string>(init.outcome ?? "ok");
   const [note, setNote] = useState("");
   const slotInfo = chain.classifiers.find((c) => c.name === slot);
   const classNames = useMemo(
@@ -732,6 +1060,9 @@ function AddCheckModal({
   return (
     <Modal opened onClose={onClose} title={t("clipChain.addCheck")} size="lg">
       <Stack gap="sm">
+        <Alert variant="light" color={parent ? (outcome === "ng" ? "red" : "teal") : "blue"} py={6}>
+          {parent ? t(`clipChain.addIntro_${outcome}`, { p: parent }) : t("clipChain.addIntro")}
+        </Alert>
         <TextInput
           label={t("clipChain.checkId")}
           description={t("clipChain.checkIdHelp")}
@@ -770,21 +1101,26 @@ function AddCheckModal({
             onChange={(e) => setNewClasses(e.currentTarget.value)}
           />
         )}
-        <Group gap="md">
-          {classNames.map((c) => (
-            <Stack key={c} gap={2}>
-              <Text size="xs" fw={600}>
-                {c}
-              </Text>
-              <SegmentedControl
-                size="xs"
-                value={mapping[c]}
-                onChange={(v) => setMap({ ...map, [c]: v as "OK" | "NG" })}
-                data={["OK", "NG"]}
-              />
-            </Stack>
-          ))}
-        </Group>
+        <Stack gap={4}>
+          <Text size="sm" fw={500}>
+            {t("clipChain.classMap")}
+          </Text>
+          <Group gap="md">
+            {classNames.map((c) => (
+              <Stack key={c} gap={2}>
+                <Text size="xs" fw={600}>
+                  {c}
+                </Text>
+                <SegmentedControl
+                  size="xs"
+                  value={mapping[c]}
+                  onChange={(v) => setMap({ ...map, [c]: v as "OK" | "NG" })}
+                  data={["OK", "NG"]}
+                />
+              </Stack>
+            ))}
+          </Group>
+        </Stack>
         <Group align="flex-end">
           <NumberInput label={t("clipChain.cropSize")} w={120} min={8} max={2048} value={size} onChange={setSize} />
           <NumberInput
@@ -905,8 +1241,9 @@ function TestPanel({
   const profile = parts.data?.find((p) => p.id === recipeId)?.profile;
   const samples = useQuery({
     queryKey: ["merge-samples", profile],
-    queryFn: () => api.mergeSamples(profile ?? ""),
+    queryFn: () => api.mergeSamples(profile ?? "").catch(() => []), // a profile without saved canvases: none
     enabled: kind === "sample" && !!profile,
+    retry: false,
   });
   const run = useMutation({
     mutationFn: () => {

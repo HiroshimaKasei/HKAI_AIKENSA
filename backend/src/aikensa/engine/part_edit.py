@@ -500,6 +500,15 @@ def where_written(
 
 def _replace_list(txt: _Text, m: CommentedMap, key: str, vt: str) -> None:
     seq = m[key]
+    if not seq and not seq.fa.flow_style():  # `key: []`: ruamel does not mark an empty list as flow
+        kline, kcol = m.lc.key(key)
+        row = txt.lines[kline]
+        colon = row.index(":", kcol)
+        k = colon + 1 + (len(row) - colon - 1 - len(row[colon + 1 :].lstrip()))
+        if not row.startswith("[]", k):
+            raise PartEditError(f"cannot locate the list '{key}' in the file")
+        txt.lines[kline] = row[:k] + vt + row[k + 2 :]
+        return
     if seq.fa.flow_style():
         full = txt.text()
         i = txt.offset(seq.lc.line, seq.lc.col)

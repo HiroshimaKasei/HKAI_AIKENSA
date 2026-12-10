@@ -472,6 +472,9 @@ def _current(rec: Recipe, path: tuple[str, ...]) -> Any:
     return None
 
 
+_EMPTY_IS_DEFAULT = {"exclude_inner"}  # step keys whose [] is the default: written as no key
+
+
 def _write(d: Draft, per_variant: dict[str | None, dict[tuple[str, ...], Any]]) -> None:
     """Write each variant's values: where the value is shared only by variants in the scope it is written
     once for all of them, otherwise into that variant's own patch."""
@@ -480,6 +483,11 @@ def _write(d: Draft, per_variant: dict[str | None, dict[tuple[str, ...], Any]]) 
         for path, value in writes.items():
             value = _tidy(value, _current(d.pf.resolve(v), path))
             only = v is not None and not set(pe.where_written(d.pf, v, path)) <= scope
+            if value == [] and path[-1] in _EMPTY_IS_DEFAULT:  # nothing left out: remove the key
+                text = pe.edit_text(d.pf, d.text, v, {path: None}, variant_only=only)
+                if not _current(pf_parse(d.original, text).resolve(v), path):  # no other value shows through
+                    d.text, d.pf = text, pf_parse(d.original, text)
+                    continue
             d.text = pe.edit_text(d.pf, d.text, v, {path: value}, variant_only=only)
             d.pf = pf_parse(d.original, d.text)
 
@@ -621,12 +629,35 @@ def op_exclude(d: Draft, op: dict[str, Any]) -> None:
         excl = sorted(set(ch.exclude) | {i}) if on else sorted(set(ch.exclude) - {i})
         fwd: dict[int, int | None] = {k: k for k in range(1, ch.clips + 1)}
 
+        saved = describe(d.original.resolve(v), d.names)  # measured again: the value the file had, if any
+
         def derive(key: str, old: dict[str, int]) -> dict[str, float] | None:
-            return {"spec": value if value is not None else 0.0}
+            if value is not None:
+                return {"spec": value}
+            if saved is not None and saved.clips == ch.clips and key in saved.columns:
+                vals = _list_values(d.original.resolve(v), saved)
+                return {f: vals[f][saved.columns.index(key)] for f in vals}
+            return {"spec": 0.0}
 
         return _remap(d, v, ch.clips, fwd, excl, derive, None)
 
     _per_variant(d, plan)
+    _unflag_saved(d)
+
+
+def _unflag_saved(d: Draft) -> None:
+    """Columns back at exactly the value the file has (e.g. a segment measured again) need no check."""
+    for v in d.scope:
+        now, saved = describe(d.pf.resolve(v), d.names), describe(d.original.resolve(v), d.names)
+        if now is None or saved is None or now.clips != saved.clips:
+            continue
+        for k in list(d.flagged):
+            if (
+                k in now.columns
+                and k in saved.columns
+                and abs(now.nominal[now.columns.index(k)] - saved.nominal[saved.columns.index(k)]) < 1e-9
+            ):
+                d.flagged.discard(k)
 
 
 def op_nominal(d: Draft, op: dict[str, Any]) -> None:
@@ -897,6 +928,22 @@ def _rule_index(rec: Recipe, ch: Chain, parent: str | None) -> int:
     return next((i for i, r in enumerate(rec.verdict) if pitch.search(r.when)), len(rec.verdict))
 
 
+def op_enable_check(d: Draft, op: dict[str, Any]) -> None:
+    """Switch a check on or off (``enabled: false`` in the file; on = the key removed, the default)."""
+    cid = str(op.get("check"))
+    on = bool(op.get("on", True))
+
+    def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
+        _, row = _row(d, v, cid)
+        return {} if row.enabled == on else {("steps", cid, "enabled"): None if on else False}
+
+    _per_variant(d, plan)
+    for v in d.scope:  # a value that shows through from elsewhere: write it explicitly
+        _, row = _row(d, v, cid)
+        if row.enabled != on:
+            _write(d, {v: {("steps", cid, "enabled"): on}})
+
+
 def op_remove_check(d: Draft, op: dict[str, Any]) -> None:
     """Remove a check and its verdict rules (refused while another check runs after it)."""
     cid = str(op.get("check"))
@@ -931,4 +978,5 @@ _OPS: dict[str, Callable[[Draft, dict[str, Any]], None]] = {
     "positions": op_positions,
     "add_check": op_add_check,
     "remove_check": op_remove_check,
+    "enable_check": op_enable_check,
 }

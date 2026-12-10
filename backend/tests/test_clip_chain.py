@@ -344,3 +344,32 @@ def test_left_out_segment_keeps_the_clip_count(env: tuple[Path, AppPaths, Any]) 
     assert (
         "pitch: [14, 66, 66, 133" in text and "tolerance: [3.0, 1.7, 1.7" in text
     )  # each list keeps its style
+
+
+def test_skip_a_segment_on_and_off_again(env: tuple[Path, AppPaths, Any]) -> None:
+    """測定しない on, off, on another, off: no empty `exclude_inner: []` left behind, values come back."""
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "NISSAN" / "M_JC2D" / "808387UA1A.yaml", tmp / "808387UA1A.yaml")
+    original = load_part_file(f)
+    d = cc.start_draft(original, None)
+    cc.apply_ops(
+        d, [{"op": "exclude", "segment": 2, "on": True}, {"op": "exclude", "segment": 2, "on": False}]
+    )
+    assert "exclude_inner" not in d.text and d.flagged == set() and d.diff() == []
+    cc.apply_ops(d, [{"op": "exclude", "segment": 3, "on": True}])
+    assert d.pf.resolve(None).spec["pitch"] == [15, 123, 122, 81, 122, 123, 15, 601]  # 81 out, TOTAL - 81
+    cc.apply_ops(d, [{"op": "exclude", "segment": 3, "on": False}])
+    assert d.diff() == [] and d.flagged == set()  # the 81 and the TOTAL are the file's again
+    cc.save(d, reasons, paths)
+    assert f.read_bytes() == _copy(original.path, tmp / "again.yaml").read_bytes()
+
+
+def test_switch_a_check_on_and_off(env: tuple[Path, AppPaths, Any]) -> None:
+    tmp = env[0]
+    f = _copy(PARTS / "NISSAN" / "M_JC2D" / "808387UA1A.yaml", tmp / "808387UA1A.yaml")
+    d = cc.start_draft(load_part_file(f), None)
+    assert not (d.chain or pytest.fail()).checks[0].enabled  # hanire is off in this file
+    cc.apply_ops(d, [{"op": "enable_check", "check": "hanire", "on": True}])
+    assert (d.chain or pytest.fail()).checks[0].enabled and "enabled: false" not in d.text
+    cc.apply_ops(d, [{"op": "enable_check", "check": "hanire", "on": False}])
+    assert not (d.chain or pytest.fail()).checks[0].enabled and d.text.count("enabled: false") == 1

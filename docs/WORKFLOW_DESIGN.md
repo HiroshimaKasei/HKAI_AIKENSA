@@ -200,7 +200,15 @@ Code: `engine/clip_chain.py` (reads the chain, applies operations to the part-fi
 …/clip-chain/test` (試す with the unsaved edits), undo = `POST …/nominal/undo`. UI: `ClipChainCard` on 品番・レシピ管理.
 
 * **Edits are operations** (`add_clip`, `remove_clip`, `set_type`, `exclude`, `nominal`, `teach`, `positions`,
-  `add_check`, `remove_check`), applied in order to the file text and saved as one change. Every list of the pitch
+  `add_check`, `remove_check`, `enable_check`), applied in order to the file text and saved as one change. A
+  switch flipped back (測定しない, on / off) cancels out in the draft; nothing left out = no `exclude_inner` key.
+* **Layout (2026-12-10, after the first try):** one grid that scrolls sideways as a whole: the chain row (ends,
+  clips, segments), then one row per check with its tick box straight under each clip. Above it 検査の流れ
+  (クリップ → hanire → 「hanire OK なら」 → flip …). A check row says in words which clips it looks at, its NG
+  reason (text, not code) and 無効 when `enabled: false`. Clicking it opens the check's panel: on / off, what it
+  does (crop, model, class → OK / NG), which clips (quick buttons), when unsure, NG reason, the checks after it and
+  「OK だったクリップをさらに別の検査で見る」 / 「NG だったクリップを別のモデルで判定し直す」 (the add dialog opens
+  with the parent and outcome filled in). A refused edit names the change in words (「3 番目の変更 (測定しない区間)」). Every list of the pitch
   table (nominal, − / + tolerances, displayed tolerances), `clip_ids`, `exclude_inner`, a numeric `count_check`
   expect and the check positions move together. A save is refused unless every variant still compiles and the
   variants outside the change are unchanged.
