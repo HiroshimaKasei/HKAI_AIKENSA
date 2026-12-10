@@ -86,6 +86,15 @@ export type AcquisitionFolder = Schemas["AcquisitionFolderOut"];
 export type DailyPosition = Schemas["DailyPositionOut"];
 export type ExportContents = Schemas["ExportContentsOut"];
 export type ImportUpload = Schemas["ImportUploadOut"];
+export type ClipChain = Schemas["ClipChainOut"];
+export type ClipColumn = Schemas["ClipColumnOut"];
+export type ClipCheck = Schemas["ClipCheckOut"];
+export type ClipModel = Schemas["ClipModelOut"];
+export type ClipChainPreview = Schemas["ClipChainPreviewOut"];
+export type ClipChainTest = Schemas["ClipChainTestOut"];
+/** One edit of the clip chain (engine/clip_chain.py): ``op`` + its fields. */
+export type ClipOp = { op: string } & Record<string, unknown>;
+export type ClipChainEdit = { ops: ClipOp[]; variant_only: boolean };
 export type ImportPlan = Schemas["ImportPlan"];
 export type ImportChoice = Schemas["ImportChoice"];
 export type ImportResult = Schemas["ImportResult"];
@@ -221,6 +230,30 @@ export const api = {
     if (src.kind === "sample") q.set("sample", src.sample);
     if (src.kind === "upload") q.set("upload_is", src.is);
     return request<InspectionTest>(`/api/parts/${partPath(id)}/test?${q.toString()}`, {
+      method: "POST",
+      ...(src.kind === "upload"
+        ? { body: src.file, headers: { "Content-Type": "application/octet-stream" } }
+        : {}),
+    });
+  },
+  /** クリップ構成 (part file): clips, types, pitch columns, checks per clip. */
+  clipChain: (id: string) => request<ClipChain>(`/api/parts/${partPath(id)}/clip-chain`),
+  /** The chain after the edits + the part-file diff. Nothing is saved. */
+  previewClipChain: (id: string, edit: ClipChainEdit) =>
+    request<ClipChainPreview>(`/api/parts/${partPath(id)}/clip-chain/preview`, {
+      method: "POST",
+      body: JSON.stringify(edit),
+    }),
+  /** Saved into the part file (every station); undo = undoPartNominal. */
+  saveClipChain: (id: string, edit: ClipChainEdit) =>
+    request<ClipChain>(`/api/parts/${partPath(id)}/clip-chain`, { method: "PUT", body: JSON.stringify(edit) }),
+  /** 試す with the unsaved edits: clips found, every check per clip, measured columns. */
+  testClipChain: (id: string, src: TestSource, edit?: ClipChainEdit) => {
+    const q = new URLSearchParams({ source: src.kind });
+    if (edit && edit.ops.length) q.set("edit", JSON.stringify(edit));
+    if (src.kind === "sample") q.set("sample", src.sample);
+    if (src.kind === "upload") q.set("upload_is", src.is);
+    return request<ClipChainTest>(`/api/parts/${partPath(id)}/clip-chain/test?${q.toString()}`, {
       method: "POST",
       ...(src.kind === "upload"
         ? { body: src.file, headers: { "Content-Type": "application/octet-stream" } }

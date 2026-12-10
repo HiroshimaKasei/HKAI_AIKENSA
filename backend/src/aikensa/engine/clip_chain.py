@@ -1,0 +1,934 @@
+"""クリップ構成: a part's clip chain and the part-file edits that change it (WORKFLOW_DESIGN.md §3.2, §5.4).
+
+The chain is read from the recipe: the main pitch check (``tolerance_check``) measures a ``pitch_chain`` over
+sorted clip detections (usually a ``filter_sort`` step). From it come the clip count, what each pitch column
+measures (end -> C1, C1 -> C2 …, katabu, TOTAL), the expected clip types (``class_sequence_check``) and the
+checks per clip (``crop_classify`` steps whose detections are those clips, possibly chained after each other).
+
+An edit is a list of operations (add / remove a clip, change its type, leave a segment out, nominal values,
+which clips a check looks at, add / remove a check). They are applied to the part file's **text** in memory
+(``Draft``): every list that has one entry per column or per clip changes together, so they never disagree.
+The draft can be shown as a diff, tried on an image and then written (backup + undo like every part edit).
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from aikensa.domain.recipe import REASON, STEP_ID, PartFile, Recipe
+from aikensa.engine import part_edit as pe
+from aikensa.engine.runner import (
+    _spec_or_list,
+    chain_segments,
+    compile_recipe,
+    main_check,
+    pitch_layout,
+    pitch_spec,
+)
+from aikensa.engine.steps import expected_clips, resolve_positions, source_parts
+
+LIST_FIELDS = ("spec", "tol", "tol_minus", "display_tol", "display_tol_minus")
+_CLIP = re.compile(r"^(?P<pre>.*@)?C(?P<k>\d+)$")
+_RULE_TERM = r"\b(ng|recheck)\(\s*{}\s*\)"
+
+
+class ChainError(ValueError):
+    """The edit cannot be made (message for the engineer)."""
+
+
+def col_key(span: tuple[str, str]) -> str:
+    """A pitch column by what it measures: ``L-C1``, ``C1-C2``, ``C8-R``, ``kp`` (appended), ``h@C3``,
+    ``TOTAL``."""
+    a, b = span
+    return f"{a}-{b}" if b else a
+
+
+# ------------------------------------------------------------------------------------------------
+# Reading the chain
+# ------------------------------------------------------------------------------------------------
+@dataclass
+class CheckRow:
+    id: str
+    model: str
+    parent: str | None  # the check it runs after (compound) or is the second opinion of (cascade)
+    after: str | None  # "ok" / "ng" (compound) / "uncertain" (cascade); None = on the chain itself
+    positions: list[int] | None
+    which: str
+    class_filter: list[Any] | None
+    clips: list[int]  # clip numbers (1 = first) this check looks at
+    classes: dict[str, str]
+    min_confidence: float
+    below: str
+    crop_size: int | None
+    enabled: bool
+    note: str | None
+    rules: list[tuple[str, str]]  # (reason, status) of the verdict rules that use it
+
+    @property
+    def all_clips(self) -> bool:
+        return self.positions is None and self.which == "all" and self.class_filter is None
+
+
+@dataclass
+class Chain:
+    chain: str  # the sorted clip detections
+    raw: str  # the detection step the chain is filtered from
+    pitch: str  # pitch_chain step
+    check: str  # the main tolerance_check
+    clips: int
+    spans: list[tuple[str, str]]
+    labels: list[str]
+    nominal: list[float]
+    exclude: list[int]  # clip->clip segments left out (0 = C1-C2)
+    has_start: bool
+    has_end: bool
+    types: list[Any] | None  # expected clip type per clip (class_sequence_check)
+    type_by: str
+    seq_step: str | None
+    keep: list[Any] | None  # classes the chain keeps (filter_sort keep_classes)
+    detector: str | None  # model of the detection step
+    checks: list[CheckRow] = field(default_factory=list)
+
+    @property
+    def columns(self) -> list[str]:
+        return [col_key(s) for s in self.spans]
+
+
+def describe(rec: Recipe, names: dict[int, str] | None = None) -> Chain | None:
+    """The clip chain of a resolved recipe; None = the part has no pitch table over a clip chain."""
+    c = compile_recipe(rec)
+    m = main_check(c)
+    if m is None:
+        return None
+    steps = {s.cfg.id: s for s in c.steps}
+    mp: Any = m.params
+    src = steps.get(mp.source)
+    if src is None or src.cfg.step != "pitch_chain":
+        return None
+    p: Any = src.params
+    spec = [float(v) for v in _spec_or_list(rec, mp.spec)]
+    lay = pitch_layout(p, len(spec), expected_clips(rec, p.chain))
+    if lay is None:
+        return None
+    clips, spans = lay
+    chain_id = p.chain
+    cs = steps.get(chain_id)
+    keep = None
+    raw = chain_id
+    if cs is not None and cs.cfg.step == "filter_sort":
+        raw = cs.params.source  # type: ignore[attr-defined]
+        keep = cs.params.keep_classes  # type: ignore[attr-defined]
+    det = steps.get(raw)
+    detector = getattr(det.params, "model", None) if det is not None else None
+    seq = next(
+        (s for s in c.steps
+         if s.cfg.step == "class_sequence_check" and s.cfg.enabled and s.params.source == chain_id),  # type: ignore[attr-defined]
+        None,
+    )  # fmt: skip
+    types = None
+    type_by = "id"
+    if seq is not None:
+        sp: Any = seq.params
+        type_by = sp.by
+        types = [int(t) if sp.by == "id" else t for t in _spec_or_list(rec, sp.expect)]
+    n_in = clips - 1
+    exclude = sorted({i % n_in for i in p.exclude_inner if n_in and -n_in <= i < n_in})
+    ch = Chain(
+        chain=chain_id, raw=raw, pitch=src.cfg.id, check=m.cfg.id, clips=clips, spans=spans,
+        labels=(pitch_spec(c) or {}).get("labels", []), nominal=spec, exclude=exclude,
+        has_start=p.start is not None, has_end=p.end is not None, types=types, type_by=type_by,
+        seq_step=seq.cfg.id if seq is not None else None, keep=list(keep) if keep is not None else None,
+        detector=detector,
+    )  # fmt: skip
+    ch.checks = _checks(rec, c, ch, names)
+    return ch
+
+
+def _root(steps: dict[str, Any], sid: str, depth: int = 0) -> str | None:
+    s = steps.get(sid)
+    if s is None or s.cfg.step != "crop_classify" or depth > 20:
+        return None
+    base, kind = source_parts(s.params.source)
+    return base if kind is None else _root(steps, base, depth + 1)
+
+
+def _matches(t: Any, keys: list[Any], names: dict[int, str] | None) -> bool:
+    return any(t == k or (names and isinstance(t, int) and names.get(t) == k) for k in keys)
+
+
+def _checks(rec: Recipe, c: Any, ch: Chain, names: dict[int, str] | None) -> list[CheckRow]:
+    steps = {s.cfg.id: s for s in c.steps}
+    rows: list[CheckRow] = []
+    for s in c.steps:
+        if s.cfg.step != "crop_classify" or _root(steps, s.cfg.id) != ch.chain:
+            continue
+        p: Any = s.params
+        base, kind = source_parts(p.source)
+        sel = p.select
+        if kind == "uncertain":
+            parent_row = next((r for r in rows if r.id == base), None)
+            clips = parent_row.clips if parent_row else []
+        else:
+            idx = list(range(ch.clips))
+            if sel.positions is not None:
+                keep = resolve_positions(sel.positions, ch.clips)
+                idx = [i for i in idx if i in keep]
+            if sel.classes is not None and ch.types is not None:
+                idx = [
+                    i for i in idx if i < len(ch.types) and _matches(ch.types[i], list(sel.classes), names)
+                ]
+            idx = {"all": idx, "first": idx[:1], "last": idx[-1:], "all_but_first": idx[1:],
+                   "all_but_last": idx[:-1]}[sel.which]  # fmt: skip
+            if kind is not None:
+                parent_row = next((r for r in rows if r.id == base), None)
+                if parent_row is not None:
+                    idx = [i for i in idx if i + 1 in parent_row.clips]
+            clips = [i + 1 for i in idx]
+        pat = re.compile(_RULE_TERM.format(re.escape(s.cfg.id)))
+        rules = [(r.reason, r.status) for r in rec.verdict if pat.search(r.when)]
+        rows.append(
+            CheckRow(
+                id=s.cfg.id, model=p.model, parent=base if kind is not None else None, after=kind,
+                positions=list(sel.positions) if sel.positions is not None else None, which=sel.which,
+                class_filter=list(sel.classes) if sel.classes is not None else None, clips=clips,
+                classes=dict(p.classes), min_confidence=p.min_confidence, below=p.below_confidence,
+                crop_size=p.crop.size if p.crop.mode == "fixed" else None, enabled=s.cfg.enabled,
+                note=s.cfg.note, rules=rules,
+            )
+        )  # fmt: skip
+    return rows
+
+
+# ------------------------------------------------------------------------------------------------
+# Draft: operations applied to the part file text in memory
+# ------------------------------------------------------------------------------------------------
+@dataclass
+class Draft:
+    original: PartFile
+    pf: PartFile
+    text: str
+    variant: str | None
+    scope: list[str | None]  # variants whose chain the edits change
+    names: dict[int, str] | None = None  # detector class id -> name (for clip types)
+    flagged: set[str] = field(default_factory=set)  # column keys whose values were guessed: check them
+    touched: set[str] = field(default_factory=set)  # checks added / removed (every variant)
+    added_models: set[str] = field(default_factory=set)
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def chain(self) -> Chain | None:
+        return describe(self.pf.resolve(self.variant), self.names)
+
+    def diff(self) -> list[str]:
+        old = (self.original.path.read_text(encoding="utf-8") if self.original.path else "").split("\n")
+        return list(difflib.unified_diff(old, self.text.split("\n"), "before", "after", lineterm="", n=1))[2:]
+
+
+def _names_of(v: str | None) -> str:
+    return v or ""
+
+
+def scope_of(pf: PartFile, variant: str | None, variant_only: bool) -> list[str | None]:
+    """Variants a chain edit changes: every variant sharing this variant's nominal list (or this one only)."""
+    if not pf.variants:
+        return [None]
+    if variant_only:
+        return [variant]
+    rec = pf.resolve(variant)
+    ch = describe(rec)
+    if ch is None:
+        raise ChainError(f"{rec.id}: no clip chain (the pitch check does not measure a pitch_chain)")
+    path = _list_paths(rec, ch)["spec"]
+    assert path is not None
+    shared = pe.where_written(pf, variant, path)
+    counts = {v: (describe(pf.resolve(v)) or ch).clips for v in shared if v}
+    if any(n != ch.clips for n in counts.values()):
+        return [variant]
+    return [v or None for v in shared]
+
+
+def start_draft(
+    pf: PartFile, variant: str | None, variant_only: bool = False, names: dict[int, str] | None = None
+) -> Draft:
+    if pf.path is None:
+        raise ChainError(f"{pf.file_id}: no part file to edit")
+    if pf.variants and variant is None:
+        raise ChainError(f"{pf.file_id}: choose a variant")
+    text = pf.path.read_text(encoding="utf-8")
+    return Draft(pf, pf_parse(pf, text), text, variant, scope_of(pf, variant, variant_only), names)
+
+
+def pf_parse(pf: PartFile, text: str) -> PartFile:
+    try:
+        return pe.parse_text(pf, text)
+    except pe.PartEditError:
+        raise
+    except Exception as exc:
+        raise ChainError(f"the edited part file cannot be read: {exc}") from None
+
+
+def apply_ops(d: Draft, ops: list[dict[str, Any]]) -> Draft:
+    for i, op in enumerate(ops):
+        kind = op.get("op")
+        fn = _OPS.get(str(kind))
+        if fn is None:
+            raise ChainError(f"operation {i + 1}: unknown op '{kind}' (known: {', '.join(_OPS)})")
+        try:
+            fn(d, op)
+        except (pe.PartEditError, ChainError, KeyError, ValueError, TypeError) as exc:
+            msg = exc.args[0] if exc.args else exc
+            raise ChainError(f"operation {i + 1} ({kind}): {msg}") from None
+    return d
+
+
+def verify(d: Draft, reasons: Any) -> PartFile:
+    """Every variant compiles; variants outside the scope keep every value (apart from checks added / removed
+    for the whole file); every variant in the scope still has a readable chain."""
+    try:
+        new = pe.check_text(d.original, d.text, reasons)
+    except Exception as exc:
+        raise ChainError(f"the result would not load: {exc}") from None
+    scope = {_names_of(v) for v in d.scope}
+    for v in d.original.variants or [None]:
+        if _names_of(v) in scope:
+            if describe(new.resolve(v)) is None:
+                raise ChainError(f"{v or new.file_id}: the pitch table no longer matches the clip chain")
+            continue
+        if _normal(d.original.resolve(v), d) != _normal(new.resolve(v), d):
+            raise ChainError(f"internal check failed: variant {v} would change too (nothing saved)")
+    return new
+
+
+def _normal(rec: Recipe, d: Draft) -> dict[str, Any]:
+    data = rec.model_dump(mode="json", by_alias=True)
+    data["pipeline"] = [s for s in data["pipeline"] if s["id"] not in d.touched]
+    pats = [re.compile(rf"\b{re.escape(t)}\b") for t in d.touched]
+    data["verdict"] = [r for r in data["verdict"] if not any(p.search(r["when"]) for p in pats)]
+    data["models"] = {k: v for k, v in data["models"].items() if k not in d.added_models}
+    return data
+
+
+def save(d: Draft, reasons: Any, paths: Any) -> Any:
+    verify(d, reasons)
+    if d.text == (d.original.path.read_text(encoding="utf-8") if d.original.path else None):
+        return None
+    return pe.write_text(paths, d.original, d.text)
+
+
+# ------------------------------------------------------------------------------------------------
+# Chain edits (one entry per column / clip changes together)
+# ------------------------------------------------------------------------------------------------
+def _list_paths(rec: Recipe, ch: Chain) -> dict[str, tuple[str, ...] | None]:
+    raw = next(s for s in rec.pipeline if s.id == ch.check).params
+    out: dict[str, tuple[str, ...] | None] = {}
+    for f in LIST_FIELDS:
+        v = raw.get(f)
+        out[f] = ("spec", v) if isinstance(v, str) else (("steps", ch.check, f) if v is not None else None)
+    return out
+
+
+def _types_path(rec: Recipe, ch: Chain) -> tuple[str, ...] | None:
+    if ch.seq_step is None:
+        return None
+    v = next(s for s in rec.pipeline if s.id == ch.seq_step).params.get("expect")
+    return ("spec", v) if isinstance(v, str) else ("steps", ch.seq_step, "expect")
+
+
+def _list_values(rec: Recipe, ch: Chain) -> dict[str, list[float]]:
+    raw = next(s for s in rec.pipeline if s.id == ch.check).params
+    return {f: [float(x) for x in _spec_or_list(rec, raw[f])] for f in LIST_FIELDS if raw.get(f) is not None}
+
+
+def _kind(key: str) -> str:
+    if "@" in key:
+        return "table:" + key.split("@")[0]
+    if key == "TOTAL":
+        return "total"
+    parts = key.split("-")
+    if len(parts) == 2 and all(p in ("L", "R") or _CLIP.match(p) for p in parts):
+        return "end" if "L" in parts or "R" in parts else "inner"
+    return "other:" + key
+
+
+def _in_total(key: str, total_of: str) -> bool:
+    if key == "TOTAL":
+        return False
+    return _kind(key) in ("end", "inner") if total_of == "chain" else True
+
+
+Derive = Callable[[str, dict[str, int]], dict[str, float] | None]
+
+
+def _remap(
+    d: Draft,
+    v: str | None,
+    new_clips: int,
+    fwd: dict[int, int | None],
+    new_exclude: list[int],
+    derive: Derive,
+    new_types: list[Any] | None,
+) -> dict[tuple[str, ...], Any]:
+    """Writes that turn variant ``v``'s chain into ``new_clips`` clips: old clip k becomes clip ``fwd[k]``
+    (None = removed). Columns found again keep their values; a new column gets ``derive(key, old indexes)``
+    (its values per list) or the values of a column of the same kind, and is flagged for review."""
+    rec = d.pf.resolve(v)
+    ch = describe(rec, d.names)
+    assert ch is not None
+    pstep: Any = next(s for s in compile_recipe(rec).steps if s.cfg.id == ch.pitch).params
+    new_spans = chain_segments(pstep, new_clips, new_exclude)
+    if new_spans is None or not new_spans:
+        raise ChainError("the pitch table would have no columns")
+
+    def fwd_label(lbl: str) -> str | None:
+        m = _CLIP.match(lbl)
+        if not m:
+            return lbl
+        k = fwd.get(int(m.group("k")))
+        return None if k is None else f"{m.group('pre') or ''}C{k}"
+
+    old_at: dict[str, int] = {}
+    for i, (a, b) in enumerate(ch.spans):
+        fa, fb = fwd_label(a), (fwd_label(b) if b else "")
+        if fa is not None and fb is not None:
+            old_at[col_key((fa, fb))] = i
+    old_idx = {k: i for i, k in enumerate(ch.columns)}
+    values = _list_values(rec, ch)
+    new: dict[str, list[float]] = {f: [] for f in values}
+    keys = [col_key(s) for s in new_spans]
+    for k in keys:
+        if k in old_at:
+            for f in values:
+                new[f].append(values[f][old_at[k]])
+            continue
+        if k == "TOTAL":
+            for f in values:
+                new[f].append(values[f][old_idx["TOTAL"]] if "TOTAL" in old_idx else 0.0)
+            continue
+        got = derive(k, old_idx) or {}
+        like = next((i for i, ok in enumerate(ch.columns) if _kind(ok) == _kind(k)), 0)
+        for f in values:
+            new[f].append(round(float(got[f]), 4) if f in got else values[f][like])
+        d.flagged.add(k)
+    if "TOTAL" in keys and "TOTAL" in old_idx:
+        total_of = getattr(pstep, "total_of", "all")
+        before = sum(values["spec"][i] for i, k in enumerate(ch.columns) if _in_total(k, total_of))
+        after = sum(new["spec"][i] for i, k in enumerate(keys) if _in_total(k, total_of))
+        if abs(after - before) > 1e-9:
+            t = keys.index("TOTAL")
+            new["spec"][t] = round(values["spec"][old_idx["TOTAL"]] + after - before, 4)
+            d.flagged.add("TOTAL")
+    writes: dict[tuple[str, ...], Any] = {}
+    paths = _list_paths(rec, ch)
+    for f, path in paths.items():
+        if path is not None and f in new and new[f] != values[f]:
+            writes[path] = new[f]
+    if new_exclude != ch.exclude:
+        writes[("steps", ch.pitch, "exclude_inner")] = new_exclude
+    tp = _types_path(rec, ch)
+    if tp is not None and new_types is not None and new_types != ch.types:
+        writes[tp] = new_types
+    for s in rec.pipeline:
+        if (
+            s.step == "count_check"
+            and s.params.get("source") == ch.chain
+            and s.params.get("expect") == ch.clips
+        ):
+            writes[("steps", s.id, "expect")] = new_clips
+    for row in ch.checks:
+        if row.positions is None or row.after == "uncertain":
+            continue
+        old_pos = sorted(resolve_positions(row.positions, ch.clips))
+        moved = sorted({k for k in (fwd.get(i + 1) for i in old_pos) if k is not None})
+        if moved != sorted(p for p in row.positions if p > 0) or any(p < 0 for p in row.positions):
+            writes[("steps", row.id, "select", "positions")] = moved
+    return writes
+
+
+def _tidy(value: Any, now: Any = None) -> Any:
+    """Whole numbers as integers in the file (``87``, not ``87.0``), like the hand-written lists, unless the
+    list being replaced (``now``) writes them as ``3.0``: its style is kept."""
+    if isinstance(value, list):
+        if isinstance(now, list) and any(isinstance(x, float) and x.is_integer() for x in now):
+            return [float(x) if isinstance(x, int) and not isinstance(x, bool) else x for x in value]
+        return [_tidy(x) for x in value]
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def _current(rec: Recipe, path: tuple[str, ...]) -> Any:
+    """The value at ``path`` (``spec``, name / ``steps``, id, key …) of a resolved recipe, None = not set."""
+    if path[0] == "spec":
+        return rec.spec.get(path[1])
+    if path[0] == "steps":
+        cur: Any = next((s.params for s in rec.pipeline if s.id == path[1]), None)
+        for k in path[2:]:
+            cur = cur.get(k) if isinstance(cur, dict) else None
+        return cur
+    return None
+
+
+def _write(d: Draft, per_variant: dict[str | None, dict[tuple[str, ...], Any]]) -> None:
+    """Write each variant's values: where the value is shared only by variants in the scope it is written
+    once for all of them, otherwise into that variant's own patch."""
+    scope = {_names_of(v) for v in d.scope}
+    for v, writes in per_variant.items():
+        for path, value in writes.items():
+            value = _tidy(value, _current(d.pf.resolve(v), path))
+            only = v is not None and not set(pe.where_written(d.pf, v, path)) <= scope
+            d.text = pe.edit_text(d.pf, d.text, v, {path: value}, variant_only=only)
+            d.pf = pf_parse(d.original, d.text)
+
+
+def _per_variant(d: Draft, plan: Callable[[str | None, Chain], dict[tuple[str, ...], Any]]) -> None:
+    out: dict[str | None, dict[tuple[str, ...], Any]] = {}
+    for v in d.scope:
+        ch = describe(d.pf.resolve(v), d.names)
+        if ch is None:
+            raise ChainError(f"{v}: no clip chain")
+        out[v] = plan(v, ch)
+    _write(d, out)
+
+
+def _clip_no(op: dict[str, Any], key: str, lo: int, hi: int) -> int:
+    k = op.get(key)
+    if not isinstance(k, int) or isinstance(k, bool) or not lo <= k <= hi:
+        raise ChainError(f"'{key}' must be a number from {lo} to {hi}")
+    return k
+
+
+def _end(lbl_clip: int, n: int, left: bool) -> str:
+    """Label of the chain point left / right of a gap: L / R at the ends, else the clip."""
+    if left:
+        return "L" if lbl_clip == 0 else f"C{lbl_clip}"
+    return "R" if lbl_clip > n else f"C{lbl_clip}"
+
+
+def _halves(op: dict[str, Any]) -> list[float] | None:
+    v = op.get("nominal")
+    if v is None:
+        return None
+    if not isinstance(v, list) or len(v) != 2:
+        raise ChainError("nominal: two values (the two new pitches)")
+    return [_mm(x) for x in v]
+
+
+def _mm(x: Any) -> float:
+    try:
+        f = float(x)
+    except (TypeError, ValueError):
+        raise ChainError(f"'{x}' is not a number") from None
+    if not 0 <= f <= pe.MAX_VALUE:
+        raise ChainError("values must be from 0 to 100000 mm")
+    return f
+
+
+def op_add_clip(d: Draft, op: dict[str, Any]) -> None:
+    """Add a clip after clip ``after`` (0 = before the first): the segment it falls in is split in two."""
+    halves = _halves(op)
+
+    def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
+        n = ch.clips
+        j = _clip_no(op, "after", 0, n)
+        fwd: dict[int, int | None] = {k: (k if k <= j else k + 1) for k in range(1, n + 1)}
+        excl = []
+        for i in ch.exclude:  # inner segment i = C(i+1) -> C(i+2)
+            if i == j - 1:
+                excl += [i, i + 1]  # a left-out segment split in two: both halves stay out
+            else:
+                excl.append(i if i < j - 1 else i + 1)
+        old_seg = col_key((_end(j, n, True), _end(j + 1, n, False)))
+        left = col_key((_end(j, n + 1, True), f"C{j + 1}"))
+        right = col_key((f"C{j + 1}", _end(j + 2, n + 1, False)))
+
+        def derive(k: str, old: dict[str, int]) -> dict[str, float] | None:
+            vals = _list_values(d.pf.resolve(v), ch)
+            if k in (left, right):
+                half = halves[0 if k == left else 1] if halves else None
+                if old_seg in old:
+                    o = old[old_seg]
+                    out = {f: vals[f][o] for f in vals}
+                    out["spec"] = half if half is not None else round(vals["spec"][o] / 2, 2)
+                    return out
+                return {"spec": half if half is not None else 0.0}
+            m = _CLIP.match(k)
+            if m and m.group("pre"):  # a per-clip table: copy the neighbour clip's values
+                nb = f"{m.group('pre')}C{j if j >= 1 else 1}"
+                if nb in old:
+                    return {f: vals[f][old[nb]] for f in vals}
+            return None
+
+        types = None
+        if ch.types is not None:
+            t = op.get("type", ch.types[j - 1] if j >= 1 else ch.types[0] if ch.types else None)
+            types = [*ch.types[:j], t, *ch.types[j:]]
+        return _remap(d, v, n + 1, fwd, sorted(set(excl)), derive, types)
+
+    _per_variant(d, plan)
+
+
+def op_remove_clip(d: Draft, op: dict[str, Any]) -> None:
+    """Remove clip ``clip``: its two segments become one (nominal = the sum, tolerances = the larger)."""
+
+    def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
+        n = ch.clips
+        if n < 2:
+            raise ChainError("the last clip cannot be removed")
+        k = _clip_no(op, "clip", 1, n)
+        fwd: dict[int, int | None] = {i: (i if i < k else None if i == k else i - 1) for i in range(1, n + 1)}
+        excl = []
+        for i in ch.exclude:
+            a, b = i + 1, i + 2  # clips of inner segment i
+            if k in (a, b):
+                continue
+            na, nb = fwd[a], fwd[b]
+            if na is not None and nb is not None:
+                excl.append(na - 1)
+        if 1 < k < n and (k - 2) in ch.exclude and (k - 1) in ch.exclude:
+            excl.append(k - 2)  # both halves were left out: the joined segment stays out
+        segs = [col_key((_end(k - 1, n, True), f"C{k}")), col_key((f"C{k}", _end(k + 1, n, False)))]
+
+        def derive(key: str, old: dict[str, int]) -> dict[str, float] | None:
+            vals = _list_values(d.pf.resolve(v), ch)
+            idx = [old[s] for s in segs if s in old]
+            if not idx or _kind(key) not in ("end", "inner"):
+                return None
+            out = {f: max(vals[f][i] for i in idx) for f in vals}
+            out["spec"] = round(sum(vals["spec"][i] for i in idx), 4)
+            return out
+
+        types = None
+        if ch.types is not None:
+            types = [t for i, t in enumerate(ch.types) if i != k - 1]
+        return _remap(d, v, n - 1, fwd, sorted(set(excl)), derive, types)
+
+    _per_variant(d, plan)
+
+
+def op_exclude(d: Draft, op: dict[str, Any]) -> None:
+    """Leave clip->clip segment ``segment`` (1 = C1-C2) out of the pitch table, or measure it again."""
+    on = bool(op.get("on", True))
+    value = _mm(op["nominal"]) if op.get("nominal") is not None else None
+
+    def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
+        i = _clip_no(op, "segment", 1, max(1, ch.clips - 1)) - 1
+        if ch.clips < 2:
+            raise ChainError("one clip has no clip-to-clip segment")
+        excl = sorted(set(ch.exclude) | {i}) if on else sorted(set(ch.exclude) - {i})
+        fwd: dict[int, int | None] = {k: k for k in range(1, ch.clips + 1)}
+
+        def derive(key: str, old: dict[str, int]) -> dict[str, float] | None:
+            return {"spec": value if value is not None else 0.0}
+
+        return _remap(d, v, ch.clips, fwd, excl, derive, None)
+
+    _per_variant(d, plan)
+
+
+def op_nominal(d: Draft, op: dict[str, Any]) -> None:
+    """Set one column's nominal value (column = ``C1-C2``, ``L-C1``, ``TOTAL`` …)."""
+    value = _mm(op.get("value"))
+
+    def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
+        rec = d.pf.resolve(v)
+        col = str(op.get("column"))
+        if col not in ch.columns:
+            raise ChainError(f"no column '{col}' (columns: {', '.join(ch.columns)})")
+        vals = _list_values(rec, ch)["spec"]
+        vals[ch.columns.index(col)] = value
+        path = _list_paths(rec, ch)["spec"]
+        assert path is not None
+        d.flagged.discard(col)
+        return {path: vals}
+
+    _per_variant(d, plan)
+
+
+def _class_key(ch: Chain, t: Any, names: dict[int, str] | None) -> Any:
+    if ch.type_by == "id":
+        if isinstance(t, str) and names:
+            hit = next((i for i, n in names.items() if n == t), None)
+            if hit is None:
+                raise ChainError(f"the detector has no class '{t}'")
+            return hit
+        if not isinstance(t, int) or isinstance(t, bool):
+            raise ChainError(f"clip type '{t}': a class id of the detector")
+        if names is not None and t not in names:
+            raise ChainError(f"the detector has no class id {t}")
+        return t
+    if isinstance(t, int) and names:
+        return names.get(t, t)
+    return str(t)
+
+
+def op_set_type(d: Draft, op: dict[str, Any]) -> None:
+    """Change the expected type of clip ``clip``. A class the chain filter does not keep is added to it (and
+    to the filter that lists everything else as a wrong clip, if there is one)."""
+
+    def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
+        if ch.types is None:
+            raise ChainError("this part checks no clip types (no class_sequence_check)")
+        k = _clip_no(op, "clip", 1, ch.clips)
+        t = _class_key(ch, op.get("type"), d.names)
+        types = list(ch.types)
+        types[k - 1] = t
+        rec = d.pf.resolve(v)
+        writes: dict[tuple[str, ...], Any] = {}
+        tp = _types_path(rec, ch)
+        assert tp is not None
+        if types != ch.types:
+            writes[tp] = types
+        if ch.keep is not None and not _matches(t, ch.keep, d.names):
+            entry = t
+            if isinstance(t, int) and any(isinstance(x, str) for x in ch.keep):  # the filter lists names
+                if d.names is None or t not in d.names:
+                    raise ChainError("the detector model is not available: cannot tell the new type's name")
+                entry = d.names[t]
+            writes[("steps", ch.chain, "keep_classes")] = [*ch.keep, entry]
+            for s in rec.pipeline:  # the "anything else is a wrong clip" filter follows the chain
+                drop = s.params.get("drop_classes")
+                if (s.step == "filter_sort" and s.id != ch.chain and s.params.get("source") == ch.raw
+                        and drop and set(map(str, drop)) == set(map(str, ch.keep))):  # fmt: skip
+                    writes[("steps", s.id, "drop_classes")] = [*drop, entry]
+        return writes
+
+    _per_variant(d, plan)
+
+
+def op_teach(d: Draft, op: dict[str, Any]) -> None:
+    """Take what a good part measured: clip count, types and nominal values per column (``nominal`` = {column:
+    value}). Columns that already exist keep their tolerances; new ones copy a column of the same kind."""
+    nominal = {str(k): _mm(x) for k, x in (op.get("nominal") or {}).items()}
+
+    def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
+        n2 = op.get("clips", ch.clips)
+        if not isinstance(n2, int) or not 1 <= n2 <= 200:
+            raise ChainError("clips: 1 to 200")
+        types = None
+        if ch.types is not None:
+            tt = op.get("types")
+            types = [_class_key(ch, t, d.names) for t in tt] if tt is not None else None
+            if types is not None and len(types) != n2:
+                raise ChainError(f"types: {n2} values")
+            if types is None:
+                types = (ch.types + [ch.types[-1]] * n2)[:n2] if ch.types else None
+        fwd: dict[int, int | None] = {k: (k if k <= n2 else None) for k in range(1, ch.clips + 1)}
+        excl = [i for i in ch.exclude if i < n2 - 1]
+
+        def derive(key: str, old: dict[str, int]) -> dict[str, float] | None:
+            return {"spec": nominal[key]} if key in nominal else None
+
+        writes = _remap(d, v, n2, fwd, excl, derive, types)
+        rec = d.pf.resolve(v)
+        path = _list_paths(rec, ch)["spec"]
+        assert path is not None
+        pstep: Any = next(s for s in compile_recipe(rec).steps if s.cfg.id == ch.pitch).params
+        keys = [col_key(s) for s in chain_segments(pstep, n2, excl) or []]
+        spec = list(writes.get(path, _list_values(rec, ch)["spec"]))
+        for i, k in enumerate(keys):
+            if k in nominal and i < len(spec):
+                spec[i] = nominal[k]
+                d.flagged.discard(k)
+        if spec != _list_values(rec, ch)["spec"]:
+            writes[path] = spec
+        return writes
+
+    _per_variant(d, plan)
+
+
+# ------------------------------------------------------------------------------------------------
+# Checks per clip
+# ------------------------------------------------------------------------------------------------
+def _row(d: Draft, v: str | None, cid: str) -> tuple[Chain, CheckRow]:
+    ch = describe(d.pf.resolve(v), d.names)
+    if ch is None:
+        raise ChainError("no clip chain")
+    row = next((r for r in ch.checks if r.id == cid), None)
+    if row is None:
+        raise ChainError(f"'{cid}' is not a check on the clips")
+    return ch, row
+
+
+def op_positions(d: Draft, op: dict[str, Any]) -> None:
+    """Which clips a check looks at: ``clips`` = clip numbers, None = every clip."""
+    cid = str(op.get("check"))
+    clips = op.get("clips")
+
+    def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
+        _, row = _row(d, v, cid)
+        if row.after == "uncertain":
+            raise ChainError(
+                f"'{cid}' is a second opinion: it looks at the clips '{row.parent}' was unsure about"
+            )
+        writes: dict[tuple[str, ...], Any] = {}
+        if clips is not None:
+            if not isinstance(clips, list) or any(
+                not isinstance(k, int) or not 1 <= k <= ch.clips for k in clips
+            ):
+                raise ChainError(f"clips: clip numbers from 1 to {ch.clips}")
+            want = sorted(set(clips))
+        else:
+            want = None
+        path = ("steps", cid, "select", "positions")
+        if want is not None and want == list(range(1, ch.clips + 1)):
+            want = None  # every clip: also the ones added later
+        scope = {_names_of(x) for x in d.scope}
+        if want is None and v is not None and not set(pe.where_written(d.pf, v, path)) <= scope:
+            want = list(range(1, ch.clips + 1))  # a variant's own patch cannot remove a shared value
+        cur = (
+            None
+            if row.positions is None
+            else [p + 1 for p in sorted(resolve_positions(row.positions, ch.clips))]
+        )
+        if want != cur or (want is not None and any(p < 0 for p in row.positions or [])):
+            writes[path] = want
+        if row.which != "all":
+            writes[("steps", cid, "select", "which")] = "all"
+        return writes
+
+    _per_variant(d, plan)
+
+
+def op_add_check(d: Draft, op: dict[str, Any]) -> None:
+    """Add a check (crop + classifier) on the clips, for every variant of the file. ``after`` = {check,
+    outcome: ok | ng} makes it compound: it only sees the clips that check found OK / NG."""
+    sid = str(op.get("id") or "")
+    if not STEP_ID.match(sid):
+        raise ChainError("id: lower-case letters, digits and _ (start with a letter)")
+    reason = str(op.get("reason") or "")
+    if not REASON.match(reason):
+        raise ChainError("reason: a code from the NG reason list")
+    model = str(op.get("model") or "")
+    if not STEP_ID.match(model):
+        raise ChainError("model: lower-case letters, digits and _ (start with a letter)")
+    classes = op.get("classes") or {}
+    if not isinstance(classes, dict) or not classes or any(x not in ("OK", "NG") for x in classes.values()):
+        raise ChainError("classes: each class of the classifier -> OK or NG")
+    below = str(op.get("below") or "NG")
+    if below not in ("NG", "OK", "recheck"):
+        raise ChainError("below: NG, OK or recheck")
+    size = op.get("crop_size", 128)
+    if not isinstance(size, int) or not 8 <= size <= 2048:
+        raise ChainError("crop_size: 8 to 2048 px")
+    conf = float(op.get("min_confidence", 0.0))
+    if not 0 <= conf <= 1:
+        raise ChainError("min_confidence: 0 to 1")
+    rec = d.pf.resolve(d.variant)
+    ch = describe(rec, d.names)
+    if ch is None:
+        raise ChainError("no clip chain")
+    if any(s.id == sid for s in rec.pipeline):
+        raise ChainError(f"a step '{sid}' exists already")
+    if any("verdict" in (p or {}) for p in (d.pf.raw.get("variants") or {}).values()):
+        raise ChainError("a variant has its own verdict list: add the check in the file")
+    after = op.get("after")
+    source, parent = ch.chain, None
+    if after:
+        parent = str(after.get("check"))
+        outcome = str(after.get("outcome", "ok")).lower()
+        if outcome not in ("ok", "ng"):
+            raise ChainError("after.outcome: ok or ng")
+        prow = next((r for r in ch.checks if r.id == parent), None)
+        if prow is None or prow.after == "uncertain":
+            raise ChainError(f"'{parent}' is not a check on the clips")
+        source = f"{parent}.{outcome}"
+    if model in rec.models:
+        if rec.models[model].task != "classify":
+            raise ChainError(f"model '{model}' is a {rec.models[model].task} model, not a classifier")
+    else:
+        d.text = pe.add_model_slot(
+            d.text, model, {"alias": f"{d.pf.file_id}/{model}@current", "task": "classify"}
+        )
+        d.added_models.add(model)
+    step: dict[str, Any] = {"id": sid, "step": "crop_classify", "source": source}
+    clips = op.get("clips")
+    if clips is not None:
+        if not isinstance(clips, list) or any(
+            not isinstance(k, int) or not 1 <= k <= ch.clips for k in clips
+        ):
+            raise ChainError(f"clips: clip numbers from 1 to {ch.clips}")
+        if sorted(set(clips)) != list(range(1, ch.clips + 1)):
+            step["select"] = {"positions": sorted(set(clips))}
+    step.update(crop={"mode": "fixed", "size": size}, model=model, classes=dict(classes))
+    if conf > 0:
+        step.update(min_confidence=conf, below_confidence=below)
+    if op.get("note"):
+        step["note"] = " ".join(str(op["note"]).split())[:500]
+    anchor = _anchor_step(rec, ch, parent)
+    d.text = pe.insert_step(d.text, anchor, step)
+    d.text = pe.insert_rule(d.text, _rule_index(rec, ch, parent), {"when": f"ng({sid})", "reason": reason})
+    if conf > 0 and below == "recheck":
+        d.text = pe.insert_rule(
+            d.text,
+            _rule_index(rec, ch, parent) + 1,
+            {"when": f"recheck({sid})", "reason": reason, "status": "RECHECK"},
+        )
+    d.touched.add(sid)
+    d.pf = pf_parse(d.original, d.text)
+
+
+def _anchor_step(rec: Recipe, ch: Chain, parent: str | None) -> str:
+    """Insert a check after its parent's last stage, else after the last check on the chain, else after the
+    chain step."""
+    ids = [s.id for s in rec.pipeline]
+    if parent is not None:
+        stages = [
+            r.id for r in ch.checks if r.id == parent or (r.parent == parent and r.after == "uncertain")
+        ]
+        return max(stages, key=ids.index)
+    if ch.checks:
+        return max((r.id for r in ch.checks), key=ids.index)
+    return ch.chain
+
+
+def _rule_index(rec: Recipe, ch: Chain, parent: str | None) -> int:
+    """New rule: after the parent's rules (compound), else after the last rule of a check on the chain, else
+    before the pitch rule, else last."""
+    ids = [parent] if parent is not None else [r.id for r in ch.checks]
+    hits = [i for i, r in enumerate(rec.verdict)
+            if any(re.search(_RULE_TERM.format(re.escape(x)), r.when) for x in ids)]  # fmt: skip
+    if hits:
+        return max(hits) + 1
+    pitch = re.compile(rf"\bfail\(\s*{re.escape(ch.check)}\s*\)")
+    return next((i for i, r in enumerate(rec.verdict) if pitch.search(r.when)), len(rec.verdict))
+
+
+def op_remove_check(d: Draft, op: dict[str, Any]) -> None:
+    """Remove a check and its verdict rules (refused while another check runs after it)."""
+    cid = str(op.get("check"))
+    rec = d.pf.resolve(d.variant)
+    ch = describe(rec, d.names)
+    if ch is None or not any(r.id == cid for r in ch.checks):
+        raise ChainError(f"'{cid}' is not a check on the clips")
+    users = [r.id for r in ch.checks if r.parent == cid]
+    if users:
+        raise ChainError(f"'{', '.join(users)}' run(s) after '{cid}': remove those first")
+    pat = re.compile(rf"\b{re.escape(cid)}\b")
+    for i in reversed(range(len(rec.verdict))):
+        r = rec.verdict[i]
+        if pat.search(r.when):
+            if re.fullmatch(rf"\s*(not\s+)?(ng|recheck)\(\s*{re.escape(cid)}\s*\)\s*", r.when) is None:
+                raise ChainError(
+                    f"verdict rule '{r.when}' uses '{cid}' with other steps: edit it in the file"
+                )
+            d.text = pe.remove_rule(d.text, i)
+    d.text = pe.remove_step(d.text, cid)
+    d.touched.add(cid)
+    d.pf = pf_parse(d.original, d.text)
+
+
+_OPS: dict[str, Callable[[Draft, dict[str, Any]], None]] = {
+    "add_clip": op_add_clip,
+    "remove_clip": op_remove_clip,
+    "set_type": op_set_type,
+    "exclude": op_exclude,
+    "nominal": op_nominal,
+    "teach": op_teach,
+    "positions": op_positions,
+    "add_check": op_add_check,
+    "remove_check": op_remove_check,
+}

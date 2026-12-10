@@ -651,6 +651,125 @@ class PartPitchOut(BaseModel):
     nominal_backups: int = Field(0, description="Earlier versions of the part file kept for undo")
 
 
+class ClipColumnOut(BaseModel):
+    """One pitch column of the clip chain: what it measures and its nominal value."""
+
+    key: str = Field(description="L-C1, C1-C2, C8-R (ends), katabu (appended), height@C3 (per clip), TOTAL")
+    label: str = Field(description="P1, P2 … / TOTAL, as on the 検査 screen")
+    a: str = Field(description="from: L / C<k> / an appended step / TOTAL")
+    b: str = Field("", description="to: C<k> / R ('' = not a segment)")
+    kind: Literal["end", "inner", "total", "table", "other"]
+    nominal: float
+
+
+class ClipModelOut(BaseModel):
+    """A model slot of the part (detector of the chain, or a classifier for checks)."""
+
+    name: str
+    task: str
+    alias: str | None = None
+    status: str = Field(description="ok | not_registered | error")
+    classes: dict[int, str] | None = Field(None, description="class id -> name (None = model not available)")
+
+
+class ClipCheckOut(BaseModel):
+    """A check on the clips (crop_classify): which clips it looks at and what it runs after."""
+
+    id: str
+    model: str
+    parent: str | None = Field(None, description="The check it runs after (compound) or second-opinions")
+    after: Literal["ok", "ng", "uncertain"] | None = Field(
+        None, description="ok / ng: only the clips parent found OK / NG; uncertain: parent's unsure clips"
+    )
+    clips: list[int] = Field(description="Clip numbers (1 = first) it looks at")
+    all_clips: bool = Field(description="Every clip, also ones added later")
+    which: str
+    class_filter: list[int | str] | None = None
+    classes: dict[str, str]
+    min_confidence: float
+    below: str
+    crop_size: int | None = None
+    enabled: bool = True
+    note: str | None = None
+    reasons: list[str] = Field([], description="Reason codes of the verdict rules that use it")
+
+
+class ClipChainOut(BaseModel):
+    """クリップ構成 of one variant: clips, their expected types, pitch columns and checks per clip."""
+
+    recipe_id: str
+    available: bool = Field(description="False = this part has no pitch table over a clip chain")
+    problem: str | None = None
+    clips: int = 0
+    columns: list[ClipColumnOut] = []
+    exclude: list[int] = Field([], description="Clip-to-clip segments left out (1 = C1-C2)")
+    has_start: bool = False
+    has_end: bool = False
+    types: list[int | str] | None = Field(
+        None, description="Expected type per clip (None = types not checked)"
+    )
+    type_by: Literal["id", "name"] = "id"
+    keep: list[int | str] | None = None
+    detector: ClipModelOut | None = None
+    checks: list[ClipCheckOut] = []
+    classifiers: list[ClipModelOut] = Field([], description="Classifier model slots of the part")
+    applies_to: list[str] = Field([], description="Variants a chain edit changes ('' = no variants)")
+    variants: list[str] = []
+    part_file: str | None = None
+    backups: int = 0
+
+
+class ClipChainEditIn(BaseModel):
+    """Operations applied in order, as one change of the part file (see engine/clip_chain.py):
+    add_clip {after}, remove_clip {clip}, set_type {clip, type}, exclude {segment, on, nominal?},
+    nominal {column, value}, teach {clips?, types?, nominal{column: value}}, positions {check, clips|null},
+    add_check {id, model, classes, crop_size, min_confidence, below, reason, after{check, outcome}?, clips?},
+    remove_check {check}."""
+
+    ops: list[dict[str, Any]] = Field(max_length=200)
+    variant_only: bool = Field(False, description="Change only this variant (its own copy of the lists)")
+
+
+class ClipChainPreviewOut(BaseModel):
+    chain: ClipChainOut = Field(description="The chain after the edits (not saved)")
+    diff: list[str] = Field(description="Changed lines of the part file (unified diff, ' '/+/- prefix)")
+    flagged: list[str] = Field(
+        description="Column keys whose values were derived (split / joined): check them"
+    )
+    touched: list[str] = Field([], description="Checks added / removed for every variant")
+    applies_to: list[str] = []
+
+
+class ClipStageOut(BaseModel):
+    check: str
+    outcome: str = Field(description="OK / NG / uncertain / recheck (this stage)")
+    final: str = Field(description="after the second-opinion stages")
+    label: str | None = None
+    conf: float | None = None
+
+
+class ClipResultOut(BaseModel):
+    clip: int
+    cls: int
+    name: str
+    conf: float
+    x: float
+    y: float
+    checks: list[ClipStageOut] = []
+
+
+class ClipChainTestOut(BaseModel):
+    """試す: the (edited) recipe run on one image. Nothing is stored or signalled."""
+
+    inspection: InspectionOut
+    detected: int = Field(description="Clips found in the chain")
+    clips: list[ClipResultOut]
+    measured: dict[str, float | None] = Field(
+        description="Measured value per column key (columns for the detected clip count)"
+    )
+    skipped: list[str] = Field([], description="Checks skipped: the chain has the wrong clip count")
+
+
 class WindowFitOut(BaseModel):
     """A window moved / shrunk to fit a changed shared crop (日常点検)."""
 

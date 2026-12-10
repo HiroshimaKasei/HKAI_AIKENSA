@@ -960,6 +960,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/clip-chain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Part Clip Chain
+         * @description クリップ構成: clips, their expected types, the pitch columns and the checks per clip (part file).
+         */
+        get: operations["part_clip_chain_api_parts__recipe_id__clip_chain_get"];
+        /**
+         * Save Clip Chain
+         * @description Save the edits **into the part file** (every station that uses it) as one change: backup first, undo
+         *     with ``POST …/nominal/undo``.
+         */
+        put: operations["save_clip_chain_api_parts__recipe_id__clip_chain_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/{recipe_id}/clip-chain/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Clip Chain
+         * @description The chain after the edits and the part-file lines they change. Nothing is saved.
+         */
+        post: operations["preview_clip_chain_api_parts__recipe_id__clip_chain_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/{recipe_id}/clip-chain/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Clip Chain
+         * @description 試す: run the part (with the unsaved edits) on one image; per clip: type found and every check's
+         *     result. A sandbox: nothing is stored or signalled.
+         */
+        post: operations["test_clip_chain_api_parts__recipe_id__clip_chain_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/geometry": {
         parameters: {
             query?: never;
@@ -2550,6 +2616,317 @@ export interface components {
             label: string | null;
             /** Message */
             message: string | null;
+        };
+        /**
+         * ClipChainEditIn
+         * @description Operations applied in order, as one change of the part file (see engine/clip_chain.py):
+         *     add_clip {after}, remove_clip {clip}, set_type {clip, type}, exclude {segment, on, nominal?},
+         *     nominal {column, value}, teach {clips?, types?, nominal{column: value}}, positions {check, clips|null},
+         *     add_check {id, model, classes, crop_size, min_confidence, below, reason, after{check, outcome}?, clips?},
+         *     remove_check {check}.
+         */
+        ClipChainEditIn: {
+            /** Ops */
+            ops: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Variant Only
+             * @description Change only this variant (its own copy of the lists)
+             * @default false
+             */
+            variant_only: boolean;
+        };
+        /**
+         * ClipChainOut
+         * @description クリップ構成 of one variant: clips, their expected types, pitch columns and checks per clip.
+         */
+        ClipChainOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /**
+             * Available
+             * @description False = this part has no pitch table over a clip chain
+             */
+            available: boolean;
+            /** Problem */
+            problem?: string | null;
+            /**
+             * Clips
+             * @default 0
+             */
+            clips: number;
+            /**
+             * Columns
+             * @default []
+             */
+            columns: components["schemas"]["ClipColumnOut"][];
+            /**
+             * Exclude
+             * @description Clip-to-clip segments left out (1 = C1-C2)
+             * @default []
+             */
+            exclude: number[];
+            /**
+             * Has Start
+             * @default false
+             */
+            has_start: boolean;
+            /**
+             * Has End
+             * @default false
+             */
+            has_end: boolean;
+            /**
+             * Types
+             * @description Expected type per clip (None = types not checked)
+             */
+            types?: (number | string)[] | null;
+            /**
+             * Type By
+             * @default id
+             * @enum {string}
+             */
+            type_by: "id" | "name";
+            /** Keep */
+            keep?: (number | string)[] | null;
+            detector?: components["schemas"]["ClipModelOut"] | null;
+            /**
+             * Checks
+             * @default []
+             */
+            checks: components["schemas"]["ClipCheckOut"][];
+            /**
+             * Classifiers
+             * @description Classifier model slots of the part
+             * @default []
+             */
+            classifiers: components["schemas"]["ClipModelOut"][];
+            /**
+             * Applies To
+             * @description Variants a chain edit changes ('' = no variants)
+             * @default []
+             */
+            applies_to: string[];
+            /**
+             * Variants
+             * @default []
+             */
+            variants: string[];
+            /** Part File */
+            part_file?: string | null;
+            /**
+             * Backups
+             * @default 0
+             */
+            backups: number;
+        };
+        /** ClipChainPreviewOut */
+        ClipChainPreviewOut: {
+            /** @description The chain after the edits (not saved) */
+            chain: components["schemas"]["ClipChainOut"];
+            /**
+             * Diff
+             * @description Changed lines of the part file (unified diff, ' '/+/- prefix)
+             */
+            diff: string[];
+            /**
+             * Flagged
+             * @description Column keys whose values were derived (split / joined): check them
+             */
+            flagged: string[];
+            /**
+             * Touched
+             * @description Checks added / removed for every variant
+             * @default []
+             */
+            touched: string[];
+            /**
+             * Applies To
+             * @default []
+             */
+            applies_to: string[];
+        };
+        /**
+         * ClipChainTestOut
+         * @description 試す: the (edited) recipe run on one image. Nothing is stored or signalled.
+         */
+        ClipChainTestOut: {
+            inspection: components["schemas"]["InspectionOut"];
+            /**
+             * Detected
+             * @description Clips found in the chain
+             */
+            detected: number;
+            /** Clips */
+            clips: components["schemas"]["ClipResultOut"][];
+            /**
+             * Measured
+             * @description Measured value per column key (columns for the detected clip count)
+             */
+            measured: {
+                [key: string]: number | null;
+            };
+            /**
+             * Skipped
+             * @description Checks skipped: the chain has the wrong clip count
+             * @default []
+             */
+            skipped: string[];
+        };
+        /**
+         * ClipCheckOut
+         * @description A check on the clips (crop_classify): which clips it looks at and what it runs after.
+         */
+        ClipCheckOut: {
+            /** Id */
+            id: string;
+            /** Model */
+            model: string;
+            /**
+             * Parent
+             * @description The check it runs after (compound) or second-opinions
+             */
+            parent?: string | null;
+            /**
+             * After
+             * @description ok / ng: only the clips parent found OK / NG; uncertain: parent's unsure clips
+             */
+            after?: ("ok" | "ng" | "uncertain") | null;
+            /**
+             * Clips
+             * @description Clip numbers (1 = first) it looks at
+             */
+            clips: number[];
+            /**
+             * All Clips
+             * @description Every clip, also ones added later
+             */
+            all_clips: boolean;
+            /** Which */
+            which: string;
+            /** Class Filter */
+            class_filter?: (number | string)[] | null;
+            /** Classes */
+            classes: {
+                [key: string]: string;
+            };
+            /** Min Confidence */
+            min_confidence: number;
+            /** Below */
+            below: string;
+            /** Crop Size */
+            crop_size?: number | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Note */
+            note?: string | null;
+            /**
+             * Reasons
+             * @description Reason codes of the verdict rules that use it
+             * @default []
+             */
+            reasons: string[];
+        };
+        /**
+         * ClipColumnOut
+         * @description One pitch column of the clip chain: what it measures and its nominal value.
+         */
+        ClipColumnOut: {
+            /**
+             * Key
+             * @description L-C1, C1-C2, C8-R (ends), katabu (appended), height@C3 (per clip), TOTAL
+             */
+            key: string;
+            /**
+             * Label
+             * @description P1, P2 … / TOTAL, as on the 検査 screen
+             */
+            label: string;
+            /**
+             * A
+             * @description from: L / C<k> / an appended step / TOTAL
+             */
+            a: string;
+            /**
+             * B
+             * @description to: C<k> / R ('' = not a segment)
+             * @default
+             */
+            b: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "end" | "inner" | "total" | "table" | "other";
+            /** Nominal */
+            nominal: number;
+        };
+        /**
+         * ClipModelOut
+         * @description A model slot of the part (detector of the chain, or a classifier for checks).
+         */
+        ClipModelOut: {
+            /** Name */
+            name: string;
+            /** Task */
+            task: string;
+            /** Alias */
+            alias?: string | null;
+            /**
+             * Status
+             * @description ok | not_registered | error
+             */
+            status: string;
+            /**
+             * Classes
+             * @description class id -> name (None = model not available)
+             */
+            classes?: {
+                [key: string]: string;
+            } | null;
+        };
+        /** ClipResultOut */
+        ClipResultOut: {
+            /** Clip */
+            clip: number;
+            /** Cls */
+            cls: number;
+            /** Name */
+            name: string;
+            /** Conf */
+            conf: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /**
+             * Checks
+             * @default []
+             */
+            checks: components["schemas"]["ClipStageOut"][];
+        };
+        /** ClipStageOut */
+        ClipStageOut: {
+            /** Check */
+            check: string;
+            /**
+             * Outcome
+             * @description OK / NG / uncertain / recheck (this stage)
+             */
+            outcome: string;
+            /**
+             * Final
+             * @description after the second-opinion stages
+             */
+            final: string;
+            /** Label */
+            label?: string | null;
+            /** Conf */
+            conf?: number | null;
         };
         /** CounterActionIn */
         CounterActionIn: {
@@ -7046,6 +7423,147 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PartPitchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    part_clip_chain_api_parts__recipe_id__clip_chain_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipChainOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_clip_chain_api_parts__recipe_id__clip_chain_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClipChainEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipChainOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_clip_chain_api_parts__recipe_id__clip_chain_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClipChainEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipChainPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_clip_chain_api_parts__recipe_id__clip_chain_test_post: {
+        parameters: {
+            query?: {
+                source?: "upload" | "canvas" | "sample";
+                /** @description source=sample: the saved merged canvas */
+                sample?: string | null;
+                upload_is?: "part" | "canvas";
+                /** @description JSON ClipChainEditIn: try the edits (not saved) */
+                edit?: string | null;
+                /** @description Return the annotated image */
+                image?: boolean;
+            };
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipChainTestOut"];
                 };
             };
             /** @description Validation Error */

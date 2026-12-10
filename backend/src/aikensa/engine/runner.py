@@ -15,7 +15,8 @@ from aikensa.domain.recipe import Recipe, StepConfig, VerdictRule
 from aikensa.domain.sounds import SoundLibrary
 from aikensa.engine import steps as _steps  # noqa: F401  (registers the core steps)
 from aikensa.engine.registry import STEPS, RunContext, StepParams, StepType
-from aikensa.engine.types import Check, Classified, Measurements
+from aikensa.engine.steps import expected_clips, source_parts
+from aikensa.engine.types import Check, Classified, Measurements, final_outcome
 from aikensa.inference.backend import InferenceBackend, ModelHandle
 
 log = logging.getLogger(__name__)
@@ -146,21 +147,30 @@ def compile_recipe(
 
 
 def _check_cascades(steps: list[CompiledStep]) -> list[str]:
-    """``below_confidence: <step>`` must point to a later crop_classify whose source is '<this>.uncertain'."""
+    """``below_confidence: <step>`` must point to a later crop_classify whose source is '<this>.uncertain'.
+    A compound check (``source: <check>.ok`` / ``.ng``) must come after that check and its whole cascade,
+    so the outcome it waits for is final."""
     problems = []
     order = {s.cfg.id: i for i, s in enumerate(steps)}
     cc = {s.cfg.id: s for s in steps if s.cfg.step == "crop_classify"}
     for sid, s in cc.items():
         p: Any = s.params
         src = p.source
-        if src.endswith(".uncertain"):
-            parent = src.removesuffix(".uncertain")
-            if parent not in cc or order[parent] >= order[sid]:
-                problems.append(f"{sid}: source '{src}' must name an earlier crop_classify step")
-            elif cc[parent].params.below_confidence != sid:  # type: ignore[attr-defined]
+        parent, kind = source_parts(src)
+        if kind is not None and (parent not in cc or order[parent] >= order[sid]):
+            problems.append(f"{sid}: source '{src}' must name an earlier crop_classify step")
+        elif kind == "uncertain":
+            if cc[parent].params.below_confidence != sid:  # type: ignore[attr-defined]
                 problems.append(
                     f"{sid}: '{parent}' does not send its uncertain results here (below_confidence)"
                 )
+        elif kind is not None:
+            seen, nxt = {parent}, cc[parent].params.below_confidence  # type: ignore[attr-defined]
+            while nxt in cc and nxt not in seen:
+                if order[nxt] >= order[sid]:
+                    problems.append(f"{sid}: must come after '{nxt}' (second opinion of '{parent}')")
+                seen.add(nxt)
+                nxt = cc[nxt].params.below_confidence  # type: ignore[attr-defined]
         elif src not in order or order[src] >= order[sid]:
             problems.append(f"{sid}: refers to '{src}', which is not an earlier step")
         nxt = p.below_confidence
@@ -234,23 +244,7 @@ def final_outcomes(outputs: dict[str, Any], step_id: str) -> list[str]:
     out = outputs.get(step_id)
     if not isinstance(out, Classified):
         return []
-    res = []
-    for item in out.items:
-        oc: str = item.outcome
-        nxt = item.next_step
-        while oc == "uncertain":
-            nout = outputs.get(nxt or "")
-            match = (
-                next((i for i in nout.items if i.index == item.index), None)
-                if isinstance(nout, Classified)
-                else None
-            )
-            if match is None:
-                oc = "NG"
-                break
-            oc, nxt = match.outcome, match.next_step
-        res.append(oc)
-    return res
+    return [final_outcome(outputs, item) for item in out.items]
 
 
 def _term(func: str, sid: str, outputs: dict[str, Any], enabled: dict[str, bool]) -> bool:
@@ -304,11 +298,13 @@ def pitch_spec(c: CompiledRecipe) -> dict[str, Any] | None:
         "tol_minus": shown_m,
         "judge_tol": judge,
         "judge_tol_minus": judge_m,
-        "spans": pitch_spans(src.params, n) if src is not None and src.cfg.step == "pitch_chain" else [],
+        "spans": pitch_spans(src.params, n, expected_clips(c.recipe, src.params.chain))  # type: ignore[attr-defined]
+        if src is not None and src.cfg.step == "pitch_chain"
+        else [],
     }
 
 
-def pitch_spans(p: Any, n: int) -> list[tuple[str, str]]:
+def pitch_spans(p: Any, n: int, prefer: list[int] | None = None) -> list[tuple[str, str]]:
     """What each pitch column measures, from the pitch_chain settings: ``(from, to)`` per column with
     ``L`` / ``R`` = the left / right rubber end (end point step), ``C<k>`` = clip k (1 = leftmost),
     an appended step id with ``""`` (e.g. the katabu mark), ``("<table>@C<k>", "")`` for a per-clip table
@@ -316,28 +312,49 @@ def pitch_spans(p: Any, n: int) -> list[tuple[str, str]]:
 
     Without end points P1 is clip 1 -> clip 2; with them P1 is left end -> clip 1 and the last pitch is the
     last clip -> right end. The clip count follows from the number of nominal values. [] = cannot tell."""
-    if p is None:
-        return []
+    found = pitch_layout(p, n, prefer)
+    return found[1] if found else []
+
+
+def chain_segments(p: Any, clips: int, exclude: list[int] | None = None) -> list[tuple[str, str]] | None:
+    """The pitch columns of a pitch_chain step with ``clips`` clips (``exclude``: other clip->clip segments
+    left out than the step's own ``exclude_inner``). None = the trim drops more segments than there are."""
     has_s, has_e = p.start is not None, p.end is not None
     a, b = p.trim
     tables = list(getattr(p, "append_tables", []))  # one value per clip each (e.g. clip heights)
-    for clips in range(1, n + 2):
-        m = clips - 1
-        dropped = {i % m for i in p.exclude_inner if m and -m <= i < m}
-        segs: list[tuple[str, str]] = [("L", "C1")] if has_s else []
-        segs += [(f"C{i + 1}", f"C{i + 2}") for i in range(m) if i not in dropped]
-        segs += [(f"C{clips}", "R")] if has_e else []
-        if len(segs) < a + b:
+    m = clips - 1
+    dropped = {i % m for i in (p.exclude_inner if exclude is None else exclude) if m and -m <= i < m}
+    segs: list[tuple[str, str]] = [("L", "C1")] if has_s else []
+    segs += [(f"C{i + 1}", f"C{i + 2}") for i in range(m) if i not in dropped]
+    segs += [(f"C{clips}", "R")] if has_e else []
+    if len(segs) < a + b:
+        return None
+    segs = segs[a : len(segs) - b] if b else segs[a:]
+    segs += [(str(r), "") for r in p.append]
+    segs += [(f"{tb}@C{k + 1}", "") for tb in tables for k in range(clips)]
+    segs += [("TOTAL", "")] if p.total else []
+    return segs
+
+
+def pitch_layout(p: Any, n: int, prefer: list[int] | None = None) -> tuple[int, list[tuple[str, str]]] | None:
+    """(clip count, columns) of a pitch_chain step whose table has ``n`` values; None = cannot tell. With
+    left-out segments two counts can fit (9 clips, or 10 with one segment left out): a count in ``prefer``
+    (what the count / type checks expect) wins, else the smallest."""
+    if p is None:
+        return None
+    for clips in prefer or []:
+        segs = chain_segments(p, clips) if clips >= 1 else None
+        if segs is not None and len(segs) == n:
+            return clips, segs
+    for clips in range(1, n + 2 + sum(p.trim) + len(p.exclude_inner)):
+        segs = chain_segments(p, clips)
+        if segs is None:
             continue
-        segs = segs[a : len(segs) - b] if b else segs[a:]
-        segs += [(str(r), "") for r in p.append]
-        segs += [(f"{tb}@C{k + 1}", "") for tb in tables for k in range(clips)]
-        segs += [("TOTAL", "")] if p.total else []
         if len(segs) == n:
-            return segs
+            return clips, segs
         if len(segs) > n:
-            return []
-    return []
+            return None
+    return None
 
 
 def _tolerance_lengths(recipe: Recipe, sid: str, params: Any) -> list[str]:

@@ -24,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import { InferenceSettingsCard } from "@/components/InferenceSettingsCard";
 import { useSearchParams } from "react-router-dom";
 import { api, type PartOperator } from "@/api/client";
+import { ClipChainCard } from "@/components/ClipChainCard";
 import { PartPictureCard } from "@/components/PartPictureCard";
 import { PartPitchCard } from "@/components/PartPitchCard";
 import { PartScaleCard } from "@/components/PartScaleCard";
@@ -111,6 +112,7 @@ export function PartsEditorPage() {
                   {sel && <PromptsCard recipeId={sel.id} />}
                 </SimpleGrid>
                 <PartScaleCard recipeId={recipeId} />
+                <ClipChainCard recipeId={recipeId} />
                 <PartPitchCard recipeId={recipeId} />
                 <InferenceSettingsCard recipeId={recipeId} viewerLink />
               </>

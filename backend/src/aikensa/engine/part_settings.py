@@ -29,6 +29,7 @@ a ``git pull`` of the part library never conflicts with them). Every save keeps 
 
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime
 from pathlib import Path
@@ -42,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from aikensa.core.paths import AppPaths
 from aikensa.domain.recipe import CountPrompt, ImageSource, Recipe
 
+log = logging.getLogger(__name__)
 Rect = tuple[int, int, int, int]
 Point = tuple[float, float]
 Quad = tuple[Point, Point, Point, Point]  # canvas corners TL, TR, BR, BL of the part image
@@ -353,7 +355,8 @@ def check_tolerances(values: Tolerances, n: int, what: str) -> None:
 
 
 def apply_pitch(recipe: Recipe, ov: dict[str, PitchOverride]) -> Recipe:
-    """The recipe with this station's tolerances (steps that are gone or not tolerance checks are ignored)."""
+    """The recipe with this station's tolerances (steps that are gone or not tolerance checks are ignored, and
+    so is a list whose length no longer fits the part file's nominal values, e.g. after a clip was added)."""
     if not ov:
         return recipe
     steps = []
@@ -361,8 +364,12 @@ def apply_pitch(recipe: Recipe, ov: dict[str, PitchOverride]) -> Recipe:
         o = ov.get(s.id)
         if o is not None and s.step == "tolerance_check" and not o.empty():
             data = s.model_dump()
+            spec = data.get("spec")
+            n = len(recipe.spec.get(spec, [])) if isinstance(spec, str) else len(spec or [])
             for k in PITCH_FIELDS:
                 v = getattr(o, k)
+                if v is not None and len(v) != n:
+                    return _without_pitch_override(recipe, s.id, ov)
                 if v is not None:
                     data[k] = list(v)
             # a symmetric + side set on this PC without its own - side: symmetric (not the file's - side)
@@ -374,6 +381,12 @@ def apply_pitch(recipe: Recipe, ov: dict[str, PitchOverride]) -> Recipe:
         else:
             steps.append(s)
     return recipe.model_copy(update={"pipeline": steps})
+
+
+def _without_pitch_override(recipe: Recipe, sid: str, ov: dict[str, PitchOverride]) -> Recipe:
+    """A leftover that no longer fits is ignored as a whole (never half applied)."""
+    log.warning("%s: this PC's old tolerances of %s no longer fit the part file; ignored", recipe.id, sid)
+    return apply_pitch(recipe, {k: v for k, v in ov.items() if k != sid})
 
 
 def apply_operator(recipe: Recipe, ov: dict[str, PromptOverride]) -> Recipe:

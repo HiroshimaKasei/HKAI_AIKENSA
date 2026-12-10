@@ -219,8 +219,10 @@ class Inspector:
         """The resolved recipe; ``local`` adds this station's crop rectangles, tolerances and 拘束 / 梱包
         intervals."""
         r = self.library.recipe(recipe_id)
-        if not local:
-            return r
+        return self.localize(r, recipe_id) if local else r
+
+    def localize(self, r: Recipe, recipe_id: str) -> Recipe:
+        """``r`` (e.g. an edited, unsaved recipe) with this station's values, as ``recipe`` adds them."""
         regions = load_regions(self.paths, self.station, recipe_id.partition("/")[0])
         key = variant_key(recipe_id)
         gk = geometry_key(r, recipe_id)  # 日常点検: one crop for every position

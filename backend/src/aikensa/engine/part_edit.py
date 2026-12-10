@@ -428,8 +428,22 @@ def value_text(v: Any) -> str:
 
         return json.dumps(v, ensure_ascii=False)
     if isinstance(v, (list, tuple)):
-        return "[" + ", ".join(value_text(x) for x in v) + "]"
+        return "[" + ", ".join(key_text(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{ " + ", ".join(f"{key_text(k)}: {key_text(x)}" for k, x in v.items()) + " }"
     raise PartEditError(f"cannot write {type(v).__name__} values into a part file")
+
+
+_PLAIN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$")
+_YAML_WORDS = {"true", "false", "yes", "no", "on", "off", "null", "y", "n"}
+
+
+def key_text(v: Any) -> str:
+    """A list item / map key or value: a word YAML reads back as the same string stays plain (CLIPWHITE,
+    OK, hanire.ok is quoted); anything else as ``value_text``."""
+    if isinstance(v, str) and _PLAIN.match(v) and v.lower() not in _YAML_WORDS:
+        return v
+    return value_text(v)
 
 
 def _node(doc: Any, path: ValuePath, variant: str | None) -> Any:
@@ -562,7 +576,11 @@ def _replace_any(txt: _Text, m: CommentedMap, key: str, value: Any) -> None:
 def _delete_key(txt: _Text, m: CommentedMap, key: str) -> None:
     line, kcol = m.lc.key(key)
     row = txt.lines[line]
-    if isinstance(m[key], (dict, list)):
+    cur = m[key]
+    one_line = (
+        isinstance(cur, (CommentedMap, CommentedSeq)) and cur.fa.flow_style() and m.lc.value(key)[0] == line
+    )
+    if isinstance(cur, (dict, list)) and not one_line:
         raise PartEditError(f"cannot remove '{key}' from the file")
     if not m.fa.flow_style():
         if row[:kcol].strip():  # `- key: v` (first key of a list item)
@@ -572,7 +590,14 @@ def _delete_key(txt: _Text, m: CommentedMap, key: str) -> None:
     vline, vcol = m.lc.value(key)
     if vline != line:
         raise PartEditError(f"cannot remove '{key}' from the file")
-    if vcol < len(row) and row[vcol] in "\"'":
+    if one_line:
+        depth, end = 0, vcol
+        while end < len(row):
+            depth += {"{": 1, "[": 1, "}": -1, "]": -1}.get(row[end], 0)
+            end += 1
+            if depth == 0:
+                break
+    elif vcol < len(row) and row[vcol] in "\"'":
         end = _string_end(row, vcol)
     else:
         hit = _SCALAR.match(row, vcol)
@@ -630,6 +655,16 @@ def set_values(
     None when nothing changed."""
     if pf.path is None:
         raise PartEditError(f"{pf.file_id}: no file to edit")
+    changes = _changes(pf, variant, values)
+    if not changes:
+        return None
+    text = _apply_changes(pf.path.read_text(encoding="utf-8"), changes, variant, variant_only)
+    _check_text(pf, text, reasons)
+    _check_values(pf, text, variant, changes, variant_only)
+    return _replace(paths, pf, text)
+
+
+def _changes(pf: PartFile, variant: str | None, values: dict[ValuePath, Any]) -> dict[ValuePath, Any]:
     if pf.variants and variant is None:
         raise PartEditError(f"{pf.file_id}: choose a variant")
     current = pf.resolve(variant)
@@ -637,11 +672,19 @@ def set_values(
     def same(a: Any, b: Any) -> bool:
         return a is None if b is _MISSING else _eq(a, b)
 
-    changes = {k: v for k, v in values.items() if not same(v, _get(current, k))}
-    if not changes:
-        return None
-    original = pf.path.read_text(encoding="utf-8")
-    txt = _Text(original)
+    return {k: v for k, v in values.items() if not same(v, _get(current, k))}
+
+
+def edit_text(
+    pf: PartFile, text: str, variant: str | None, values: dict[ValuePath, Any], variant_only: bool = False
+) -> str:
+    """``set_values`` on a text in memory (``pf`` = that text parsed): nothing is checked or written."""
+    changes = _changes(pf, variant, values)
+    return _apply_changes(text, changes, variant, variant_only) if changes else text
+
+
+def _apply_changes(text: str, changes: dict[ValuePath, Any], variant: str | None, variant_only: bool) -> str:
+    txt = _Text(text)
     for path, value in changes.items():
         doc = _yaml().load(txt.text())  # positions move with every edit: find them again
         target = variant if variant is not None and (variant_only or _has(doc, path, variant)) else None
@@ -656,10 +699,7 @@ def set_values(
             _replace_any(txt, node, path[-1], value)
         else:
             _insert_at(txt, doc, path, target, value_text(value))
-    text = txt.text()
-    _check_text(pf, text, reasons)
-    _check_values(pf, text, variant, changes, variant_only)
-    return _replace(paths, pf, text)
+    return txt.text()
 
 
 def _check_values(
@@ -690,6 +730,200 @@ def _eq(a: Any, b: Any) -> bool:
         return a is b
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
         return len(a) == len(b) and all(_eq(x, y) for x, y in zip(a, b, strict=True))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_eq(a[k], b[k]) for k in a)
     if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
         return float(a) == float(b)
     return bool(a == b)
+
+
+# ------------------------------------------------------------------------------------------------
+# Structure: pipeline steps, verdict rules, model slots (クリップ構成: add / remove a check)
+# ------------------------------------------------------------------------------------------------
+def _content_end(lines: list[str], start: int, stop: int) -> int:
+    """Last line in [start, stop) that is not blank or a comment (a comment just before the next item belongs
+    to that item)."""
+    end = start
+    for i in range(start, min(stop, len(lines))):
+        s = lines[i].strip()
+        if s and not s.startswith("#"):
+            end = i
+    return end
+
+
+def _next_top_key_line(doc: CommentedMap, key: str, n_lines: int) -> int:
+    keys = list(doc.keys())
+    i = keys.index(key)
+    return doc.lc.key(keys[i + 1])[0] if i + 1 < len(keys) else n_lines
+
+
+def _item_range(lines: list[str], doc: CommentedMap, key: str, i: int) -> tuple[int, int]:
+    """First and last line of item ``i`` of the top-level block list ``key`` (pipeline / verdict)."""
+    seq = doc[key]
+    if not isinstance(seq, CommentedSeq) or seq.fa.flow_style():
+        raise PartEditError(f"'{key}' is not a block list (one '- ' item per line): edit it in the file")
+    start = int(seq.lc.data[i][0])
+    stop = int(seq.lc.data[i + 1][0]) if i + 1 < len(seq) else _next_top_key_line(doc, key, len(lines))
+    return start, _content_end(lines, start, stop)
+
+
+def _dash_col(lines: list[str], line: int) -> int:
+    row = lines[line]
+    col = row.find("-")
+    if col < 0 or row[:col].strip():
+        raise PartEditError("cannot locate a list item in the file")
+    return col
+
+
+def step_lines(step: dict[str, Any], dash_col: int) -> list[str]:
+    """A new pipeline step as block lines (``- id: x`` then one ``key: value`` per line)."""
+    pad = " " * (dash_col + 2)
+    items = list(step.items())
+    out = [" " * dash_col + f"- {items[0][0]}: {key_text(items[0][1])}"]
+    out += [
+        f"{pad}{k}: {key_text(v) if not isinstance(v, (dict, list)) else value_text(v)}" for k, v in items[1:]
+    ]
+    return out
+
+
+def insert_step(text: str, after: str, step: dict[str, Any]) -> str:
+    """Add a pipeline step (block style) right after step ``after`` of the base pipeline."""
+    doc = _yaml().load(text)
+    lines = text.split("\n")
+    ids = [s.get("id") for s in doc.get("pipeline") or []]
+    if after not in ids:
+        raise PartEditError(f"step '{after}' is not in the part file's pipeline")
+    if step["id"] in ids:
+        raise PartEditError(f"a step '{step['id']}' exists already")
+    start, end = _item_range(lines, doc, "pipeline", ids.index(after))
+    lines[end + 1 : end + 1] = step_lines(step, _dash_col(lines, start))
+    return "\n".join(lines)
+
+
+def remove_step(text: str, sid: str) -> str:
+    """Remove a step from the base pipeline and every variant's ``steps: {<sid>: …}`` patch."""
+    doc = _yaml().load(text)
+    for v, patch in (doc.get("variants") or {}).items():
+        steps = patch.get("steps") if isinstance(patch, dict) else None
+        if isinstance(steps, dict) and sid in steps:
+            text = _remove_map_entry(text, steps, sid, f"variants.{v}.steps")
+            doc = _yaml().load(text)
+    lines = text.split("\n")
+    ids = [s.get("id") for s in doc.get("pipeline") or []]
+    if sid not in ids:
+        raise PartEditError(f"step '{sid}' is not in the part file's pipeline")
+    start, end = _item_range(lines, doc, "pipeline", ids.index(sid))
+    del lines[start : end + 1]
+    return "\n".join(lines)
+
+
+def _remove_map_entry(text: str, m: CommentedMap, key: str, where: str) -> str:
+    """Remove ``key: <value>`` (any value) from a block or flow map."""
+    lines = text.split("\n")
+    kline, kcol = m.lc.key(key)
+    if not m.fa.flow_style():
+        stop = kline + 1
+        while stop < len(lines):
+            s = lines[stop]
+            if s.strip() and not s.strip().startswith("#") and len(s) - len(s.lstrip()) <= kcol:
+                break
+            stop += 1
+        end = _content_end(lines, kline, stop)
+        if lines[kline][:kcol].strip():
+            raise PartEditError(f"cannot remove {where}.{key}: edit it in the file")
+        del lines[kline : end + 1]
+        return "\n".join(lines)
+    t = _Text(text)
+    full = t.text()
+    i = t.offset(kline, kcol)
+    vline, vcol = m.lc.value(key)
+    j = t.offset(vline, vcol)
+    if full[j] in "{[":
+        depth, k = 0, j
+        while k < len(full):
+            depth += {"{": 1, "[": 1, "}": -1, "]": -1}.get(full[k], 0)
+            if depth == 0:
+                break
+            k += 1
+        j = k + 1
+    else:
+        hit = _SCALAR.match(full, j)
+        j = hit.end() if hit else j
+    rest = full[j:]
+    if rest.lstrip(" ").startswith(","):
+        j += len(rest) - len(rest.lstrip(" ")) + 1
+        while j < len(full) and full[j] == " ":
+            j += 1
+    else:
+        before = full[:i].rstrip(" ")
+        if before.endswith(","):
+            i = len(before) - 1
+    return full[:i] + full[j:]
+
+
+def insert_rule(text: str, index: int, rule: dict[str, Any]) -> str:
+    """Add a verdict rule (one flow line) so it becomes rule number ``index`` (0 = first)."""
+    doc = _yaml().load(text)
+    lines = text.split("\n")
+    rules = doc.get("verdict")
+    if not isinstance(rules, CommentedSeq) or not rules:
+        raise PartEditError("the part file has no verdict list to add a rule to")
+    index = max(0, min(index, len(rules)))
+    if index < len(rules):
+        at, _ = _item_range(lines, doc, "verdict", index)
+        col = _dash_col(lines, at)
+    else:
+        start, end = _item_range(lines, doc, "verdict", len(rules) - 1)
+        at, col = end + 1, _dash_col(lines, start)
+    lines.insert(at, " " * col + "- " + value_text(rule))
+    return "\n".join(lines)
+
+
+def remove_rule(text: str, index: int) -> str:
+    doc = _yaml().load(text)
+    lines = text.split("\n")
+    start, end = _item_range(lines, doc, "verdict", index)
+    del lines[start : end + 1]
+    return "\n".join(lines)
+
+
+def add_model_slot(text: str, name: str, ref: dict[str, Any]) -> str:
+    """Add ``models: <name>: { alias: …, task: … }``."""
+    doc = _yaml().load(text)
+    models = doc.get("models")
+    if not isinstance(models, CommentedMap) or not models:
+        raise PartEditError("the part file has no models: list to add a model to")
+    if name in models:
+        raise PartEditError(f"a model '{name}' exists already")
+    txt = _Text(text)
+    if models.fa.flow_style():
+        txt.insert_into_map(models, key_text(name), value_text(ref))
+    else:
+        last = list(models.keys())[-1]
+        kline, kcol = models.lc.key(last)
+        stop = _next_top_key_line(doc, "models", len(txt.lines))
+        end = _content_end(txt.lines, kline, stop)
+        txt.lines.insert(end + 1, " " * kcol + f"{key_text(name)}: {value_text(ref)}")
+    return txt.text()
+
+
+def check_text(pf: PartFile, text: str, reasons: Any) -> PartFile:
+    """The text loads, keeps the variants and every variant compiles; returns it parsed."""
+    _check_text(pf, text, reasons)
+    return parse_text(pf, text)
+
+
+def parse_text(pf: PartFile, text: str) -> PartFile:
+    import yaml as pyyaml
+
+    raw = pyyaml.safe_load(text)
+    if not isinstance(raw, dict):
+        raise PartEditError("the edited part file is not a mapping")
+    return PartFile(raw=raw, file_id=pf.file_id, path=pf.path)
+
+
+def write_text(paths: AppPaths, pf: PartFile, text: str) -> Path:
+    """Replace the part file with ``text`` (backup first, the file's own line endings)."""
+    if pf.path is None:
+        raise PartEditError(f"{pf.file_id}: no file to edit")
+    return _replace(paths, pf, text)

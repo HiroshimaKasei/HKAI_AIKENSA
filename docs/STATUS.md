@@ -160,13 +160,16 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
 
 ## Next steps, in order
 
-0. **Built 2026-12-10 (build order step 1, not committed):** a production part's crop (rectangle / 4 corners /
+0. **Built 2026-12-10 (build order step 1, committed 76b8780):** a production part's crop (rectangle / 4 corners /
    rotation), windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in the part file
    (variant-aware, backup + 元に戻す); old per-PC values show 品番ファイルへ移す / 破棄; 備考 column per AI
-   step. Tests + check.ps1 pass; UI checked on devcalib (nothing saved). Not tried on `lab` (restart
-   AIKENSA to load it). **Designed, not built:** docs/WORKFLOW_DESIGN.md
-   §3 (part page: adjust a part, クリップ構成 editor, replay test, new part as a draft + checklist), §5.4
-   (checks per clip at chosen positions, compounded). Build order in §3.5.
+   step.
+   **Built 2026-12-10 (build order steps 2–3, committed):** クリップ構成 card on 品番・レシピ管理 (add / remove
+   clip, type, 測定しない, nominal per segment, 画像から教える, 試す with the draft, 差分, 保存 / 元に戻す) and checks per
+   clip (`select.positions`, compound `source: <check>.ok / .ng`, skipped on a wrong clip count, + 検査を追加).
+   As built + deviations: docs/WORKFLOW_DESIGN.md §3.6. Engine + API tested (`test_clip_chain.py`, dry run of every
+   edit on every real part file); **not yet tried with real models on `lab`** (restart AIKENSA to load it).
+   **Designed, not built:** replay test, new part as a draft + checklist, 判定 tab, 履歴 (§3.5 steps 4–6).
 
 1. **Inspection with the real cameras** (station `lab`, two IC4 cameras, RTX 5060). Show a real part. Check the
    verdict, the kekka image and the **pitch strip with real values**: the simulated boards only give

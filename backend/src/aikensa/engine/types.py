@@ -178,6 +178,8 @@ class ClassifiedItem:
 class Classified:
     items: list[ClassifiedItem]
     source: str
+    root: str | None = None  # the detections step the item indexes refer to (the clip chain)
+    skipped: str | None = None  # why nothing was checked ("count": the chain has the wrong clip count)
 
     @property
     def missing(self) -> bool:
@@ -187,4 +189,28 @@ class Classified:
         return [i for i in self.items if i.outcome == "uncertain" and i.next_step == step_id]
 
     def to_json(self) -> dict[str, Any]:
-        return {"type": "classified", "source": self.source, "items": [i.to_json() for i in self.items]}
+        return {
+            "type": "classified",
+            "source": self.source,
+            "root": self.root,
+            "skipped": self.skipped,
+            "items": [i.to_json() for i in self.items],
+        }
+
+
+def final_outcome(outputs: dict[str, Any], item: ClassifiedItem) -> str:
+    """Outcome of one judged item, following an uncertain item down the cascade (second-opinion steps). An
+    uncertain item whose next stage did not run counts as NG (safe default)."""
+    oc: str = item.outcome
+    nxt = item.next_step
+    while oc == "uncertain":
+        nout = outputs.get(nxt or "")
+        match = (
+            next((i for i in nout.items if i.index == item.index), None)
+            if isinstance(nout, Classified)
+            else None
+        )
+        if match is None:
+            return "NG"
+        oc, nxt = match.outcome, match.next_step
+    return oc

@@ -21,6 +21,15 @@ from aikensa.api.schemas import (
     AliasDetailOut,
     AssignIn,
     AssignOut,
+    ClipChainEditIn,
+    ClipChainOut,
+    ClipChainPreviewOut,
+    ClipChainTestOut,
+    ClipCheckOut,
+    ClipColumnOut,
+    ClipModelOut,
+    ClipResultOut,
+    ClipStageOut,
     GeometryCopyIn,
     GeometryCopyOut,
     InferenceSettingsOut,
@@ -51,7 +60,7 @@ from aikensa.api.schemas import (
 )
 from aikensa.calibration.service import CalibrationError
 from aikensa.domain.recipe import PartFile, prompt_every
-from aikensa.engine import thumbnails
+from aikensa.engine import clip_chain, thumbnails
 from aikensa.engine.annotate import annotate
 from aikensa.engine.inference_settings import apply_values, check_values, inference_steps, keys_of
 from aikensa.engine.library import Inspector
@@ -93,7 +102,8 @@ from aikensa.engine.part_settings import (
     window_steps,
 )
 from aikensa.engine.registry import catalogue
-from aikensa.engine.runner import RecipeError, compile_recipe, main_check, pitch_spec
+from aikensa.engine.runner import RecipeError, chain_segments, compile_recipe, main_check, pitch_spec
+from aikensa.engine.types import Classified, Detections, Measurements, final_outcome
 from aikensa.imageio import encode_jpeg
 from aikensa.inference.backend import BackendUnavailable
 from aikensa.inference.checkpoint import CheckpointError, checkpoint_info
@@ -868,6 +878,224 @@ async def set_part_pitch(
     return await _call(work)
 
 
+# --------------------------------------------------------------------------------------------
+# クリップ構成: the clip chain editor (docs/WORKFLOW_DESIGN.md §3.2, §5.4)
+# --------------------------------------------------------------------------------------------
+def _model_slot(insp: Inspector, rec: Any, name: str) -> ClipModelOut:
+    """A model slot with its class names (None when the checkpoint is not available here)."""
+    ref = rec.models[name]
+    out: dict[str, Any] = {"name": name, "task": ref.task, "alias": ref.alias, "status": "ok"}
+    try:
+        handle = insp.registry.handle(name, ref)
+        info = insp.registry.info(handle.sha256) if ref.alias else None
+        if info is None:
+            info = checkpoint_info(handle.path)
+        out["classes"] = {int(k): str(v) for k, v in (info.get("names") or {}).items()}
+        if info.get("task") != ref.task:
+            out["status"] = "error"
+    except (KeyError, FileNotFoundError):
+        out["status"] = "not_registered"
+    except Exception as exc:  # an unreadable checkpoint: report, never break the page
+        log.warning("model %s of %s: %s", name, rec.id, exc)
+        out["status"] = "error"
+    return ClipModelOut.model_validate(out)
+
+
+def _detector(insp: Inspector, rec: Any) -> ClipModelOut | None:
+    ch = clip_chain.describe(rec)
+    return _model_slot(insp, rec, ch.detector) if ch and ch.detector in rec.models else None
+
+
+_COLUMN_KINDS = {"end": "end", "inner": "inner", "total": "total"}
+
+
+def _chain_view(
+    state: AppState, recipe_id: str, pf: PartFile, variant: str | None, scope: list[str | None] | None
+) -> ClipChainOut:
+    insp = _insp(state)
+    rec = pf.resolve(variant)
+    base: dict[str, Any] = {
+        "recipe_id": recipe_id,
+        "variants": pf.variants,
+        "part_file": _part_file_rel(insp, pf.file_id),
+        "backups": len(part_backups(insp.paths, pf.file_id)),
+    }
+    det = _detector(insp, rec)
+    ch = clip_chain.describe(rec, det.classes if det else None)
+    if ch is None:
+        return ClipChainOut(
+            **base, available=False, problem="this part has no pitch table over a clip chain (pitch_chain)"
+        )
+    cols = []
+    for i, (a, b) in enumerate(ch.spans):
+        k = clip_chain.col_key((a, b))
+        kind = clip_chain._kind(k)
+        cols.append(
+            ClipColumnOut(
+                key=k, label=ch.labels[i] if i < len(ch.labels) else f"P{i + 1}", a=a, b=b,
+                kind=_COLUMN_KINDS.get(kind, "table" if kind.startswith("table") else "other"),  # type: ignore[arg-type]
+                nominal=ch.nominal[i],
+            )
+        )  # fmt: skip
+    checks = [
+        ClipCheckOut(
+            id=r.id, model=r.model, parent=r.parent, after=r.after, clips=r.clips, all_clips=r.all_clips,  # type: ignore[arg-type]
+            which=r.which, class_filter=r.class_filter, classes=r.classes, min_confidence=r.min_confidence,
+            below=r.below, crop_size=r.crop_size, enabled=r.enabled, note=r.note,
+            reasons=list(dict.fromkeys(x for x, _ in r.rules)),
+        )
+        for r in ch.checks
+    ]  # fmt: skip
+    if scope is None:
+        scope = clip_chain.scope_of(pf, variant, False)
+    return ClipChainOut(
+        **base, available=True, clips=ch.clips, columns=cols, exclude=[i + 1 for i in ch.exclude],
+        has_start=ch.has_start, has_end=ch.has_end, types=ch.types, type_by=ch.type_by,  # type: ignore[arg-type]
+        keep=ch.keep, detector=det, checks=checks,
+        classifiers=[_model_slot(insp, rec, n) for n, m in rec.models.items() if m.task == "classify"],
+        applies_to=[v or "" for v in scope],
+    )  # fmt: skip
+
+
+def _chain_draft(state: AppState, recipe_id: str, body: ClipChainEditIn) -> clip_chain.Draft:
+    insp = _insp(state)
+    pf, variant = _part_file(state, recipe_id)
+    det = _detector(insp, pf.resolve(variant))
+    d = clip_chain.start_draft(pf, variant, body.variant_only, det.classes if det else None)
+    clip_chain.apply_ops(d, body.ops)
+    clip_chain.verify(d, insp.library.reasons)
+    return d
+
+
+@router.get("/api/parts/{recipe_id:path}/clip-chain", response_model=ClipChainOut)
+async def part_clip_chain(recipe_id: str, state: AppState = Depends(get_state)) -> ClipChainOut:
+    """クリップ構成: clips, their expected types, the pitch columns and the checks per clip (part file)."""
+
+    def work() -> ClipChainOut:
+        pf, variant = _part_file(state, recipe_id)
+        return _chain_view(state, recipe_id, pf, variant, None)
+
+    return await _call(work)
+
+
+@router.post("/api/parts/{recipe_id:path}/clip-chain/preview", response_model=ClipChainPreviewOut)
+async def preview_clip_chain(
+    recipe_id: str, body: ClipChainEditIn, state: AppState = Depends(get_state)
+) -> ClipChainPreviewOut:
+    """The chain after the edits and the part-file lines they change. Nothing is saved."""
+
+    def work() -> ClipChainPreviewOut:
+        d = _chain_draft(state, recipe_id, body)
+        return ClipChainPreviewOut(
+            chain=_chain_view(state, recipe_id, d.pf, d.variant, d.scope),
+            diff=d.diff(),
+            flagged=sorted(d.flagged),
+            touched=sorted(d.touched),
+            applies_to=[v or "" for v in d.scope],
+        )
+
+    return await _call(work)
+
+
+@router.put("/api/parts/{recipe_id:path}/clip-chain", response_model=ClipChainOut)
+async def save_clip_chain(
+    recipe_id: str, body: ClipChainEditIn, state: AppState = Depends(get_state)
+) -> ClipChainOut:
+    """Save the edits **into the part file** (every station that uses it) as one change: backup first, undo
+    with ``POST …/nominal/undo``."""
+    insp = _insp(state)
+
+    def work() -> ClipChainOut:
+        d = _chain_draft(state, recipe_id, body)
+        clip_chain.save(d, insp.library.reasons, insp.paths)
+        log.info("part file %s: clip chain edited from %s: %s", d.original.path, recipe_id, body.ops)
+        state.runtime.bus.publish("production.settings", part=recipe_id)
+        pf, variant = _part_file(state, recipe_id)
+        return _chain_view(state, recipe_id, pf, variant, None)
+
+    return await _call(work)
+
+
+@router.post("/api/parts/{recipe_id:path}/clip-chain/test", response_model=ClipChainTestOut)
+async def test_clip_chain(
+    recipe_id: str,
+    request: Request,
+    source: Literal["upload", "canvas", "sample"] = Query("canvas"),
+    sample: str | None = Query(None, description="source=sample: the saved merged canvas"),
+    upload_is: Literal["part", "canvas"] = Query("part"),
+    edit: str | None = Query(None, description="JSON ClipChainEditIn: try the edits (not saved)"),
+    image: bool = Query(True, description="Return the annotated image"),
+    state: AppState = Depends(get_state),
+) -> ClipChainTestOut:
+    """試す: run the part (with the unsaved edits) on one image; per clip: type found and every check's
+    result. A sandbox: nothing is stored or signalled."""
+    insp = _insp(state)
+    body = await request.body() if source == "upload" else b""
+    if source == "upload" and not body:
+        raise HTTPException(422, "send the image as the request body")
+    if source == "sample" and not sample:
+        raise HTTPException(422, "source=sample needs sample=<name>")
+    if len(body) > MAX_UPLOAD:
+        raise HTTPException(413, "image too large")
+    try:
+        edits = ClipChainEditIn.model_validate_json(edit) if edit else None
+    except ValueError as exc:
+        raise HTTPException(422, f"edit: {exc}") from None
+
+    def work() -> ClipChainTestOut:
+        pf, variant = _part_file(state, recipe_id)
+        if edits is not None and edits.ops:
+            d = _chain_draft(state, recipe_id, edits)
+            rec, names = d.pf.resolve(variant), d.names
+        else:
+            rec = pf.resolve(variant)
+            det = _detector(insp, rec)
+            names = det.classes if det else None
+        rec = insp.localize(rec, recipe_id)
+        ch = clip_chain.describe(rec, names)
+        if ch is None:
+            raise HTTPException(409, f"{recipe_id} has no clip chain")
+        img = _test_image(state, rec, recipe_id, source, sample, upload_is, body)
+        tc, res = insp.trial(rec, img)
+        found = res.outputs.get(ch.chain)
+        dets = found.items if isinstance(found, Detections) else []
+        clips = [
+            ClipResultOut(
+                clip=i + 1, cls=x.cls, name=x.name, conf=round(x.conf, 4), x=round(x.cx, 1), y=round(x.cy, 1)
+            )
+            for i, x in enumerate(dets)
+        ]
+        skipped = []
+        for row in ch.checks:
+            out = res.outputs.get(row.id)
+            if not isinstance(out, Classified):
+                continue
+            if out.skipped:
+                skipped.append(row.id)
+            for it in out.items:
+                if 0 <= it.index < len(clips):
+                    clips[it.index].checks.append(
+                        ClipStageOut(
+                            check=row.id, outcome=it.outcome, final=final_outcome(res.outputs, it),
+                            label=it.label, conf=None if it.conf is None else round(it.conf, 4),
+                        )
+                    )  # fmt: skip
+        measured: dict[str, float | None] = {}
+        m = res.outputs.get(ch.pitch)
+        pstep: Any = next(s for s in tc.steps if s.cfg.id == ch.pitch).params
+        segs = chain_segments(pstep, len(dets)) if dets else None
+        if isinstance(m, Measurements) and segs is not None and len(segs) == len(m.values):
+            measured = {clip_chain.col_key(s): v for s, v in zip(segs, m.values, strict=True)}
+        out = InspectionOut.model_validate(res.to_json())
+        if image:
+            out.image_jpeg_b64 = base64.b64encode(encode_jpeg(annotate(tc, res, img), 85)).decode("ascii")
+        return ClipChainTestOut(
+            inspection=out, detected=len(dets), clips=clips, measured=measured, skipped=skipped
+        )
+
+    return await _call(work)
+
+
 def gauge_scale(state: AppState) -> float | None:
     """mm per pixel of this station's 日常点検 gauge (first enabled daily-check recipe), None = none."""
     insp = _insp(state)
@@ -1390,6 +1618,25 @@ async def get_part(recipe_id: str, state: AppState = Depends(get_state)) -> Reci
     )
 
 
+def _test_image(
+    state: AppState, recipe: Any, recipe_id: str, source: str, sample: str | None, upload_is: str, body: bytes
+) -> np.ndarray:
+    """The part image to test on: an uploaded part / canvas image, a saved merged canvas or the cameras."""
+    if source == "upload":
+        img = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise ValueError("cannot decode the image")
+        return make_part_image(img, recipe.image) if upload_is == "canvas" else img
+    if source == "sample":
+        return _part_source_image(state, recipe, recipe_id, sample)
+    canvas, missing = state.runtime.calibration.merge(
+        recipe.image.calibration_profile, 1.0, fresh=True, part=recipe_id
+    )
+    if missing:
+        raise CalibrationError(f"no frame from {missing}")
+    return make_part_image(canvas, recipe.image)
+
+
 @router.post("/api/parts/{recipe_id:path}/test", response_model=InspectionOut)
 async def test_part(
     recipe_id: str,
@@ -1429,21 +1676,7 @@ async def test_part(
 
     def work() -> InspectionOut:
         c = insp.compiled(recipe_id)
-        if source == "upload":
-            img = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
-            if img is None:
-                raise ValueError("cannot decode the image")
-            if upload_is == "canvas":
-                img = make_part_image(img, c.recipe.image)
-        elif source == "sample":
-            img = _part_source_image(state, c.recipe, recipe_id, sample)
-        else:
-            canvas, missing = state.runtime.calibration.merge(
-                c.recipe.image.calibration_profile, 1.0, fresh=True, part=recipe_id
-            )
-            if missing:
-                raise CalibrationError(f"no frame from {missing}")
-            img = make_part_image(canvas, c.recipe.image)
+        img = _test_image(state, c.recipe, recipe_id, source, sample, upload_is, body)
         if trial:
             tc, res = insp.trial(apply_values(insp.recipe(recipe_id), trial), img)
             annotated = annotate(tc, res, img) if image else None

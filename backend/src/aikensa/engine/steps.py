@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, model_validator
 
+from aikensa.domain.recipe import Recipe
 from aikensa.engine.regions import Region, cut, square_crop
 from aikensa.engine.registry import (
     ClassKey,
@@ -36,6 +37,7 @@ from aikensa.engine.types import (
     PointValue,
     Presence,
     Scalar,
+    final_outcome,
 )
 from aikensa.inference.backend import SliceParams
 
@@ -254,13 +256,36 @@ class CropSpec(StepParams):
 
 
 class SelectSpec(StepParams):
+    positions: list[int] | None = Field(
+        None,
+        description="Clip numbers of the sorted chain (1 = first clip, -1 = last). Only these clips are "
+        "checked; when the chain has the wrong clip count (a count / class-sequence check on it fails) "
+        "nothing is checked (the part is NG for the count already). None = every clip.",
+    )
     classes: list[ClassKey] | None = None
     which: Literal["all", "first", "last", "all_but_first", "all_but_last"] = "all"
+
+    @model_validator(mode="after")
+    def _no_zero(self) -> SelectSpec:
+        if self.positions is not None and any(p == 0 for p in self.positions):
+            raise ValueError("positions count from 1 (first clip) or -1 (last clip); 0 is not a position")
+        return self
+
+
+OUTCOME_SUFFIXES = ("uncertain", "ok", "ng")
+
+
+def source_parts(source: str) -> tuple[str, str | None]:
+    """``"hanire.ok"`` -> ``("hanire", "ok")``; a plain step id -> ``(id, None)``."""
+    base, dot, kind = source.rpartition(".")
+    return (base, kind) if dot and kind in OUTCOME_SUFFIXES else (source, None)
 
 
 class CropClassifyParams(StepParams):
     source: str = Field(
-        description="Detections step id, or '<crop_classify id>.uncertain' for a second-opinion stage",
+        description="Detections step id (the clip chain); '<crop_classify id>.uncertain' for a "
+        "second-opinion stage; '<crop_classify id>.ok' / '.ng' for a compound check (only the clips that "
+        "check found OK / NG)",
         json_schema_extra={"x-ref": "step-or-uncertain"},
     )
     select: SelectSpec = SelectSpec()
@@ -276,7 +301,15 @@ class CropClassifyParams(StepParams):
     )
 
 
-def _select(items: list[tuple[int, Detection]], s: SelectSpec) -> list[tuple[int, Detection]]:
+def resolve_positions(positions: list[int], n: int) -> set[int]:
+    """Clip numbers (1 = first, -1 = last) -> chain indexes (0-based) within a chain of ``n`` clips."""
+    return {p - 1 if p > 0 else n + p for p in positions if -n <= p <= n and p != 0}
+
+
+def _select(items: list[tuple[int, Detection]], s: SelectSpec, n: int) -> list[tuple[int, Detection]]:
+    if s.positions is not None:
+        keep = resolve_positions(s.positions, n)
+        items = [(i, d) for i, d in items if i in keep]
     if s.classes is not None:
         items = [(i, d) for i, d in items if _matches(d, s.classes)]
     if not items:
@@ -299,17 +332,61 @@ def _crop(ctx: RunContext, d: Detection, c: CropSpec) -> Any:
     return square_crop(ctx.image, cx, cy, side, c.border)
 
 
+def expected_clips(recipe: Recipe, chain: str) -> list[int]:
+    """The clip counts that count / class-sequence checks on ``chain`` expect (from their settings, so the
+    order of the steps does not matter)."""
+
+    def values(ref: Any) -> list[Any]:
+        v = recipe.spec.get(ref) if isinstance(ref, str) else ref
+        if not isinstance(v, list):
+            raise ValueError(ref)
+        return v
+
+    out = []
+    for s in recipe.pipeline:
+        if not s.enabled or s.params.get("source") != chain:
+            continue
+        try:
+            if s.step == "class_sequence_check":
+                out.append(len(values(s.params["expect"])))
+            elif s.step == "count_check":
+                e = s.params.get("expect")
+                out.append(int(e) if e is not None else len(values(s.params.get("expect_len_of"))))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def _count_wrong(ctx: RunContext, chain: str, n: int) -> bool:
+    """Does a count / class-sequence check on ``chain`` expect another number of clips?"""
+    return any(want != n for want in expected_clips(ctx.recipe, chain))
+
+
 @register(
     "crop_classify", CropClassifyParams, "classify", "Crop each detection and classify it (e.g. 半入れ)"
 )
 def crop_classify(ctx: RunContext, p: CropClassifyParams) -> Classified:
-    if p.source.endswith(".uncertain"):
-        parent = ctx.output(p.source.removesuffix(".uncertain"))
+    base, kind = source_parts(p.source)
+    if kind is not None:
+        parent = ctx.output(base)
         if not isinstance(parent, Classified):
             raise StepError(f"'{p.source}' is not a crop_classify output")
-        items = [(i.index, i.detection) for i in parent.uncertain_for(ctx.current_step)]
+        root = parent.root
     else:
-        items = _select(list(enumerate(_detections(ctx, p.source))), p.select)
+        root = p.source
+    chain = _detections(ctx, root) if root is not None else []
+    if kind == "uncertain":
+        items = [(i.index, i.detection) for i in parent.uncertain_for(ctx.current_step)]
+    elif kind is not None:  # compound: only the clips the earlier check found OK / NG
+        want = kind.upper()
+        picked = [(i.index, i.detection) for i in parent.items if final_outcome(ctx.outputs, i) == want]
+        items = _select(picked, p.select, len(chain))
+    else:
+        items = _select(list(enumerate(chain)), p.select, len(chain))
+    skipped = None
+    positional = p.select.positions is not None and kind != "uncertain" and root is not None
+    if positional and _count_wrong(ctx, root or "", len(chain)):
+        items, skipped = [], "count"
     crops = [_crop(ctx, d, p.crop) for _, d in items]
     probs = ctx.need_backend().classify(ctx.model(p.model), crops, imgsz=p.imgsz) if crops else []
     out = []
@@ -323,7 +400,7 @@ def crop_classify(ctx: RunContext, p: CropClassifyParams) -> Classified:
             else:
                 outcome, nxt = "uncertain", p.below_confidence
         out.append(ClassifiedItem(idx, det, label, conf, outcome, nxt, crop))
-    return Classified(out, p.source)
+    return Classified(out, p.source, root, skipped)
 
 
 # ================================================================================================

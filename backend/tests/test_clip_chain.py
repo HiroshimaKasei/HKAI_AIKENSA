@@ -1,0 +1,346 @@
+"""クリップ構成: checks at chosen clip positions, compound checks, and part-file edits of the clip chain
+(docs/WORKFLOW_DESIGN.md §3.2, §5.4)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from aikensa.core.paths import AppPaths
+from aikensa.domain.reasons import load_reasons
+from aikensa.domain.recipe import Recipe, load_part_file
+from aikensa.engine import clip_chain as cc
+from aikensa.engine.part_edit import undo_last
+from aikensa.engine.runner import RecipeError, compile_recipe
+from aikensa.inference.backend import ClassProbs, FakeBackend
+
+from .test_recipe_engine import BASE, det, run_recipe
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PARTS = REPO_ROOT / "config" / "parts"
+J42U_NAMES = {0: "CLIPBROWN", 1: "CLIPWHITE", 2: "HOLE"}
+
+
+# ------------------------------------------------------------------------------------------------
+# Engine: positions, compound checks, wrong clip count
+# ------------------------------------------------------------------------------------------------
+def _image(n: int) -> np.ndarray:
+    img = np.zeros((50, 20 * (n + 1), 3), np.uint8)
+    for k in range(n):  # clip k+1 has brightness (k+1)*10 at its centre: the fake classifier reads it back
+        x = 20 * (k + 1)
+        img[:, x - 4 : x + 4] = (k + 1) * 10
+    return img
+
+
+def _classifier(ng: set[int]) -> Any:
+    def f(images: list[np.ndarray], **_: Any) -> list[ClassProbs]:
+        out = []
+        for im in images:
+            clip = round(int(im[im.shape[0] // 2, im.shape[1] // 2, 0]) / 10)
+            out.append(ClassProbs(["ok", "half"], [0.1, 0.9] if clip in ng else [0.9, 0.1]))
+        return out
+
+    return f
+
+
+def _recipe(steps: list[dict[str, Any]], verdict: list[dict[str, Any]], clip_ids: int = 5) -> Recipe:
+    return Recipe.model_validate(
+        {
+            **BASE,
+            "image": {"rect": [0, 0, 120, 50]},
+            "models": {**BASE["models"], "cls2": {"file": "c2.pt", "task": "classify"}},
+            "spec": {**BASE["spec"], "clip_ids": [0] * clip_ids},
+            "pipeline": [
+                {"id": "c", "step": "detect_yolo", "model": "clip"},
+                {"id": "seq", "step": "class_sequence_check", "source": "c", "expect": "clip_ids"},
+                *steps,
+            ],
+            "verdict": verdict,
+        }
+    )
+
+
+H1 = {"id": "h1", "step": "crop_classify", "source": "c", "model": "cls", "crop": {"size": 8},
+      "classes": {"ok": "OK", "half": "NG"}}  # fmt: skip
+
+
+def test_positions_and_compound_checks() -> None:
+    clips = [det(20 * (k + 1), 25, 0, "c", w=8, h=8) for k in range(5)]
+    flip = {"id": "flip", "step": "crop_classify", "source": "h1.ok", "select": {"positions": [1, -1]},
+            "model": "cls2", "crop": {"size": 8}, "classes": {"ok": "OK", "half": "NG"}}  # fmt: skip
+    r = _recipe([{**H1, "select": {"positions": [2, 3, 5]}}, flip],
+                [{"when": "ng(h1)", "reason": "HANIRE"}, {"when": "ng(flip)", "reason": "FLIP"}])  # fmt: skip
+
+    def outputs(h1_ng: set[int], flip_ng: set[int]) -> Any:
+        fake = FakeBackend(
+            detections={"clip": clips}, classes={"cls": _classifier(h1_ng), "cls2": _classifier(flip_ng)}
+        )
+        return run_recipe(r, fake, _image(5))
+
+    res = outputs(set(), set())
+    h1 = next(t for t in res.trace if t.id == "h1").output
+    fl = next(t for t in res.trace if t.id == "flip").output
+    assert [i["index"] for i in h1["items"]] == [1, 2, 4]  # clips 2, 3, 5 only
+    assert [i["index"] for i in fl["items"]] == [4]  # of the clips h1 found OK, only clip 1 / the last
+    assert res.status == "OK" and h1["root"] == "c" and fl["root"] == "c"
+    res = outputs({5}, {5})
+    assert res.reason == "HANIRE"
+    fl = next(t for t in res.trace if t.id == "flip").output
+    assert fl["items"] == []  # clip 5 was NG for h1: the compound check does not look at it
+    assert outputs(set(), {5}).reason == "FLIP"
+    assert outputs(set(), {1}).status == "OK"  # clip 1 is not checked by h1, so flip never sees it
+
+
+def test_position_checks_skip_a_wrong_clip_count() -> None:
+    clips = [det(20 * (k + 1), 25, 0, "c", w=8, h=8) for k in range(4)]  # 4 clips, 5 expected
+    r = _recipe([{**H1, "select": {"positions": [1, 2]}}], [{"when": "ng(h1)", "reason": "HANIRE"}])
+    res = run_recipe(r, FakeBackend(detections={"clip": clips}, classes={"cls": _classifier({1})}), _image(5))
+    h1 = next(t for t in res.trace if t.id == "h1").output
+    assert h1["skipped"] == "count" and h1["items"] == []
+    r = _recipe([H1], [{"when": "ng(h1)", "reason": "HANIRE"}])  # every clip: still checked (legacy)
+    res = run_recipe(r, FakeBackend(detections={"clip": clips}, classes={"cls": _classifier({1})}), _image(5))
+    assert res.reason == "HANIRE"
+
+
+def test_compound_check_validation() -> None:
+    early = {
+        "id": "flip",
+        "step": "crop_classify",
+        "source": "h1.ok",
+        "model": "cls2",
+        "classes": {"ok": "OK"},
+    }
+    with pytest.raises(RecipeError, match=r"source 'h1\.ok' must name an earlier crop_classify step"):
+        compile_recipe(_recipe([early, H1], []))
+    cascade = {**H1, "min_confidence": 0.8, "below_confidence": "h2"}
+    h2 = {
+        "id": "h2",
+        "step": "crop_classify",
+        "source": "h1.uncertain",
+        "model": "cls2",
+        "classes": {"ok": "OK"},
+    }
+    with pytest.raises(RecipeError, match="must come after 'h2'"):
+        compile_recipe(_recipe([cascade, early, h2], []))
+    compile_recipe(_recipe([cascade, h2, early], []))
+    with pytest.raises(ValueError, match="0 is not a position"):
+        compile_recipe(_recipe([{**H1, "select": {"positions": [0]}}], []))
+
+
+# ------------------------------------------------------------------------------------------------
+# Part-file edits
+# ------------------------------------------------------------------------------------------------
+@pytest.fixture
+def env(tmp_path: Path) -> tuple[Path, AppPaths, Any]:
+    return (
+        tmp_path,
+        AppPaths(home=tmp_path, data_dir=tmp_path / "data"),
+        load_reasons(REPO_ROOT / "config" / "reasons.yaml"),
+    )
+
+
+def _copy(src: Path, dst: Path) -> Path:
+    dst.write_bytes(src.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))  # a Windows checkout
+    return dst
+
+
+def _edit(path: Path, variant: str | None, ops: list[dict[str, Any]], reasons: Any, paths: AppPaths,
+          names: dict[int, str] | None = J42U_NAMES, only: bool = False) -> cc.Draft:  # fmt: skip
+    d = cc.start_draft(load_part_file(path), variant, only, names)
+    cc.apply_ops(d, ops)
+    cc.save(d, reasons, paths)
+    return d
+
+
+def test_add_and_remove_a_clip(env: tuple[Path, AppPaths, Any]) -> None:
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "NISSAN" / "M_J42U" / "808387YA0A.yaml", tmp / "808387YA0A.yaml")
+    before = f.read_bytes()
+    rr_before = load_part_file(f).resolve("RR")
+    ch = cc.describe(load_part_file(f).resolve("FR"), J42U_NAMES)
+    assert ch is not None and ch.clips == 8 and ch.columns[:3] == ["L-C1", "C1-C2", "C2-C3"]
+    assert [r.id for r in ch.checks] == ["hanire"] and ch.checks[0].all_clips
+
+    d = _edit(f, "FR", [{"op": "add_clip", "after": 3}], reasons, paths)
+    assert d.scope == ["FR"] and d.flagged == {"C3-C4", "C4-C5"}
+    pf = load_part_file(f)
+    fr = pf.resolve("FR")
+    assert fr.spec["pitch"] == [
+        15,
+        114.5,
+        143.5,
+        71,
+        71,
+        146,
+        146,
+        147.5,
+        144.5,
+        15,
+        1014,
+    ]  # 142 split, TOTAL kept
+    assert fr.spec["tolerance"] == [3.0, *[1.7] * 8, 3.0, 10.0]
+    assert fr.spec["tolerance_display"] == [3.0, *[1.5] * 8, 3.0, 10.0]
+    assert fr.spec["clip_ids"] == [1] * 9
+    assert pf.resolve("RR") == rr_before  # RR has its own lists: unchanged
+    assert b"\r\n" in f.read_bytes() and b"\r\r" not in f.read_bytes()
+    assert b"  pitch: [15, 114.5, 143.5, 71, 71, 146, 146, 147.5, 144.5, 15, 1014]\r\n" in f.read_bytes()
+
+    _edit(f, "FR", [{"op": "remove_clip", "clip": 4}], reasons, paths)  # back: 71 + 71, the larger tolerance
+    assert load_part_file(f).resolve("FR").spec["pitch"] == [
+        15,
+        114.5,
+        143.5,
+        142,
+        146,
+        146,
+        147.5,
+        144.5,
+        15,
+        1014,
+    ]
+    undo_last(load_part_file(f), reasons, paths)
+    undo_last(load_part_file(f), reasons, paths)
+    assert f.read_bytes() == before
+
+
+def test_positions_follow_clip_edits_per_variant(env: tuple[Path, AppPaths, Any]) -> None:
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "NISSAN" / "M_J42U" / "808387YA0A.yaml", tmp / "808387YA0A.yaml")
+    _edit(f, "FR", [{"op": "positions", "check": "hanire", "clips": [1, 8]}], reasons, paths)
+    pf = load_part_file(f)
+    assert pf.raw["variants"]["FR"]["steps"]["hanire"]["select"]["positions"] == [
+        1,
+        8,
+    ]  # FR only: RR shares hanire
+    assert (cc.describe(pf.resolve("RR")) or pytest.fail()).checks[0].clips == list(range(1, 9))
+    _edit(f, "FR", [{"op": "add_clip", "after": 0}], reasons, paths)
+    fr = cc.describe(load_part_file(f).resolve("FR"), J42U_NAMES)
+    assert fr is not None and fr.clips == 9 and fr.checks[0].clips == [2, 9]  # the new clip 1 is not ticked
+    _edit(f, "FR", [{"op": "positions", "check": "hanire", "clips": list(range(1, 10))}], reasons, paths)
+    fr = cc.describe(load_part_file(f).resolve("FR"), J42U_NAMES)
+    assert fr is not None and fr.checks[0].clips == list(range(1, 10))
+
+
+def test_add_a_compound_check_and_remove_it(env: tuple[Path, AppPaths, Any]) -> None:
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "NISSAN" / "M_J42U" / "808387YA0A.yaml", tmp / "808387YA0A.yaml")
+    before = f.read_bytes()
+    op = {"op": "add_check", "id": "hanire2", "model": "hanire", "classes": {"OK": "OK", "NG": "NG"},
+          "crop_size": 84, "reason": "CLIP_HALF_INSERTED", "after": {"check": "hanire", "outcome": "ok"},
+          "clips": [1, 2], "min_confidence": 0.7, "below": "recheck"}  # fmt: skip
+    d = _edit(f, "FR", [op], reasons, paths)
+    assert d.touched == {"hanire2"}
+    pf = load_part_file(f)
+    for v in ("FR", "RR"):  # a new check is on every variant of the file
+        ch = cc.describe(pf.resolve(v), J42U_NAMES)
+        row = next(r for r in (ch.checks if ch else []) if r.id == "hanire2")
+        assert (row.parent, row.after, row.clips) == ("hanire", "ok", [1, 2])
+    whens = [(r.when, r.status) for r in pf.resolve("FR").verdict]
+    i = whens.index(("ng(hanire)", "NG"))
+    assert whens[i + 1 : i + 3] == [("ng(hanire2)", "NG"), ("recheck(hanire2)", "RECHECK")]
+    with pytest.raises(cc.ChainError, match=r"run\(s\) after 'hanire'"):
+        cc.apply_ops(cc.start_draft(load_part_file(f), "FR"), [{"op": "remove_check", "check": "hanire"}])
+    _edit(f, "FR", [{"op": "remove_check", "check": "hanire2"}], reasons, paths)
+    assert f.read_bytes() == before
+
+
+def test_clip_type_and_left_out_segment(env: tuple[Path, AppPaths, Any]) -> None:
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "NISSAN" / "M_J42U" / "808387YA0A.yaml", tmp / "808387YA0A.yaml")
+    _edit(f, "FR", [{"op": "set_type", "clip": 2, "type": "CLIPBROWN"}], reasons, paths)
+    fr = load_part_file(f).resolve("FR")
+    assert fr.spec["clip_ids"] == [1, 0, 1, 1, 1, 1, 1, 1]
+    steps = {s.id: s.params for s in fr.pipeline}
+    assert steps["clips"]["keep_classes"] == ["CLIPWHITE", "CLIPBROWN"]
+    assert steps["wrong"]["drop_classes"] == ["CLIPWHITE", "CLIPBROWN"]  # brown is no longer a wrong clip
+    with pytest.raises(cc.ChainError, match="no class 'BLUE'"):
+        cc.apply_ops(cc.start_draft(load_part_file(f), "FR", names=J42U_NAMES),
+                     [{"op": "set_type", "clip": 1, "type": "BLUE"}])  # fmt: skip
+
+    d = _edit(f, "FR", [{"op": "exclude", "segment": 3, "on": True}], reasons, paths)
+    fr = load_part_file(f).resolve("FR")
+    assert next(s for s in fr.pipeline if s.id == "pitch").params["exclude_inner"] == [2]
+    assert fr.spec["pitch"] == [15, 114.5, 143.5, 146, 146, 147.5, 144.5, 15, 872]  # TOTAL without the 142
+    assert "TOTAL" in d.flagged
+    _edit(f, "FR", [{"op": "exclude", "segment": 3, "on": False, "nominal": 142}], reasons, paths)
+    fr = load_part_file(f).resolve("FR")
+    assert fr.spec["pitch"] == [15, 114.5, 143.5, 142, 146, 146, 147.5, 144.5, 15, 1014]
+
+
+def test_teach_and_a_trimmed_chain(env: tuple[Path, AppPaths, Any]) -> None:
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "MMC" / "M_5A45" / "828XXW0X0P.yaml", tmp / "828XXW0X0P.yaml")
+    names = {0: "WHITECLIP", 1: "BROWNCLIP", 2: "YELLOWCLIP", 3: "ORANGECLIP", 4: "HOLE"}
+    ch = cc.describe(load_part_file(f).resolve("090P"), names)
+    assert ch is not None and ch.clips == 13 and ch.columns[0] == "C2-C3" and ch.columns[-1] == "katabu"
+    assert ch.checks[0].id == "flip" and ch.checks[0].clips == [1]  # the yellow (katabu) clip
+    _edit(f, "090P", [{"op": "teach", "nominal": {"C2-C3": 85.5, "katabu": 14.2}}], reasons, paths, names)
+    pf = load_part_file(f)
+    assert pf.resolve("090P").spec["pitch"][:2] == [85.5, 87] and pf.resolve("090P").spec["pitch"][-1] == 14.2
+    assert pf.resolve("080P").spec["pitch"][0] == 28  # own list: unchanged
+    with pytest.raises(cc.ChainError, match="'clip' must be a number from 1 to 13"):
+        cc.apply_ops(cc.start_draft(pf, "090P"), [{"op": "remove_clip", "clip": 14}])
+
+
+def test_clip_chain_api(tmp_path: Path) -> None:
+    import json
+
+    from .test_part_transfer import PART, app_client, make_home, png
+
+    home = make_home(tmp_path, part=PART)
+    f = home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+    before = f.read_bytes()
+    with app_client(home) as c:
+        ch = c.get("/api/parts/TP1/RH/clip-chain").json()
+        assert ch["available"] and ch["clips"] == 3 and sorted(ch["applies_to"]) == ["LH", "RH"]
+        assert [x["key"] for x in ch["columns"]] == ["C1-C2", "C2-C3", "TOTAL"]
+        assert [x["kind"] for x in ch["columns"]] == ["inner", "inner", "total"]
+        edit = {"ops": [{"op": "add_clip", "after": 1}]}
+        p = c.post("/api/parts/TP1/RH/clip-chain/preview", json=edit).json()
+        assert p["chain"]["clips"] == 4 and p["flagged"] == ["C1-C2", "C2-C3"]
+        assert [x["nominal"] for x in p["chain"]["columns"]] == [10, 10, 20, 40]
+        assert any(x.startswith("+") for x in p["diff"]) and f.read_bytes() == before  # nothing saved
+
+        fake = FakeBackend(detections={"clip": [det(20 + 20 * k, 30, 0, "c") for k in range(4)]})
+        c.app.state.aikensa.runtime.inspector._backend = fake  # type: ignore[attr-defined]
+        r = c.post(
+            "/api/parts/TP1/RH/clip-chain/test",
+            params={"source": "upload", "edit": json.dumps(edit)},
+            content=png((0, 0, 0), (200, 60)),
+        )
+        assert r.status_code == 200, r.text
+        t = r.json()
+        assert t["detected"] == 4 and [x["clip"] for x in t["clips"]] == [1, 2, 3, 4]
+        assert t["measured"] == {"C1-C2": 10.0, "C2-C3": 10.0, "C3-C4": 10.0, "TOTAL": 30.0}
+        assert t["inspection"]["status"] == "NG" and t["inspection"]["image_jpeg_b64"]
+
+        bad = c.post("/api/parts/TP1/RH/clip-chain/preview", json={"ops": [{"op": "remove_clip", "clip": 9}]})
+        assert bad.status_code == 422 and "from 1 to 3" in bad.json()["detail"]
+        s = c.put("/api/parts/TP1/RH/clip-chain", json=edit)
+        assert s.status_code == 200, s.text
+        assert s.json()["clips"] == 4 and c.get("/api/parts/TP1/LH/clip-chain").json()["clips"] == 4  # shared
+        assert c.post("/api/parts/TP1/RH/nominal/undo").status_code == 200
+        assert f.read_bytes() == before
+
+
+def test_left_out_segment_keeps_the_clip_count(env: tuple[Path, AppPaths, Any]) -> None:
+    """9 clips or 10 with a segment left out give the same number of columns: the types decide."""
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "NISSAN" / "M_J42U" / "828387YA6A.yaml", tmp / "828387YA6A.yaml")
+    ch = cc.describe(load_part_file(f).resolve("RH"))
+    assert ch is not None and ch.clips == 9 and ch.exclude == [7]
+    d = _edit(f, "RH", [{"op": "add_clip", "after": 1}], reasons, paths)
+    ch = cc.describe(load_part_file(f).resolve("RH"))
+    assert ch is not None and ch.clips == 10 and ch.exclude == [8] and d.flagged == {"C1-C2", "C2-C3"}
+    assert ch.columns[:4] == ["L-C1", "C1-C2", "C2-C3", "C3-C4"] and ch.columns[-3:] == [
+        "C8-C9",
+        "katabu",
+        "TOTAL",
+    ]
+    text = f.read_text("utf-8")
+    assert (
+        "pitch: [14, 66, 66, 133" in text and "tolerance: [3.0, 1.7, 1.7" in text
+    )  # each list keeps its style

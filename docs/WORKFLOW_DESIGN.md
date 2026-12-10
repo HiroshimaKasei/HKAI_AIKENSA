@@ -1,7 +1,8 @@
 # Engineering workflow & settings — design
 
-Status: **reviewed 2026-12-08** — decisions in §9. **2026-12-10:** §1.2 (part values in the part file: **built**); proposals not
-built yet: §3 (adjust a part / new part), §5.4 (checks per clip, compounded). Extends PROPOSAL.md §3.2 (recipe engine), §4.2 (UI) and §5 (roadmap).
+Status: **reviewed 2026-12-08** — decisions in §9. **2026-12-10:** §1.2 (part values in the part file: **built**);
+§3.2 クリップ構成 editor and §5.4 checks per clip, compounded: **built** (build order §3.5 steps 2–3; deviations in
+§3.6). Not built yet: the rest of §3 (replay test, new part, 判定 tab, 履歴). Extends PROPOSAL.md §3.2 (recipe engine), §4.2 (UI) and §5 (roadmap).
 Requirement (user, 2026-12-08): from the UI, without code, an engineer can **add a part**, **add / edit its
 pitch specs**, **add detections** (new model checkpoints), and **crop each detected clip into a second
 classifier** (e.g. inserted properly / half-inserted). Plus a **Settings page** for all configurable values.
@@ -190,6 +191,41 @@ A model can be trained later: the draft just stays unpublished.
 4. Replay test against stored inspections.
 5. New part: draft status, copy / template, checklist.
 6. 判定 tab, 履歴 with diff.
+
+### 3.6 As built (2026-12-10): クリップ構成 + checks per clip
+
+Code: `engine/clip_chain.py` (reads the chain, applies operations to the part-file text in memory, verifies, saves),
+`engine/part_edit.py` (line edits: insert / remove a step, a verdict rule, a model slot), API
+`GET|PUT /api/parts/{id}/clip-chain`, `POST …/clip-chain/preview` (chain after the edits + diff), `POST
+…/clip-chain/test` (試す with the unsaved edits), undo = `POST …/nominal/undo`. UI: `ClipChainCard` on 品番・レシピ管理.
+
+* **Edits are operations** (`add_clip`, `remove_clip`, `set_type`, `exclude`, `nominal`, `teach`, `positions`,
+  `add_check`, `remove_check`), applied in order to the file text and saved as one change. Every list of the pitch
+  table (nominal, − / + tolerances, displayed tolerances), `clip_ids`, `exclude_inner`, a numeric `count_check`
+  expect and the check positions move together. A save is refused unless every variant still compiles and the
+  variants outside the change are unchanged.
+* **Where it is written:** the lists are edited where they live. The change applies to every variant that shares
+  this variant's nominal list (else this variant only); the 「<V> だけに保存」 switch makes it this variant's own copy.
+* **Derived values are flagged:** a split segment gets half the nominal (tolerances copied), a joined one the sum
+  (the larger tolerance), TOTAL follows the change of the measured sum. The editor marks them yellow until edited.
+* **Teach** puts the clip count, the detected types and the measured values of one 試す into the draft (after a
+  confirm); nothing is saved until 保存.
+* **Deviation — reason per check:** not a `reason:` field on the step. 「検査を追加」 writes the step **and** a verdict
+  rule `ng(<check>) → reason` (plus `recheck(<check>)` when unsure = 再確認) after the parent's / the other checks'
+  rules, so the 判定 order stays in one list. 「削除」 removes the step and its own rules (refused if a rule also uses
+  other steps, or another check runs after it).
+* **Deviation — quick buttons:** 全部 / なし / 先頭 / 最後 / 両端以外 instead of 型部側 / 型部側以外: which end is the
+  型部 side cannot be derived from the file (828XXW0X0P/090P: the 型部 window is at the right, its yellow 型部 clip
+  first).
+* **Positions after an edit** are explicit clip numbers (no −1). A check on every clip (no `positions`) keeps covering
+  clips added later; a check with positions leaves a new clip unticked.
+* **New checks go into the base pipeline** (every variant); refused when a variant has its own verdict list.
+* **Wrong clip count:** a check with `positions` is skipped when a `class_sequence_check` / `count_check` on the
+  same chain expects another count (trace: `skipped: count`); a check on every clip still runs (legacy).
+* **Compound:** `source: <check>.ok | .ng` (only the clips that check found OK / NG, after its second opinions);
+  `parts check` refuses one before its parent or before the parent's `.uncertain` stages.
+* **Per-PC leftovers:** an old per-PC tolerance list that no longer has the file's length (a clip was added) is
+  ignored and logged.
 
 ## 4. Workflow B — pitch specs
 
