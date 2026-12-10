@@ -70,7 +70,7 @@ export function PartsEditorPage() {
         {t("parts.help")}
       </Text>
       {parts.error && <Alert color="red">{errText(parts.error)}</Alert>}
-      <Tabs defaultValue="part" keepMounted={false}>
+      <Tabs defaultValue={params.get("tab") ?? "part"} keepMounted={false}>
         <Tabs.List mb="md">
           <Tabs.Tab value="part">{t("parts.tabPart")}</Tabs.Tab>
           <Tabs.Tab value="transfer">{t("parts.tabTransfer")}</Tabs.Tab>
@@ -139,6 +139,79 @@ function PromptsCard({ recipeId }: { recipeId: string }) {
             <PromptEditor recipeId={recipeId} kind="bundle" data={q.data} />
             <PromptEditor recipeId={recipeId} kind="pack" data={q.data} />
           </SimpleGrid>
+        )}
+        {q.data && <ResultHoldEditor recipeId={recipeId} data={q.data} />}
+      </Stack>
+    </Card>
+  );
+}
+
+/** 検査 page: seconds the result of this part stays on screen (this PC; else the part file, else the PC default). */
+function ResultHoldEditor({ recipeId, data }: { recipeId: string; data: PartOperator }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const cur = data.result_hold;
+  const [sec, setSec] = useState<number>(cur.seconds);
+  useEffect(() => setSec(cur.seconds), [cur.seconds]);
+  const save = useMutation({
+    mutationFn: (v: number | null) => api.setPartResultHold(recipeId, v),
+    onSuccess: (d) => {
+      qc.setQueryData(["part-operator", recipeId], d);
+      void qc.invalidateQueries({ queryKey: ["production"] });
+    },
+  });
+  const show = (v: number) => (v === 0 ? t("parts.holdStay") : `${v}${t("settings.seconds")}`);
+  return (
+    <Card withBorder padding="sm">
+      <Stack gap="xs">
+        <Group justify="space-between">
+          <Text fw={700}>{t("parts.holdTitle")}</Text>
+          {cur.local && <Badge color="orange">{t("parts.local")}</Badge>}
+        </Group>
+        <Text size="xs" c="dimmed">
+          {t("parts.holdHelp")}
+        </Text>
+        <NumberInput
+          value={sec}
+          min={0}
+          max={600}
+          step={0.5}
+          decimalScale={1}
+          suffix={t("settings.seconds")}
+          onChange={(v) => setSec(Math.max(0, Number(v) || 0))}
+          rightSection={sec === 0 ? <Text size="xs" c="dimmed" pr={28}>{t("parts.holdStay")}</Text> : undefined}
+          rightSectionWidth={sec === 0 ? 130 : undefined}
+          w={260}
+        />
+        <Text size="xs" c="dimmed">
+          {cur.recipe_seconds != null
+            ? t("parts.holdFile", { v: show(cur.recipe_seconds) })
+            : t("parts.holdPc", { s: cur.pc_seconds })}
+        </Text>
+        <Group gap="xs">
+          <Button
+            size="xs"
+            leftSection={<IconDeviceFloppy size={14} />}
+            disabled={sec === cur.seconds}
+            loading={save.isPending}
+            onClick={() => save.mutate(sec)}
+          >
+            {t("settings.save")}
+          </Button>
+          <Button
+            size="xs"
+            variant="default"
+            leftSection={<IconArrowBackUp size={14} />}
+            disabled={!cur.local}
+            onClick={() => save.mutate(null)}
+          >
+            {t("parts.backToFile")}
+          </Button>
+        </Group>
+        {save.error && (
+          <Text size="sm" c="red">
+            {errText(save.error)}
+          </Text>
         )}
       </Stack>
     </Card>

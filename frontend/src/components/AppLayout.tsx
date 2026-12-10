@@ -12,7 +12,6 @@ import {
 import {
   IconAdjustments,
   IconBox,
-  IconCamera,
   IconChecklist,
   IconCpu,
   IconCameraPlus,
@@ -24,6 +23,7 @@ import {
   IconListDetails,
   IconMoon,
   IconPlugConnected,
+  IconRocket,
   IconScan,
   IconSettings,
   IconSun,
@@ -59,13 +59,13 @@ const PRODUCTION: NavItem[] = [
 ];
 
 const ENGINEERING: NavItem[] = [
+  { to: "/engineering/setup", key: "setup", icon: <IconRocket size={18} /> },
   { to: "/engineering/parts", key: "partsEditor", icon: <IconBox size={18} /> },
   { to: "/engineering/models", key: "models", icon: <IconCpu size={18} /> },
   {
     to: "/engineering/detection",
     key: "detection",
     icon: <IconFocus2 size={18} />,
-    phase: "P3",
   },
   {
     to: "/engineering/crop",
@@ -82,7 +82,6 @@ const ENGINEERING: NavItem[] = [
     key: "calibration",
     icon: <IconAdjustments size={18} />,
   },
-  { to: "/cameras", key: "cameras", icon: <IconCamera size={18} /> },
   { to: "/io", key: "io", icon: <IconPlugConnected size={18} /> },
   { to: "/settings", key: "settings", icon: <IconSettings size={18} /> },
   { to: "/system", key: "system", icon: <IconInfoCircle size={18} /> },

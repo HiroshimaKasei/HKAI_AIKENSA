@@ -18,23 +18,26 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { IconArrowsExchange, IconDeviceFloppy, IconRefresh } from "@tabler/icons-react";
+import { IconArrowsExchange, IconDeviceFloppy, IconDownload, IconRefresh } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { api, type CameraSettings } from "@/api/client";
+import { api, snapshotUrl, type CameraSettings } from "@/api/client";
 import { CameraControlsCard } from "@/components/CameraControlsCard";
 import { FpsText } from "@/components/FpsText";
 import { LivePreview } from "@/components/LivePreview";
 import { PartAreaCard } from "@/components/PartAreaCard";
 import { PartRegionsCard } from "@/components/PartRegionsCard";
 import { StateBadge } from "@/components/StateBadge";
-import { MetricsCard, MySqlSettingsCard, PlcTimingCard } from "@/components/StationSettingsCards";
+import { DisplayCard, MetricsCard, MySqlSettingsCard, PlcTimingCard } from "@/components/StationSettingsCards";
 import { CanvasSourcePicker } from "@/components/CanvasSourcePicker";
+import { useStatus } from "@/hooks/useStatus";
 
 function CameraRoles({ data }: { data: CameraSettings }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const { data: status } = useStatus(); // frame count and the driver's own values (was the カメラ page)
   const assignable = data.cameras.filter((c) => c.device != null);
   const initial = Object.fromEntries(assignable.map((c) => [c.id, c.device ?? ""]));
   const initialRot = Object.fromEntries(data.cameras.map((c) => [c.id, c.rotate_180]));
@@ -45,7 +48,11 @@ function CameraRoles({ data }: { data: CameraSettings }) {
   const [move, setMove] = useState(true);
   const initialKey = JSON.stringify([initial, initialRot, initialFps]);
   const revert = () => {
-    const [d, r, f] = JSON.parse(initialKey) as [Record<string, string>, Record<string, boolean>, Record<string, number>];
+    const [d, r, f] = JSON.parse(initialKey) as [
+      Record<string, string>,
+      Record<string, boolean>,
+      Record<string, number>,
+    ];
     setDraft(d);
     setRot(r);
     setRate(f);
@@ -59,7 +66,13 @@ function CameraRoles({ data }: { data: CameraSettings }) {
   const duplicate = values.some((v, i) => v !== "" && values.indexOf(v) !== i);
 
   const save = useMutation({
-    mutationFn: () => api.setCameraSettings({ cameras: draft, move_calibration: move, rotate_180: rot, fps: rate }),
+    mutationFn: () =>
+      api.setCameraSettings({
+        cameras: draft,
+        move_calibration: move,
+        rotate_180: rot,
+        fps: rate,
+      }),
     onSuccess: (out) => {
       qc.setQueryData(["cameraSettings"], out);
       void qc.invalidateQueries({ queryKey: ["status"] });
@@ -91,6 +104,7 @@ function CameraRoles({ data }: { data: CameraSettings }) {
         <SimpleGrid cols={{ base: 1, md: Math.max(1, Math.min(data.cameras.length, 3)) }}>
           {data.cameras.map((c) => {
             const known = data.devices.find((d) => d.serial === draft[c.id]);
+            const live = status?.cameras.find((s) => s.camera_id === c.id);
             return (
               <Card key={c.id} withBorder padding="sm">
                 <Stack gap="xs">
@@ -99,7 +113,19 @@ function CameraRoles({ data }: { data: CameraSettings }) {
                       <Title order={5}>{c.id}</Title>
                       {c.name && <Text c="dimmed">{c.name}</Text>}
                     </Group>
-                    <StateBadge state={c.state} />
+                    <Group gap="xs">
+                      <StateBadge state={c.state} />
+                      <Button
+                        component="a"
+                        href={snapshotUrl(c.id)}
+                        download={`${c.id}_${Date.now()}.jpg`}
+                        size="xs"
+                        variant="light"
+                        leftSection={<IconDownload size={14} />}
+                      >
+                        {t("camera.snapshot")}
+                      </Button>
+                    </Group>
                   </Group>
                   <LivePreview cameraId={c.id} height={340} maxWidth={1280} fps={4} />
                   <Group gap="lg">
@@ -115,7 +141,14 @@ function CameraRoles({ data }: { data: CameraSettings }) {
                       data={
                         known || !draft[c.id]
                           ? options
-                          : [...options, { value: draft[c.id] ?? "", label: `${draft[c.id]} (${t("settings.notConnected")})`, disabled: false }]
+                          : [
+                              ...options,
+                              {
+                                value: draft[c.id] ?? "",
+                                label: `${draft[c.id]} (${t("settings.notConnected")})`,
+                                disabled: false,
+                              },
+                            ]
                       }
                       value={draft[c.id] ?? null}
                       onChange={(v) => setDraft((d) => ({ ...d, [c.id]: v ?? "" }))}
@@ -125,7 +158,12 @@ function CameraRoles({ data }: { data: CameraSettings }) {
                       label={t("settings.opencvIndex")}
                       min={0}
                       value={Number(draft[c.id] ?? 0)}
-                      onChange={(v) => setDraft((d) => ({ ...d, [c.id]: String(Number(v) || 0) }))}
+                      onChange={(v) =>
+                        setDraft((d) => ({
+                          ...d,
+                          [c.id]: String(Number(v) || 0),
+                        }))
+                      }
                     />
                   ) : (
                     <Text size="sm" c="dimmed">
@@ -135,7 +173,9 @@ function CameraRoles({ data }: { data: CameraSettings }) {
                   <Group align="flex-end" gap="lg">
                     <NumberInput
                       label={t("settings.fpsRequest")}
-                      description={t("settings.fpsStation", { v: c.station_fps })}
+                      description={t("settings.fpsStation", {
+                        v: c.station_fps,
+                      })}
                       w={190}
                       min={0.5}
                       max={120}
@@ -163,13 +203,42 @@ function CameraRoles({ data }: { data: CameraSettings }) {
                   </Group>
                   {c.station_device != null && c.station_device !== c.device && (
                     <Text size="xs" c="dimmed">
-                      {t("settings.stationValue", { value: c.station_device })}
+                      {t("settings.stationValue", {
+                        value: c.station_device,
+                      })}
                     </Text>
                   )}
                   {c.last_error && (
                     <Text size="sm" c={c.state === "unsupported" ? "red" : "orange"}>
                       {c.last_error}
                     </Text>
+                  )}
+                  {live && (
+                    <details>
+                      <summary
+                        style={{
+                          cursor: "pointer",
+                          fontSize: 13,
+                          opacity: 0.8,
+                        }}
+                      >
+                        {t("camera.details")}
+                      </summary>
+                      <Text size="xs" mt={4}>
+                        {t("camera.driver")}: {live.driver} · {t("camera.frames")}: {live.frames}
+                      </Text>
+                      <Code
+                        block
+                        mt={4}
+                        style={{
+                          fontSize: 11,
+                          whiteSpace: "pre-wrap",
+                          wordBreak: "break-all",
+                        }}
+                      >
+                        {JSON.stringify(live.driver_info, null, 1)}
+                      </Code>
+                    </details>
                   )}
                 </Stack>
               </Card>
@@ -198,7 +267,10 @@ function CameraRoles({ data }: { data: CameraSettings }) {
           </Button>
           {assignable.length === 2 && (
             <Button variant="default" leftSection={<IconArrowsExchange size={16} />} onClick={swap}>
-              {t("settings.swap", { a: assignable[0]?.id, b: assignable[1]?.id })}
+              {t("settings.swap", {
+                a: assignable[0]?.id,
+                b: assignable[1]?.id,
+              })}
             </Button>
           )}
           <Button variant="default" disabled={!dirty} onClick={revert}>
@@ -206,7 +278,9 @@ function CameraRoles({ data }: { data: CameraSettings }) {
           </Button>
         </Group>
         {duplicate && <Alert color="red">{t("settings.duplicate")}</Alert>}
-        {save.error && <Alert color="red">{save.error instanceof Error ? save.error.message : String(save.error)}</Alert>}
+        {save.error && (
+          <Alert color="red">{save.error instanceof Error ? save.error.message : String(save.error)}</Alert>
+        )}
         {save.data && (
           <Alert color="green">
             {t("settings.rolesSaved")}
@@ -290,7 +364,12 @@ export function DevicesCard({ data }: { data: CameraSettings }) {
 
 export function SettingsPage() {
   const { t } = useTranslation();
-  const q = useQuery({ queryKey: ["cameraSettings"], queryFn: api.cameraSettings, refetchInterval: 5000 });
+  const [params] = useSearchParams(); // ?tab=… (links from セットアップ)
+  const q = useQuery({
+    queryKey: ["cameraSettings"],
+    queryFn: api.cameraSettings,
+    refetchInterval: 5000,
+  });
   return (
     <Stack>
       <Group justify="space-between">
@@ -300,12 +379,13 @@ export function SettingsPage() {
         </Button>
       </Group>
       {q.error && <Alert color="red">{q.error instanceof Error ? q.error.message : String(q.error)}</Alert>}
-      <Tabs defaultValue="cameras" keepMounted={false}>
+      <Tabs defaultValue={params.get("tab") ?? "cameras"} keepMounted={false}>
         <Tabs.List mb="md">
           <Tabs.Tab value="cameras">{t("settings.tabCameras")}</Tabs.Tab>
           <Tabs.Tab value="image">{t("settings.tabImage")}</Tabs.Tab>
           <Tabs.Tab value="regions">{t("settings.tabRegions")}</Tabs.Tab>
           <Tabs.Tab value="plc">{t("settings.tabPlc")}</Tabs.Tab>
+          <Tabs.Tab value="display">{t("settings.tabDisplay")}</Tabs.Tab>
           <Tabs.Tab value="metrics">{t("settings.tabMetrics")}</Tabs.Tab>
           <Tabs.Tab value="mysql">{t("settings.tabMysql")}</Tabs.Tab>
         </Tabs.List>
@@ -317,12 +397,17 @@ export function SettingsPage() {
             </Stack>
           )}
         </Tabs.Panel>
-        <Tabs.Panel value="image">{q.data && <CameraControlsCard cameraIds={q.data.cameras.map((c) => c.id)} />}</Tabs.Panel>
+        <Tabs.Panel value="image">
+          {q.data && <CameraControlsCard cameraIds={q.data.cameras.map((c) => c.id)} />}
+        </Tabs.Panel>
         <Tabs.Panel value="regions">
           <RegionsTab />
         </Tabs.Panel>
         <Tabs.Panel value="plc">
           <PlcTimingCard />
+        </Tabs.Panel>
+        <Tabs.Panel value="display">
+          <DisplayCard />
         </Tabs.Panel>
         <Tabs.Panel value="metrics">
           <MetricsCard />
@@ -341,11 +426,13 @@ export function SettingsPage() {
 /** 検査領域: both crop editors show the same canvas (live cameras or a saved merged image). */
 function RegionsTab() {
   const [sample, setSample] = useState<string | null>(null);
+  // one part for both cards: its area on the canvas and its windows (型部 etc.) inside that area
+  const [part, setPart] = useState<string | null>(null);
   return (
     <Stack>
       <CanvasSourcePicker value={sample} onChange={setSample} />
-      <PartAreaCard sample={sample} />
-      <PartRegionsCard sample={sample} />
+      <PartAreaCard sample={sample} part={part} onPart={setPart} />
+      <PartRegionsCard sample={sample} part={part} onPart={setPart} />
     </Stack>
   );
 }

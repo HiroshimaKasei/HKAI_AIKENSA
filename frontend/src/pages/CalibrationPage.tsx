@@ -33,6 +33,7 @@ import {
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   api,
@@ -585,7 +586,8 @@ function MergeTab({ status, onGo }: { status: CalibrationStatus; onGo: (tab: Cal
 export function CalibrationPage() {
   const { t } = useTranslation();
   const { data: status, error } = useCalibration();
-  const [tab, setTab] = useState<string>("intrinsics");
+  const [params] = useSearchParams(); // ?tab=intrinsics | homography | merge (links from セットアップ)
+  const [tab, setTab] = useState<string>(params.get("tab") ?? "intrinsics");
   return (
     <Stack>
       <Title order={2}>{t("nav.calibration")}</Title>

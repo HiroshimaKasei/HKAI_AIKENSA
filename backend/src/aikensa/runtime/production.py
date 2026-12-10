@@ -258,6 +258,9 @@ class ProductionController:
                     "name": r.name.model_dump(),
                     "bundle_every": op.bundle.every if op.bundle else None,
                     "pack_every": op.pack.every if op.pack else None,
+                    "result_hold_s": op.result_hold_s
+                    if op.result_hold_s is not None
+                    else self.rt.display_settings()["result_hold_s"],
                     "profile": r.image.calibration_profile,
                     "side": r.side,
                     "pitch": pitch_spec(self.rt.inspector.compiled(self.part)),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from aikensa.engine.part_settings import (
     apply_operator,
     apply_pitch,
     apply_regions,
+    geometry_key,
     load_regions,
     part_image_size,
     regions_path,
@@ -88,6 +90,9 @@ class PartLibrary:
         self._reasons = reasons
         self._reasons_file = reasons_file
         self._reasons_stamp: float | None = None
+        # parsed part files by path, reused while the file is unchanged (modified time + size)
+        self._parsed: dict[Path, tuple[tuple[int, int], PartFile]] = {}
+        self._parsed_lock = threading.Lock()
 
     @property
     def reasons(self) -> ReasonCatalog | None:
@@ -113,8 +118,22 @@ class PartLibrary:
                 continue
             if p.stem in out:
                 raise ValueError(f"duplicate part file name '{p.stem}': {out[p.stem].path} and {p}")
-            out[p.stem] = load_part_file(p)
+            out[p.stem] = self._load(p)
         return out
+
+    def _load(self, p: Path) -> PartFile:
+        """A part file, parsed again only when it changed (YAML parsing was most of the time of every call).
+        Each caller gets its own copy of the data."""
+        st = p.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+        with self._parsed_lock:
+            hit = self._parsed.get(p)
+        if hit is None or hit[0] != stamp:
+            hit = (stamp, load_part_file(p))
+            with self._parsed_lock:
+                self._parsed[p] = hit
+        pf = hit[1]
+        return PartFile(raw=copy.deepcopy(pf.raw), file_id=pf.file_id, path=pf.path)
 
     def recipe(self, recipe_id: str) -> Recipe:
         file_id, _, variant = recipe_id.partition("/")
@@ -204,16 +223,22 @@ class Inspector:
             return r
         regions = load_regions(self.paths, self.station, recipe_id.partition("/")[0])
         key = variant_key(recipe_id)
+        gk = geometry_key(r, recipe_id)  # 日常点検: one crop for every position
         r = apply_geometry(
             r,
-            regions.scale.get(key),
-            regions.image_rect.get(key),
-            regions.image_quad.get(key),
-            regions.rotation.get(key),
+            regions.scale.get(gk),
+            regions.image_rect.get(gk),
+            regions.image_quad.get(gk),
+            regions.rotation.get(gk),
         )
         r = apply_regions(r, regions.regions.get(key, {}))
         r = apply_pitch(r, regions.pitch.get(key, {}))
-        return apply_operator(r, dict(regions.operator))
+        r = apply_operator(r, dict(regions.operator))
+        if regions.result_hold_s is not None:
+            r = r.model_copy(
+                update={"operator": r.operator.model_copy(update={"result_hold_s": regions.result_hold_s})}
+            )
+        return r
 
     def models_for(self, c: CompiledRecipe) -> dict[str, ModelHandle]:
         return {n: self.registry.handle(n, c.recipe.models[n]) for n in c.model_names}

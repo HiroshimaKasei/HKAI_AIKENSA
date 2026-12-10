@@ -686,13 +686,22 @@ def test_daily_check_gauge_box_width() -> None:
     assert pf.variants == ["1_LEFT", "2_SEAM", "3_RIGHT"]
     r = pf.resolve("2_SEAM")
     assert r.kind == "daily_check" and r.image.rect is not None
+    # one crop shared by the three positions; each position is a window (left / centre / right) of it
+    crops = {v: pf.resolve(v).image.rect for v in pf.variants}
+    assert len(set(crops.values())) == 1
+    wins = [
+        next(s for s in pf.resolve(v).pipeline if s.id == "gauge").params["roi"]["rect"] for v in pf.variants
+    ]
+    assert [w[0] for w in wins] == sorted(w[0] for w in wins) and len({w[0] for w in wins}) == 3
+    assert all(w[0] + w[2] <= r.image.rect[2] for w in wins)
     k = r.mm_per_px
     reasons = load_reasons(REPO_ROOT / "config" / "reasons.yaml")
     compile_recipe(r, reasons)  # every reason code is in the catalogue
 
     def measure(widths: list[float]) -> Any:
         dets = [det(300 + i * 900, 600, 0, "MARKING", w=w, h=80) for i, w in enumerate(widths)]
-        return run_recipe(r, FakeBackend(detections={"gauge": dets}), np.zeros((1342, 1890, 3), np.uint8))
+        img = np.zeros((r.image.rect[3], r.image.rect[2], 3), np.uint8)  # the shared crop
+        return run_recipe(r, FakeBackend(detections={"gauge": dets}), img)
 
     ok = measure([100.4 / k])
     assert ok.status == "OK" and ok.measurements["values"] == [100.4]
@@ -851,3 +860,19 @@ def test_clip_height_table_appended_with_chain_total() -> None:
         detections=fake.detections, poses={**fake.poses, "hgt": lambda image, **_: []},
     ))  # fmt: skip
     assert {t.id: t.output for t in res.trace}["p"]["values"][-1] is None
+
+
+def test_part_files_are_parsed_again_only_when_changed(tmp_path: Path) -> None:
+    """The library reuses a parsed part file while it is unchanged, re-reads it after an edit, and each caller
+    gets its own copy (changing one does not change the cache)."""
+    from aikensa.engine.library import PartLibrary
+
+    f = tmp_path / "parts" / "P1.yaml"
+    f.parent.mkdir()
+    f.write_text("part_number: A\nname: {ja: x}\n", encoding="utf-8")
+    lib = PartLibrary(tmp_path / "parts")
+    a = lib.files()["P1"]
+    a.raw["part_number"] = "changed by a caller"
+    assert lib.files()["P1"].raw["part_number"] == "A"
+    f.write_text("part_number: BB\nname: {ja: x}\n", encoding="utf-8")
+    assert lib.files()["P1"].raw["part_number"] == "BB"

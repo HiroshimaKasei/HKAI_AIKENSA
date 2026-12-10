@@ -21,6 +21,7 @@ from aikensa.api.routes import (
     io,
     parts,
     production,
+    setup,
     sounds,
     system,
     transfer,
@@ -81,6 +82,7 @@ def create_app(
     app.include_router(production.router)
     app.include_router(daily_check.router)
     app.include_router(acquisition.router)
+    app.include_router(setup.router)
     _mount_frontend(app, paths.frontend_dist)
     return app
 

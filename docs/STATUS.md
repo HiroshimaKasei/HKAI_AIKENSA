@@ -105,6 +105,30 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
     window with the real models (recipe run up to that step), save per PC or copy the `roi:` line for the part
     file (docs/WORKFLOW_DESIGN.md §5.3, from legacy YA6A `katabu_crop`). Checked on devcalib with the saved
     merged image and the real YA6A models (board image: nothing found, as expected); not yet on a real part.
+  - **New station onboarding** (2026-12-10): **セットアップ** page (`/engineering/setup`) = checklist install (GPU) →
+    cameras → lens → homography → parts (models ready, crop set on this PC), each with links;
+    **モデル管理 → 品番ごとの状態** (every part: models registered / loading / right task / class ids, crop);
+    **品番選択** cards show AIモデル未準備; **検出ビューア** runs a part's recipe on the live image, a saved canvas or a
+    file and shows every step's detections (class, confidence), measurements and the annotated image — nothing
+    stored. Part files and the model registry are now parsed again only when they change (the status of 32 parts
+    went from 22 s to 0.3 s; this also removes the YAML parsing from every inspection). Checked on devcalib (29 / 32
+    ready: 5819A107 end_kp, 5902A509 LH/RH not registered there). Not yet seen on lab.
+  - **日常点検 = one crop + three windows** (2026-12-10): `GAUGE_100MM.yaml` cuts one band of the canvas
+    (`image.rect` [505, 1328, 6090, 1342]); ① ② ③ are windows of the gauge step (`roi` [0 | 2100 | 4200, 0, 1890,
+    1342], the same canvas places as before, = legacy 7GO). Per PC the crop / rotation / scale is ONE value for all
+    positions (key `*` in `data/settings/<station>/parts/GAUGE_100MM.yaml`), each window its own (`regions:`). The
+    page draws the shared crop and the windows, zooms the window only (`image.jpg?window=gauge`) and edits both.
+    Tested (pytest) and checked in the browser on devcalib (frames, zoom per window, both editors; nothing saved).
+    Also fixed: choosing ①②③ in the stepper did nothing (Mantine needs onStepClick); unselected 測定 buttons
+    were unreadable on the white board.
+  - **検査 live view = the part's crop only** (as legacy), windows such as 型部 live in small views under it,
+    their frames on the crop (switch 検査範囲の枠を表示, remembered per PC). After a result the page goes back to live
+    after the result time (設定 → 検査画面 per PC, default 3 s; per part on 品番・レシピ管理; 0 = stay). Checked on
+    devcalib with 828387YA6A LH (crop 1600×106 stream, katabu view, result → live after 3.0 s). Not yet seen on lab
+    with real cameras. **設定 → 検査領域**: the area card and the windows card
+    share one part selection.
+  - **カメラ page merged into 設定 → カメラ** (2026-12-10): full-resolution snapshot and driver details per camera
+    card; `/cameras` redirects there. **切り出しツール** labels of windows on the same strip are stacked, frames nested.
   - **検査結果 page** (`/results`): history of this PC's inspections with filters, detail and CSV export.
   - **日常点検 frames / ①②③ no longer stretched**: the canvas box keeps the canvas shape at the 48vh limit.
   - **MySQL `deltaTime` + `machineNo`**: deltaTime = seconds since the previous inspection here; 号機番号 per PC on

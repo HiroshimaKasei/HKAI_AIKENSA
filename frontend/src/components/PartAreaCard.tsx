@@ -1,7 +1,25 @@
 // Settings: where a part (or a 日常点検 gauge position) is cut from the merged canvas. Shown on the live canvas;
 // click the canvas to move the area there, or type x / y / w / h. Saved for this station only
 // (data/settings/<station>/parts/<part>.yaml); the part file keeps the default.
-import { Alert, Badge, Button, Card, Checkbox, Group, Image, List, Loader, Modal, MultiSelect, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Text } from "@mantine/core";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Group,
+  Image,
+  List,
+  Loader,
+  Modal,
+  MultiSelect,
+  NumberInput,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Stack,
+  Text,
+} from "@mantine/core";
 import { IconArrowBackUp, IconCopy, IconDeviceFloppy, IconRefresh } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -14,14 +32,26 @@ type Rect4 = [number, number, number, number];
 type Quad = [number, number][];
 const PREVIEW_SCALE = 0.15;
 
-export function PartAreaCard({ sample = null }: { sample?: string | null }) {
+/** ``part`` / ``onPart``: a part selection shared with another card (設定 → 検査領域); without them the card
+ *  keeps its own. */
+export function PartAreaCard({
+  sample = null,
+  part: shared,
+  onPart,
+}: {
+  sample?: string | null;
+  part?: string | null;
+  onPart?: (id: string | null) => void;
+}) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith("en") ? "en" : "ja";
   const qc = useQueryClient();
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts });
   const valid = (parts.data ?? []).filter((p) => p.valid);
   const daily = valid.filter((p) => p.kind === "daily_check");
-  const [part, setPart] = useState<string | null>(null);
+  const [own, setOwn] = useState<string | null>(null);
+  const part = shared !== undefined ? shared : own;
+  const setPart = onPart ?? setOwn;
   useEffect(() => {
     if (part == null && daily[0]) setPart(daily[0].id); // the 日常点検 positions first
   }, [daily.length]);
@@ -52,7 +82,11 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
   const quad = quadDraft ?? ((g?.warp_quad ?? null) as Quad | null);
   const quadDirty = quadDraft != null && g?.warp_quad != null && quadDraft.join(",") !== g.warp_quad.join(",");
   const saveQuad = useMutation({
-    mutationFn: (q: Quad | null) => api.setPartGeometry(part ?? "", { warp_quad: q, rotation_deg: q == null ? null : rot }),
+    mutationFn: (q: Quad | null) =>
+      api.setPartGeometry(part ?? "", {
+        warp_quad: q,
+        rotation_deg: q == null ? null : rot,
+      }),
     onSuccess: (data) => {
       qc.setQueryData(["part-geometry", part], data);
       setQuadDraft(null);
@@ -82,7 +116,11 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
   useEffect(() => setCanvasError(false), [canvasUrl]);
 
   const save = useMutation({
-    mutationFn: (r: Rect4 | null) => api.setPartGeometry(part ?? "", { image_rect: r, rotation_deg: r == null ? null : rot }),
+    mutationFn: (r: Rect4 | null) =>
+      api.setPartGeometry(part ?? "", {
+        image_rect: r,
+        rotation_deg: r == null ? null : rot,
+      }),
     onSuccess: (data) => {
       qc.setQueryData(["part-geometry", part], data);
       void qc.invalidateQueries({ queryKey: ["daily-check"] });
@@ -172,13 +210,27 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
         {geo.error && <Alert color="red">{String(geo.error)}</Alert>}
         {g && !g.rect_mode && quad && (
           <>
-            <div style={{ position: "relative", width: "100%", aspectRatio: `${cw} / ${ch}`, background: "#111", borderRadius: 4 }}>
+            <div
+              style={{
+                position: "relative",
+                width: "100%",
+                aspectRatio: `${cw} / ${ch}`,
+                background: "#111",
+                borderRadius: 4,
+              }}
+            >
               {canvasUrl && !canvasError && (
                 <img
                   src={canvasUrl}
                   alt=""
                   onError={() => setCanvasError(true)}
-                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "fill" }}
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "fill",
+                  }}
                 />
               )}
               {canvasError && (
@@ -190,13 +242,32 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
                 viewBox={`0 0 ${cw} ${ch}`}
                 preserveAspectRatio="none"
                 onClick={moveQuadTo}
-                style={{ position: "absolute", inset: 0, width: "100%", height: "100%", cursor: "crosshair" }}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  cursor: "crosshair",
+                }}
               >
                 {fileQuad && fileQuad.join(",") !== quad.join(",") && (
-                  <polygon points={fileQuad.map((p) => p.join(",")).join(" ")} fill="none" stroke="#adb5bd" strokeWidth={cw / 400} strokeDasharray={`${cw / 100} ${cw / 150}`} />
+                  <polygon
+                    points={fileQuad.map((p) => p.join(",")).join(" ")}
+                    fill="none"
+                    stroke="#adb5bd"
+                    strokeWidth={cw / 400}
+                    strokeDasharray={`${cw / 100} ${cw / 150}`}
+                  />
                 )}
-                <g transform={`rotate(${rot} ${quad.reduce((s, p) => s + p[0], 0) / 4} ${quad.reduce((s, p) => s + p[1], 0) / 4})`}>
-                  <polygon points={quad.map((p) => p.join(",")).join(" ")} fill="rgba(34,139,230,0.18)" stroke={quadDirty || rotDirty ? "#fab005" : "#228be6"} strokeWidth={cw / 250} />
+                <g
+                  transform={`rotate(${rot} ${quad.reduce((s, p) => s + p[0], 0) / 4} ${quad.reduce((s, p) => s + p[1], 0) / 4})`}
+                >
+                  <polygon
+                    points={quad.map((p) => p.join(",")).join(" ")}
+                    fill="rgba(34,139,230,0.18)"
+                    stroke={quadDirty || rotDirty ? "#fab005" : "#228be6"}
+                    strokeWidth={cw / 250}
+                  />
                   {quad.map(([x, y], i) => (
                     <circle key={i} cx={x} cy={y} r={cw / 160} fill={quadDirty || rotDirty ? "#fab005" : "#228be6"} />
                   ))}
@@ -204,18 +275,35 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
               </svg>
             </div>
             <Text size="xs" c="dimmed">
-              {t("settings.areaQuadClick", { w: cw, h: ch, pw: g.part_image_size?.[0] ?? "?", ph: g.part_image_size?.[1] ?? "?" })}
+              {t("settings.areaQuadClick", {
+                w: cw,
+                h: ch,
+                pw: g.part_image_size?.[0] ?? "?",
+                ph: g.part_image_size?.[1] ?? "?",
+              })}
             </Text>
             <Group align="end" gap="md">
               <SimpleGrid cols={2} spacing="xs" w={320}>
                 {(["x", "y"] as const).map((n, i) => (
-                  <NumberInput key={n} label={`${n} (${t("settings.areaQuadCorner")})`} value={quad[0]![i]} step={10} decimalScale={1} onChange={(v) => setQuadCorner(i as 0 | 1, v)} />
+                  <NumberInput
+                    key={n}
+                    label={`${n} (${t("settings.areaQuadCorner")})`}
+                    value={quad[0]![i]}
+                    step={10}
+                    decimalScale={1}
+                    onChange={(v) => setQuadCorner(i as 0 | 1, v)}
+                  />
                 ))}
               </SimpleGrid>
               {rotInput}
             </Group>
             <Group gap="xs">
-              <Button leftSection={<IconDeviceFloppy size={16} />} disabled={!quadDirty && !rotDirty} loading={saveQuad.isPending} onClick={() => saveQuad.mutate(quad)}>
+              <Button
+                leftSection={<IconDeviceFloppy size={16} />}
+                disabled={!quadDirty && !rotDirty}
+                loading={saveQuad.isPending}
+                onClick={() => saveQuad.mutate(quad)}
+              >
                 {t("common.save")}
               </Button>
               {(quadDirty || rotDirty) && (
@@ -230,11 +318,21 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
                 </Button>
               )}
               {(g.local_warp_quad || g.rotation_deg !== 0) && (
-                <Button variant="light" leftSection={<IconArrowBackUp size={16} />} onClick={() => saveQuad.mutate(null)} loading={saveQuad.isPending}>
+                <Button
+                  variant="light"
+                  leftSection={<IconArrowBackUp size={16} />}
+                  onClick={() => saveQuad.mutate(null)}
+                  loading={saveQuad.isPending}
+                >
                   {t("settings.areaBack")}
                 </Button>
               )}
-              <Button variant="light" leftSection={<IconCopy size={16} />} disabled={quadDirty || rotDirty} onClick={() => setCopyOpen(true)}>
+              <Button
+                variant="light"
+                leftSection={<IconCopy size={16} />}
+                disabled={quadDirty || rotDirty}
+                onClick={() => setCopyOpen(true)}
+              >
                 {t("settings.copyButton")}
               </Button>
               <Button variant="subtle" leftSection={<IconRefresh size={16} />} onClick={() => setStamp((s) => s + 1)}>
@@ -244,7 +342,8 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
                 {g.local_warp_quad || g.rotation_deg !== 0 ? t("settings.areaLocal") : t("settings.areaFile")}
               </Badge>
               <Text size="xs" c="dimmed">
-                {t("settings.areaQuadCorners")}: {quad.map((p) => `(${p.map((v) => Math.round(v)).join(", ")})`).join(" ")}
+                {t("settings.areaQuadCorners")}:{" "}
+                {quad.map((p) => `(${p.map((v) => Math.round(v)).join(", ")})`).join(" ")}
               </Text>
             </Group>
             {saveQuad.error && <Alert color="red">{String(saveQuad.error)}</Alert>}
@@ -252,19 +351,45 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
               <Text size="sm" fw={500} mb={4}>
                 {t("settings.areaResult")}
               </Text>
-              {resultUrl && <Image src={resultUrl} alt="" radius="sm" fallbackSrc="" style={{ maxHeight: 320, objectFit: "contain", objectPosition: "left" }} />}
+              {resultUrl && (
+                <Image
+                  src={resultUrl}
+                  alt=""
+                  radius="sm"
+                  fallbackSrc=""
+                  style={{
+                    maxHeight: 320,
+                    objectFit: "contain",
+                    objectPosition: "left",
+                  }}
+                />
+              )}
             </div>
           </>
         )}
         {g && g.rect_mode && rect && (
           <>
-            <div style={{ position: "relative", width: "100%", aspectRatio: `${cw} / ${ch}`, background: "#111", borderRadius: 4 }}>
+            <div
+              style={{
+                position: "relative",
+                width: "100%",
+                aspectRatio: `${cw} / ${ch}`,
+                background: "#111",
+                borderRadius: 4,
+              }}
+            >
               {canvasUrl && !canvasError && (
                 <img
                   src={canvasUrl}
                   alt=""
                   onError={() => setCanvasError(true)}
-                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "fill" }}
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "fill",
+                  }}
                 />
               )}
               {canvasError && (
@@ -276,10 +401,25 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
                 viewBox={`0 0 ${cw} ${ch}`}
                 preserveAspectRatio="none"
                 onClick={moveTo}
-                style={{ position: "absolute", inset: 0, width: "100%", height: "100%", cursor: "crosshair" }}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  cursor: "crosshair",
+                }}
               >
                 {fileRect && fileRect.join(",") !== rect.join(",") && (
-                  <rect x={fileRect[0]} y={fileRect[1]} width={fileRect[2]} height={fileRect[3]} fill="none" stroke="#adb5bd" strokeWidth={cw / 400} strokeDasharray={`${cw / 100} ${cw / 150}`} />
+                  <rect
+                    x={fileRect[0]}
+                    y={fileRect[1]}
+                    width={fileRect[2]}
+                    height={fileRect[3]}
+                    fill="none"
+                    stroke="#adb5bd"
+                    strokeWidth={cw / 400}
+                    strokeDasharray={`${cw / 100} ${cw / 150}`}
+                  />
                 )}
                 <rect
                   x={rect[0]}
@@ -299,13 +439,25 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
             <Group align="end" gap="md">
               <SimpleGrid cols={4} spacing="xs" w={560}>
                 {(["x", "y", "w", "h"] as const).map((n, i) => (
-                  <NumberInput key={n} label={n} value={rect[i]} min={0} step={i < 2 ? 10 : 50} onChange={(v) => set(i, v)} />
+                  <NumberInput
+                    key={n}
+                    label={n}
+                    value={rect[i]}
+                    min={0}
+                    step={i < 2 ? 10 : 50}
+                    onChange={(v) => set(i, v)}
+                  />
                 ))}
               </SimpleGrid>
               {rotInput}
             </Group>
             <Group gap="xs">
-              <Button leftSection={<IconDeviceFloppy size={16} />} disabled={!dirty && !rotDirty} loading={save.isPending} onClick={() => save.mutate(rect)}>
+              <Button
+                leftSection={<IconDeviceFloppy size={16} />}
+                disabled={!dirty && !rotDirty}
+                loading={save.isPending}
+                onClick={() => save.mutate(rect)}
+              >
                 {t("common.save")}
               </Button>
               {(dirty || rotDirty) && (
@@ -320,11 +472,21 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
                 </Button>
               )}
               {(g.local_image_rect || g.rotation_deg !== 0) && (
-                <Button variant="light" leftSection={<IconArrowBackUp size={16} />} onClick={() => save.mutate(null)} loading={save.isPending}>
+                <Button
+                  variant="light"
+                  leftSection={<IconArrowBackUp size={16} />}
+                  onClick={() => save.mutate(null)}
+                  loading={save.isPending}
+                >
                   {t("settings.areaBack")}
                 </Button>
               )}
-              <Button variant="light" leftSection={<IconCopy size={16} />} disabled={dirty || rotDirty} onClick={() => setCopyOpen(true)}>
+              <Button
+                variant="light"
+                leftSection={<IconCopy size={16} />}
+                disabled={dirty || rotDirty}
+                onClick={() => setCopyOpen(true)}
+              >
                 {t("settings.copyButton")}
               </Button>
               <Button variant="subtle" leftSection={<IconRefresh size={16} />} onClick={() => setStamp((s) => s + 1)}>
@@ -342,7 +504,19 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
               <Text size="sm" fw={500} mb={4}>
                 {t("settings.areaResult")}
               </Text>
-              {resultUrl && <Image src={resultUrl} alt="" radius="sm" fallbackSrc="" style={{ maxHeight: 320, objectFit: "contain", objectPosition: "left" }} />}
+              {resultUrl && (
+                <Image
+                  src={resultUrl}
+                  alt=""
+                  radius="sm"
+                  fallbackSrc=""
+                  style={{
+                    maxHeight: 320,
+                    objectFit: "contain",
+                    objectPosition: "left",
+                  }}
+                />
+              )}
             </div>
           </>
         )}
@@ -352,7 +526,11 @@ export function PartAreaCard({ sample = null }: { sample?: string | null }) {
           opened={copyOpen}
           onClose={() => setCopyOpen(false)}
           source={info}
-          area={g.image_rect ? `[${g.image_rect.join(", ")}]` : (g.warp_quad ?? []).map((p) => `(${p.map((v) => Math.round(v)).join(", ")})`).join(" ")}
+          area={
+            g.image_rect
+              ? `[${g.image_rect.join(", ")}]`
+              : (g.warp_quad ?? []).map((p) => `(${p.map((v) => Math.round(v)).join(", ")})`).join(" ")
+          }
           size={(g.part_image_size ?? null) as [number, number] | null}
           rotation={g.rotation_deg}
           mmPerPx={g.mm_per_px}
@@ -393,7 +571,8 @@ function CopyAreaModal({
   // same kind only: a product's area is not a 日常点検 gauge position
   const candidates = parts.filter((p) => p.id !== source.id && p.kind === source.kind);
   // a crop area only fits a part with the same part image size (else its mm/px or its image would change)
-  const fits = (p: RecipeInfo) => !withRect || (size != null && p.image_size?.[0] === size[0] && p.image_size?.[1] === size[1]);
+  const fits = (p: RecipeInfo) =>
+    !withRect || (size != null && p.image_size?.[0] === size[0] && p.image_size?.[1] === size[1]);
   const allowed = candidates.filter(fits);
   const sameVehicle = allowed.filter((p) => p.vehicle_code && p.vehicle_code === source.vehicle_code);
   const byId = new Map(parts.map((p) => [p.id, p]));
@@ -401,7 +580,11 @@ function CopyAreaModal({
     const p = byId.get(o.value);
     if (!p || fits(p)) return o;
     const s = p.image_size ? `${p.image_size[0]}×${p.image_size[1]}` : "?";
-    return { ...o, label: `${o.label}  — ${t("settings.copyOtherSize", { s })}`, disabled: true };
+    return {
+      ...o,
+      label: `${o.label}  — ${t("settings.copyOtherSize", { s })}`,
+      disabled: true,
+    };
   });
   useEffect(() => setTargets((ts) => ts.filter((id) => allowed.some((p) => p.id === id))), [withRect]);
   useEffect(() => {
@@ -411,7 +594,12 @@ function CopyAreaModal({
     }
   }, [opened, source.id]);
   const copy = useMutation({
-    mutationFn: () => api.copyPartGeometry(source.id, { targets, area: withRect, mm_per_px: withScale }),
+    mutationFn: () =>
+      api.copyPartGeometry(source.id, {
+        targets,
+        area: withRect,
+        mm_per_px: withScale,
+      }),
     onSuccess: (res) => {
       setResult(res);
       void qc.invalidateQueries({ queryKey: ["part-geometry"] });
@@ -449,11 +637,21 @@ function CopyAreaModal({
         <Group gap="xs">
           {sameVehicle.length > 0 && (
             <Button size="xs" variant="default" onClick={() => setTargets(sameVehicle.map((p) => p.id))}>
-              {t("settings.copySameVehicle", { v: source.vehicle_code, n: sameVehicle.length })}
+              {t("settings.copySameVehicle", {
+                v: source.vehicle_code,
+                n: sameVehicle.length,
+              })}
             </Button>
           )}
-          <Button size="xs" variant="default" disabled={allowed.length === 0} onClick={() => setTargets(allowed.map((p) => p.id))}>
-            {withRect ? t("settings.copySameSize", { n: allowed.length }) : t("settings.copyAll", { n: allowed.length })}
+          <Button
+            size="xs"
+            variant="default"
+            disabled={allowed.length === 0}
+            onClick={() => setTargets(allowed.map((p) => p.id))}
+          >
+            {withRect
+              ? t("settings.copySameSize", { n: allowed.length })
+              : t("settings.copyAll", { n: allowed.length })}
           </Button>
         </Group>
         <Text size="xs" c="dimmed">
@@ -461,7 +659,12 @@ function CopyAreaModal({
         </Text>
         {copy.error && <Alert color="red">{String(copy.error)}</Alert>}
         {result && (
-          <Alert color={result.every((r) => r.ok) ? "green" : "yellow"} title={t("settings.copyDone", { n: result.filter((r) => r.ok).length })}>
+          <Alert
+            color={result.every((r) => r.ok) ? "green" : "yellow"}
+            title={t("settings.copyDone", {
+              n: result.filter((r) => r.ok).length,
+            })}
+          >
             {result.some((r) => !r.ok) && (
               <List size="sm">
                 {result

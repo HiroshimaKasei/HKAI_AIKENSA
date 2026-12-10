@@ -128,8 +128,11 @@ class ModelReport:
     problem: str | None = None
 
 
-def part_model_report(registry: Any, compiled: CompiledRecipe) -> tuple[list[ModelReport], list[ClassCheck]]:
-    """Every model of a recipe (registered? task? classes?) and every class id / name the recipe uses."""
+def part_model_report(
+    registry: Any, compiled: CompiledRecipe, info_cache: dict[str, Any] | None = None
+) -> tuple[list[ModelReport], list[ClassCheck]]:
+    """Every model of a recipe (registered? task? classes?) and every class id / name the recipe uses.
+    ``info_cache`` (SHA-256 -> checkpoint info) avoids reading a checkpoint again for each part using it."""
     used = set(compiled.model_names)
     reports: list[ModelReport] = []
     names: dict[str, dict[int, str] | None] = {}
@@ -140,11 +143,15 @@ def part_model_report(registry: Any, compiled: CompiledRecipe) -> tuple[list[Mod
         try:
             handle = registry.handle(name, ref)
             rep.sha256 = handle.sha256
-            info = registry.info(handle.sha256) if ref.alias else None
+            info = info_cache.get(handle.sha256) if info_cache is not None else None
+            if info is None:
+                info = registry.info(handle.sha256) if ref.alias else None
             if info is None:
                 from aikensa.inference.checkpoint import checkpoint_info
 
                 info = checkpoint_info(handle.path)
+            if info_cache is not None:
+                info_cache[handle.sha256] = info
             rep.info = info
             if info["task"] != ref.task:
                 rep.problem = f"the recipe says task '{ref.task}', the checkpoint is a '{info['task']}' model"

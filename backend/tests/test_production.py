@@ -572,3 +572,71 @@ def test_results_history_filters_paging_csv(prod_home: Path) -> None:
         assert lines[0].startswith("id,time,station,recipe,part_number,status") and len(lines) == 3
         assert ",NG," in lines[1] and "LOT_3" in lines[1]
         assert "aikensa_prod_2026-12-08.csv" in r.headers["content-disposition"]
+
+
+def test_result_hold_time_pc_and_part(prod_home: Path) -> None:
+    """検査 page: a result stays on screen N s (station file -> this PC -> part file -> this PC per part)."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        d = client.get("/api/settings/display").json()
+        assert d == {"result_hold_s": 3.0, "station_result_hold_s": 3.0, "local": False}
+        assert client.put("/api/settings/display", json={"result_hold_s": -1}).status_code == 422
+        assert client.put("/api/settings/display", json={"result_hold_s": 1.5}).json()["local"]
+        assert client.put("/api/production/part", json={"recipe_id": "TP1"}).status_code == 200
+        assert client.get("/api/production").json()["part"]["result_hold_s"] == 1.5  # PC default
+
+        op = client.put("/api/parts/TP1/result-hold", json={"seconds": 0}).json()["result_hold"]
+        assert op == {"seconds": 0.0, "recipe_seconds": None, "pc_seconds": 1.5, "local": True}
+        assert client.get("/api/production").json()["part"]["result_hold_s"] == 0  # stays until switched
+        assert client.put("/api/parts/TP1/result-hold", json={"seconds": 9999}).status_code == 422
+        back = client.put("/api/parts/TP1/result-hold", json={"seconds": None}).json()["result_hold"]
+        assert back["seconds"] == 1.5 and not back["local"]
+        assert client.put("/api/settings/display", json={}).json()["result_hold_s"] == 3.0
+
+
+def test_part_live_view_reports_problems(prod_home: Path) -> None:
+    """/ws/production/live: without a calibration the stream sends an error text (and keeps trying)."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/production/live?part=TP1&fps=5") as ws:
+            assert "error" in ws.receive_json()
+        with client.websocket_connect("/ws/production/live?part=TP1&window=nope") as ws:
+            assert "has no window" in ws.receive_json()["error"]
+        with client.websocket_connect("/ws/production/live?part=NOPE") as ws:
+            assert "NOPE" in ws.receive_json()["error"]
+
+
+def test_setup_checklist_and_part_status(prod_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """セットアップ: the onboarding steps in order; a part whose model does not load is not ready."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+    from aikensa.runtime import setup_status
+
+    monkeypatch.setattr(setup_status, "_ml", lambda: {"gpu_ok": False, "error": "no GPU", "hint": None})
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        rows = client.get("/api/part-status").json()
+        tp1 = next(r for r in rows if r["recipe_id"] == "TP1")
+        assert tp1["enabled"] and tp1["valid"] and not tp1["ready"] and not tp1["local_crop"]
+        assert tp1["models"][0]["name"] == "clip" and tp1["models"][0]["status"] == "error"
+
+        s = client.get("/api/setup").json()
+        assert [st["key"] for st in s["steps"]] == ["install", "cameras", "lens", "homography", "parts"]
+        steps = {st["key"]: st for st in s["steps"]}
+        assert steps["install"]["status"] == "warn"  # no GPU: inspection still runs, slowly
+        assert steps["install"]["items"][1]["detail"] == "no GPU"
+        assert steps["lens"]["status"] == "todo" and steps["homography"]["status"] == "todo"
+        parts = steps["parts"]
+        assert parts["status"] == "todo" and parts["counts"] == {"enabled": 1, "ready": 0, "crop": 0}
+        item = parts["items"][0]
+        assert item["label"] == "TP1" and item["code"] == "models" and item["broken"] == ["clip"]
+        assert not s["done"]
+
+        r = client.post("/api/parts/TP1/test", params={"source": "sample"})
+        assert r.status_code == 422  # a saved sample needs its name

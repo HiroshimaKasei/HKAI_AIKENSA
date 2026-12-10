@@ -1,4 +1,5 @@
-// Settings page: PLC inspect-button timing, the 稼働時間 rule and the central MySQL connection (stored on this PC only).
+// Settings page: PLC inspect-button timing, the 稼働時間 rule, the 検査 page result time and the central MySQL
+// connection (stored on this PC only).
 import {
   Alert,
   Badge,
@@ -18,9 +19,73 @@ import { IconDeviceFloppy, IconPlugConnected, IconRestore } from "@tabler/icons-
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type IoTiming, type MetricsSettings, type MySqlSettings } from "@/api/client";
+import { api, type DisplaySettings, type IoTiming, type MetricsSettings, type MySqlSettings } from "@/api/client";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** 検査 page: how long a result stays on screen before the live view comes back (this PC's default). */
+export function DisplayCard() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["displaySettings"], queryFn: api.displaySettings });
+  const [hold, setHold] = useState<number>(3);
+  useEffect(() => {
+    if (q.data) setHold(q.data.result_hold_s);
+  }, [q.data]);
+  const save = useMutation({
+    mutationFn: (v: number | null) => api.setDisplaySettings(v),
+    onSuccess: (d: DisplaySettings) => {
+      qc.setQueryData(["displaySettings"], d);
+      void qc.invalidateQueries({ queryKey: ["production"] });
+      void qc.invalidateQueries({ queryKey: ["part-operator"] });
+    },
+  });
+  const d = q.data;
+  if (!d) return q.error ? <Alert color="red">{errText(q.error)}</Alert> : null;
+  const dirty = hold !== d.result_hold_s;
+  return (
+    <Card withBorder>
+      <Stack>
+        <Group justify="space-between">
+          <Title order={4}>{t("settings.displayTitle")}</Title>
+          {d.local && <Badge color="orange">{t("settings.plcLocal")}</Badge>}
+        </Group>
+        <Text size="sm" c="dimmed">
+          {t("settings.displayHelp")}
+        </Text>
+        <NumberInput
+          maw={260}
+          label={t("settings.displayHold")}
+          value={hold}
+          min={0}
+          max={600}
+          step={0.5}
+          decimalScale={1}
+          suffix={t("settings.seconds")}
+          onChange={(v) => setHold(Math.max(0, Number(v) || 0))}
+        />
+        <Text size="sm" c="dimmed">
+          {t("settings.displayStation", { s: d.station_result_hold_s })}
+        </Text>
+        <Group>
+          <Button
+            leftSection={<IconDeviceFloppy size={16} />}
+            disabled={!dirty}
+            loading={save.isPending}
+            onClick={() => save.mutate(hold)}
+          >
+            {t("settings.save")}
+          </Button>
+          <Button variant="default" leftSection={<IconRestore size={16} />} disabled={!d.local} onClick={() => save.mutate(null)}>
+            {t("settings.plcReset")}
+          </Button>
+          {save.isSuccess && !dirty && <Text c="green">{t("settings.saved")}</Text>}
+        </Group>
+        {save.error && <Alert color="red">{errText(save.error)}</Alert>}
+      </Stack>
+    </Card>
+  );
+}
 
 /** 稼働時間: how long a pause between two inspections may last before the line counts as stopped. */
 export function MetricsCard() {

@@ -546,7 +546,7 @@ class CalibrationService:
             return names
 
     # -- merging ---------------------------------------------------------------------------------
-    MERGER_CACHE = 8
+    MERGER_CACHE = 16  # live part views add one per part image and per window
 
     @staticmethod
     def _adjust_key(adj: dict[str, MergeAdjust]) -> tuple[Any, ...]:
@@ -572,13 +572,22 @@ class CalibrationService:
         return prof_adj, part_adj
 
     def merger(
-        self, profile: str, scale: float = 1.0, part: str | None = None, draft: AdjustDraft | None = None
+        self,
+        profile: str,
+        scale: float = 1.0,
+        part: str | None = None,
+        draft: AdjustDraft | None = None,
+        plane: tuple[np.ndarray, tuple[int, int]] | None = None,
     ) -> CanvasMerger:
+        """Merger of a profile at ``scale``. ``plane`` = (G, (w, h)): merge straight onto another plane
+        instead of the canvas, G mapping canvas px to that plane's px (e.g. a part image or one window of
+        it). The camera frames are then remapped once, only where that plane is, at its own resolution."""
         self._check_profile(profile)
         if draft is not None and draft.target == "part" and part is None:
             raise CalibrationError("a part adjustment draft needs the part")
         prof_adj, part_adj = self.adjustments(profile, part, draft)
-        key = (profile, round(scale, 4), self._adjust_key(prof_adj), self._adjust_key(part_adj))
+        pkey = None if plane is None else (np.round(plane[0], 6).tobytes(), tuple(plane[1]))
+        key = (profile, round(scale, 4), self._adjust_key(prof_adj), self._adjust_key(part_adj), pkey)
         with self._lock:
             m = self._mergers.get(key)
             if m is not None:
@@ -595,11 +604,14 @@ class CalibrationService:
                 size = (int(entry.image_size[0]), int(entry.image_size[1]))
                 h = np.asarray(entry.homography, np.float64)
                 h = adjusted_homography(h, size, prof_adj.get(cam), part_adj.get(cam))
+                if plane is not None:
+                    h = np.asarray(plane[0], np.float64) @ h
                 warps.append(CameraWarp(cam, h, size, lens))
             if not warps:
                 raise CalibrationError(f"profile '{profile}' has no valid homography")
             try:
-                m = CanvasMerger((self.cfg.canvas.width, self.cfg.canvas.height), warps, scale)
+                out = (self.cfg.canvas.width, self.cfg.canvas.height) if plane is None else plane[1]
+                m = CanvasMerger((int(out[0]), int(out[1])), warps, scale)
             except MergeError as exc:
                 raise CalibrationError(str(exc)) from exc
             if len(self._mergers) >= self.MERGER_CACHE:  # drafts create many variants: keep a few
@@ -614,8 +626,9 @@ class CalibrationService:
         fresh: bool = False,
         part: str | None = None,
         draft: AdjustDraft | None = None,
+        plane: tuple[np.ndarray, tuple[int, int]] | None = None,
     ) -> tuple[np.ndarray, list[str]]:
-        m = self.merger(profile, scale, part, draft)
+        m = self.merger(profile, scale, part, draft, plane)
         frames = {cam: self._get_frame(cam, fresh) for cam in m.camera_ids}
         try:
             return m.merge({k: v for k, v in frames.items() if v is not None})

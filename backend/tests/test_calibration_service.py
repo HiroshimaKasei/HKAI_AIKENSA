@@ -490,3 +490,38 @@ def test_board_image_endpoint(client: TestClient) -> None:
     img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_GRAYSCALE)
     assert img.shape == (20 * 10, 30 * 10)
     assert client.get("/api/calibration/board/other.png").status_code == 422
+
+
+def test_merge_onto_part_plane(svc: tuple[CalibrationService, FakeCameras], scene: dict) -> None:
+    """The live part view merges straight onto the part image: same picture as cutting the merged canvas."""
+    from aikensa.domain.recipe import ImageSource
+    from aikensa.engine.part_image import make_part_image, part_plane
+
+    s, cams = svc
+    for cam in ("cam1", "cam2"):
+        cams.current[cam] = scene["template"][cam]
+        assert s.estimate_homography("default", cam, save=True)["saved"]
+    canvas, _ = s.merge("default", 1.0)
+
+    rect = ImageSource(rect=(300, 200, 900, 300))
+    part, _ = s.merge("default", 1.0, plane=part_plane(rect))
+    ref = make_part_image(canvas, rect)
+    assert part.shape == ref.shape == (300, 900, 3)
+    assert np.abs(part.astype(int) - ref.astype(int)).mean() < 1.0
+
+    win, _ = s.merge("default", 1.0, plane=part_plane(rect, (100, 50, 200, 120)))  # one window of the part
+    assert win.shape == (120, 200, 3)
+    assert np.abs(win.astype(int) - ref[50:170, 100:300].astype(int)).mean() < 1.0
+    small, _ = s.merge("default", 0.5, plane=part_plane(rect))  # preview scale
+    assert small.shape == (150, 450, 3)
+
+    a = np.deg2rad(4.0)  # rotated part (warp): the direct remap matches warping the canvas
+    g = np.array([[np.cos(a), np.sin(a), -350], [-np.sin(a), np.cos(a), -150], [0, 0, 1]])
+    warp = ImageSource(warp=g.tolist(), size=(800, 260))
+    part, _ = s.merge("default", 1.0, plane=part_plane(warp))
+    ref = make_part_image(canvas, warp)
+    assert part.shape == ref.shape == (260, 800, 3)
+    assert np.abs(part.astype(int) - ref.astype(int)).mean() < 6.0
+
+    with pytest.raises(ValueError, match="outside"):
+        part_plane(rect, (800, 0, 200, 100))

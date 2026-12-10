@@ -14,6 +14,8 @@ from aikensa.api.schemas import (
     CameraRoleOut,
     CameraSettingsOut,
     DiscoveredCamera,
+    DisplaySettingsIn,
+    DisplaySettingsOut,
     IoTimingIn,
     IoTimingOut,
     MetricsSettingsIn,
@@ -189,6 +191,23 @@ async def put_metrics_settings(
     """Save on this PC (null = station file value); the dashboard uses it at once."""
     return MetricsSettingsOut.model_validate(
         await run_in_threadpool(lambda: state.runtime.set_metrics(body.idle_gap_min))
+    )
+
+
+# -- 検査 page display -----------------------------------------------------------------------------
+@router.get("/api/settings/display", response_model=DisplaySettingsOut)
+async def get_display_settings(state: AppState = Depends(get_state)) -> DisplaySettingsOut:
+    """How long the 検査 page shows a result before it goes back to the live view (this PC's default)."""
+    return DisplaySettingsOut.model_validate(state.runtime.display_settings())
+
+
+@router.put("/api/settings/display", response_model=DisplaySettingsOut)
+async def put_display_settings(
+    body: DisplaySettingsIn, state: AppState = Depends(get_state)
+) -> DisplaySettingsOut:
+    """Save on this PC (null = station file value). A part can override it (part page)."""
+    return DisplaySettingsOut.model_validate(
+        await run_in_threadpool(lambda: state.runtime.set_display(body.result_hold_s))
     )
 
 

@@ -85,6 +85,7 @@ class PartRegions(BaseModel):
     updated_at: str | None = None
     regions: dict[str, dict[str, Rect]] = {}
     operator: dict[Literal["bundle", "pack"], PromptOverride] = {}
+    result_hold_s: Annotated[float, Field(ge=0, le=600)] | None = None  # 検査 page, all variants of the file
     pitch: dict[str, dict[str, PitchOverride]] = {}
     scale: dict[str, Annotated[float, Field(gt=0, le=10)]] = {}
     image_rect: dict[str, Rect] = {}
@@ -128,6 +129,36 @@ def save_regions(paths: AppPaths, station: str, file_id: str, data: PartRegions)
 
 def variant_key(recipe_id: str) -> str:
     return recipe_id.partition("/")[2]
+
+
+SHARED_KEY = "*"  # geometry key of a part file whose variants share one crop (日常点検)
+
+
+def geometry_key(recipe: Recipe, recipe_id: str) -> str:
+    """Key of the scale / canvas crop / rotation of ``recipe_id`` in the PC settings. The positions of a
+    日常点検 file (kind: daily_check) are windows of ONE crop, so they share one key: moving the crop on one
+    position moves it for all. Every other part keeps a crop per variant."""
+    return SHARED_KEY if recipe.kind == "daily_check" else variant_key(recipe_id)
+
+
+def rect_windows(recipe: Recipe) -> dict[str, Rect]:
+    """step id -> roi rectangle [x, y, w, h] (part-image px) of every step that looks at a window."""
+    out: dict[str, Rect] = {}
+    for s in recipe.pipeline:
+        roi = s.params.get("roi")
+        if isinstance(roi, dict) and roi.get("rect") is not None:
+            out[s.id] = tuple(int(v) for v in roi["rect"])  # type: ignore[assignment]
+    return out
+
+
+def check_windows_fit(recipe: Recipe, size: tuple[int, int]) -> None:
+    """Every step window must lie inside a part image of ``size`` (after a crop change)."""
+    for step, (x, y, w, h) in rect_windows(recipe).items():
+        if x + w > size[0] or y + h > size[1]:
+            raise ValueError(
+                f"{recipe.id}: the window of step '{step}' [{x}, {y}, {w}, {h}] would go outside the "
+                f"{size[0]}x{size[1]} crop: make the crop larger or move the window first"
+            )
 
 
 def part_image_size(recipe: Recipe) -> tuple[int, int] | None:

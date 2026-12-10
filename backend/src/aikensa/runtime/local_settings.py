@@ -17,6 +17,7 @@ from aikensa.core.paths import AppPaths
 from aikensa.domain.station import (
     CameraAssignment,
     CameraControlsFile,
+    DisplayFile,
     IoTimingFile,
     MetricsFile,
     MySqlConnectionFile,
@@ -161,6 +162,26 @@ def load_metrics(paths: AppPaths, station_id: str) -> MetricsFile | None:
 def save_metrics(paths: AppPaths, station_id: str, metrics: MetricsFile) -> Path:
     body = metrics.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
     return _write_yaml(_metrics_file(paths, station_id), body.model_dump(mode="json"))
+
+
+def _display_file(paths: AppPaths, station_id: str) -> Path:
+    return settings_dir(paths, station_id) / "display.yaml"
+
+
+def load_display(paths: AppPaths, station_id: str) -> DisplayFile | None:
+    f = _display_file(paths, station_id)
+    if not f.is_file():
+        return None
+    try:
+        return DisplayFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+    except ValueError as exc:
+        log.error("ignoring %s: %s", f, exc)
+        return None
+
+
+def save_display(paths: AppPaths, station_id: str, display: DisplayFile) -> Path:
+    body = display.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
+    return _write_yaml(_display_file(paths, station_id), body.model_dump(mode="json"))
 
 
 def mysql_file(paths: AppPaths) -> Path:

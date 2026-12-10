@@ -1,6 +1,8 @@
 // 日常点検: one page, three steps. The 100 mm gauge is measured at the positions of the station's daily-check part
 // file (kind: daily_check): ① centre of the left camera, ② the boundary between the cameras, ③ centre of the
-// right camera. The live merged image shows each position with a 100 mm ruler at that position's scale and its
+// right camera. Like a part, the check cuts ONE crop of the canvas; each position is a window (left / centre /
+// right) of that crop where the gauge must lie. The live merged image shows the shared crop, each position's
+// window with a 100 mm ruler at that position's scale and its
 // own measure button; below, a zoom of the current step and its result. When every position passed today the
 // page says so. A measurement is an ordinary inspection of that position (PLC button or the button).
 import {
@@ -39,7 +41,11 @@ import { MergePreview } from "@/components/MergePreview";
 import { playSound, useNewEvents, useProduction } from "@/hooks/useProduction";
 
 type Lang = "ja" | "en";
-const STATUS_COLOR: Record<string, string> = { OK: "green", NG: "red", RECHECK: "orange" };
+const STATUS_COLOR: Record<string, string> = {
+  OK: "green",
+  NG: "red",
+  RECHECK: "orange",
+};
 const LIVE_WIDTH = 900;
 
 export function DailyCheckPage() {
@@ -164,7 +170,15 @@ export function DailyCheckPage() {
       )}
 
       {allDone ? (
-        <Card withBorder padding="lg" bg="var(--mantine-color-green-light)" style={{ borderColor: "var(--mantine-color-green-6)", borderWidth: 3 }}>
+        <Card
+          withBorder
+          padding="lg"
+          bg="var(--mantine-color-green-light)"
+          style={{
+            borderColor: "var(--mantine-color-green-6)",
+            borderWidth: 3,
+          }}
+        >
           <Group justify="space-between" wrap="nowrap">
             <Group wrap="nowrap">
               <IconCircleCheckFilled size={64} color="var(--mantine-color-green-6)" />
@@ -187,15 +201,23 @@ export function DailyCheckPage() {
           </Group>
         </Card>
       ) : (
-        <Stepper active={done === positions.length ? positions.length : step} size="sm" allowNextStepsSelect>
-          {positions.map((p, i) => (
+        <Stepper
+          active={done === positions.length ? positions.length : step}
+          size="sm"
+          allowNextStepsSelect
+          // Mantine replaces each step's own onClick with this one: choosing a position must go through here
+          onStepClick={(i) => {
+            const p = positions[i];
+            if (p && i !== step && !busy) choose.mutate(p.recipe_id);
+          }}
+        >
+          {positions.map((p) => (
             <Stepper.Step
               key={p.recipe_id}
               label={p.name[lang] ?? p.name.ja}
               description={p.today ? `${p.today.status} ${p.today.value_mm?.toFixed(2) ?? "—"} mm` : t("daily.notYet")}
               color={p.today?.status === "OK" ? "green" : p.today ? "red" : undefined}
               completedIcon={p.today?.status === "OK" ? <IconCheck size={18} /> : undefined}
-              onClick={() => i !== step && !busy && choose.mutate(p.recipe_id)}
               style={{ cursor: busy ? undefined : "pointer" }}
             />
           ))}
@@ -204,7 +226,14 @@ export function DailyCheckPage() {
 
       {/* the width follows the height limit, so the box keeps the canvas shape and the overlay (frames,
           ①②③, rulers) lies exactly on the image instead of being stretched */}
-      <Box style={{ aspectRatio: `${cw} / ${ch}`, width: `min(100%, calc(48vh * ${cw / ch}))`, minHeight: 0, marginInline: "auto" }}>
+      <Box
+        style={{
+          aspectRatio: `${cw} / ${ch}`,
+          width: `min(100%, calc(48vh * ${cw / ch}))`,
+          minHeight: 0,
+          marginInline: "auto",
+        }}
+      >
         {data.profile && (
           <MergePreview
             profile={data.profile}
@@ -230,13 +259,12 @@ export function DailyCheckPage() {
           <Card withBorder padding="sm">
             <Stack gap={6}>
               <Group justify="space-between">
-                <Text fw={700}>
-                  {t("daily.zoom", { name: cur.name[lang] ?? cur.name.ja })}
-                </Text>
+                <Text fw={700}>{t("daily.zoom", { name: cur.name[lang] ?? cur.name.ja })}</Text>
                 <Group gap={4}>
                   <IconRuler2 size={16} />
                   <Text size="xs" c="dimmed">
-                    {cur.spec_mm ?? 100} mm = {Math.round((cur.spec_mm ?? 100) / cur.mm_per_px)} px · {cur.mm_per_px} mm/px
+                    {cur.spec_mm ?? 100} mm = {Math.round((cur.spec_mm ?? 100) / cur.mm_per_px)} px · {cur.mm_per_px}{" "}
+                    mm/px
                   </Text>
                 </Group>
               </Group>
@@ -273,8 +301,39 @@ function PositionsOverlay(props: {
       <svg
         viewBox={`0 0 ${cw} ${ch}`}
         preserveAspectRatio="none"
-        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          pointerEvents: "none",
+        }}
       >
+        {/* the crop shared by every position (the 日常点検's part image) */}
+        {props.positions[0]?.crop_outline && (
+          <g>
+            {/* black under white: readable on the white board and on dark backgrounds */}
+            <polygon points={pts(props.positions[0].crop_outline)} fill="none" stroke="#000" strokeWidth={u * 1.4} />
+            <polygon
+              points={pts(props.positions[0].crop_outline)}
+              fill="none"
+              stroke="#fff"
+              strokeWidth={u * 0.7}
+              strokeDasharray={`${u * 3} ${u * 2}`}
+            />
+            <text
+              x={props.positions[0].crop_outline[0]![0] + u * 2}
+              y={props.positions[0].crop_outline[0]![1] - u * 2}
+              fill="#fff"
+              fontSize={u * 5}
+              stroke="#000"
+              strokeWidth={u * 0.5}
+              paintOrder="stroke"
+            >
+              {t("daily.sharedCrop")}
+            </text>
+          </g>
+        )}
         {props.positions.map((p, i) => {
           if (!p.rect) return null;
           const [x, y, w, h] = p.rect;
@@ -282,20 +341,43 @@ function PositionsOverlay(props: {
           const color = st === "OK" ? "#40c057" : st ? "#fa5252" : i === props.step ? "#4dabf7" : "#fab005";
           return (
             <g key={p.recipe_id}>
-              <rect
-                x={x}
-                y={y}
-                width={w}
-                height={h}
+              <polygon
+                points={
+                  p.outline
+                    ? pts(p.outline)
+                    : pts([
+                        [x, y],
+                        [x + w, y],
+                        [x + w, y + h],
+                        [x, y + h],
+                      ])
+                }
                 fill={i === props.step ? "rgba(77,171,247,0.10)" : "none"}
                 stroke={color}
                 strokeWidth={i === props.step ? u * 1.6 : u * 0.8}
                 strokeDasharray={st ? undefined : `${u * 4} ${u * 2}`}
               />
-              <text x={x + u * 2} y={y + u * 9} fill={color} fontSize={u * 9} fontWeight={800} stroke="#000" strokeWidth={u * 0.8} paintOrder="stroke">
+              <text
+                x={x + u * 2}
+                y={y + u * 9}
+                fill={color}
+                fontSize={u * 9}
+                fontWeight={800}
+                stroke="#000"
+                strokeWidth={u * 0.8}
+                paintOrder="stroke"
+              >
                 {CIRCLED[i] ?? i + 1}
               </text>
-              <RulerG x={x} y={y} w={w} h={h} mmPerPx={p.mm_per_px} spec={p.spec_mm ?? 100} tol={p.display_tol_mm ?? p.tol_mm ?? 1} />
+              <RulerG
+                x={x}
+                y={y}
+                w={w}
+                h={h}
+                mmPerPx={p.mm_per_px}
+                spec={p.spec_mm ?? 100}
+                tol={p.display_tol_mm ?? p.tol_mm ?? 1}
+              />
             </g>
           );
         })}
@@ -308,13 +390,17 @@ function PositionsOverlay(props: {
           <Box
             key={p.recipe_id}
             pos="absolute"
-            style={{ left: `${((x + w / 2) / cw) * 100}%`, top: `${((y + h) / ch) * 100}%`, transform: "translate(-50%, 6px)" }}
+            style={{
+              left: `${((x + w / 2) / cw) * 100}%`,
+              top: `${((y + h) / ch) * 100}%`,
+              transform: "translate(-50%, 6px)",
+            }}
           >
             <Button
               size="sm"
               radius="xl"
               color={st === "OK" ? "green" : st ? "red" : i === props.step ? "hkBlue" : "gray"}
-              variant={i === props.step ? "filled" : "light"}
+              variant={i === props.step || st ? "filled" : "default"} // "light" grey vanished on the white board
               leftSection={st === "OK" ? <IconCheck size={16} /> : <IconPlayerPlay size={16} />}
               loading={props.busy && i === props.step}
               disabled={props.disabled || !p.valid}
@@ -332,6 +418,7 @@ function PositionsOverlay(props: {
 }
 
 const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥"];
+const pts = (q: ReadonlyArray<ReadonlyArray<number>>) => q.map(([a, b]) => `${a},${b}`).join(" ");
 
 /** Result of the position on screen: verdict, value, deviation and the kekka image. */
 function ResultCard({ p, lang, busy, fresh }: { p: DailyPosition; lang: Lang; busy: boolean; fresh: boolean }) {
@@ -339,9 +426,13 @@ function ResultCard({ p, lang, busy, fresh }: { p: DailyPosition; lang: Lang; bu
   const last = p.today;
   const dev = last?.value_mm != null && p.spec_mm != null ? last.value_mm - p.spec_mm : null;
   const tol = p.display_tol_mm ?? p.tol_mm;
-  const color = last ? STATUS_COLOR[last.status] ?? "gray" : "gray";
+  const color = last ? (STATUS_COLOR[last.status] ?? "gray") : "gray";
   return (
-    <Card withBorder padding="sm" style={last && fresh ? { borderColor: `var(--mantine-color-${color}-6)`, borderWidth: 3 } : undefined}>
+    <Card
+      withBorder
+      padding="sm"
+      style={last && fresh ? { borderColor: `var(--mantine-color-${color}-6)`, borderWidth: 3 } : undefined}
+    >
       <Stack gap={6}>
         <Group justify="space-between">
           <Text fw={700}>{t("daily.resultOf", { name: p.name[lang] ?? p.name.ja })}</Text>
@@ -401,20 +492,29 @@ function AdjustToggle({ p }: { p: DailyPosition }) {
 /** Live image of the position, refreshed about once a second, with the 100 mm ruler on top. */
 function LiveGauge({ p }: { p: DailyPosition }) {
   const { t } = useTranslation();
-  const [src, setSrc] = useState(() => partImageUrl(p.recipe_id, LIVE_WIDTH));
+  // only this position's window of the shared crop
+  const url = () => partImageUrl(p.recipe_id, LIVE_WIDTH, null, p.zone_step);
+  const [src, setSrc] = useState(url);
   const [failed, setFailed] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => {
-    setSrc(partImageUrl(p.recipe_id, LIVE_WIDTH));
+    setSrc(url());
     return () => window.clearTimeout(timer.current);
-  }, [p.recipe_id, p.rect?.join(",")]);
+  }, [p.recipe_id, p.zone?.join(","), p.crop?.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
   const next = (delay: number) => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setSrc(partImageUrl(p.recipe_id, LIVE_WIDTH)), delay);
+    timer.current = window.setTimeout(() => setSrc(url()), delay);
   };
-  const [w, h] = p.rect ? [p.rect[2], p.rect[3]] : [1600, 1000];
+  const [w, h] = p.zone ? [p.zone[2], p.zone[3]] : p.rect ? [p.rect[2], p.rect[3]] : [1600, 1000];
   return (
-    <Box pos="relative" style={{ background: "#000", borderRadius: 4, aspectRatio: `${w} / ${h}` }}>
+    <Box
+      pos="relative"
+      style={{
+        background: "#000",
+        borderRadius: 4,
+        aspectRatio: `${w} / ${h}`,
+      }}
+    >
       <img
         src={src}
         alt=""
@@ -426,7 +526,12 @@ function LiveGauge({ p }: { p: DailyPosition }) {
           setFailed(true);
           next(3000);
         }}
-        style={{ width: "100%", height: "100%", display: failed ? "none" : "block", objectFit: "fill" }}
+        style={{
+          width: "100%",
+          height: "100%",
+          display: failed ? "none" : "block",
+          objectFit: "fill",
+        }}
       />
       {failed && (
         <Center pos="absolute" inset={0} p="md">
@@ -438,9 +543,23 @@ function LiveGauge({ p }: { p: DailyPosition }) {
       <svg
         viewBox={`0 0 ${w} ${h}`}
         preserveAspectRatio="none"
-        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}
+        style={{
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          pointerEvents: "none",
+        }}
       >
-        <RulerG x={0} y={0} w={w} h={h} mmPerPx={p.mm_per_px} spec={p.spec_mm ?? 100} tol={p.display_tol_mm ?? p.tol_mm ?? 1} />
+        <RulerG
+          x={0}
+          y={0}
+          w={w}
+          h={h}
+          mmPerPx={p.mm_per_px}
+          spec={p.spec_mm ?? 100}
+          tol={p.display_tol_mm ?? p.tol_mm ?? 1}
+        />
       </svg>
     </Box>
   );
@@ -460,7 +579,15 @@ function RulerG(props: { x: number; y: number; w: number; h: number; mmPerPx: nu
     const major = Math.abs(mm % 10) < 1e-9;
     const x = x0 + mm / mmPerPx;
     ticks.push(
-      <line key={mm} x1={x} x2={x} y1={y} y2={y - (major ? (mm % 50 === 0 ? 6 : 3.5) : 2) * u} stroke="#ffd43b" strokeWidth={u * 0.35} />,
+      <line
+        key={mm}
+        x1={x}
+        x2={x}
+        y1={y}
+        y2={y - (major ? (mm % 50 === 0 ? 6 : 3.5) : 2) * u}
+        stroke="#ffd43b"
+        strokeWidth={u * 0.35}
+      />,
     );
   }
   const label = (mm: number, text: string) => (
@@ -482,43 +609,139 @@ function RulerG(props: { x: number; y: number; w: number; h: number; mmPerPx: nu
   const tw = (2 * tol) / mmPerPx;
   return (
     <g>
-      <rect x={x0 + len - tw / 2} y={y - 8 * u} width={tw} height={10 * u} fill="rgba(64,192,87,0.35)" stroke="#40c057" strokeWidth={u * 0.25} />
+      <rect
+        x={x0 + len - tw / 2}
+        y={y - 8 * u}
+        width={tw}
+        height={10 * u}
+        fill="rgba(64,192,87,0.35)"
+        stroke="#40c057"
+        strokeWidth={u * 0.25}
+      />
       <rect x={x0 - u} y={y - u * 0.6} width={len + 2 * u} height={u * 1.6} fill="rgba(0,0,0,0.55)" />
       <line x1={x0} x2={x0 + len} y1={y} y2={y} stroke="#ffd43b" strokeWidth={u * 0.7} />
       {ticks}
       {label(0, "0")}
       {label(spec / 2, String(spec / 2))}
       {label(spec, `${spec} mm`)}
-      <text x={x0 + len} y={y + 4.5 * u} fill="#69db7c" fontSize={2.8 * u} textAnchor="middle" stroke="#000" strokeWidth={u * 0.4} paintOrder="stroke">
+      <text
+        x={x0 + len}
+        y={y + 4.5 * u}
+        fill="#69db7c"
+        fontSize={2.8 * u}
+        textAnchor="middle"
+        stroke="#000"
+        strokeWidth={u * 0.4}
+        paintOrder="stroke"
+      >
         ±{tol}
       </text>
     </g>
   );
 }
 
-/** Engineer: move / resize the canvas area of a position (saved on this PC only). */
+type R4 = [number, number, number, number];
+
+/** Engineer (this PC only): the position's window inside the shared crop, and the shared crop on the canvas
+ *  (one value for every position). */
 function PositionAdjust({ p }: { p: DailyPosition }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const geo = useQuery({ queryKey: ["part-geometry", p.recipe_id], queryFn: () => api.partGeometry(p.recipe_id) });
-  const [rect, setRect] = useState<[number, number, number, number] | null>(null);
-  useEffect(() => {
-    if (geo.data?.image_rect) setRect([...geo.data.image_rect] as [number, number, number, number]);
-  }, [geo.data?.image_rect?.join(",")]);
-  const save = useMutation({
-    mutationFn: (r: [number, number, number, number] | null) => api.setPartGeometry(p.recipe_id, { image_rect: r }),
-    onSuccess: (g) => {
-      qc.setQueryData(["part-geometry", p.recipe_id], g);
-      void qc.invalidateQueries({ queryKey: ["daily-check"] });
-    },
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["daily-check"] });
+    void qc.invalidateQueries({ queryKey: ["part-geometry"] }); // the crop is shared: every position
+    void qc.invalidateQueries({ queryKey: ["part-regions"] });
+  };
+  const geo = useQuery({
+    queryKey: ["part-geometry", p.recipe_id],
+    queryFn: () => api.partGeometry(p.recipe_id),
   });
-  if (!geo.data || !rect) return <Loader size="sm" />;
+  const reg = useQuery({
+    queryKey: ["part-regions", p.recipe_id],
+    queryFn: () => api.partRegions(p.recipe_id),
+    enabled: !!p.zone_step,
+  });
+  const zoneStep = reg.data?.steps.find((s) => s.step === p.zone_step);
+  const saveCrop = useMutation({
+    mutationFn: (r: R4 | null) => api.setPartGeometry(p.recipe_id, { image_rect: r }),
+    onSuccess: refresh,
+  });
+  const saveZone = useMutation({
+    mutationFn: (r: R4 | null) => api.setPartRegion(p.recipe_id, p.zone_step ?? "", r),
+    onSuccess: refresh,
+  });
+  if (!geo.data) return <Loader size="sm" />;
   const g = geo.data;
-  const names = ["x", "y", "w", "h"];
   return (
-    <Stack gap={6} mt={4} onClick={(e) => e.stopPropagation()}>
+    <Stack gap="sm" mt={4} onClick={(e) => e.stopPropagation()}>
+      {p.zone_step && zoneStep && (
+        <RectEditor
+          title={t("daily.zoneTitle")}
+          hint={t("daily.zoneHint", {
+            w: p.crop?.[2] ?? "?",
+            h: p.crop?.[3] ?? "?",
+          })}
+          value={zoneStep.rect as R4}
+          file={zoneStep.recipe_rect as R4}
+          local={zoneStep.local}
+          minSize={100}
+          save={saveZone}
+        />
+      )}
+      {g.image_rect && (
+        <RectEditor
+          title={t("daily.cropTitle")}
+          hint={t("daily.adjustHint", {
+            w: g.canvas_size[0],
+            h: g.canvas_size[1],
+          })}
+          value={g.image_rect as R4}
+          file={(g.file_image_rect ?? null) as R4 | null}
+          local={g.local_image_rect}
+          minSize={100}
+          save={saveCrop}
+        />
+      )}
+      <Group gap="xs">
+        <Button
+          size="xs"
+          variant="subtle"
+          component={Link}
+          to={`/engineering/parts?part=${encodeURIComponent(p.recipe_id)}`}
+        >
+          {t("daily.scaleLink")}
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+
+/** x / y / w / h inputs with save and "back to the part file" (this PC only). */
+function RectEditor(props: {
+  title: string;
+  hint: string;
+  value: R4;
+  file: R4 | null;
+  local: boolean;
+  minSize: number;
+  save: {
+    mutate: (r: R4 | null) => void;
+    isPending: boolean;
+    error: Error | null;
+  };
+}) {
+  const { t } = useTranslation();
+  const [rect, setRect] = useState<R4>(props.value);
+  useEffect(() => setRect([...props.value] as R4), [props.value.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const names = ["x", "y", "w", "h"];
+  const dirty = rect.join(",") !== props.value.join(",");
+  return (
+    <Stack gap={4}>
+      <Text size="sm" fw={600}>
+        {props.title}
+      </Text>
       <Text size="xs" c="dimmed">
-        {t("daily.adjustHint", { w: g.canvas_size[0], h: g.canvas_size[1] })}
+        {props.hint}
       </Text>
       <SimpleGrid cols={4} spacing={6}>
         {rect.map((v, i) => (
@@ -527,29 +750,30 @@ function PositionAdjust({ p }: { p: DailyPosition }) {
             size="xs"
             label={names[i]}
             value={v}
-            min={i < 2 ? 0 : 100}
+            min={i < 2 ? 0 : props.minSize}
             step={i < 2 ? 50 : 100}
-            onChange={(n) => setRect((r) => (r ? (r.map((x, j) => (j === i ? Number(n) || 0 : x)) as typeof r) : r))}
+            onChange={(n) => setRect((r) => r.map((x, j) => (j === i ? Number(n) || 0 : x)) as R4)}
           />
         ))}
       </SimpleGrid>
-      {save.error && <Alert color="red" py={4}>{String(save.error)}</Alert>}
+      {props.save.error && (
+        <Alert color="red" py={4}>
+          {props.save.error.message}
+        </Alert>
+      )}
       <Group gap="xs">
-        <Button size="xs" onClick={() => save.mutate(rect)} loading={save.isPending}>
+        <Button size="xs" onClick={() => props.save.mutate(rect)} loading={props.save.isPending} disabled={!dirty}>
           {t("common.save")}
         </Button>
-        {g.local_image_rect && (
-          <Button size="xs" variant="light" onClick={() => save.mutate(null)}>
+        {props.local && (
+          <Button size="xs" variant="light" onClick={() => props.save.mutate(null)}>
             {t("daily.backToFile")}
           </Button>
         )}
-        <Button size="xs" variant="subtle" component={Link} to={`/engineering/parts?part=${encodeURIComponent(p.recipe_id)}`}>
-          {t("daily.scaleLink")}
-        </Button>
+        <Text size="xs" c="dimmed">
+          {props.local ? t("daily.rectLocal") : t("daily.rectFile")}: [{(props.file ?? []).join(", ")}]
+        </Text>
       </Group>
-      <Text size="xs" c="dimmed">
-        {g.local_image_rect ? t("daily.rectLocal") : t("daily.rectFile")}: [{(g.file_image_rect ?? []).join(", ")}]
-      </Text>
     </Stack>
   );
 }

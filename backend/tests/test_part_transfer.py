@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import math
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -306,12 +307,12 @@ GAUGE: dict[str, Any] = {
     "kind": "daily_check",
     "part_number": "GAUGE",
     "name": {"ja": "ゲージ"},
-    "image": {"rect": [0, 0, 300, 100]},
+    "image": {"rect": [0, 0, 300, 100]},  # one crop shared by both positions
     "mm_per_px": 0.5,
     "models": {"gauge": {"alias": "TP1/clip@current", "task": "detect"}},
     "spec": {"length": [100.0], "tolerance": [1.0]},
     "pipeline": [
-        {"id": "g", "step": "detect_yolo", "model": "gauge"},
+        {"id": "g", "step": "detect_yolo", "model": "gauge", "roi": {"rect": [0, 0, 100, 100]}},
         {"id": "length", "step": "span", "source": "g"},
         {"id": "ok", "step": "tolerance_check", "source": "length", "spec": "length", "tol": "tolerance"},
     ],
@@ -319,7 +320,7 @@ GAUGE: dict[str, Any] = {
         {"when": "empty(g)", "reason": "GAUGE_NOT_FOUND"},
         {"when": "fail(ok)", "reason": "GAUGE_LENGTH_NG"},
     ],
-    "variants": {"1_LEFT": {}, "2_SEAM": {"image": {"rect": [100, 0, 300, 100]}}},
+    "variants": {"1_LEFT": {}, "2_SEAM": {"steps": {"g": {"roi": {"rect": [150, 0, 100, 100]}}}}},
 }
 
 
@@ -345,14 +346,42 @@ def test_part_scale_and_rect_per_pc(tmp_path: Path) -> None:
         # the 日常点検 page: its positions, not on 品番選択
         dc = c.get("/api/daily-check").json()
         assert [p["recipe_id"] for p in dc["positions"]] == ["GAUGE/1_LEFT", "GAUGE/2_SEAM"]
-        p = dc["positions"][1]
-        assert p["rect"] == [100, 0, 300, 100] and p["spec_mm"] == 100.0 and p["tol_mm"] == 1.0
+        p0, p = dc["positions"]
+        assert p0["crop"] == p["crop"] == [0, 0, 300, 100] and p["zone_step"] == "g"
+        assert p0["zone"] == [0, 0, 100, 100] and p["zone"] == [150, 0, 100, 100]
+        assert p["rect"] == [150, 0, 100, 100] and p["spec_mm"] == 100.0 and p["tol_mm"] == 1.0
+        assert p["outline"] == [[150, 0], [250, 0], [250, 100], [150, 100]]
         assert p["today"] is None and dc["problem"] is None
         kinds = {i["id"]: i["kind"] for i in c.get("/api/production/parts").json()}
         assert kinds["GAUGE/1_LEFT"] == "daily_check" and kinds["TP1/RH"] == "part"
-        c.put("/api/parts/GAUGE/2_SEAM/geometry", json={"image_rect": [120, 0, 300, 100], "mm_per_px": 0.49})
-        p = c.get("/api/daily-check").json()["positions"][1]
-        assert p["rect"] == [120, 0, 300, 100] and p["mm_per_px"] == 0.49
+        # the crop (and scale) is shared: set on one position, every position moves with it
+        c.put("/api/parts/GAUGE/2_SEAM/geometry", json={"image_rect": [20, 0, 280, 100], "mm_per_px": 0.49})
+        p0, p = c.get("/api/daily-check").json()["positions"]
+        assert p["crop"] == p0["crop"] == [20, 0, 280, 100] and p0["mm_per_px"] == p["mm_per_px"] == 0.49
+        assert p["rect"] == [170, 0, 100, 100] and p0["rect"] == [20, 0, 100, 100]
+        g1 = c.get("/api/parts/GAUGE/1_LEFT/geometry").json()
+        assert g1["image_rect"] == [20, 0, 280, 100] and g1["local_image_rect"]
+        # a crop too small for a position's window is refused
+        r = c.put("/api/parts/GAUGE/1_LEFT/geometry", json={"image_rect": [0, 0, 200, 100]})
+        assert r.status_code == 422 and "window of step 'g'" in r.text
+        # each position's window is its own (per PC), checked against this PC's crop
+        assert (
+            c.put("/api/parts/GAUGE/2_SEAM/regions/g", json={"rect": [180, 0, 100, 100]}).status_code == 200
+        )
+        assert (
+            c.put("/api/parts/GAUGE/2_SEAM/regions/g", json={"rect": [190, 0, 100, 100]}).status_code == 422
+        )
+        p0, p = c.get("/api/daily-check").json()["positions"]
+        assert p["zone"] == [180, 0, 100, 100] and p0["zone"] == [0, 0, 100, 100]
+        # with a turned crop the zone outline turns around the crop centre
+        assert c.put("/api/parts/GAUGE/1_LEFT/geometry", json={"rotation_deg": 10}).status_code == 200
+        p0 = c.get("/api/daily-check").json()["positions"][0]
+        a = math.radians(10)  # corner (20, 0) around the crop centre (160, 50)
+        want = [
+            160 + (20 - 160) * math.cos(a) + 50 * math.sin(a),
+            50 + (20 - 160) * math.sin(a) - 50 * math.cos(a),
+        ]
+        assert p0["outline"][0] == pytest.approx(want, abs=0.06) and p0["crop"] == [20, 0, 280, 100]
 
 
 def test_asymmetric_tolerance_per_pc(tmp_path: Path) -> None:

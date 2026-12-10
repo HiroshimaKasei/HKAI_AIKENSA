@@ -200,6 +200,13 @@ class OperatorConfig(_Strict):
 
     bundle: CountPrompt | None = Field(None, description="拘束 / 束ねる: bundle the parts")
     pack: CountPrompt | None = Field(None, description="梱包: put the parts into the box")
+    result_hold_s: float | None = Field(
+        None,
+        ge=0,
+        le=600,
+        description="検査 page: seconds the result stays on screen before the live view comes back "
+        "(0 = until switched); None = this PC's default (Settings)",
+    )
     sounds: SoundSettings = SoundSettings()
 
 

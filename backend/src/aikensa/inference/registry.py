@@ -11,6 +11,7 @@ rollback is "point the alias back". Every inspection trace records the SHA of ea
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import os
 import re
@@ -60,15 +61,21 @@ class ModelRegistry:
         self.dir = models_dir
         self.file = models_dir / "registry.yaml"
         self._lock = threading.Lock()
+        self._cached: tuple[tuple[int, int], dict[str, Any]] | None = None  # registry.yaml, while unchanged
 
     # -- storage ---------------------------------------------------------------------------------
     def _load(self) -> dict[str, Any]:
         if not self.file.is_file():
             return {"models": {}, "aliases": {}}
-        raw = yaml.safe_load(self.file.read_text(encoding="utf-8")) or {}
-        raw.setdefault("models", {})
-        raw.setdefault("aliases", {})
-        return raw
+        st = self.file.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+        cached = self._cached
+        if cached is None or cached[0] != stamp:
+            raw = yaml.safe_load(self.file.read_text(encoding="utf-8")) or {}
+            raw.setdefault("models", {})
+            raw.setdefault("aliases", {})
+            cached = self._cached = (stamp, raw)
+        return copy.deepcopy(cached[1])  # callers change it before saving
 
     def _save(self, data: dict[str, Any]) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)

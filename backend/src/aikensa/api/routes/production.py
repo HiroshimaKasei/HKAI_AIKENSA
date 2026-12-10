@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import time
 from datetime import date, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from aikensa.api.deps import AppState, get_state
+from aikensa.api.deps import AppState, get_state, get_ws_state
 from aikensa.api.schemas import (
     CounterActionIn,
     CountersOut,
@@ -23,7 +26,11 @@ from aikensa.api.schemas import (
     SelectPartIn,
     TriggerOut,
 )
+from aikensa.calibration.service import CalibrationError
 from aikensa.domain.results import OperatorEntry
+from aikensa.engine.part_image import Plane, part_plane
+from aikensa.engine.part_settings import rect_windows
+from aikensa.imageio import encode_jpeg
 from aikensa.results.images import resolve
 from aikensa.runtime.production import ProductionError
 
@@ -37,6 +44,69 @@ def _status(state: AppState) -> dict[str, Any]:
 @router.get("/api/production", response_model=ProductionStatusOut)
 def production_status(state: AppState = Depends(get_state)) -> dict[str, Any]:
     return _status(state)
+
+
+def _live_plan(
+    state: AppState, part: str, window: str | None, max_w: int, max_h: int
+) -> tuple[str, Plane, float]:
+    """(calibration profile, plane, scale) of a part's live view: the part image, or one window of it."""
+    r = state.runtime.inspector.recipe(part)  # this PC's crop and windows
+    profile = r.image.calibration_profile
+    if not profile:
+        raise ValueError(f"{part}: the part has no calibration profile (no merged image)")
+    win = None
+    if window:
+        wins = rect_windows(r)
+        if window not in wins:
+            raise KeyError(f"{part}: step '{window}' has no window")
+        win = wins[window]
+    plane = part_plane(r.image, win)
+    w, h = plane[1]
+    return profile, plane, min(1.0, max_w / w, max_h / h)
+
+
+@router.websocket("/ws/production/live")
+async def part_live(
+    websocket: WebSocket,
+    part: str,
+    window: str | None = None,
+    max_width: int = 1400,
+    max_height: int = 1400,
+    fps: float = 6.0,
+    state: AppState = Depends(get_ws_state),
+) -> None:
+    """Live view of a part as the inspection sees it: binary JPEG frames of the part image (both cameras
+    merged straight onto the part's crop, its own adjustment applied), or of one window of it
+    (``window`` = step id, e.g. the 型部 detection). Only the shown area is computed, at its own
+    resolution. A text message ``{"error": ...}`` reports problems (no calibration, unknown window ...);
+    the stream keeps trying."""
+    await websocket.accept()
+    svc = state.runtime.calibration
+    period = 1.0 / min(max(fps, 0.5), 15.0)
+    quality = state.station.ui.preview_jpeg_quality
+    mw, mh = min(max(max_width, 32), 4096), min(max(max_height, 32), 4096)
+    plan: tuple[str, Plane, float] | None = None
+    planned = 0.0
+    try:
+        while True:
+            t0 = time.monotonic()
+            try:
+                if plan is None or t0 - planned > 2.0:  # the crop / windows can change while the page is open
+                    plan = await run_in_threadpool(_live_plan, state, part, window, mw, mh)
+                    planned = t0
+                profile, plane, scale = plan
+                img, _missing = await run_in_threadpool(svc.merge, profile, scale, False, part, None, plane)
+                await websocket.send_bytes(await run_in_threadpool(encode_jpeg, img, quality, None))
+            except (CalibrationError, KeyError, ValueError) as exc:
+                plan = None
+                await websocket.send_json({"error": str(exc).strip("'\"")})
+                await asyncio.sleep(2.0)
+            await asyncio.sleep(max(period - (time.monotonic() - t0), 0))
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        with contextlib.suppress(Exception):
+            await websocket.close()
 
 
 @router.get("/api/production/summary", response_model=ProductionSummaryOut)

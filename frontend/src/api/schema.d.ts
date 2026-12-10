@@ -830,6 +830,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/result-hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Part Result Hold
+         * @description This station's 検査 page result time for the part file (all its variants): seconds the result stays on
+         *     screen before the live view comes back, 0 = until switched; null = back to the part file / PC default.
+         */
+        put: operations["set_part_result_hold_api_parts__recipe_id__result_hold_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/nominal": {
         parameters: {
             query?: never;
@@ -953,7 +974,7 @@ export interface paths {
         /**
          * Part Image
          * @description The part image cut from the live merged canvas (this station's merge adjustments applied), or from
-         *     a saved merged canvas.
+         *     a saved merged canvas; with ``window`` only that step's window (e.g. one 日常点検 gauge position).
          */
         get: operations["part_image_api_parts__recipe_id__image_jpg_get"];
         put?: never;
@@ -1122,6 +1143,30 @@ export interface paths {
          * @description Save on this PC (null = station file value); the dashboard uses it at once.
          */
         put: operations["put_metrics_settings_api_settings_metrics_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/display": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Display Settings
+         * @description How long the 検査 page shows a result before it goes back to the live view (this PC's default).
+         */
+        get: operations["get_display_settings_api_settings_display_get"];
+        /**
+         * Put Display Settings
+         * @description Save on this PC (null = station file value). A part can override it (part page).
+         */
+        put: operations["put_display_settings_api_settings_display_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1691,6 +1736,47 @@ export interface paths {
          * @description A thumbnail of an image in the target folder (by file name only).
          */
         get: operations["image_api_acquisition_image__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Setup
+         * @description The onboarding steps of this PC: install (GPU), cameras, lens calibration, homography, parts + models.
+         *     Each step is ok / warn / todo with one line per camera, profile or part.
+         */
+        get: operations["get_setup_api_setup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Part Status
+         * @description Every part: enabled here, valid, its AI models ready (file, task, class ids), crop set on this PC.
+         */
+        get: operations["get_part_status_api_part_status_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2489,13 +2575,57 @@ export interface components {
             name: {
                 [key: string]: string | null;
             };
-            /** Rect */
+            /**
+             * Rect
+             * @description Canvas box around this position's zone (where the gauge must lie)
+             */
             rect: [
                 number,
                 number,
                 number,
                 number
             ] | null;
+            /**
+             * Crop
+             * @description The crop of the canvas shared by every position (this PC's), before rotation
+             */
+            crop?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /**
+             * Crop Outline
+             * @description Shared crop on the canvas, turned
+             */
+            crop_outline?: [
+                number,
+                number
+            ][] | null;
+            /**
+             * Zone
+             * @description This position's window [x, y, w, h] inside the shared crop (part-image px)
+             */
+            zone?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /**
+             * Zone Step
+             * @description Step whose window (roi) is the zone
+             */
+            zone_step?: string | null;
+            /**
+             * Outline
+             * @description The zone's 4 corners on the canvas
+             */
+            outline?: [
+                number,
+                number
+            ][] | null;
             /** Mm Per Px */
             mm_per_px: number;
             /** Spec Mm */
@@ -2590,6 +2720,29 @@ export interface components {
             reason?: string | null;
             /** Assigned To */
             assigned_to?: string | null;
+        };
+        /** DisplaySettingsIn */
+        DisplaySettingsIn: {
+            /**
+             * Result Hold S
+             * @description None = the station file's value
+             */
+            result_hold_s?: number | null;
+        };
+        /** DisplaySettingsOut */
+        DisplaySettingsOut: {
+            /**
+             * Result Hold S
+             * @description This PC's default: seconds a result stays on the 検査 page
+             */
+            result_hold_s: number;
+            /** Station Result Hold S */
+            station_result_hold_s: number;
+            /**
+             * Local
+             * @description True when this PC overrides the station file
+             */
+            local: boolean;
         };
         /** EventOut */
         EventOut: {
@@ -3811,6 +3964,22 @@ export interface components {
              */
             file?: string | null;
         };
+        /** PartModelStatusOut */
+        PartModelStatusOut: {
+            /** Name */
+            name: string;
+            /** Alias */
+            alias: string | null;
+            /** Task */
+            task: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "not_registered" | "error";
+            /** Problem */
+            problem: string | null;
+        };
         /** PartModelsOut */
         PartModelsOut: {
             /** Recipe Id */
@@ -3852,6 +4021,7 @@ export interface components {
             recipe_id: string;
             bundle: components["schemas"]["PromptSettingOut"];
             pack: components["schemas"]["PromptSettingOut"];
+            result_hold: components["schemas"]["ResultHoldOut"];
             /** File */
             file: string | null;
         };
@@ -4054,6 +4224,50 @@ export interface components {
             file: string | null;
         };
         /**
+         * PartStatusOut
+         * @description Is a part ready to inspect on this PC? (セットアップ / モデル pages, 品番選択 badge)
+         */
+        PartStatusOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /** Part Number */
+            part_number: string;
+            /** Name */
+            name: {
+                [key: string]: string | null;
+            };
+            /** Kind */
+            kind: string;
+            /**
+             * Enabled
+             * @description Inspected on this station (station file parts.enabled)
+             */
+            enabled: boolean;
+            /** Valid */
+            valid: boolean;
+            /** Error */
+            error: string | null;
+            /** Profile */
+            profile: string | null;
+            /** Models */
+            models: components["schemas"]["PartModelStatusOut"][];
+            /**
+             * Class Problems
+             * @description Class ids / names the recipe uses that its models do not have
+             */
+            class_problems: number;
+            /**
+             * Ready
+             * @description Valid, every model loads with the right task and classes
+             */
+            ready: boolean;
+            /**
+             * Local Crop
+             * @description This PC has its own crop of the part (設定 → 検査領域)
+             */
+            local_crop: boolean;
+        };
+        /**
          * PitchSpecOut
          * @description The operator's pitch table of a part before any inspection.
          */
@@ -4116,6 +4330,11 @@ export interface components {
             bundle_every?: number | null;
             /** Pack Every */
             pack_every?: number | null;
+            /**
+             * Result Hold S
+             * @description Seconds the result stays on screen before the live view (0 = until switched)
+             */
+            result_hold_s?: number | null;
             /**
              * Profile
              * @description Calibration profile whose merged canvas the part is cut from
@@ -4607,6 +4826,37 @@ export interface components {
                 [key: string]: unknown;
             }[] | null;
         };
+        /** ResultHoldIn */
+        ResultHoldIn: {
+            /**
+             * Seconds
+             * @description null = back to the part file / PC default
+             */
+            seconds?: number | null;
+        };
+        /** ResultHoldOut */
+        ResultHoldOut: {
+            /**
+             * Seconds
+             * @description Effective value for this part on this PC (0 = until switched)
+             */
+            seconds: number;
+            /**
+             * Recipe Seconds
+             * @description Part file's value; None = the PC default
+             */
+            recipe_seconds: number | null;
+            /**
+             * Pc Seconds
+             * @description This PC's default (Settings)
+             */
+            pc_seconds: number;
+            /**
+             * Local
+             * @description True when this PC overrides it for the part file
+             */
+            local: boolean;
+        };
         /** ResultRowOut */
         ResultRowOut: {
             /** Id */
@@ -4658,6 +4908,69 @@ export interface components {
              * @description Recipe id (file id or file id/variant); null = no part
              */
             recipe_id: string | null;
+        };
+        /** SetupItemOut */
+        SetupItemOut: {
+            /** Label */
+            label: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "todo";
+            /** Detail */
+            detail: string | null;
+            /**
+             * Code
+             * @description models: AI models not ready (missing / broken / classes); no_crop: no crop here
+             */
+            code?: ("models" | "no_crop") | null;
+            /**
+             * Missing
+             * @description code=models: model names not registered
+             * @default []
+             */
+            missing: string[];
+            /**
+             * Broken
+             * @description code=models: model names that do not load / wrong task
+             * @default []
+             */
+            broken: string[];
+            /**
+             * Classes
+             * @description code=models: class ids / names the models do not have
+             * @default 0
+             */
+            classes: number;
+        };
+        /** SetupOut */
+        SetupOut: {
+            /** Station */
+            station: string;
+            /** Steps */
+            steps: components["schemas"]["SetupStepOut"][];
+            /** Done */
+            done: boolean;
+        };
+        /** SetupStepOut */
+        SetupStepOut: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "install" | "cameras" | "lens" | "homography" | "parts";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "todo";
+            /** Items */
+            items: components["schemas"]["SetupItemOut"][];
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            } | null;
         };
         /** SoundFileOut */
         SoundFileOut: {
@@ -6208,6 +6521,41 @@ export interface operations {
             };
         };
     };
+    set_part_result_hold_api_parts__recipe_id__result_hold_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResultHoldIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartOperatorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_part_nominal_api_parts__recipe_id__nominal_put: {
         parameters: {
             query?: never;
@@ -6447,6 +6795,8 @@ export interface operations {
                 max_width?: number;
                 /** @description Cut from this saved merged canvas instead of the cameras */
                 sample?: string | null;
+                /** @description Only this step's window (roi rect) of the part image */
+                window?: string | null;
             };
             header?: never;
             path: {
@@ -6605,8 +6955,10 @@ export interface operations {
     test_part_api_parts__recipe_id__test_post: {
         parameters: {
             query?: {
-                /** @description upload: request body is an image (PNG/JPEG); canvas: the live merged canvas */
-                source?: "upload" | "canvas";
+                /** @description upload: request body is an image (PNG/JPEG); canvas: the live merged canvas; sample: a saved merged canvas (データ保存, see ``sample``) */
+                source?: "upload" | "canvas" | "sample";
+                /** @description source=sample: the saved merged canvas */
+                sample?: string | null;
                 /** @description Is the uploaded image the part or a canvas? */
                 upload_is?: "part" | "canvas";
                 /** @description Return the annotated image */
@@ -6852,6 +7204,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MetricsSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_display_settings_api_settings_display_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplaySettingsOut"];
+                };
+            };
+        };
+    };
+    put_display_settings_api_settings_display_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisplaySettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplaySettingsOut"];
                 };
             };
             /** @description Validation Error */
@@ -7759,6 +8164,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_setup_api_setup_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupOut"];
+                };
+            };
+        };
+    };
+    get_part_status_api_part_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartStatusOut"][];
                 };
             };
         };

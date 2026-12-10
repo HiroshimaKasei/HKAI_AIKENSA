@@ -244,6 +244,13 @@ class UiConfig(_Strict):
     language: Literal["ja", "en"] = "ja"
     preview_max_width: int = Field(1280, ge=320, le=4096)
     preview_jpeg_quality: int = Field(80, ge=30, le=95)
+    result_hold_s: float = Field(
+        3.0,
+        ge=0,
+        le=600,
+        description="検査 page: seconds a result stays on screen before the live view comes back "
+        "(0 = until switched; legacy: 1.5 s)",
+    )
 
 
 class MetricsConfig(_Strict):
@@ -261,6 +268,13 @@ class MetricsFile(_Strict):
     """Machine-local override of ``metrics`` (Settings page; data/settings/<station>/metrics.yaml)."""
 
     idle_gap_min: float | None = Field(None, ge=1, le=240)
+    updated_at: datetime | None = None
+
+
+class DisplayFile(_Strict):
+    """Machine-local override of ``ui.result_hold_s`` (Settings;data/settings/<station>/display.yaml)."""
+
+    result_hold_s: float | None = Field(None, ge=0, le=600)
     updated_at: datetime | None = None
 
 

@@ -5,12 +5,11 @@ import { MantineProvider, createTheme } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { hkBlue, hkRed } from "@/brand";
 import { AppLayout } from "@/components/AppLayout";
 import { EventsProvider } from "@/hooks/useEvents";
 import { CalibrationPage } from "@/pages/CalibrationPage";
-import { CamerasPage } from "@/pages/CamerasPage";
 import { AcquisitionPage } from "@/pages/AcquisitionPage";
 import { CropToolPage } from "@/pages/CropToolPage";
 import { ResultsPage } from "@/pages/ResultsPage";
@@ -19,6 +18,8 @@ import { DashboardPage } from "@/pages/DashboardPage";
 import { InspectionPage } from "@/pages/InspectionPage";
 import { IoPage } from "@/pages/IoPage";
 import { PartSelectPage } from "@/pages/PartSelectPage";
+import { DetectionPage } from "@/pages/DetectionPage";
+import { SetupPage } from "@/pages/SetupPage";
 import { PlaceholderPage } from "@/pages/PlaceholderPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { PartsEditorPage } from "@/pages/PartsEditorPage";
@@ -39,13 +40,7 @@ const queryClient = new QueryClient({
 });
 
 // Future screens (see PROPOSAL.md §7): route exists so navigation and deep links work already.
-const PLANNED: { path: string; titleKey: string; phase: string }[] = [
-  {
-    path: "/engineering/detection",
-    titleKey: "nav.detection",
-    phase: "Phase 3",
-  },
-];
+const PLANNED: { path: string; titleKey: string; phase: string }[] = [];
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -63,7 +58,10 @@ createRoot(document.getElementById("root")!).render(
                   path="/engineering/acquisition"
                   element={<AcquisitionPage />}
                 />
-                <Route path="/cameras" element={<CamerasPage />} />
+                <Route
+                  path="/cameras"
+                  element={<Navigate to="/settings" replace />}
+                />
                 <Route
                   path="/engineering/calibration"
                   element={<CalibrationPage />}
@@ -73,6 +71,8 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/engineering/models" element={<ModelsPage />} />
                 <Route path="/engineering/crop" element={<CropToolPage />} />
+                <Route path="/engineering/detection" element={<DetectionPage />} />
+                <Route path="/engineering/setup" element={<SetupPage />} />
                 <Route path="/results" element={<ResultsPage />} />
                 <Route
                   path="/engineering/parts"

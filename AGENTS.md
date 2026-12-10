@@ -56,7 +56,8 @@ real-hardware run on a station, then Phase 1c (part editor). Done since: 検査�
 backend/src/aikensa/
   cli.py            `aikensa serve | supervise | app | config check | openapi | version`
   api/              FastAPI app factory, routers (system, cameras, io, calibration, parts, settings, sounds,
-                    production = operator screen + /api/results (+ .csv), daily_check, acquisition = データ収集), schemas, deps
+                    production = operator screen + /api/results (+ .csv) + /ws/production/live, daily_check,
+                    acquisition = データ収集, setup = セットアップ checklist + /api/part-status), schemas, deps
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
                     secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
                     single_instance (one server / supervisor / station window per PC: named mutexes)
@@ -65,12 +66,14 @@ backend/src/aikensa/
   hardware/cameras/ base (driver + Frame), stream (capture thread), sim (file/synthetic), opencv_cam, ic4_cam
   hardware/io/      base, sim (virtual I/O), sio (SiO Ethernet unit), monitor (poll + debounce + trigger)
   runtime/          station.py: owns hardware + results store + MySQL writer, hands triggers to production;
+                    setup_status.py: onboarding checklist (install → cameras → lens → homography → parts) and
+                    which parts are ready (models registered, loadable, right task, class ids);
                     production.py: the inspection cycle (no_part / ready / busy), counters, prompts, PLC outputs;
                     acquisition.py: データ収集 = save images only (raw cameras / merged / part region) into a folder
                     for training; settings per PC in data/settings/<station>/acquisition.yaml, default folder
                     data/datasets; the page can lease the PLC button (captures instead of inspecting, 20 s lease);
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
-                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, metrics.yaml = 稼働時間 stop gap, parts/<part>.yaml = crop rectangles, mm/px, canvas crop (rectangle or 4 corners + rotation), −/+ tolerances, 拘束 / 梱包 intervals;
+                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, parts/<part>.yaml = crop rectangles, mm/px, canvas crop (rectangle or 4 corners + rotation), −/+ tolerances, 拘束 / 梱包 intervals, result time;
                     data/settings/mysql.yaml = MySQL connection of this PC)
   vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import
@@ -167,7 +170,7 @@ After changing any API route or response model: `.\scripts\check.ps1` regenerate
 ## 6. How-to checklists
 
 **Add a station (machine):** copy `config/stations/dev.yaml` → `<id>.yaml`, set `id` = file name, cameras
-(`GET /api/cameras/discover` lists IC4 serials), I/O, `mysql.enabled`; run `.\scripts\check.ps1`.
+(Settings → カメラ lists the connected IC4 serials; API `GET /api/cameras/discover`), I/O, `mysql.enabled`; run `.\scripts\check.ps1`.
 
 **Add a camera driver:** subclass `hardware/cameras/base.CameraDriver` (open/read/close, return a fresh BGR
 array per `read()`), add a `*CameraConfig` to the discriminated union in `domain/station.py`, wire it in

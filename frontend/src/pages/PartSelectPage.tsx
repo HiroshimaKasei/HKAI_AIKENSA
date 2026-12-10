@@ -14,13 +14,14 @@ import {
   Stack,
   Text,
   Title,
+  Tooltip,
   UnstyledButton,
 } from "@mantine/core";
 import { IconAlertTriangle, IconCheck } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import { api, partPictureUrl, type RecipeInfo } from "@/api/client";
+import { api, partPictureUrl, type PartStatus, type RecipeInfo } from "@/api/client";
 import { useProduction } from "@/hooks/useProduction";
 import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
 import { partNumber } from "@/partLabel";
@@ -71,6 +72,9 @@ export function PartSelectPage() {
     select: (list) => list.filter((p) => p.kind !== "daily_check"), // 日常点検 has its own page
   });
   const { data: prod } = useProduction();
+  // AI models of each part (file, task, class ids): a part that cannot be inspected shows a warning
+  const status = useQuery({ queryKey: ["part-status"], queryFn: api.partStatus, staleTime: 60_000 });
+  const statusOf = new Map((status.data ?? []).map((s) => [s.recipe_id, s]));
   const select = useMutation({
     mutationFn: (id: string) => api.selectPart(id),
     onSuccess: (data) => {
@@ -83,6 +87,7 @@ export function PartSelectPage() {
     <PartCard
       key={p.id}
       p={p}
+      status={statusOf.get(p.id)}
       lang={lang}
       active={p.id === prod?.part?.id}
       disabled={!p.valid || select.isPending || prod?.state === "busy"}
@@ -135,6 +140,7 @@ const PICTURE = 112;
 
 interface CardProps {
   p: RecipeInfo;
+  status?: PartStatus;
   lang: "ja" | "en";
   active: boolean;
   disabled: boolean;
@@ -142,7 +148,7 @@ interface CardProps {
   onSelect: () => void;
 }
 
-function PartCard({ p, lang, active, disabled, pending, onSelect }: CardProps) {
+function PartCard({ p, status, lang, active, disabled, pending, onSelect }: CardProps) {
   const { t } = useTranslation();
   const variant = variantOf(p.id);
   const side = sideOfPart(p);
@@ -184,6 +190,21 @@ function PartCard({ p, lang, active, disabled, pending, onSelect }: CardProps) {
                 <Badge color="green" leftSection={<IconCheck size={12} />}>
                   {t("prod.current")}
                 </Badge>
+              )}
+              {status && status.valid && !status.ready && (
+                <Tooltip
+                  multiline
+                  maw={420}
+                  label={status.models
+                    .filter((m) => m.status !== "ok")
+                    .map((m) => `${m.name}: ${m.problem ?? m.status}`)
+                    .concat(status.class_problems ? [t("models.classProblems", { n: status.class_problems })] : [])
+                    .join(" / ")}
+                >
+                  <Badge color="orange" leftSection={<IconAlertTriangle size={12} />}>
+                    {t("prod.modelNotReady")}
+                  </Badge>
+                </Tooltip>
               )}
             </Group>
           </Stack>

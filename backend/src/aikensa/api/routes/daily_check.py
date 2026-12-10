@@ -9,14 +9,34 @@ results for the 日常点検 page.
 
 from __future__ import annotations
 
+import math
 from datetime import date
 
 from fastapi import APIRouter, Depends
 
 from aikensa.api.deps import AppState, get_state
-from aikensa.api.routes.parts import _call, _insp
+from aikensa.api.routes.parts import _call, _geometry, _insp
 from aikensa.api.schemas import DailyCheckOut, DailyLastOut, DailyPositionOut
+from aikensa.engine.part_settings import rect_windows
 from aikensa.engine.runner import pitch_spec
+
+Pt = tuple[float, float]
+
+
+def _zone_on_canvas(crop: tuple[int, int, int, int], zone: tuple[int, int, int, int], deg: float) -> list[Pt]:
+    """The zone's corners on the canvas: zone inside the crop, the crop turned by ``deg`` around its centre
+    (+ = clockwise on screen, as the crop rotation)."""
+    x0, y0, w0, h0 = crop
+    zx, zy, zw, zh = zone
+    cx, cy = x0 + w0 / 2, y0 + h0 / 2
+    a = math.radians(deg)
+    c, s = math.cos(a), math.sin(a)
+    pts = [(x0 + zx, y0 + zy), (x0 + zx + zw, y0 + zy), (x0 + zx + zw, y0 + zy + zh), (x0 + zx, y0 + zy + zh)]
+    return [
+        (round(cx + (x - cx) * c - (y - cy) * s, 1), round(cy + (x - cx) * s + (y - cy) * c, 1))
+        for x, y in pts
+    ]
+
 
 router = APIRouter(tags=["daily-check"])
 
@@ -46,6 +66,17 @@ def daily_check(state: AppState) -> DailyCheckOut:
             continue
         r = insp.recipe(info.id)
         profile = profile or r.image.calibration_profile
+        geo = _geometry(state, info.id)
+        crop = geo.image_rect
+        windows = rect_windows(r)
+        zone_step = next(iter(windows), None)  # the gauge step's window = where the gauge must lie
+        zone = windows.get(zone_step) if zone_step else None
+        outline = rect = None
+        if crop is not None:
+            zone = zone or (0, 0, int(crop[2]), int(crop[3]))
+            outline = _zone_on_canvas(tuple(int(v) for v in crop), zone, geo.rotation_deg or 0.0)  # type: ignore[arg-type]
+            xs, ys = [p[0] for p in outline], [p[1] for p in outline]
+            rect = (round(min(xs)), round(min(ys)), round(max(xs) - min(xs)), round(max(ys) - min(ys)))
         spec = pitch_spec(insp.compiled(info.id))
         rows = prod.store.recent(limit=1, recipe_id=info.id, day=today)
         last = None
@@ -62,7 +93,12 @@ def daily_check(state: AppState) -> DailyCheckOut:
             DailyPositionOut(
                 recipe_id=info.id,
                 name=info.name,
-                rect=r.image.rect,
+                rect=rect,
+                crop=crop,
+                crop_outline=geo.outline,
+                zone=zone,
+                zone_step=zone_step,
+                outline=outline,
                 mm_per_px=r.mm_per_px,
                 spec_mm=spec["spec"][0] if spec and spec["spec"] else None,
                 tol_mm=spec["judge_tol"][0] if spec and spec["judge_tol"] else None,

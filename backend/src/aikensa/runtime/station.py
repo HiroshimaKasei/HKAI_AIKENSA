@@ -25,6 +25,7 @@ from aikensa.domain.station import (
     CameraConfig,
     CameraControls,
     CameraControlsFile,
+    DisplayFile,
     IC4CameraConfig,
     IoTimingFile,
     MetricsFile,
@@ -46,11 +47,13 @@ from aikensa.results.summary import summarize
 from aikensa.runtime.acquisition import AcquisitionService
 from aikensa.runtime.local_settings import (
     load_camera_controls,
+    load_display,
     load_io_timing,
     load_metrics,
     load_mysql_connection,
     save_camera_assignment,
     save_camera_controls,
+    save_display,
     save_io_timing,
     save_metrics,
     save_mysql_connection,
@@ -74,6 +77,7 @@ class StationRuntime:
         self.config = config
         self.paths = paths
         self.bus = bus
+        self._display: dict[str, Any] | None = None  # 検査 page result time (display.yaml), read once
         self.cameras: dict[str, CameraStream] = {}
         self.io: IoMonitor | None = None
         self._lock = threading.Lock()
@@ -269,6 +273,29 @@ class StationRuntime:
         """Save on this PC (None = back to the station file)."""
         save_metrics(self.paths, self.config.id, MetricsFile(idle_gap_min=idle_gap_min))
         return self.metrics_settings()
+
+    # -- 検査 page display ------------------------------------------------------------------------
+    def display_settings(self) -> dict[str, Any]:
+        """How long the 検査 page keeps a result on screen (this PC's default; a part may override it)."""
+        cached = self._display
+        if cached is None:
+            local = load_display(self.paths, self.config.id)
+            station = self.config.ui.result_hold_s
+            mine = local.result_hold_s if local else None
+            cached = {
+                "result_hold_s": station if mine is None else mine,
+                "station_result_hold_s": station,
+                "local": mine is not None,
+            }
+            self._display = cached
+        return dict(cached)
+
+    def set_display(self, result_hold_s: float | None) -> dict[str, Any]:
+        """Save on this PC (None = back to the station file)."""
+        save_display(self.paths, self.config.id, DisplayFile(result_hold_s=result_hold_s))
+        self._display = None
+        self.bus.publish("production.settings")
+        return self.display_settings()
 
     def production_summary(self, day: date | None = None, now: datetime | None = None) -> dict[str, Any]:
         """Dashboard / 出来高 metrics of one day (default today), see ``results.summary``."""

@@ -18,3 +18,27 @@ def make_part_image(canvas: np.ndarray, src: ImageSource) -> np.ndarray:
     assert src.warp is not None and src.size is not None
     m = np.asarray(src.warp, np.float64)
     return cv2.warpPerspective(canvas, m, (int(src.size[0]), int(src.size[1])), flags=cv2.INTER_LINEAR)
+
+
+Plane = tuple[np.ndarray, tuple[int, int]]
+
+
+def part_plane(src: ImageSource, window: tuple[int, int, int, int] | None = None) -> Plane:
+    """(G, (w, h)): G maps canvas px to part-image px (or, with ``window`` = [x, y, w, h] in part-image px, to
+    that window's px), the size is the part image's (or the window's). A merge straight onto this plane gives
+    the same image as ``make_part_image`` on the merged canvas, without building the whole canvas."""
+    if src.rect is not None:
+        x, y, w, h = (int(v) for v in src.rect)
+        g = np.array([[1, 0, -x], [0, 1, -y], [0, 0, 1]], np.float64)
+        size = (w, h)
+    else:
+        assert src.warp is not None and src.size is not None
+        g = np.asarray(src.warp, np.float64)
+        size = (int(src.size[0]), int(src.size[1]))
+    if window is not None:
+        wx, wy, ww, wh = (int(v) for v in window)
+        if wx < 0 or wy < 0 or ww <= 0 or wh <= 0 or wx + ww > size[0] or wy + wh > size[1]:
+            raise ValueError(f"window {list(window)} is outside the {size[0]}x{size[1]} part image")
+        g = np.array([[1, 0, -wx], [0, 1, -wy], [0, 0, 1]], np.float64) @ g
+        size = (ww, wh)
+    return g, size

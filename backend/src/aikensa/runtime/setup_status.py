@@ -1,0 +1,189 @@
+"""Setting up a station PC, as a checklist (セットアップ page), and which parts are ready to inspect.
+
+The order is the onboarding order: 1 install (GPU), 2 cameras (which is cam1 / cam2, rotation), 3 lens
+calibration per camera, 4 homography (merge) per calibration profile, 5 parts: imported, with working AI
+models, crop set on this PC. Every value comes from the same places the pages use; nothing here changes state.
+"""
+
+from __future__ import annotations
+
+import functools
+from typing import TYPE_CHECKING, Any
+
+from aikensa.engine.model_check import part_model_report
+from aikensa.engine.part_settings import geometry_key, load_regions
+
+if TYPE_CHECKING:
+    from aikensa.runtime.station import StationRuntime
+
+# problems that make a model / class check fail (no_model = the check cannot tell: not a failure)
+_CLASS_FAIL = {"unknown_class", "model_unavailable"}
+
+
+def part_status(rt: StationRuntime) -> list[dict[str, Any]]:
+    """Every part of the library: enabled on this station? valid? its models ready? crop set on this PC?"""
+    insp = rt.inspector
+    lib = insp.library
+    prod = rt.production
+    info_cache: dict[str, Any] = {}
+    out: list[dict[str, Any]] = []
+    for info in lib.infos():
+        row: dict[str, Any] = {
+            "recipe_id": info.id,
+            "part_number": info.part_number,
+            "name": info.name,
+            "kind": info.kind,
+            "enabled": prod.enabled(info.id),
+            "valid": info.valid,
+            "error": info.error,
+            "profile": info.profile,
+            "models": [],
+            "class_problems": 0,
+            "ready": False,
+            "local_crop": False,
+        }
+        if info.valid:
+            try:
+                reports, checks = part_model_report(insp.registry, insp.compiled(info.id), info_cache)
+                row["models"] = [
+                    {k: getattr(r, k) for k in ("name", "alias", "task", "status", "problem")}
+                    for r in reports
+                ]
+                row["class_problems"] = sum(1 for c in checks if c.status in _CLASS_FAIL)
+                row["ready"] = all(r.status == "ok" for r in reports) and row["class_problems"] == 0
+                recipe = lib.recipe(info.id)
+                regions = load_regions(insp.paths, insp.station, info.id.partition("/")[0])
+                gk = geometry_key(recipe, info.id)
+                row["local_crop"] = gk in regions.image_rect or gk in regions.image_quad
+            except Exception as exc:  # report, never break the page
+                row["valid"], row["error"] = False, f"{type(exc).__name__}: {exc}"
+        out.append(row)
+    return out
+
+
+@functools.lru_cache(maxsize=1)
+def _ml() -> dict[str, Any]:
+    from aikensa.inference.environment import ml_report
+
+    return ml_report(run_kernel=True)
+
+
+def _step(key: str, status: str, items: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
+    return {"key": key, "status": status, "items": items, **extra}
+
+
+def _worst(items: list[dict[str, Any]], empty: str = "todo") -> str:
+    if not items:
+        return empty
+    states = {i["status"] for i in items}
+    return "todo" if "todo" in states else "warn" if "warn" in states else "ok"
+
+
+def setup_status(rt: StationRuntime) -> dict[str, Any]:
+    steps: list[dict[str, Any]] = []
+
+    # 1 install: the server runs; the GPU (inference works on the CPU too, only slowly)
+    ml = _ml()
+    gpu = "ok" if ml.get("gpu_ok") else "warn"
+    detail = ml.get("device") if ml.get("gpu_ok") else (ml.get("hint") or ml.get("error"))
+    steps.append(
+        _step(
+            "install",
+            gpu,
+            [
+                {"label": "AIKENSA", "status": "ok", "detail": None},
+                {"label": "GPU", "status": gpu, "detail": detail},
+            ],
+        )
+    )
+
+    # 2 cameras: roles chosen, running, no problem reported
+    st = rt.status()
+    problems = st["camera_problems"]
+    cams = []
+    for c in st["cameras"]:
+        mine = [p for p in problems if p["camera_id"] in (c["camera_id"], None)]
+        running = c["state"] == "running"
+        cams.append(
+            {
+                "label": c["camera_id"],
+                "status": "ok" if running and not mine else "todo",
+                "detail": "; ".join(p["detail"] for p in mine) or (None if running else c["state"]),
+            }
+        )
+    steps.append(_step("cameras", _worst(cams), cams))
+
+    # 3 lens calibration of every camera of the merge
+    cal = rt.calibration.status()
+    merge = set(cal["merge_cameras"])
+    lens = []
+    for c in cal["cameras"]:
+        if c["camera_id"] not in merge:
+            continue
+        if c["intrinsics"] is None:
+            lens.append({"label": c["camera_id"], "status": "todo", "detail": None})
+        else:
+            prob = c["intrinsics_problem"]
+            rms = c["intrinsics"]["rms_px"]
+            lens.append(
+                {
+                    "label": c["camera_id"],
+                    "status": "todo" if prob else "ok",
+                    "detail": prob or (None if rms is None else f"RMS {rms:.2f} px"),
+                }
+            )
+    steps.append(_step("lens", _worst(lens), lens))
+
+    # 4 homography of the profiles the station's parts use (else every profile)
+    parts = part_status(rt)
+    used = {p["profile"] for p in parts if p["enabled"] and p["profile"]}
+    homo = []
+    for prof in cal["profiles"]:
+        if used and prof["name"] not in used:
+            continue
+        bad = [c for c in prof["cameras"] if not c["present"] or c["problem"]]
+        homo.append(
+            {
+                "label": prof["name"],
+                "status": "ok" if prof["ready"] and not bad else "todo",
+                "detail": "; ".join(f"{c['camera_id']}: {c['problem'] or 'missing'}" for c in bad) or None,
+            }
+        )
+    steps.append(_step("homography", _worst(homo), homo))
+
+    # 5 parts: imported (enabled here), models ready, crop set on this PC (advised: the file's crop may fit)
+    mine = [p for p in parts if p["enabled"]]
+    items = []
+    for p in mine:
+        if not p["valid"]:
+            items.append({"label": p["recipe_id"], "status": "todo", "detail": p["error"]})
+        elif not p["ready"]:  # short: the モデル page has the details
+            ms = p["models"]
+            items.append(
+                {
+                    "label": p["recipe_id"],
+                    "status": "todo",
+                    "detail": None,
+                    "code": "models",
+                    "missing": [m["name"] for m in ms if m["status"] == "not_registered"],
+                    "broken": [m["name"] for m in ms if m["status"] == "error"],
+                    "classes": p["class_problems"],
+                }
+            )
+        elif not p["local_crop"] and p["kind"] == "part":
+            items.append({"label": p["recipe_id"], "status": "warn", "detail": None, "code": "no_crop"})
+        else:
+            items.append({"label": p["recipe_id"], "status": "ok", "detail": None})
+    steps.append(
+        _step(
+            "parts",
+            _worst(items),
+            items,
+            counts={
+                "enabled": len(mine),
+                "ready": sum(1 for p in mine if p["valid"] and p["ready"]),
+                "crop": sum(1 for p in mine if p["local_crop"]),
+            },
+        )
+    )
+    return {"station": rt.config.id, "steps": steps, "done": all(s["status"] == "ok" for s in steps)}

@@ -2,11 +2,7 @@
 // verdict and text (part number / inspector / PPMS), page back, open one result (images, pitch values,
 // models, step errors) and download the filtered list as CSV.
 import { useMemo, useState } from "react";
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useQuery,
-} from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
@@ -30,13 +26,7 @@ import {
 } from "@mantine/core";
 import { IconDownload, IconSearch } from "@tabler/icons-react";
 
-import {
-  api,
-  resultImageUrl,
-  resultsCsvUrl,
-  type ResultQuery,
-  type ResultRow,
-} from "@/api/client";
+import { api, resultImageUrl, resultsCsvUrl, type ResultQuery, type ResultRow } from "@/api/client";
 import { partLabel, partOptions, uiLang } from "@/partLabel";
 
 const PAGE = 100;
@@ -77,10 +67,7 @@ export function ResultsPage() {
     queryFn: api.reasons,
     staleTime: 600_000,
   });
-  const byId = useMemo(
-    () => new Map((parts.data ?? []).map((p) => [p.id, p])),
-    [parts.data],
-  );
+  const byId = useMemo(() => new Map((parts.data ?? []).map((p) => [p.id, p])), [parts.data]);
 
   const filter: ResultQuery = {
     day_from: from || undefined,
@@ -98,8 +85,7 @@ export function ResultsPage() {
         before_id: pageParam ?? undefined,
       }),
     initialPageParam: null as number | null,
-    getNextPageParam: (last) =>
-      last.length < PAGE ? null : (last.at(-1)?.id ?? null),
+    getNextPageParam: (last) => (last.length < PAGE ? null : (last.at(-1)?.id ?? null)),
     refetchInterval: 10_000,
   });
   const rows = list.data?.pages.flat() ?? [];
@@ -107,9 +93,7 @@ export function ResultsPage() {
   const nNg = rows.length - nOk;
 
   const reasonText = (code: string | null | undefined) =>
-    code
-      ? (reasons.data?.[code]?.[lang] ?? reasons.data?.[code]?.ja ?? code)
-      : "";
+    code ? (reasons.data?.[code]?.[lang] ?? reasons.data?.[code]?.ja ?? code) : "";
   const partText = (r: ResultRow) => {
     const p = byId.get(r.recipe_id);
     return p ? partLabel(p, uiLang()) : r.part_number;
@@ -149,25 +133,13 @@ export function ResultsPage() {
               w={160}
             />
             <Group gap={4}>
-              <Button
-                size="xs"
-                variant="light"
-                onClick={() => setDays(today, today)}
-              >
+              <Button size="xs" variant="light" onClick={() => setDays(today, today)}>
                 {t("results.today")}
               </Button>
-              <Button
-                size="xs"
-                variant="light"
-                onClick={() => setDays(shift(1), shift(1))}
-              >
+              <Button size="xs" variant="light" onClick={() => setDays(shift(1), shift(1))}>
                 {t("results.yesterday")}
               </Button>
-              <Button
-                size="xs"
-                variant="light"
-                onClick={() => setDays(shift(6), today)}
-              >
+              <Button size="xs" variant="light" onClick={() => setDays(shift(6), today)}>
                 {t("results.week")}
               </Button>
               <Button size="xs" variant="light" onClick={() => setDays("", "")}>
@@ -247,14 +219,8 @@ export function ResultsPage() {
               </Table.Thead>
               <Table.Tbody>
                 {rows.map((r) => (
-                  <Table.Tr
-                    key={r.id}
-                    onClick={() => setOpen(r.id)}
-                    style={{ cursor: "pointer" }}
-                  >
-                    <Table.Td style={{ whiteSpace: "nowrap" }}>
-                      {r.ts.slice(0, 19).replace("T", " ")}
-                    </Table.Td>
+                  <Table.Tr key={r.id} onClick={() => setOpen(r.id)} style={{ cursor: "pointer" }}>
+                    <Table.Td style={{ whiteSpace: "nowrap" }}>{r.ts.slice(0, 19).replace("T", " ")}</Table.Td>
                     <Table.Td>{partText(r)}</Table.Td>
                     <Table.Td>
                       <Badge color={STATUS_COLOR[r.status]}>{r.status}</Badge>
@@ -266,9 +232,7 @@ export function ResultsPage() {
                       <PitchInline m={(r.measurements ?? {}) as Pitch} />
                     </Table.Td>
                     <Table.Td ta="right">
-                      {r.duration_ms == null
-                        ? ""
-                        : `${(r.duration_ms / 1000).toFixed(1)} s`}
+                      {r.duration_ms == null ? "" : `${(r.duration_ms / 1000).toFixed(1)} s`}
                     </Table.Td>
                   </Table.Tr>
                 ))}
@@ -278,23 +242,14 @@ export function ResultsPage() {
         )}
         {list.hasNextPage && (
           <Group justify="center" mt="sm">
-            <Button
-              variant="light"
-              loading={list.isFetchingNextPage}
-              onClick={() => list.fetchNextPage()}
-            >
+            <Button variant="light" loading={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
               {t("results.more")}
             </Button>
           </Group>
         )}
       </Card>
 
-      <ResultModal
-        id={open}
-        onClose={() => setOpen(null)}
-        reasonText={reasonText}
-        partText={partText}
-      />
+      <ResultModal id={open} onClose={() => setOpen(null)} reasonText={reasonText} partText={partText} />
     </Stack>
   );
 }
@@ -340,17 +295,10 @@ function ResultModal({
   });
   const r = q.data;
   const m = (r?.measurements ?? {}) as Pitch;
-  const errors = (r?.trace ?? []).filter(
-    (s) => s && (s as { error?: unknown }).error,
-  );
+  const errors = (r?.trace ?? []).filter((s) => s && (s as { error?: unknown }).error);
 
   return (
-    <Modal
-      opened={id != null}
-      onClose={onClose}
-      size="90%"
-      title={r ? `#${r.id} · ${partText(r)}` : ""}
-    >
+    <Modal opened={id != null} onClose={onClose} size="90%" title={r ? `#${r.id} · ${partText(r)}` : ""}>
       {q.isLoading || !r ? (
         <Loader />
       ) : (
@@ -362,12 +310,10 @@ function ResultModal({
             {r.reason && <Text fw={600}>{reasonText(r.reason)}</Text>}
             <Text size="sm">{r.ts.slice(0, 19).replace("T", " ")}</Text>
             <Text size="sm">
-              {t("results.inspector")}: {r.inspector_id ?? "–"} · PPMS:{" "}
-              {r.ppms ?? "–"}
+              {t("results.inspector")}: {r.inspector_id ?? "–"} · PPMS: {r.ppms ?? "–"}
             </Text>
             <Text size="sm">
-              {t("results.input")}: {r.input_status} · {t("results.trigger")}:{" "}
-              {r.trigger ?? "–"}
+              {t("results.input")}: {r.input_status} · {t("results.trigger")}: {r.trigger ?? "–"}
             </Text>
             {r.duration_ms != null && (
               <Text size="sm">
@@ -377,22 +323,12 @@ function ResultModal({
           </Group>
 
           {r.image_result ? (
-            <Image
-              src={resultImageUrl(r.id, "kekka")}
-              alt="kekka"
-              radius="sm"
-              fit="contain"
-              mah="55vh"
-            />
+            <Image src={resultImageUrl(r.id, "kekka")} alt="kekka" radius="sm" fit="contain" mah="55vh" />
           ) : (
             <Text c="dimmed">{t("results.noImage")}</Text>
           )}
           {r.image_raw && (
-            <Anchor
-              href={resultImageUrl(r.id, "nama")}
-              target="_blank"
-              size="sm"
-            >
+            <Anchor href={resultImageUrl(r.id, "nama")} target="_blank" size="sm">
               {t("results.rawImage")}
             </Anchor>
           )}
@@ -416,11 +352,7 @@ function ResultModal({
                   <Table.Tr>
                     <Table.Th>{t("results.measured")}</Table.Th>
                     {(m.values ?? []).map((v, i) => (
-                      <Table.Td
-                        key={i}
-                        c={m.results?.[i] === false ? "red" : "green"}
-                        fw={700}
-                      >
+                      <Table.Td key={i} c={m.results?.[i] === false ? "red" : "green"} fw={700}>
                         {v == null ? "–" : v.toFixed(2)}
                       </Table.Td>
                     ))}
@@ -458,8 +390,7 @@ function ResultModal({
               ) : (
                 errors.map((s, i) => (
                   <Code block key={i}>
-                    {String((s as { id?: unknown }).id ?? "")}:{" "}
-                    {String((s as { error?: unknown }).error)}
+                    {String((s as { id?: unknown }).id ?? "")}: {String((s as { error?: unknown }).error)}
                   </Code>
                 ))
               )}

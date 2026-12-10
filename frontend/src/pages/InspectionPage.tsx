@@ -1,6 +1,7 @@
-// 検査: the operator screen. Live merged canvas (both cameras in one image) or the result image, OK / NG verdict,
-// pitch values, counters, inspector / PPMS entries and the 拘束 / 梱包 prompts. A cycle starts from the PLC button
-// or the 検査 button; results arrive as events (the view then switches to the result).
+// 検査: the operator screen. Live part crop (both cameras merged, only the part's area, its windows in small views)
+// or the result image, OK / NG verdict, pitch values, counters, inspector / PPMS entries and the 拘束 / 梱包
+// prompts. A cycle starts from the PLC button or the 検査 button; results arrive as events: the view then shows the
+// result for the part's result time (Settings / part page) and goes back to the live view.
 import {
   Alert,
   Badge,
@@ -10,12 +11,12 @@ import {
   Center,
   Grid,
   Group,
-  Image,
   Loader,
   Modal,
   SegmentedControl,
   SimpleGrid,
   Stack,
+  Switch,
   Table,
   Text,
   TextInput,
@@ -23,20 +24,13 @@ import {
 } from "@mantine/core";
 import { IconAlertTriangle, IconListDetails, IconPlayerPlay } from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import {
-  api,
-  lastResultUrl,
-  type AikensaEvent,
-  type LastResult,
-  type PitchSpec,
-  type Production,
-} from "@/api/client";
+import { api, lastResultUrl, type AikensaEvent, type LastResult, type PitchSpec, type Production } from "@/api/client";
 import { spanText } from "@/components/pitchSpan";
 import { LivePreview } from "@/components/LivePreview";
-import { MergePreview } from "@/components/MergePreview";
+import { PartLiveView } from "@/components/PartLiveView";
 import { PartRateLine, useRefreshOnResult } from "@/components/ProductionMetrics";
 import { playSound, useNewEvents, useProduction, useProductionSummary } from "@/hooks/useProduction";
 import { useStatus } from "@/hooks/useStatus";
@@ -44,7 +38,11 @@ import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
 import { partNumber, usePartInfo } from "@/partLabel";
 
 type Lang = "ja" | "en";
-const VERDICT_COLOR: Record<string, string> = { OK: "green", NG: "red", RECHECK: "orange" };
+const VERDICT_COLOR: Record<string, string> = {
+  OK: "green",
+  NG: "red",
+  RECHECK: "orange",
+};
 
 interface PitchTable {
   labels?: string[];
@@ -60,7 +58,22 @@ export function InspectionPage() {
   const lang: Lang = i18n.language.startsWith("en") ? "en" : "ja";
   const { data: prod } = useProduction();
   const partInfo = usePartInfo();
-  const [view, setView] = useState<"result" | "live">("live");
+  const [view, setViewState] = useState<"result" | "live">("live");
+  // after a result: back to the live view after the part's result time (0 = stay until switched)
+  const holdRef = useRef<number | null>(null);
+  const backTimer = useRef<number | undefined>(undefined);
+  holdRef.current = prod?.part?.result_hold_s ?? null;
+  const setView = (v: "result" | "live", auto = false) => {
+    window.clearTimeout(backTimer.current);
+    setViewState(v);
+    const hold = holdRef.current;
+    if (v === "result" && auto && hold) {
+      backTimer.current = window.setTimeout(() => setViewState("live"), hold * 1000);
+    }
+  };
+  useEffect(() => () => window.clearTimeout(backTimer.current), []);
+  // the part area + windows over the live view (remembered on this PC)
+  const [areas, setAreas] = useState(() => localStorage.getItem(AREAS_KEY) !== "0");
   const [prompt, setPrompt] = useState<LastResult["prompt"]>(null);
   const [notice, setNotice] = useState<{ color: string; text: string } | null>(null);
   const qc = useQueryClient();
@@ -69,7 +82,7 @@ export function InspectionPage() {
     const d = ev.data as Record<string, unknown>;
     if (ev.type === "inspection.result") {
       setNotice(null);
-      setView("result");
+      setView("result", true);
       playSound(d.sound as string | null);
       const p = d.prompt as LastResult["prompt"];
       if (p) {
@@ -77,9 +90,15 @@ export function InspectionPage() {
         window.setTimeout(() => playSound(p.sound), 700);
       }
     } else if (ev.type === "production.error") {
-      setNotice({ color: "red", text: t("prod.error", { message: String(d.message ?? "") }) });
+      setNotice({
+        color: "red",
+        text: t("prod.error", { message: String(d.message ?? "") }),
+      });
     } else if (ev.type === "production.rejected") {
-      setNotice({ color: "yellow", text: t(d.reason === "busy" ? "prod.rejectedBusy" : "prod.rejectedNoPart") });
+      setNotice({
+        color: "yellow",
+        text: t(d.reason === "busy" ? "prod.rejectedBusy" : "prod.rejectedNoPart"),
+      });
     }
   });
 
@@ -127,7 +146,12 @@ export function InspectionPage() {
 
       <OperatorInputs prod={prod} />
       {notice && (
-        <Alert color={notice.color} icon={<IconAlertTriangle size={18} />} withCloseButton onClose={() => setNotice(null)}>
+        <Alert
+          color={notice.color}
+          icon={<IconAlertTriangle size={18} />}
+          withCloseButton
+          onClose={() => setNotice(null)}
+        >
           {notice.text}
         </Alert>
       )}
@@ -136,14 +160,28 @@ export function InspectionPage() {
         <Grid.Col span={{ base: 12, lg: 8 }}>
           <Card withBorder padding="xs">
             <Group justify="space-between" mb={6}>
-              <SegmentedControl
-                value={view}
-                onChange={(v) => setView(v as "result" | "live")}
-                data={[
-                  { value: "result", label: t("prod.viewResult") },
-                  { value: "live", label: t("prod.liveMerged") },
-                ]}
-              />
+              <Group gap="sm">
+                <SegmentedControl
+                  value={view}
+                  onChange={(v) => setView(v as "result" | "live")}
+                  data={[
+                    { value: "result", label: t("prod.viewResult") },
+                    { value: "live", label: t("prod.liveMerged") },
+                  ]}
+                />
+                {view === "live" && (
+                  <Switch
+                    size="sm"
+                    label={t("prod.showAreas")}
+                    checked={areas}
+                    onChange={(e) => {
+                      const v = e.currentTarget.checked;
+                      setAreas(v);
+                      localStorage.setItem(AREAS_KEY, v ? "1" : "0");
+                    }}
+                  />
+                )}
+              </Group>
               {last && (
                 <Text size="sm" c="dimmed">
                   {last.ts.replace("T", " ")} · {t("prod.duration", { ms: Math.round(last.duration_ms) })}
@@ -152,7 +190,7 @@ export function InspectionPage() {
             </Group>
             <Box pos="relative">
               {view === "live" ? (
-                <LiveView profile={prod.part.profile ?? null} part={prod.part.id} />
+                <LiveView profile={prod.part.profile ?? null} part={prod.part.id} areas={areas} />
               ) : (
                 <ResultImage last={last} />
               )}
@@ -229,23 +267,34 @@ function ResultImage({ last }: { last: LastResult | null | undefined }) {
       </Center>
     );
   }
-  return <Image src={lastResultUrl(last.id)} h={VIEW_H} fit="contain" alt="kekka" />;
+  return (
+    <img
+      src={lastResultUrl(last.id)}
+      alt="kekka"
+      style={{
+        display: "block",
+        width: "100%",
+        maxHeight: VIEW_H,
+        objectFit: "contain",
+      }}
+    />
+  );
 }
 
 const VIEW_H = "min(56vh, 620px)";
+const AREAS_KEY = "aikensa.inspection.showAreas";
 
-/** Both cameras merged into one canvas (the part's calibration profile, its own adjustment applied). Without a
- * calibration profile, or while the merge is not possible (e.g. not calibrated yet), the single camera images are
- * shown side by side. */
-function LiveView({ profile, part }: { profile: string | null; part: string }) {
+/** The part's crop of both cameras merged (its calibration profile, its own adjustment applied) and its windows.
+ * Without a calibration profile, or while the merge is not possible (e.g. not calibrated yet), the single camera
+ * images are shown side by side. */
+function LiveView({ profile, part, areas }: { profile: string | null; part: string; areas: boolean }) {
   const { t } = useTranslation();
   if (!profile) return <LiveCameras />;
   return (
-    <MergePreview
-      profile={profile}
+    <PartLiveView
       part={part}
-      fps={6}
-      height={VIEW_H}
+      areas={areas}
+      maxHeight={VIEW_H}
       fallback={(error) => (
         <Stack gap={6}>
           <Alert color="yellow" variant="light" py={6} icon={<IconAlertTriangle size={18} />}>
@@ -366,7 +415,10 @@ function CounterCard({ prod }: { prod: Production }) {
     mutationFn: ({ ok, ng }: { ok: number; ng: number }) => api.adjustCounters(ok, ng),
     onSuccess: done,
   });
-  const reset = useMutation({ mutationFn: api.resetLot, onSuccess: () => (done(), setConfirmReset(false)) });
+  const reset = useMutation({
+    mutationFn: api.resetLot,
+    onSuccess: () => (done(), setConfirmReset(false)),
+  });
   const c = prod.counters;
   const lot = c?.lot ?? { ok: 0, ng: 0 };
   const steps = [-10, -1, 1, 10];

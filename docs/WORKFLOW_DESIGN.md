@@ -248,6 +248,15 @@ variants:
 * **Per PC:** the part file holds the value; a machine whose camera / template sits a little differently
   stores its own rectangle in `data/settings/<station>/parts/<file>.yaml` (`regions:`), which wins.
 
+**日常点検 uses the same mechanism:** the gauge file cuts ONE crop of the canvas and ① ② ③ are windows of the
+gauge step (left / centre / right). The crop, its rotation and the scale are one per-PC value for every position
+(saved under the key `*`), each window its own; a crop too small for a window is refused.
+
+**On the 検査 screen** the live view is the selected part's crop only (as legacy), streamed by
+`/ws/production/live`, which merges the cameras straight onto the part image; each rectangle window (型部 …) has
+a small live view under it at its own resolution, and the frames of all windows can be drawn on the crop (switch
+検査範囲の枠を表示). After an inspection the result stays for the part's result time, then the live view returns.
+
 **切り出しツール (`/engineering/crop`)** is where windows are designed:
 pick the part and the image (live canvas or a saved merged canvas), see every step's window on the part
 image (rect, strips, "around each detection"), click / type to move or resize a rectangle, and **Test**:
@@ -297,12 +306,28 @@ and asks once: "apply now (restart the station runtime ~5 s)?". Every change goe
 
 ```
 Operator:     Inspect (part select, counters, last result, live view) · Results · Daily check (日常点検)
-Engineering:  Parts (list, new/clone, editor tabs = wizard steps 1–9, history/diff)
-              Models (registry, compare, promote/rollback) · Datasets (crops, relabel)
-              Detection viewer (any stored result: trace per step) · Calibration (wizard, merged preview, ROI)
-Settings:     sections of §6.2
-System:       status, cameras, I/O, logs
+Engineering:  Setup (セットアップ: onboarding checklist of this PC, see below)
+              Parts (list, new/clone, editor tabs = wizard steps 1–9, history/diff)
+              Models (状態 per part, registry, compare, promote/rollback) · Datasets (crops, relabel)
+              Detection viewer (one image: live / saved canvas / file → trace per step, nothing stored;
+              later also any stored result) · Calibration (wizard, merged preview, ROI)
+Settings:     sections of §6.2 (カメラ tab: roles, live view, fps, rotation, full-resolution snapshot,
+              driver details — the separate Cameras page was merged into it on 2026-12-10)
+System:       status, I/O, logs
 ```
+
+**Onboarding a new station PC (セットアップ page, `/engineering/setup`, `GET /api/setup`)** — in this order,
+each step's state read from the PC, each with a link to where it is done:
+
+1. **Install** — `scripts\setup.ps1`; the GPU must run (`aikensa ml check`; without it inspection is slow).
+2. **Cameras** — 設定 → カメラ: which serial is camera 1 / camera 2, 180° rotation, fps; both running.
+3. **Lens calibration** — per camera (キャリブレーション → 1).
+4. **Homography** — both cameras onto the canvas, for every profile the station's parts use (→ 2).
+5. **Parts** — import parts + models (品番・レシピ管理 → エクスポート / インポート); every part's AI models
+   must be ready (`GET /api/part-status`: registered, loads, right task, every class id / name the recipe uses;
+   モデル管理 → 品番ごとの状態; 品番選択 cards say AIモデル未準備); adjust each part's crop (設定 → 検査領域; only
+   advised — the part file's crop may already fit); check detections on the 検出ビューア
+   (`POST /api/parts/{id}/test`, a sandbox: no results, counters, PLC or MySQL).
 
 ---
 

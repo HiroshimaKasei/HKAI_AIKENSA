@@ -1,11 +1,32 @@
-// Models: what each registered checkpoint was trained with (class ID -> name, task, image size), and for a part
-// recipe, every class ID / name the recipe uses checked against its models - so a recipe can be edited safely.
-import { Alert, Badge, Card, Code, Grid, Group, NavLink, ScrollArea, Select, Stack, Table, Tabs, Text, Title } from "@mantine/core";
-import { IconAlertTriangle } from "@tabler/icons-react";
+// Models: which parts have working AI models (状態 tab: every part at a glance), what each registered checkpoint
+// was trained with (class ID -> name, task, image size), and for a part recipe, every class ID / name the recipe
+// uses checked against its models - so a recipe can be edited safely.
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Code,
+  Grid,
+  Group,
+  Loader,
+  NavLink,
+  ScrollArea,
+  Select,
+  Stack,
+  Switch,
+  Table,
+  Tabs,
+  Text,
+  Title,
+  Tooltip,
+} from "@mantine/core";
+import { IconAlertTriangle, IconCheck, IconRefresh } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type ModelInfo } from "@/api/client";
+import { useSearchParams } from "react-router-dom";
+import { api, type ModelInfo, type PartStatus } from "@/api/client";
 import { ModelImportPanel } from "@/components/ModelImportPanel";
 import { partOptions } from "@/partLabel";
 
@@ -164,10 +185,138 @@ function RegisteredModels() {
   );
 }
 
-function PartCheck() {
+/** Every part: does it have working AI models (file, task, class ids) and its crop on this PC? */
+function PartStatusTable({ onOpen }: { onOpen: (id: string) => void }) {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const q = useQuery({ queryKey: ["part-status"], queryFn: api.partStatus, staleTime: 30_000 });
+  const [all, setAll] = useState(false);
+  const rows = (q.data ?? []).filter((r) => all || r.enabled);
+  const ready = rows.filter((r) => r.valid && r.ready).length;
+  const state = (r: PartStatus) =>
+    !r.valid ? (
+      <Badge color="gray">{t("models.stInvalid")}</Badge>
+    ) : r.ready ? (
+      <Badge color="green" leftSection={<IconCheck size={12} />}>
+        {t("models.stReady")}
+      </Badge>
+    ) : (
+      <Badge color="red" leftSection={<IconAlertTriangle size={12} />}>
+        {t("models.stNotReady")}
+      </Badge>
+    );
+  return (
+    <Stack>
+      <Text c="dimmed" fz="sm">
+        {t("models.statusHelp")}
+      </Text>
+      <Group>
+        <Switch label={t("models.showAll")} checked={all} onChange={(e) => setAll(e.currentTarget.checked)} />
+        <Button
+          variant="default"
+          size="xs"
+          leftSection={<IconRefresh size={14} />}
+          loading={q.isFetching}
+          onClick={() => void q.refetch()}
+        >
+          {t("models.recheck")}
+        </Button>
+        {q.data && (
+          <Text fw={600} c={ready === rows.length ? "green" : "red"}>
+            {t("models.readyCount", { n: ready, total: rows.length })}
+          </Text>
+        )}
+      </Group>
+      {q.isLoading && <Loader />}
+      {q.error && <Alert color="red">{String(q.error)}</Alert>}
+      {q.data && (
+        <Table fz="sm" verticalSpacing={6} striped highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>{t("models.part")}</Table.Th>
+              <Table.Th>{t("models.models")}</Table.Th>
+              <Table.Th>{t("models.classes")}</Table.Th>
+              <Table.Th>{t("models.crop")}</Table.Th>
+              <Table.Th>{t("models.status")}</Table.Th>
+              <Table.Th />
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {rows.map((r) => (
+              <Table.Tr key={r.recipe_id}>
+                <Table.Td>
+                  <Text fw={700} ff="monospace" fz="sm">
+                    {r.recipe_id}
+                  </Text>
+                  <Text fz="xs" c="dimmed">
+                    {r.name[lang] ?? r.name.ja}
+                    {!r.enabled && ` · ${t("models.notOnStation")}`}
+                  </Text>
+                  {r.error && (
+                    <Text fz="xs" c="red" lineClamp={2}>
+                      {r.error}
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  <Group gap={4}>
+                    {r.models.length === 0 && r.valid && (
+                      <Text fz="xs" c="dimmed">
+                        {t("models.noModels")}
+                      </Text>
+                    )}
+                    {r.models.map((m) => (
+                      <Tooltip key={m.name} label={m.problem ?? `${m.task} · ${m.alias ?? ""}`} multiline maw={420}>
+                        <Badge variant="light" color={STATUS_COLOR[m.status] ?? "gray"} tt="none">
+                          {m.name}
+                          {m.status !== "ok" && ` · ${t(`models.mst.${m.status}`)}`}
+                        </Badge>
+                      </Tooltip>
+                    ))}
+                  </Group>
+                </Table.Td>
+                <Table.Td>
+                  {!r.valid || r.models.length === 0 ? (
+                    "—"
+                  ) : r.class_problems ? (
+                    <Text c="red" fz="sm">
+                      {t("models.classProblems", { n: r.class_problems })}
+                    </Text>
+                  ) : (
+                    <IconCheck size={16} color="var(--mantine-color-green-5)" />
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  {r.kind !== "part" ? (
+                    "—"
+                  ) : r.local_crop ? (
+                    <IconCheck size={16} color="var(--mantine-color-green-5)" />
+                  ) : (
+                    <Text fz="xs" c="dimmed">
+                      {t("models.cropFile")}
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td style={{ whiteSpace: "nowrap", minWidth: 110 }}>{state(r)}</Table.Td>
+                <Table.Td>
+                  {r.valid && (
+                    <Button size="compact-xs" variant="subtle" onClick={() => onOpen(r.recipe_id)}>
+                      {t("models.details")}
+                    </Button>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      )}
+    </Stack>
+  );
+}
+
+function PartCheck({ part, setPart }: { part: string | null; setPart: (id: string | null) => void }) {
   const { t } = useTranslation();
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts });
-  const [part, setPart] = useState<string | null>(null);
   const report = useQuery({
     queryKey: ["part-models", part],
     queryFn: () => api.partModels(part ?? ""),
@@ -277,20 +426,33 @@ function PartCheck() {
 
 export function ModelsPage() {
   const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "status";
+  const [part, setPart] = useState<string | null>(null);
+  const setTab = (v: string | null) => setParams({ tab: v ?? "status" }, { replace: true });
   return (
     <Stack>
       <Title order={2}>{t("nav.models")}</Title>
-      <Tabs defaultValue="registered" keepMounted={false}>
+      <Tabs value={tab} onChange={setTab} keepMounted={false}>
         <Tabs.List mb="md">
+          <Tabs.Tab value="status">{t("models.statusTab")}</Tabs.Tab>
           <Tabs.Tab value="registered">{t("models.registered")}</Tabs.Tab>
           <Tabs.Tab value="part">{t("models.byPart")}</Tabs.Tab>
           <Tabs.Tab value="import">{t("models.importTab")}</Tabs.Tab>
         </Tabs.List>
+        <Tabs.Panel value="status">
+          <PartStatusTable
+            onOpen={(id) => {
+              setPart(id);
+              setTab("part");
+            }}
+          />
+        </Tabs.Panel>
         <Tabs.Panel value="registered">
           <RegisteredModels />
         </Tabs.Panel>
         <Tabs.Panel value="part">
-          <PartCheck />
+          <PartCheck part={part} setPart={setPart} />
         </Tabs.Panel>
         <Tabs.Panel value="import">
           <ModelImportPanel />

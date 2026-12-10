@@ -26,11 +26,22 @@ import { partOptions } from "@/partLabel";
 
 const same = (a: Rect4, b: Rect4) => a.every((v, i) => v === b[i]);
 
-export function PartRegionsCard({ sample = null }: { sample?: string | null }) {
+/** ``part`` / ``onPart``: a part selection shared with the area card (設定 → 検査領域). */
+export function PartRegionsCard({
+  sample = null,
+  part: shared,
+  onPart,
+}: {
+  sample?: string | null;
+  part?: string | null;
+  onPart?: (id: string | null) => void;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts });
-  const [part, setPart] = useState<string | null>(null);
+  const [own, setOwn] = useState<string | null>(null);
+  const part = shared !== undefined ? shared : own;
+  const setPart = onPart ?? setOwn;
   const regions = useQuery({
     queryKey: ["part-regions", part],
     queryFn: () => api.partRegions(part ?? ""),
@@ -38,6 +49,7 @@ export function PartRegionsCard({ sample = null }: { sample?: string | null }) {
   });
   const steps = regions.data?.steps ?? [];
   const [stepId, setStepId] = useState<string | null>(null);
+  useEffect(() => setStepId(null), [part]); // another part (also when chosen on the area card)
   const step = steps.find((s) => s.step === stepId) ?? steps[0];
   const size = (regions.data?.image_size ?? null) as [number, number] | null;
   const [draft, setDraft] = useState<Rect4 | null>(null);
@@ -94,11 +106,11 @@ export function PartRegionsCard({ sample = null }: { sample?: string | null }) {
             searchable
             w={380}
             value={part}
-            onChange={(v) => {
-              setPart(v);
-              setStepId(null);
-            }}
-            data={partOptions((parts.data ?? []).filter((p) => p.valid))}
+            onChange={setPart}
+            data={partOptions(
+              (parts.data ?? []).filter((p) => p.valid),
+              t("nav.dailyCheck"),
+            )}
           />
           {steps.length > 1 && (
             <SegmentedControl
@@ -129,7 +141,10 @@ export function PartRegionsCard({ sample = null }: { sample?: string | null }) {
                   value={source}
                   onChange={(v) => setSource(v as "live" | "file")}
                   data={[
-                    { value: "live", label: sample ? t("settings.regionSaved") : t("settings.regionLive") },
+                    {
+                      value: "live",
+                      label: sample ? t("settings.regionSaved") : t("settings.regionLive"),
+                    },
                     { value: "file", label: t("settings.regionFile") },
                   ]}
                 />
@@ -146,7 +161,10 @@ export function PartRegionsCard({ sample = null }: { sample?: string | null }) {
                     {t("common.refresh")}
                   </Button>
                 ) : (
-                  <FileButton accept="image/png,image/jpeg,image/bmp" onChange={(f) => f && setFileUrl(URL.createObjectURL(f))}>
+                  <FileButton
+                    accept="image/png,image/jpeg,image/bmp"
+                    onChange={(f) => f && setFileUrl(URL.createObjectURL(f))}
+                  >
                     {(props) => (
                       <Button size="xs" variant="default" leftSection={<IconPhoto size={14} />} {...props}>
                         {t("settings.regionPick")}
@@ -178,7 +196,16 @@ export function PartRegionsCard({ sample = null }: { sample?: string | null }) {
               lockSize={lock}
               zoom={zoom === "zoom"}
               height={zoom === "zoom" ? 560 : 360}
-              ghosts={same(rect, step.recipe_rect as Rect4) ? [] : [{ rect: step.recipe_rect as Rect4, label: t("settings.regionDefault") }]}
+              ghosts={
+                same(rect, step.recipe_rect as Rect4)
+                  ? []
+                  : [
+                      {
+                        rect: step.recipe_rect as Rect4,
+                        label: t("settings.regionDefault"),
+                      },
+                    ]
+              }
             />
             <SimpleGrid cols={{ base: 2, sm: 4 }}>
               {(["X", "Y", t("settings.regionW"), t("settings.regionH")] as const).map((label, i) => (
@@ -196,7 +223,11 @@ export function PartRegionsCard({ sample = null }: { sample?: string | null }) {
             </SimpleGrid>
             <Group justify="space-between">
               <Group gap="md">
-                <Checkbox label={t("settings.regionLock")} checked={lock} onChange={(e) => setLock(e.currentTarget.checked)} />
+                <Checkbox
+                  label={t("settings.regionLock")}
+                  checked={lock}
+                  onChange={(e) => setLock(e.currentTarget.checked)}
+                />
                 {siblings.map((s) => {
                   const o = s.rects[step.step] as Rect4;
                   return (
@@ -207,25 +238,43 @@ export function PartRegionsCard({ sample = null }: { sample?: string | null }) {
                       onClick={() => setDraft(normalizeRect([rect[0], rect[1], o[2], o[3]], size))}
                       disabled={o[2] === rect[2] && o[3] === rect[3]}
                     >
-                      {t("settings.regionCopySize", { id: s.recipe_id, w: o[2], h: o[3] })}
+                      {t("settings.regionCopySize", {
+                        id: s.recipe_id,
+                        w: o[2],
+                        h: o[3],
+                      })}
                     </Button>
                   );
                 })}
               </Group>
               <Group gap="xs">
-                <Button variant="default" leftSection={<IconArrowBackUp size={16} />} disabled={!dirty} onClick={() => setDraft(null)}>
+                <Button
+                  variant="default"
+                  leftSection={<IconArrowBackUp size={16} />}
+                  disabled={!dirty}
+                  onClick={() => setDraft(null)}
+                >
                   {t("calib.adjRevert")}
                 </Button>
                 <Button variant="default" disabled={!step.local || save.isPending} onClick={() => save.mutate(null)}>
                   {t("settings.regionReset")}
                 </Button>
-                <Button leftSection={<IconDeviceFloppy size={16} />} disabled={!dirty} loading={save.isPending} onClick={() => save.mutate(rect)}>
+                <Button
+                  leftSection={<IconDeviceFloppy size={16} />}
+                  disabled={!dirty}
+                  loading={save.isPending}
+                  onClick={() => save.mutate(rect)}
+                >
                   {t("settings.regionSave")}
                 </Button>
               </Group>
             </Group>
             <Text size="xs" c="dimmed">
-              {t("settings.regionDefaultValue", { rect: (step.recipe_rect as Rect4).join(", "), w: size[0], h: size[1] })}
+              {t("settings.regionDefaultValue", {
+                rect: (step.recipe_rect as Rect4).join(", "),
+                w: size[0],
+                h: size[1],
+              })}
               {regions.data?.file ? ` · ${regions.data.file}` : ""}
             </Text>
             {save.error && <Alert color="red">{String(save.error)}</Alert>}

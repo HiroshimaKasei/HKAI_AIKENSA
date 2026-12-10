@@ -29,6 +29,16 @@ export type ModelAlias = Schemas["ModelAliasOut"];
 export type ModelDetail = Schemas["ModelDetailOut"];
 export type ModelInfo = Schemas["ModelInfoOut"];
 export type PartModels = Schemas["PartModelsOut"];
+export type PartStatus = Schemas["PartStatusOut"];
+export type SetupStatus = Schemas["SetupOut"];
+export type SetupStep = Schemas["SetupStepOut"];
+export type SetupItem = Schemas["SetupItemOut"];
+export type InspectionTest = Schemas["InspectionOut"];
+/** Where the detection viewer takes its image from. */
+export type TestSource =
+  | { kind: "canvas" }
+  | { kind: "sample"; sample: string }
+  | { kind: "upload"; file: File; is: "part" | "canvas" };
 export type PartRegions = Schemas["PartRegionsOut"];
 export type WindowStep = Schemas["WindowStepOut"];
 export type RegionTest = Schemas["RegionTestOut"];
@@ -46,6 +56,7 @@ export type ResultRow = Schemas["ResultRowOut"];
 export type ResultDetail = Schemas["ResultDetailOut"];
 export type IoTiming = Schemas["IoTimingOut"];
 export type MetricsSettings = Schemas["MetricsSettingsOut"];
+export type DisplaySettings = Schemas["DisplaySettingsOut"];
 export type ProductionSummary = Schemas["ProductionSummaryOut"];
 export type PartRate = Schemas["PartRateOut"];
 export type IoTimingIn = Schemas["IoTimingIn"];
@@ -197,6 +208,20 @@ export const api = {
   // a recipe id has a variant part ("828387YA6A/RH"): keep the slash, encode the pieces
   partModels: (id: string) =>
     request<PartModels>(`/api/parts/${partPath(id)}/models`),
+  partStatus: () => request<PartStatus[]>("/api/part-status"),
+  setup: () => request<SetupStatus>("/api/setup"),
+  /** Run a part's recipe on an image: verdict, every step's output, annotated image. Nothing is stored or signalled. */
+  testPart: (id: string, src: TestSource) => {
+    const q = new URLSearchParams({ source: src.kind });
+    if (src.kind === "sample") q.set("sample", src.sample);
+    if (src.kind === "upload") q.set("upload_is", src.is);
+    return request<InspectionTest>(`/api/parts/${partPath(id)}/test?${q.toString()}`, {
+      method: "POST",
+      ...(src.kind === "upload"
+        ? { body: src.file, headers: { "Content-Type": "application/octet-stream" } }
+        : {}),
+    });
+  },
   partRegions: (id: string) =>
     request<PartRegions>(`/api/parts/${partPath(id)}/regions`),
   setPartRegion: (id: string, step: string, rect: Rect4 | null) =>
@@ -252,6 +277,12 @@ export const api = {
         body: JSON.stringify(body),
       },
     ),
+  displaySettings: () => request<DisplaySettings>("/api/settings/display"),
+  setDisplaySettings: (result_hold_s: number | null) =>
+    request<DisplaySettings>("/api/settings/display", {
+      method: "PUT",
+      body: JSON.stringify({ result_hold_s }),
+    }),
   metricsSettings: () => request<MetricsSettings>("/api/settings/metrics"),
   setMetricsSettings: (idle_gap_min: number | null) =>
     request<MetricsSettings>("/api/settings/metrics", {
@@ -357,6 +388,11 @@ export const api = {
     request<PartOperator>(`/api/parts/${partPath(recipeId)}/operator`, {
       method: "PUT",
       body: JSON.stringify(body),
+    }),
+  setPartResultHold: (recipeId: string, seconds: number | null) =>
+    request<PartOperator>(`/api/parts/${partPath(recipeId)}/result-hold`, {
+      method: "PUT",
+      body: JSON.stringify({ seconds }),
     }),
   mergeSamples: (profile: string) =>
     request<MergedSample[]>(`/api/merge/${enc(profile)}/samples`),
@@ -465,12 +501,14 @@ export const exportPackageUrl = (q: ExportQuery) =>
   `/api/transfer/export?${exportQuery(q)}`;
 
 /** The part image cut from the live merged canvas, or from a saved one (``sample``, file name). */
+/** The part image cut from the canvas; ``window`` = only that step's window (e.g. a 日常点検 position). */
 export const partImageUrl = (
   id: string,
   maxWidth = 4096,
   sample?: string | null,
+  window?: string | null,
 ) =>
-  `/api/parts/${partPath(id)}/image.jpg?max_width=${maxWidth}${sample ? `&sample=${enc(sample)}` : ""}&t=${Date.now()}`;
+  `/api/parts/${partPath(id)}/image.jpg?max_width=${maxWidth}${sample ? `&sample=${enc(sample)}` : ""}${window ? `&window=${enc(window)}` : ""}&t=${Date.now()}`;
 
 export interface CanvasRect {
   x: number;

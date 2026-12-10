@@ -457,6 +457,56 @@ class ClassCheckOut(BaseModel):
     message: str | None
 
 
+class PartModelStatusOut(BaseModel):
+    name: str
+    alias: str | None
+    task: str
+    status: Literal["ok", "not_registered", "error"]
+    problem: str | None
+
+
+class PartStatusOut(BaseModel):
+    """Is a part ready to inspect on this PC? (セットアップ / モデル pages, 品番選択 badge)"""
+
+    recipe_id: str
+    part_number: str
+    name: dict[str, str | None]
+    kind: str
+    enabled: bool = Field(description="Inspected on this station (station file parts.enabled)")
+    valid: bool
+    error: str | None
+    profile: str | None
+    models: list[PartModelStatusOut]
+    class_problems: int = Field(description="Class ids / names the recipe uses that its models do not have")
+    ready: bool = Field(description="Valid, every model loads with the right task and classes")
+    local_crop: bool = Field(description="This PC has its own crop of the part (設定 → 検査領域)")
+
+
+class SetupItemOut(BaseModel):
+    label: str
+    status: Literal["ok", "warn", "todo"]
+    detail: str | None
+    code: Literal["models", "no_crop"] | None = Field(
+        None, description="models: AI models not ready (missing / broken / classes); no_crop: no crop here"
+    )
+    missing: list[str] = Field([], description="code=models: model names not registered")
+    broken: list[str] = Field([], description="code=models: model names that do not load / wrong task")
+    classes: int = Field(0, description="code=models: class ids / names the models do not have")
+
+
+class SetupStepOut(BaseModel):
+    key: Literal["install", "cameras", "lens", "homography", "parts"]
+    status: Literal["ok", "warn", "todo"]
+    items: list[SetupItemOut]
+    counts: dict[str, int] | None = None
+
+
+class SetupOut(BaseModel):
+    station: str
+    steps: list[SetupStepOut]
+    done: bool
+
+
 class PartModelsOut(BaseModel):
     recipe_id: str
     models: list[ModelReportOut]
@@ -514,10 +564,22 @@ class PromptSettingOut(BaseModel):
     local: bool = Field(description="This station overrides the part file")
 
 
+class ResultHoldOut(BaseModel):
+    seconds: float = Field(description="Effective value for this part on this PC (0 = until switched)")
+    recipe_seconds: float | None = Field(description="Part file's value; None = the PC default")
+    pc_seconds: float = Field(description="This PC's default (Settings)")
+    local: bool = Field(description="True when this PC overrides it for the part file")
+
+
+class ResultHoldIn(BaseModel):
+    seconds: float | None = Field(None, ge=0, le=600, description="null = back to the part file / PC default")
+
+
 class PartOperatorOut(BaseModel):
     recipe_id: str
     bundle: PromptSettingOut
     pack: PromptSettingOut
+    result_hold: ResultHoldOut
     file: str | None
 
 
@@ -639,7 +701,20 @@ class DailyLastOut(BaseModel):
 class DailyPositionOut(BaseModel):
     recipe_id: str
     name: dict[str, str | None]
-    rect: tuple[int, int, int, int] | None
+    rect: tuple[int, int, int, int] | None = Field(
+        description="Canvas box around this position's zone (where the gauge must lie)"
+    )
+    crop: tuple[int, int, int, int] | None = Field(
+        None, description="The crop of the canvas shared by every position (this PC's), before rotation"
+    )
+    crop_outline: list[tuple[float, float]] | None = Field(
+        None, description="Shared crop on the canvas, turned"
+    )
+    zone: tuple[int, int, int, int] | None = Field(
+        None, description="This position's window [x, y, w, h] inside the shared crop (part-image px)"
+    )
+    zone_step: str | None = Field(None, description="Step whose window (roi) is the zone")
+    outline: list[tuple[float, float]] | None = Field(None, description="The zone's 4 corners on the canvas")
     mm_per_px: float
     spec_mm: float | None = None
     tol_mm: float | None = Field(None, description="Judging tolerance")
@@ -821,6 +896,9 @@ class ProductionPartOut(BaseModel):
     name: dict[str, str | None]
     bundle_every: int | None = None
     pack_every: int | None = None
+    result_hold_s: float | None = Field(
+        None, description="Seconds the result stays on screen before the live view (0 = until switched)"
+    )
     profile: str | None = Field(
         None, description="Calibration profile whose merged canvas the part is cut from"
     )
@@ -936,6 +1014,16 @@ class MetricsSettingsOut(BaseModel):
     idle_gap_min: float = Field(description="A gap between inspections longer than this = stopped (minutes)")
     station_idle_gap_min: float
     local: bool = Field(description="True when this PC overrides the station file")
+
+
+class DisplaySettingsOut(BaseModel):
+    result_hold_s: float = Field(description="This PC's default: seconds a result stays on the 検査 page")
+    station_result_hold_s: float
+    local: bool = Field(description="True when this PC overrides the station file")
+
+
+class DisplaySettingsIn(BaseModel):
+    result_hold_s: float | None = Field(None, ge=0, le=600, description="None = the station file's value")
 
 
 class MetricsSettingsIn(BaseModel):

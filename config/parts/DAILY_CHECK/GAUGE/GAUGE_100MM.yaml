@@ -8,8 +8,11 @@
 # crops [0|2100|4200, 0, 1890, 1342] of the planarized part band, used here as the positions; 7GO's own
 # checkpoint is a keypoint (pose) model and does not fit this recipe: link a detect model to the alias).
 # Parts have their own scale (each part lies at its own distance to the cameras).
-# The positions (image.rect) are canvas rectangles the gauge must lie in; adjust them per PC on the 日常点検
-# page (位置の調整) or on 品番・レシピ管理. The scale is adjustable per PC there too.
+# Like a part, the check cuts ONE crop of the merged canvas (image.rect: the band through the three positions);
+# each position is a window of that crop (the gauge step's roi: left / centre / right) where the gauge must lie,
+# and the model only looks at that window. 7GO cut its three positions the same way (0 | 2100 | 4200 of the band).
+# Per PC: the shared crop (and its rotation / scale) on 設定 → 検査領域 or the 日常点検 page (one value for all
+# positions); each window on the 日常点検 page (位置の調整) or the 切り出しツール.
 schema: 1
 kind: daily_check
 part_number: DAILY_CHECK_100MM
@@ -18,7 +21,7 @@ customer: DAILY_CHECK
 vehicle: GAUGE
 image:
   calibration_profile: default
-  rect: [2605, 1328, 1890, 1342]
+  rect: [505, 1328, 6090, 1342]   # shared by every position: left edge of ① .. right edge of ③
 mm_per_px: 0.1594
 models:
   gauge: { alias: DAILY_CHECK/gauge@current, task: detect }   # one box over the gauge marking (23GO: 0 MARKING)
@@ -29,6 +32,7 @@ pipeline:
   - id: gauge
     step: detect_sahi
     model: gauge
+    roi: { rect: [2100, 0, 1890, 1342] }   # the position's window in the crop (variants below)
     slice: [1980, 1980]
     overlap: [0.0, 0.2]
     conf: 0.5
@@ -47,13 +51,13 @@ verdict:
 variants:
   1_LEFT:
     name: { ja: "① 左カメラ中央", en: "1 Centre of the left camera" }
-    image: { rect: [505, 1328, 1890, 1342] }
+    steps: { gauge: { roi: { rect: [0, 0, 1890, 1342] } } }      # left
     legacy: { app: AIKENSA23_GO, widget: 21, result_dir: dailyTenken_01 }
   2_SEAM:
     name: { ja: "② カメラの境目", en: "2 Boundary between the cameras" }
-    image: { rect: [2605, 1328, 1890, 1342] }
+    steps: { gauge: { roi: { rect: [2100, 0, 1890, 1342] } } }   # centre
     legacy: { app: AIKENSA23_GO, widget: 22, result_dir: dailyTenken_02 }
   3_RIGHT:
     name: { ja: "③ 右カメラ中央", en: "3 Centre of the right camera" }
-    image: { rect: [4705, 1328, 1890, 1342] }
+    steps: { gauge: { roi: { rect: [4200, 0, 1890, 1342] } } }   # right
     legacy: { app: AIKENSA23_GO, widget: 23, result_dir: dailyTenken_03 }

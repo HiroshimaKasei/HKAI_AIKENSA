@@ -1,0 +1,277 @@
+// 検査 live view as the inspection sees it (legacy: the part band only, the 型部 crop in a small view):
+// the part's crop of both cameras merged (/ws/production/live, merged straight onto the part image, so only that
+// area is computed), the windows its steps look at drawn on it (型部 / katabu rectangle, end strips …), and each
+// rectangle window live in a small view under it at its own resolution.
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Box, Card, Center, Group, Loader, Text } from "@mantine/core";
+
+import { api, wsUrl } from "@/api/client";
+
+type Rect = [number, number, number, number];
+const WIN_W = 420; // px on screen, small window views
+const WIN_H = 150;
+const COLORS = ["#fab005", "#40c057", "#e64980", "#7950f2", "#fd7e14", "#22b8cf"];
+
+/** Live JPEG frames of one part (or one window of it); ``error`` while the server reports a problem. */
+function useLiveJpeg(part: string, window: string | null, maxWidth: number, fps: number) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const urlRef = useRef<string | null>(null);
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let timer: number | undefined;
+    let disposed = false;
+    const connect = () => {
+      const q = new URLSearchParams({
+        part,
+        fps: String(fps),
+        max_width: String(maxWidth),
+      });
+      if (window) q.set("window", window);
+      ws = new WebSocket(wsUrl(`/ws/production/live?${q.toString()}`));
+      ws.binaryType = "blob";
+      ws.onmessage = (msg) => {
+        if (typeof msg.data === "string") {
+          try {
+            setError((JSON.parse(msg.data) as { error?: string }).error ?? msg.data);
+          } catch {
+            setError(msg.data);
+          }
+          return;
+        }
+        setError(null);
+        const url = URL.createObjectURL(msg.data as Blob);
+        if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+        urlRef.current = url;
+        setSrc(url);
+      };
+      ws.onclose = () => {
+        if (!disposed) timer = globalThis.setTimeout(connect, 2000);
+      };
+    };
+    connect();
+    return () => {
+      disposed = true;
+      globalThis.clearTimeout(timer);
+      ws?.close();
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      urlRef.current = null;
+      setSrc(null);
+      setError(null);
+    };
+  }, [part, window, maxWidth, fps]);
+  return { src, error };
+}
+
+interface Win {
+  steps: string[];
+  r: Rect;
+  strip: boolean;
+}
+
+/** Windows of the part's enabled steps (part-image px); steps on the same window share one entry. */
+function useWindows(part: string, size: [number, number] | null): Win[] {
+  const reg = useQuery({
+    queryKey: ["part-regions", part],
+    queryFn: () => api.partRegions(part),
+    staleTime: 30_000,
+  });
+  const groups = new Map<string, Win>();
+  for (const w of reg.data?.windows ?? []) {
+    if (!w.enabled) continue;
+    let r: Rect | null = null;
+    let strip = false;
+    if (w.kind === "rect" && w.rect) r = w.rect as Rect;
+    if (w.kind === "strip" && w.px && size) {
+      const px = Math.min(w.px, size[0]);
+      r = w.strip === "left" ? [0, 0, px, size[1]] : [size[0] - px, 0, px, size[1]];
+      strip = true;
+    }
+    if (!r) continue;
+    const k = r.join(",");
+    const g = groups.get(k);
+    if (g) g.steps.push(w.step);
+    else groups.set(k, { steps: [w.step], r, strip });
+  }
+  return [...groups.values()];
+}
+
+export function PartLiveView({
+  part,
+  areas,
+  maxHeight,
+  fallback,
+}: {
+  part: string;
+  /** Draw the windows on the crop. */
+  areas: boolean;
+  maxHeight: string;
+  /** Shown while the merged part image is not possible (e.g. not calibrated yet); the stream keeps trying. */
+  fallback: (error: string) => ReactNode;
+}) {
+  const { src, error } = useLiveJpeg(part, null, 1600, 6);
+  const geo = useQuery({
+    queryKey: ["part-geometry", part],
+    queryFn: () => api.partGeometry(part),
+    staleTime: 30_000,
+  });
+  const size = (geo.data?.part_image_size as [number, number] | null | undefined) ?? null;
+  const wins = useWindows(part, size);
+  const rects = wins.filter((w) => !w.strip);
+
+  if (error) return <>{fallback(error)}</>;
+  return (
+    <Box>
+      <Box
+        pos="relative"
+        bg="dark.8"
+        style={{
+          borderRadius: 8,
+          overflow: "hidden",
+          minHeight: src ? undefined : 160,
+        }}
+      >
+        {src ? (
+          <img
+            src={src}
+            alt={part}
+            style={{
+              display: "block",
+              width: "100%",
+              maxHeight,
+              objectFit: "contain",
+            }}
+          />
+        ) : (
+          <Center h={160}>
+            <Loader color="gray" size="sm" />
+          </Center>
+        )}
+        {src && areas && size && <WindowFrames size={size} wins={wins} />}
+      </Box>
+      {rects.length > 0 && (
+        <Group gap="xs" mt="xs" align="flex-start">
+          {rects.map((w) => (
+            <WindowLive
+              key={w.r.join(",")}
+              part={part}
+              step={w.steps[0]!}
+              label={w.steps.join(" · ")}
+              color={COLORS[wins.indexOf(w) % COLORS.length]!}
+              aspect={w.r[2] / w.r[3]}
+            />
+          ))}
+        </Group>
+      )}
+    </Box>
+  );
+}
+
+function WindowFrames({ size, wins }: { size: [number, number]; wins: Win[] }) {
+  const [pw, ph] = size;
+  const u = Math.max(pw, ph * 3) / 400; // stroke / text unit in part-image px
+  return (
+    <svg
+      viewBox={`0 0 ${pw} ${ph}`}
+      preserveAspectRatio="xMidYMid meet"
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: "100%",
+        height: "100%",
+        pointerEvents: "none",
+      }}
+    >
+      {wins.map((w, i) => {
+        const [x, y, ww, hh] = w.r;
+        const color = COLORS[i % COLORS.length];
+        return (
+          <g key={w.r.join(",")}>
+            <rect
+              x={x}
+              y={y}
+              width={ww}
+              height={hh}
+              fill="none"
+              stroke={color}
+              strokeWidth={u * 0.6}
+              strokeDasharray={w.strip ? `${u * 2} ${u * 1.2}` : undefined}
+            />
+            {w.steps.map((s, j) => (
+              <text
+                key={s}
+                x={x + u * 1.5}
+                y={y + u * (7 + j * 7)}
+                fill={color}
+                fontSize={u * 6}
+                fontWeight={700}
+                stroke="#000"
+                strokeWidth={u * 0.8}
+                paintOrder="stroke"
+              >
+                {s}
+              </text>
+            ))}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** One window of the part, live at its own resolution (e.g. the 型部 detection area). */
+function WindowLive({
+  part,
+  step,
+  label,
+  color,
+  aspect,
+}: {
+  part: string;
+  step: string;
+  label: string;
+  color: string;
+  aspect: number;
+}) {
+  const { src, error } = useLiveJpeg(part, step, 640, 4);
+  return (
+    // small views (legacy: 256 x 128): at most WIN_H high, the window's own shape
+    <Card withBorder padding={4} style={{ borderColor: color, width: Math.min(WIN_W, WIN_H * aspect) + 10 }}>
+      <Text size="xs" fw={700} c={color} px={4} truncate>
+        {label}
+      </Text>
+      <Box
+        bg="dark.8"
+        style={{
+          aspectRatio: String(aspect),
+          borderRadius: 4,
+          overflow: "hidden",
+        }}
+      >
+        {src && !error ? (
+          <img
+            src={src}
+            alt={step}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              display: "block",
+            }}
+          />
+        ) : (
+          <Center h="100%">
+            {error ? (
+              <Text size="xs" c="dimmed" ta="center" px={4}>
+                {error}
+              </Text>
+            ) : (
+              <Loader color="gray" size="xs" />
+            )}
+          </Center>
+        )}
+      </Box>
+    </Card>
+  );
+}

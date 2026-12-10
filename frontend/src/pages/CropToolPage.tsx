@@ -60,7 +60,9 @@ export function CropToolPage() {
   useEffect(() => {
     // the first window step (else the first model step) of a newly chosen part
     const w = data?.windows ?? [];
-    setStepId((cur) => (cur && w.some((x) => x.step === cur) ? cur : (w.find((x) => x.kind === "rect") ?? w[0])?.step ?? null));
+    setStepId((cur) =>
+      cur && w.some((x) => x.step === cur) ? cur : ((w.find((x) => x.kind === "rect") ?? w[0])?.step ?? null),
+    );
   }, [data?.recipe_id]);
   const sel = windows.find((w) => w.step === stepId) ?? null;
   const fileRect = (data?.steps.find((s) => s.step === stepId)?.recipe_rect ?? null) as Rect4 | null;
@@ -118,9 +120,24 @@ export function CropToolPage() {
   const u = Math.max(iw, ih) / 120; // drawing unit in part-image px
   const area = (w: WindowStep): Rect4 | null => {
     if (w.kind === "rect") return (w.step === stepId ? rect : (w.rect as Rect4 | null)) ?? null;
-    if (w.kind === "strip" && w.px) return w.strip === "left" ? [0, 0, Math.min(w.px, iw), ih] : [Math.max(0, iw - w.px), 0, Math.min(w.px, iw), ih];
+    if (w.kind === "strip" && w.px)
+      return w.strip === "left" ? [0, 0, Math.min(w.px, iw), ih] : [Math.max(0, iw - w.px), 0, Math.min(w.px, iw), ih];
     return null;
   };
+
+  // Windows that start at about the same place (e.g. several steps on the same end strip) would draw their
+  // frames on the same line and their names on top of each other: each gets a slot, its frame is inset by
+  // the slot and its name is stacked below the earlier ones.
+  const drawn = windows.flatMap((w, i) => {
+    const a = area(w);
+    return a ? [{ w, i, a }] : [];
+  });
+  const slots = drawn.map(
+    ({ a }, k) =>
+      drawn.slice(0, k).filter(({ a: b }) => Math.abs(b[0] - a[0]) < iw * 0.06 && Math.abs(b[1] - a[1]) < ih * 0.2)
+        .length,
+  );
+  const colorOf = (step: string, i: number) => (step === stepId && dirty ? "#fab005" : COLORS[i % COLORS.length]);
 
   return (
     <Stack>
@@ -142,7 +159,12 @@ export function CropToolPage() {
             nothingFoundMessage="—"
           />
           <CanvasSourcePicker value={sample} onChange={setSample} />
-          <Button variant="subtle" leftSection={<IconRefresh size={16} />} onClick={() => setStamp((s) => s + 1)} disabled={!part}>
+          <Button
+            variant="subtle"
+            leftSection={<IconRefresh size={16} />}
+            onClick={() => setStamp((s) => s + 1)}
+            disabled={!part}
+          >
             {t("crop.reload")}
           </Button>
         </Group>
@@ -157,13 +179,27 @@ export function CropToolPage() {
           <Card withBorder>
             <Stack gap="xs">
               <Text fw={600}>{t("crop.imageTitle", { w: iw, h: ih })}</Text>
-              <div style={{ position: "relative", width: "100%", aspectRatio: `${iw} / ${ih}`, background: "#111", borderRadius: 4 }}>
+              <div
+                style={{
+                  position: "relative",
+                  width: "100%",
+                  aspectRatio: `${iw} / ${ih}`,
+                  background: "#111",
+                  borderRadius: 4,
+                }}
+              >
                 {imgUrl && !imgError && (
                   <img
                     src={imgUrl}
                     alt=""
                     onError={() => setImgError(true)}
-                    style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "fill" }}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "fill",
+                    }}
                   />
                 )}
                 {imgError && (
@@ -175,13 +211,19 @@ export function CropToolPage() {
                   viewBox={`0 0 ${iw} ${ih}`}
                   preserveAspectRatio="none"
                   onClick={moveTo}
-                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", cursor: sel?.kind === "rect" ? "crosshair" : "default" }}
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    cursor: sel?.kind === "rect" ? "crosshair" : "default",
+                  }}
                 >
-                  {windows.map((w, i) => {
-                    const a = area(w);
-                    if (!a) return null;
+                  {drawn.map(({ w, i, a: a0 }, k) => {
                     const on = w.step === stepId;
-                    const color = on && dirty ? "#fab005" : COLORS[i % COLORS.length];
+                    const color = colorOf(w.step, i);
+                    const d = Math.min((slots[k] ?? 0) * u * 0.45, a0[2] / 4, a0[3] / 4); // inset: nested frames
+                    const a: Rect4 = [a0[0] + d, a0[1] + d, a0[2] - 2 * d, a0[3] - 2 * d];
                     return (
                       <g
                         key={w.step}
@@ -203,16 +245,49 @@ export function CropToolPage() {
                           strokeWidth={on ? u * 0.5 : u * 0.25}
                           strokeDasharray={w.kind === "strip" ? `${u} ${u * 0.6}` : undefined}
                         />
-                        <text x={a[0] + u * 0.6} y={a[1] + u * 2.4} fill={color} fontSize={u * 2} fontWeight={700} stroke="#000" strokeWidth={u * 0.2} paintOrder="stroke">
-                          {w.step}
-                        </text>
                       </g>
                     );
                   })}
                   {sel?.kind === "rect" && fileRect && rect && fileRect.join(",") !== rect.join(",") && (
-                    <rect x={fileRect[0]} y={fileRect[1]} width={fileRect[2]} height={fileRect[3]} fill="none" stroke="#adb5bd" strokeWidth={u * 0.2} strokeDasharray={`${u} ${u * 0.6}`} />
+                    <rect
+                      x={fileRect[0]}
+                      y={fileRect[1]}
+                      width={fileRect[2]}
+                      height={fileRect[3]}
+                      fill="none"
+                      stroke="#adb5bd"
+                      strokeWidth={u * 0.2}
+                      strokeDasharray={`${u} ${u * 0.6}`}
+                    />
                   )}
                 </svg>
+                {/* step names: small tags in screen px (not scaled with the very wide image), stacked per corner */}
+                {drawn.map(({ w, i, a }, k) => (
+                  <div
+                    key={`label-${w.step}`}
+                    onClick={() => setStepId(w.step)}
+                    title={w.step}
+                    style={{
+                      position: "absolute",
+                      left: `calc(${(a[0] / iw) * 100}% + 4px)`,
+                      top: `calc(${(a[1] / ih) * 100}% + ${4 + (slots[k] ?? 0) * 20}px)`,
+                      background: colorOf(w.step, i),
+                      color: "#fff",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      lineHeight: "16px",
+                      padding: "0 5px",
+                      borderRadius: 3,
+                      whiteSpace: "nowrap",
+                      cursor: "pointer",
+                      outline: w.step === stepId ? "2px solid #fff" : undefined,
+                      textShadow: "0 0 2px #000",
+                      zIndex: 1,
+                    }}
+                  >
+                    {w.step}
+                  </div>
+                ))}
               </div>
               <Text size="xs" c="dimmed">
                 {t("crop.imageHelp")}
@@ -242,7 +317,15 @@ export function CropToolPage() {
                       >
                         <Table.Td>
                           <Group gap={6} wrap="nowrap">
-                            <span style={{ width: 10, height: 10, borderRadius: 2, background: COLORS[i % COLORS.length], display: "inline-block" }} />
+                            <span
+                              style={{
+                                width: 10,
+                                height: 10,
+                                borderRadius: 2,
+                                background: COLORS[i % COLORS.length],
+                                display: "inline-block",
+                              }}
+                            />
                             <Text size="sm" fw={w.step === stepId ? 700 : 400}>
                               {w.step}
                             </Text>
@@ -264,9 +347,15 @@ export function CropToolPage() {
                             {w.kind === "rect"
                               ? `[${(w.rect ?? []).join(", ")}]`
                               : w.kind === "strip"
-                                ? t("crop.strip", { side: t(`crop.side.${w.strip ?? "left"}`), px: w.px })
+                                ? t("crop.strip", {
+                                    side: t(`crop.side.${w.strip ?? "left"}`),
+                                    px: w.px,
+                                  })
                                 : w.kind === "around"
-                                  ? t("crop.around", { source: w.source ?? "?", px: w.px ?? "?" })
+                                  ? t("crop.around", {
+                                      source: w.source ?? "?",
+                                      px: w.px ?? "?",
+                                    })
                                   : t("crop.full")}
                           </Text>
                         </Table.Td>
@@ -279,11 +368,23 @@ export function CropToolPage() {
                   <>
                     <SimpleGrid cols={4} spacing="xs">
                       {(["x", "y", "w", "h"] as const).map((n, i) => (
-                        <NumberInput key={n} label={n} value={rect[i]} min={0} step={i < 2 ? 10 : 20} onChange={(v) => set(i, v)} />
+                        <NumberInput
+                          key={n}
+                          label={n}
+                          value={rect[i]}
+                          min={0}
+                          step={i < 2 ? 10 : 20}
+                          onChange={(v) => set(i, v)}
+                        />
                       ))}
                     </SimpleGrid>
                     <Group gap="xs">
-                      <Button leftSection={<IconDeviceFloppy size={16} />} disabled={!dirty} loading={save.isPending} onClick={() => save.mutate(rect)}>
+                      <Button
+                        leftSection={<IconDeviceFloppy size={16} />}
+                        disabled={!dirty}
+                        loading={save.isPending}
+                        onClick={() => save.mutate(rect)}
+                      >
                         {t("crop.savePc")}
                       </Button>
                       {dirty && (
@@ -292,7 +393,12 @@ export function CropToolPage() {
                         </Button>
                       )}
                       {local && (
-                        <Button variant="light" leftSection={<IconArrowBackUp size={16} />} loading={save.isPending} onClick={() => save.mutate(null)}>
+                        <Button
+                          variant="light"
+                          leftSection={<IconArrowBackUp size={16} />}
+                          loading={save.isPending}
+                          onClick={() => save.mutate(null)}
+                        >
                           {t("crop.backToFile")}
                         </Button>
                       )}
@@ -315,11 +421,17 @@ export function CropToolPage() {
                     {[snippetAll, ...(variant ? [snippetVariant] : [])].map((s, i) => (
                       <Group key={i} gap="xs" align="start" wrap="nowrap">
                         <Code block style={{ flex: 1 }}>
-                          {(i === 0 ? `# ${t("crop.recipeAll")}\n` : `# ${t("crop.recipeVariant", { v: variant })}\n`) + s}
+                          {(i === 0 ? `# ${t("crop.recipeAll")}\n` : `# ${t("crop.recipeVariant", { v: variant })}\n`) +
+                            s}
                         </Code>
                         <CopyButton value={s}>
                           {({ copied, copy }) => (
-                            <Button size="xs" variant="subtle" onClick={copy} leftSection={copied ? <IconCheck size={14} /> : <IconCopy size={14} />}>
+                            <Button
+                              size="xs"
+                              variant="subtle"
+                              onClick={copy}
+                              leftSection={copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                            >
                               {copied ? t("crop.copied") : t("crop.copy")}
                             </Button>
                           )}
@@ -330,7 +442,11 @@ export function CropToolPage() {
                 )}
                 {sel && sel.kind !== "rect" && (
                   <Text size="sm" c="dimmed">
-                    {sel.kind === "strip" ? t("crop.stripHelp") : sel.kind === "around" ? t("crop.aroundHelp") : t("crop.fullHelp")}
+                    {sel.kind === "strip"
+                      ? t("crop.stripHelp")
+                      : sel.kind === "around"
+                        ? t("crop.aroundHelp")
+                        : t("crop.fullHelp")}
                   </Text>
                 )}
               </Stack>
@@ -340,7 +456,12 @@ export function CropToolPage() {
               <Stack gap="xs">
                 <Group justify="space-between">
                   <Text fw={600}>{t("crop.testTitle")}</Text>
-                  <Button leftSection={<IconPlayerPlay size={16} />} loading={test.isPending} disabled={!sel} onClick={() => test.mutate()}>
+                  <Button
+                    leftSection={<IconPlayerPlay size={16} />}
+                    loading={test.isPending}
+                    disabled={!sel}
+                    onClick={() => test.mutate()}
+                  >
                     {dirty ? t("crop.testDraft") : t("crop.test")}
                   </Button>
                 </Group>
@@ -359,10 +480,18 @@ export function CropToolPage() {
                       src={`data:image/jpeg;base64,${result.image_jpeg_b64}`}
                       alt=""
                       radius="sm"
-                      style={{ maxHeight: 420, objectFit: "contain", objectPosition: "left", imageRendering: "auto" }}
+                      style={{
+                        maxHeight: 420,
+                        objectFit: "contain",
+                        objectPosition: "left",
+                        imageRendering: "auto",
+                      }}
                     />
                     <Text size="xs" c="dimmed">
-                      {t("crop.testWindow", { r: result.region.join(", "), ms: Math.round(result.ms) })}
+                      {t("crop.testWindow", {
+                        r: result.region.join(", "),
+                        ms: Math.round(result.ms),
+                      })}
                     </Text>
                     {result.detections.length === 0 ? (
                       <Text size="sm">{t("crop.nothing")}</Text>
@@ -381,7 +510,11 @@ export function CropToolPage() {
                               <Table.Td>{d.label ? `${d.label} (${d.name})` : d.name}</Table.Td>
                               <Table.Td>{d.conf == null ? "—" : d.conf.toFixed(2)}</Table.Td>
                               <Table.Td>
-                                {d.box ? `[${d.box.map((v) => Math.round(v)).join(", ")}]` : d.point ? `(${d.point.map((v) => Math.round(v)).join(", ")})` : "—"}
+                                {d.box
+                                  ? `[${d.box.map((v) => Math.round(v)).join(", ")}]`
+                                  : d.point
+                                    ? `(${d.point.map((v) => Math.round(v)).join(", ")})`
+                                    : "—"}
                               </Table.Td>
                             </Table.Tr>
                           ))}

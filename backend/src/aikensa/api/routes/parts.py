@@ -40,6 +40,7 @@ from aikensa.api.schemas import (
     RegionIn,
     RegionTestIn,
     RegionTestOut,
+    ResultHoldIn,
     StepTypeOut,
 )
 from aikensa.calibration.service import CalibrationError
@@ -52,6 +53,7 @@ from aikensa.engine.part_edit import PartEditError, set_nominal, undo_last
 from aikensa.engine.part_edit import backups as part_backups
 from aikensa.engine.part_image import make_part_image
 from aikensa.engine.part_settings import (
+    SHARED_KEY,
     PitchOverride,
     PromptOverride,
     apply_regions,
@@ -59,11 +61,14 @@ from aikensa.engine.part_settings import (
     check_image_rect,
     check_rect,
     check_tolerances,
+    check_windows_fit,
+    geometry_key,
     load_regions,
     part_image_size,
     quad_rect,
     rect_quad,
     rect_steps,
+    rect_windows,
     regions_path,
     rotate_quad,
     save_regions,
@@ -334,7 +339,7 @@ async def set_part_region(
     file_id, variant = recipe_id.partition("/")[0], variant_key(recipe_id)
 
     def work() -> PartRegionsOut:
-        base = insp.library.recipe(recipe_id)
+        base = insp.recipe(recipe_id)  # this PC's crop: a window must fit the part image cut here
         data = load_regions(insp.paths, station, file_id)
         regions = {v: dict(r) for v, r in data.regions.items()}
         mine = regions.setdefault(variant, {})
@@ -368,6 +373,14 @@ def _operator(state: AppState, recipe_id: str) -> PartOperatorOut:
             "recipe_reset_count": bool(b and b.reset_count),
             "local": kind in local,
         }
+    pc = float(state.runtime.display_settings()["result_hold_s"])
+    mine = load_regions(insp.paths, station, file_id).result_hold_s
+    out["result_hold"] = {
+        "seconds": eff.operator.result_hold_s if eff.operator.result_hold_s is not None else pc,
+        "recipe_seconds": base.operator.result_hold_s,
+        "pc_seconds": pc,
+        "local": mine is not None,
+    }
     path = regions_path(insp.paths, station, file_id)
     out["file"] = str(path) if path.is_file() else None
     return PartOperatorOut.model_validate(out)
@@ -473,6 +486,26 @@ async def test_region(
 async def part_operator(recipe_id: str, state: AppState = Depends(get_state)) -> PartOperatorOut:
     """拘束 / 梱包 prompt intervals of a part: part file value and this station's setting."""
     return await _call(lambda: _operator(state, recipe_id))
+
+
+@router.put("/api/parts/{recipe_id:path}/result-hold", response_model=PartOperatorOut)
+async def set_part_result_hold(
+    recipe_id: str, body: ResultHoldIn, state: AppState = Depends(get_state)
+) -> PartOperatorOut:
+    """This station's 検査 page result time for the part file (all its variants): seconds the result stays on
+    screen before the live view comes back, 0 = until switched; null = back to the part file / PC default."""
+    insp = _insp(state)
+    station = state.runtime.config.id
+    file_id = recipe_id.partition("/")[0]
+
+    def work() -> PartOperatorOut:
+        insp.recipe(recipe_id, local=False)  # KeyError for an unknown part
+        data = load_regions(insp.paths, station, file_id)
+        save_regions(insp.paths, station, file_id, data.model_copy(update={"result_hold_s": body.seconds}))
+        state.runtime.bus.publish("production.settings", part=recipe_id)
+        return _operator(state, recipe_id)
+
+    return await _call(work)
 
 
 @router.put("/api/parts/{recipe_id:path}/operator", response_model=PartOperatorOut)
@@ -649,7 +682,7 @@ def _geometry(state: AppState, recipe_id: str) -> PartGeometryOut:
     base = insp.recipe(recipe_id, local=False)
     eff = insp.recipe(recipe_id)
     data = load_regions(insp.paths, station, file_id)
-    key = variant_key(recipe_id)
+    key = geometry_key(base, recipe_id)
     canvas = state.runtime.calibration.cfg.canvas
     path = regions_path(insp.paths, station, file_id)
     rect, quad, rotation = _crop_of(base, data, key)
@@ -701,7 +734,7 @@ def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> No
     file_id = recipe_id.partition("/")[0]
     base = insp.recipe(recipe_id, local=False)
     data = load_regions(insp.paths, station, file_id)
-    key = variant_key(recipe_id)
+    key = geometry_key(base, recipe_id)  # 日常点検: the crop of every position at once
     scale, rects, quads = dict(data.scale), dict(data.image_rect), dict(data.image_quad)
     rotation = dict(data.rotation)
     if "rotation_deg" in body.model_fields_set:
@@ -720,6 +753,11 @@ def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> No
             rects.pop(key, None)
         else:
             check_image_rect(base, body.image_rect, (canvas.width, canvas.height))
+            if key == SHARED_KEY:  # the positions' windows must stay inside the shared crop
+                size = (int(body.image_rect[2]), int(body.image_rect[3]))
+                pf = insp.library.files()[file_id]
+                for rid in pf.recipe_ids():
+                    check_windows_fit(insp.recipe(rid), size)
             rects[key] = body.image_rect
     if "warp_quad" in body.model_fields_set:
         canvas = state.runtime.calibration.cfg.canvas
@@ -812,9 +850,10 @@ async def part_image(
     state: AppState = Depends(get_state),
     max_width: int = Query(4096, ge=64, le=8192),
     sample: str | None = Query(None, description="Cut from this saved merged canvas instead of the cameras"),
+    window: str | None = Query(None, description="Only this step's window (roi rect) of the part image"),
 ) -> Response:
     """The part image cut from the live merged canvas (this station's merge adjustments applied), or from
-    a saved merged canvas."""
+    a saved merged canvas; with ``window`` only that step's window (e.g. one 日常点検 gauge position)."""
     insp = _insp(state)
 
     def work() -> bytes:
@@ -828,6 +867,12 @@ async def part_image(
             if missing:
                 raise CalibrationError(f"no frame from {missing}")
         img = make_part_image(canvas, recipe.image)
+        if window:
+            win = rect_windows(recipe).get(window)
+            if win is None:
+                raise KeyError(f"step '{window}' of {recipe_id} has no window (roi rect)")
+            x, y, w, h = win
+            img = img[y : y + h, x : x + w]
         if img.shape[1] > max_width:
             f = max_width / img.shape[1]
             img = cv2.resize(img, (max_width, max(1, round(img.shape[0] * f))), interpolation=cv2.INTER_AREA)
@@ -943,9 +988,12 @@ async def get_part(recipe_id: str, state: AppState = Depends(get_state)) -> Reci
 async def test_part(
     recipe_id: str,
     request: Request,
-    source: Literal["upload", "canvas"] = Query(
-        "upload", description="upload: request body is an image (PNG/JPEG); canvas: the live merged canvas"
+    source: Literal["upload", "canvas", "sample"] = Query(
+        "upload",
+        description="upload: request body is an image (PNG/JPEG); canvas: the live merged canvas; "
+        "sample: a saved merged canvas (データ保存, see ``sample``)",
     ),
+    sample: str | None = Query(None, description="source=sample: the saved merged canvas"),
     upload_is: Literal["part", "canvas"] = Query(
         "part", description="Is the uploaded image the part or a canvas?"
     ),
@@ -957,6 +1005,8 @@ async def test_part(
     body = await request.body() if source == "upload" else b""
     if source == "upload" and not body:
         raise HTTPException(422, "send the image as the request body")
+    if source == "sample" and not sample:
+        raise HTTPException(422, "source=sample needs sample=<name>")
     if len(body) > MAX_UPLOAD:
         raise HTTPException(413, "image too large")
 
@@ -968,6 +1018,8 @@ async def test_part(
                 raise ValueError("cannot decode the image")
             if upload_is == "canvas":
                 img = make_part_image(img, c.recipe.image)
+        elif source == "sample":
+            img = _part_source_image(state, c.recipe, recipe_id, sample)
         else:
             canvas, missing = state.runtime.calibration.merge(
                 c.recipe.image.calibration_profile, 1.0, fresh=True, part=recipe_id
