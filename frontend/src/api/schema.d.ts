@@ -872,6 +872,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/inference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Part Inference
+         * @description The AI steps of a part with their model input size and confidence threshold (part file values).
+         */
+        get: operations["get_part_inference_api_parts__recipe_id__inference_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/{recipe_id}/inference/{step_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Part Inference
+         * @description Write a step's confidence / image size **into the part file** (every station that uses it). Only those
+         *     values change in the file; the previous file is kept for undo (``POST …/nominal/undo``).
+         */
+        put: operations["set_part_inference_api_parts__recipe_id__inference__step_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/nominal/undo": {
         parameters: {
             query?: never;
@@ -3028,6 +3069,102 @@ export interface components {
             /** File Name */
             file_name: string;
             plan: components["schemas"]["ImportPlan"];
+        };
+        /** InferenceSettingsOut */
+        InferenceSettingsOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /** Part File */
+            part_file: string | null;
+            /** Steps */
+            steps: components["schemas"]["InferenceStepOut"][];
+            /**
+             * Backups
+             * @description Earlier versions of the part file (undo)
+             * @default 0
+             */
+            backups: number;
+        };
+        /** InferenceStepIn */
+        InferenceStepIn: {
+            /**
+             * Values
+             * @description conf (0-1) and / or imgsz (multiple of 32, null = the trained size)
+             */
+            values: {
+                [key: string]: number | null;
+            };
+        };
+        /**
+         * InferenceStepOut
+         * @description One AI step of a part: its model and the values it runs with (part file).
+         */
+        InferenceStepOut: {
+            /** Step */
+            step: string;
+            /** Type */
+            type: string;
+            /** Label */
+            label?: {
+                [key: string]: string | null;
+            } | null;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Model
+             * @description Model slot of the recipe
+             */
+            model?: string | null;
+            /** Alias */
+            alias?: string | null;
+            /**
+             * Model Status
+             * @default ok
+             * @enum {string}
+             */
+            model_status: "ok" | "not_registered" | "error";
+            /**
+             * Trained Imgsz
+             * @description Image size the checkpoint was trained with
+             */
+            trained_imgsz?: number | null;
+            /**
+             * Conf Key
+             * @description conf (detection) or min_confidence (classifier)
+             */
+            conf_key?: string | null;
+            /** Conf */
+            conf?: number | null;
+            /** Conf Default */
+            conf_default?: number | null;
+            /**
+             * Size Key
+             * @description imgsz, or image_size for SAHI
+             */
+            size_key?: string | null;
+            /**
+             * Imgsz
+             * @description Model input size; empty = the trained size
+             */
+            imgsz?: number | null;
+            /**
+             * Slice
+             * @description SAHI tile [height, width] px
+             */
+            slice?: number[] | null;
+            /**
+             * Scope
+             * @description all: the step's value (every variant listed); variant: this variant overrides it
+             * @default all
+             * @enum {string}
+             */
+            scope: "all" | "variant";
+            /**
+             * Variants
+             * @description Variants the value applies to (scope all)
+             * @default []
+             */
+            variants: string[];
         };
         /** InputChange */
         InputChange: {
@@ -6591,6 +6728,73 @@ export interface operations {
             };
         };
     };
+    get_part_inference_api_parts__recipe_id__inference_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InferenceSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_part_inference_api_parts__recipe_id__inference__step_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+                step_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InferenceStepIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InferenceSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     undo_part_nominal_api_parts__recipe_id__nominal_undo_post: {
         parameters: {
             query?: never;
@@ -6963,6 +7167,8 @@ export interface operations {
                 upload_is?: "part" | "canvas";
                 /** @description Return the annotated image */
                 image?: boolean;
+                /** @description Trial inference values, not saved: JSON {"<step>": {"conf": 0.4, "imgsz": 1280}} */
+                values?: string | null;
             };
             header?: never;
             path: {

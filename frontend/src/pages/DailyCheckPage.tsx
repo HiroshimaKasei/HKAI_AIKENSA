@@ -1,9 +1,9 @@
 // 日常点検: one page, three steps. The 100 mm gauge is measured at the positions of the station's daily-check part
 // file (kind: daily_check): ① centre of the left camera, ② the boundary between the cameras, ③ centre of the
 // right camera. Like a part, the check cuts ONE crop of the canvas; each position is a window (left / centre /
-// right) of that crop where the gauge must lie. The live merged image shows the shared crop, each position's
-// window with a 100 mm ruler at that position's scale and its
-// own measure button; below, a zoom of the current step and its result. When every position passed today the
+// right) of that crop where the gauge must lie. The model sees that whole crop for every position. The page shows
+// only the crop, live (as the model sees it), each position's window with a 100 mm ruler at that position's scale
+// and its own measure button; below, a zoom of the current step and its result. When every position passed today the
 // page says so. A measurement is an ordinary inspection of that position (PLC button or the button).
 import {
   ActionIcon,
@@ -33,11 +33,11 @@ import {
   IconRuler2,
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { api, partImageUrl, resultImageUrl, type AikensaEvent, type DailyPosition } from "@/api/client";
-import { MergePreview } from "@/components/MergePreview";
+import { useLiveJpeg } from "@/components/PartLiveView";
 import { playSound, useNewEvents, useProduction } from "@/hooks/useProduction";
 
 type Lang = "ja" | "en";
@@ -131,12 +131,11 @@ export function DailyCheckPage() {
   const allDone = positions.length > 0 && done === positions.length;
   const busy = prod.state === "busy";
   const cur = positions[step];
-  const [cw, ch] = data.canvas_size;
 
-  const overlay = (
+  const overlay = (size: [number, number]) => (
     <PositionsOverlay
       positions={positions}
-      canvas={[cw, ch]}
+      size={size}
       step={step}
       busy={busy}
       disabled={busy || measure.isPending}
@@ -224,35 +223,7 @@ export function DailyCheckPage() {
         </Stepper>
       )}
 
-      {/* the width follows the height limit, so the box keeps the canvas shape and the overlay (frames,
-          ①②③, rulers) lies exactly on the image instead of being stretched */}
-      <Box
-        style={{
-          aspectRatio: `${cw} / ${ch}`,
-          width: `min(100%, calc(48vh * ${cw / ch}))`,
-          minHeight: 0,
-          marginInline: "auto",
-        }}
-      >
-        {data.profile && (
-          <MergePreview
-            profile={data.profile}
-            fps={3}
-            height="100%"
-            overlay={overlay}
-            fallback={(err) => (
-              <Box h="100%" bg="dark.8" pos="relative" style={{ borderRadius: 8, overflow: "hidden" }}>
-                <Center pos="absolute" top={0} left={0} right={0} h="30%" p="md">
-                  <Text c="orange" ta="center" size="sm">
-                    {t("daily.noImage")} ({err})
-                  </Text>
-                </Center>
-                {overlay}
-              </Box>
-            )}
-          />
-        )}
-      </Box>
+      {positions[0] && <CropLive part={positions[0].recipe_id} overlay={overlay} />}
 
       {cur && (
         <SimpleGrid cols={{ base: 1, md: 2 }} spacing="sm">
@@ -282,11 +253,51 @@ export function DailyCheckPage() {
   );
 }
 
-/** The positions drawn on the merged canvas: a frame per position (colour = today's result), its 100 mm ruler,
- *  and its own measure button right under it. */
+/** The shared crop, live, as the model sees it (every position uses the same crop; only the window differs). The
+ *  box keeps the crop's shape so the overlay lies exactly on the image; the measure buttons sit under it. */
+function CropLive({ part, overlay }: { part: string; overlay: (size: [number, number]) => ReactNode }) {
+  const { t } = useTranslation();
+  const { src, error } = useLiveJpeg(part, null, 1600, 3);
+  const geo = useQuery({
+    queryKey: ["part-geometry", part],
+    queryFn: () => api.partGeometry(part),
+    staleTime: 30_000,
+  });
+  const size = (geo.data?.part_image_size as [number, number] | null | undefined) ?? null;
+  if (!size) return <Loader />;
+  const [pw, ph] = size;
+  return (
+    <Box style={{ width: `min(100%, calc(50vh * ${pw / ph}))`, marginInline: "auto", paddingBottom: 46 }}>
+      <Text size="sm" c="dimmed" mb={4}>
+        {t("daily.sharedCrop")}
+      </Text>
+      <Box pos="relative" style={{ aspectRatio: `${pw} / ${ph}` }}>
+        <Box pos="absolute" inset={0} bg="dark.8" style={{ borderRadius: 8, overflow: "hidden" }}>
+          {src && !error ? (
+            <img src={src} alt={part} style={{ display: "block", width: "100%", height: "100%" }} />
+          ) : (
+            <Center h="100%" p="md">
+              {error ? (
+                <Text c="orange" ta="center" size="sm">
+                  {t("daily.noImage")} ({error})
+                </Text>
+              ) : (
+                <Loader color="gray" size="sm" />
+              )}
+            </Center>
+          )}
+        </Box>
+        {overlay(size)}
+      </Box>
+    </Box>
+  );
+}
+
+/** The positions drawn on the shared crop (part-image px): a frame per position's window (colour = today's
+ *  result), its 100 mm ruler, and its own measure button right under the image. */
 function PositionsOverlay(props: {
   positions: DailyPosition[];
-  canvas: [number, number];
+  size: [number, number];
   step: number;
   busy: boolean;
   disabled: boolean;
@@ -294,7 +305,7 @@ function PositionsOverlay(props: {
   onMeasure: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const [cw, ch] = props.canvas;
+  const [cw, ch] = props.size;
   const u = cw / 400;
   return (
     <>
@@ -309,49 +320,20 @@ function PositionsOverlay(props: {
           pointerEvents: "none",
         }}
       >
-        {/* the crop shared by every position (the 日常点検's part image) */}
-        {props.positions[0]?.crop_outline && (
-          <g>
-            {/* black under white: readable on the white board and on dark backgrounds */}
-            <polygon points={pts(props.positions[0].crop_outline)} fill="none" stroke="#000" strokeWidth={u * 1.4} />
-            <polygon
-              points={pts(props.positions[0].crop_outline)}
-              fill="none"
-              stroke="#fff"
-              strokeWidth={u * 0.7}
-              strokeDasharray={`${u * 3} ${u * 2}`}
-            />
-            <text
-              x={props.positions[0].crop_outline[0]![0] + u * 2}
-              y={props.positions[0].crop_outline[0]![1] - u * 2}
-              fill="#fff"
-              fontSize={u * 5}
-              stroke="#000"
-              strokeWidth={u * 0.5}
-              paintOrder="stroke"
-            >
-              {t("daily.sharedCrop")}
-            </text>
-          </g>
-        )}
         {props.positions.map((p, i) => {
-          if (!p.rect) return null;
-          const [x, y, w, h] = p.rect;
+          if (!p.zone) return null;
+          const [x, y, w, h] = p.zone;
           const st = p.today?.status;
           const color = st === "OK" ? "#40c057" : st ? "#fa5252" : i === props.step ? "#4dabf7" : "#fab005";
           return (
             <g key={p.recipe_id}>
               <polygon
-                points={
-                  p.outline
-                    ? pts(p.outline)
-                    : pts([
-                        [x, y],
-                        [x + w, y],
-                        [x + w, y + h],
-                        [x, y + h],
-                      ])
-                }
+                points={pts([
+                  [x, y],
+                  [x + w, y],
+                  [x + w, y + h],
+                  [x, y + h],
+                ])}
                 fill={i === props.step ? "rgba(77,171,247,0.10)" : "none"}
                 stroke={color}
                 strokeWidth={i === props.step ? u * 1.6 : u * 0.8}
@@ -383,8 +365,8 @@ function PositionsOverlay(props: {
         })}
       </svg>
       {props.positions.map((p, i) => {
-        if (!p.rect) return null;
-        const [x, y, w, h] = p.rect;
+        if (!p.zone) return null;
+        const [x, y, w, h] = p.zone;
         const st = p.today?.status;
         return (
           <Box

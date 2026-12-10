@@ -21,6 +21,7 @@ import { IconArrowBackUp, IconDeviceFloppy } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { InferenceSettingsCard } from "@/components/InferenceSettingsCard";
 import { useSearchParams } from "react-router-dom";
 import { api, type PartOperator } from "@/api/client";
 import { PartPictureCard } from "@/components/PartPictureCard";
@@ -111,6 +112,7 @@ export function PartsEditorPage() {
                 </SimpleGrid>
                 <PartScaleCard recipeId={recipeId} />
                 <PartPitchCard recipeId={recipeId} />
+                <InferenceSettingsCard recipeId={recipeId} viewerLink />
               </>
             )}
           </Stack>

@@ -14,7 +14,7 @@ const WIN_H = 150;
 const COLORS = ["#fab005", "#40c057", "#e64980", "#7950f2", "#fd7e14", "#22b8cf"];
 
 /** Live JPEG frames of one part (or one window of it); ``error`` while the server reports a problem. */
-function useLiveJpeg(part: string, window: string | null, maxWidth: number, fps: number) {
+export function useLiveJpeg(part: string, window: string | null, maxWidth: number, fps: number) {
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);

@@ -8,9 +8,10 @@
 # crops [0|2100|4200, 0, 1890, 1342] of the planarized part band, used here as the positions; 7GO's own
 # checkpoint is a keypoint (pose) model and does not fit this recipe: link a detect model to the alias).
 # Parts have their own scale (each part lies at its own distance to the cameras).
-# Like a part, the check cuts ONE crop of the merged canvas (image.rect: the band through the three positions);
-# each position is a window of that crop (the gauge step's roi: left / centre / right) where the gauge must lie,
-# and the model only looks at that window. 7GO cut its three positions the same way (0 | 2100 | 4200 of the band).
+# Like a part, the check cuts ONE crop of the merged canvas (image.rect: the band through the three positions).
+# The model (SAHI) always looks at that whole crop, the same image for every position; each position is a window
+# of the crop (the gauge step's roi: left / centre / right) and only a gauge whose centre lies in it counts.
+# 7GO cut its three positions the same way (0 | 2100 | 4200 of the band).
 # Per PC: the shared crop (and its rotation / scale) on 設定 → 検査領域 or the 日常点検 page (one value for all
 # positions); each window on the 日常点検 page (位置の調整) or the 切り出しツール.
 schema: 1
@@ -29,10 +30,9 @@ spec:
   length: [100.0]
   tolerance: [1.0]
 pipeline:
-  - id: gauge
+  - id: detect                           # the whole shared crop: the same image for ① ② ③
     step: detect_sahi
     model: gauge
-    roi: { rect: [2100, 0, 1890, 1342] }   # the position's window in the crop (variants below)
     slice: [1980, 1980]
     overlap: [0.0, 0.2]
     conf: 0.5
@@ -41,6 +41,10 @@ pipeline:
     match_threshold: 0.2
     class_agnostic: true
     standard_pred: false
+  - id: gauge                            # the gauge(s) in this position's window of the crop (variants below)
+    step: filter_sort
+    source: detect
+    roi: { rect: [2100, 0, 1890, 1342] }
   - { id: count, step: count_check, source: gauge, expect: 1 }
   - { id: length, step: span, source: gauge, mode: box_width, column: "100mm" }
   - { id: length_ok, step: tolerance_check, source: length, spec: length, tol: tolerance }

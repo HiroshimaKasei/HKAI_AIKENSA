@@ -101,6 +101,11 @@ class Sizes:
     font_sub: int
 
     @classmethod
+    def for_width(cls, width: int, scale: float = 1.0) -> Sizes:
+        """Sizes for an image shown at full width, whatever its height (long thin parts)."""
+        return cls.for_image(width, 10**9, scale)
+
+    @classmethod
     def for_image(cls, width: int, height: int, scale: float = 1.0) -> Sizes:
         u = max(10.0, min(width / 64, height / 7) * scale)
 

@@ -24,7 +24,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { api, type InspectionTest, type TestSource } from "@/api/client";
+import { api, type InferenceValues, type InspectionTest, type TestSource } from "@/api/client";
+import { InferenceSettingsCard } from "@/components/InferenceSettingsCard";
 import { partOptions } from "@/partLabel";
 
 type Kind = TestSource["kind"];
@@ -71,6 +72,8 @@ export function DetectionPage() {
   const [sample, setSample] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [fileIs, setFileIs] = useState<"part" | "canvas">("part");
+  // unsaved model settings: 検出する runs with them, 保存 writes them into the part file
+  const [draft, setDraft] = useState<InferenceValues>({});
   const samples = useQuery({
     queryKey: ["merge-samples", info?.profile],
     queryFn: () => api.mergeSamples(info?.profile ?? ""),
@@ -84,7 +87,7 @@ export function DetectionPage() {
           : kind === "upload"
             ? { kind, file: file!, is: fileIs }
             : { kind: "canvas" };
-      return api.testPart(part ?? "", src);
+      return api.testPart(part ?? "", src, draft).then((r) => ({ r, trial: Object.keys(draft).length > 0 }));
     },
   });
   const ready = !!part && (kind === "canvas" || (kind === "sample" && !!sample) || (kind === "upload" && !!file));
@@ -105,6 +108,7 @@ export function DetectionPage() {
             onChange={(v) => {
               setPart(v);
               setSample(null);
+              setDraft({});
               run.reset();
             }}
             data={partOptions(
@@ -179,9 +183,15 @@ export function DetectionPage() {
           {t("detect.sandbox")}
         </Text>
       </Card>
+      {part && <InferenceSettingsCard recipeId={part} draft={draft} onDraft={setDraft} tryHint />}
       {run.error && <Alert color="red">{run.error.message}</Alert>}
       {run.isPending && <Loader />}
-      {run.data && <TestResult r={run.data} />}
+      {run.data?.trial && (
+        <Alert color="orange" variant="light" py={6}>
+          {t("infer.ranWithDraft")}
+        </Alert>
+      )}
+      {run.data && <TestResult r={run.data.r} />}
     </Stack>
   );
 }

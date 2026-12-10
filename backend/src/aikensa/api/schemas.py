@@ -791,6 +791,42 @@ class TraceEntryOut(BaseModel):
     output: dict[str, Any] | None
 
 
+class InferenceStepOut(BaseModel):
+    """One AI step of a part: its model and the values it runs with (part file)."""
+
+    step: str
+    type: str
+    label: dict[str, str | None] | None = None
+    enabled: bool
+    model: str | None = Field(None, description="Model slot of the recipe")
+    alias: str | None = None
+    model_status: Literal["ok", "not_registered", "error"] = "ok"
+    trained_imgsz: int | None = Field(None, description="Image size the checkpoint was trained with")
+    conf_key: str | None = Field(None, description="conf (detection) or min_confidence (classifier)")
+    conf: float | None = None
+    conf_default: float | None = None
+    size_key: str | None = Field(None, description="imgsz, or image_size for SAHI")
+    imgsz: int | None = Field(None, description="Model input size; empty = the trained size")
+    slice: list[int] | None = Field(None, description="SAHI tile [height, width] px")
+    scope: Literal["all", "variant"] = Field(
+        "all", description="all: the step's value (every variant listed); variant: this variant overrides it"
+    )
+    variants: list[str] = Field([], description="Variants the value applies to (scope all)")
+
+
+class InferenceSettingsOut(BaseModel):
+    recipe_id: str
+    part_file: str | None
+    steps: list[InferenceStepOut]
+    backups: int = Field(0, description="Earlier versions of the part file (undo)")
+
+
+class InferenceStepIn(BaseModel):
+    values: dict[str, float | int | None] = Field(
+        description="conf (0-1) and / or imgsz (multiple of 32, null = the trained size)"
+    )
+
+
 class InspectionOut(BaseModel):
     recipe_id: str
     part_number: str

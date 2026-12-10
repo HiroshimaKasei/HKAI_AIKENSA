@@ -310,6 +310,7 @@ Engineering:  Setup (セットアップ: onboarding checklist of this PC, see be
               Parts (list, new/clone, editor tabs = wizard steps 1–9, history/diff)
               Models (状態 per part, registry, compare, promote/rollback) · Datasets (crops, relabel)
               Detection viewer (one image: live / saved canvas / file → trace per step, nothing stored;
+              AIモデルの設定: image size + confidence per AI step, try unsaved → save into the part file;
               later also any stored result) · Calibration (wizard, merged preview, ROI)
 Settings:     sections of §6.2 (カメラ tab: roles, live view, fps, rotation, full-resolution snapshot,
               driver details — the separate Cameras page was merged into it on 2026-12-10)

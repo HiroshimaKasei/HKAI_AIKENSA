@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import re
 import uuid
@@ -22,6 +23,9 @@ from aikensa.api.schemas import (
     AssignOut,
     GeometryCopyIn,
     GeometryCopyOut,
+    InferenceSettingsOut,
+    InferenceStepIn,
+    InferenceStepOut,
     InspectionOut,
     ModelAliasOut,
     ModelDetailOut,
@@ -46,10 +50,12 @@ from aikensa.api.schemas import (
 from aikensa.calibration.service import CalibrationError
 from aikensa.domain.recipe import PartFile
 from aikensa.engine import thumbnails
+from aikensa.engine.annotate import annotate
+from aikensa.engine.inference_settings import apply_values, check_values, inference_steps, keys_of
 from aikensa.engine.library import Inspector
 from aikensa.engine.model_assign import check_assignment
 from aikensa.engine.model_check import part_model_report
-from aikensa.engine.part_edit import PartEditError, set_nominal, undo_last
+from aikensa.engine.part_edit import PartEditError, set_nominal, set_step_values, undo_last
 from aikensa.engine.part_edit import backups as part_backups
 from aikensa.engine.part_image import make_part_image
 from aikensa.engine.part_settings import (
@@ -599,6 +605,77 @@ async def set_part_nominal(
     return await _call(work)
 
 
+def _inference(state: AppState, recipe_id: str) -> InferenceSettingsOut:
+    insp = _insp(state)
+    pf, variant = _part_file(state, recipe_id)
+    c = insp.compiled(recipe_id)
+    reports, _ = part_model_report(insp.registry, c)
+    by_name = {r.name: r for r in reports}
+    raw_variants = pf.raw.get("variants") or {}
+    steps = []
+    for s in inference_steps(c):
+        rep = by_name.get(s["model"])
+        trained = (rep.info or {}).get("imgsz") if rep else None
+        if isinstance(trained, list):
+            trained = max(trained) if trained else None
+        own = [k for k in (s["conf_key"], s["size_key"]) if k]
+
+        def overrides(v: str, sid: str = s["step"], keys: list[str] = own) -> bool:
+            p = ((raw_variants.get(v) or {}).get("steps") or {}).get(sid) or {}
+            return any(k in p for k in keys)
+
+        scope = "variant" if variant is not None and overrides(variant) else "all"
+        steps.append(
+            InferenceStepOut(
+                **s,
+                alias=rep.alias if rep else None,
+                model_status=rep.status if rep else "not_registered",  # type: ignore[arg-type]
+                trained_imgsz=int(trained) if isinstance(trained, (int, float)) else None,
+                scope=scope,  # type: ignore[arg-type]
+                variants=[] if scope == "variant" else [v for v in pf.variants if not overrides(v)],
+            )
+        )
+    return InferenceSettingsOut(
+        recipe_id=recipe_id,
+        part_file=_part_file_rel(insp, pf.file_id),
+        steps=steps,
+        backups=len(part_backups(insp.paths, pf.file_id)),
+    )
+
+
+@router.get("/api/parts/{recipe_id:path}/inference", response_model=InferenceSettingsOut)
+async def get_part_inference(recipe_id: str, state: AppState = Depends(get_state)) -> InferenceSettingsOut:
+    """The AI steps of a part with their model input size and confidence threshold (part file values)."""
+    return await _call(lambda: _inference(state, recipe_id))
+
+
+@router.put("/api/parts/{recipe_id:path}/inference/{step_id}", response_model=InferenceSettingsOut)
+async def set_part_inference(
+    recipe_id: str, step_id: str, body: InferenceStepIn, state: AppState = Depends(get_state)
+) -> InferenceSettingsOut:
+    """Write a step's confidence / image size **into the part file** (every station that uses it). Only those
+    values change in the file; the previous file is kept for undo (``POST …/nominal/undo``)."""
+    insp = _insp(state)
+
+    def work() -> InferenceSettingsOut:
+        pf, variant = _part_file(state, recipe_id)
+        step = next((s for s in pf.resolve(variant).pipeline if s.id == step_id), None)
+        if step is None:
+            raise KeyError(f"step '{step_id}' not found")
+        if keys_of(step.step) == (None, None):
+            raise HTTPException(422, f"step '{step_id}' runs no model")
+        try:
+            vals = check_values(step.step, body.values)
+            set_step_values(pf, variant, step_id, vals, insp.library.reasons, insp.paths)
+        except (PartEditError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from None
+        log.info("inference values of %s step %s set to %s in %s", recipe_id, step_id, vals, pf.path)
+        state.runtime.bus.publish("production.settings", part=recipe_id)
+        return _inference(state, recipe_id)
+
+    return await _call(work)
+
+
 @router.post("/api/parts/{recipe_id:path}/nominal/undo", response_model=PartPitchOut)
 async def undo_part_nominal(recipe_id: str, state: AppState = Depends(get_state)) -> PartPitchOut:
     """Put the previous version of the part file back (its last change, whichever variant it was)."""
@@ -998,10 +1075,21 @@ async def test_part(
         "part", description="Is the uploaded image the part or a canvas?"
     ),
     image: bool = Query(True, description="Return the annotated image"),
+    values: str | None = Query(
+        None, description='Trial inference values, not saved: JSON {"<step>": {"conf": 0.4, "imgsz": 1280}}'
+    ),
     state: AppState = Depends(get_state),
 ) -> InspectionOut:
     """Run a recipe on an image and return the verdict + trace. A sandbox: nothing is stored or signalled."""
     insp = _insp(state)
+    trial: dict[str, dict[str, Any]] = {}
+    if values:
+        try:
+            trial = json.loads(values)
+            if not isinstance(trial, dict) or not all(isinstance(v, dict) for v in trial.values()):
+                raise ValueError
+        except ValueError:
+            raise HTTPException(422, 'values: JSON {"<step>": {"conf": …, "imgsz": …}}') from None
     body = await request.body() if source == "upload" else b""
     if source == "upload" and not body:
         raise HTTPException(422, "send the image as the request body")
@@ -1027,7 +1115,11 @@ async def test_part(
             if missing:
                 raise CalibrationError(f"no frame from {missing}")
             img = make_part_image(canvas, c.recipe.image)
-        res, annotated = insp.inspect(recipe_id, img, with_image=image)
+        if trial:
+            tc, res = insp.trial(apply_values(insp.recipe(recipe_id), trial), img)
+            annotated = annotate(tc, res, img) if image else None
+        else:
+            res, annotated = insp.inspect(recipe_id, img, with_image=image)
         out = InspectionOut.model_validate(res.to_json())
         if annotated is not None:
             out.image_jpeg_b64 = base64.b64encode(encode_jpeg(annotated, 85)).decode("ascii")

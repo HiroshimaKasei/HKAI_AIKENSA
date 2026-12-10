@@ -73,6 +73,7 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
     mutationFn: () => api.undoPartNominal(recipeId),
     onSuccess: (d) => {
       qc.setQueryData(["part-pitch", recipeId], d);
+      void qc.invalidateQueries({ queryKey: ["part-inference", recipeId] }); // the undone change may be one
       void qc.invalidateQueries({ queryKey: ["production"] });
       void qc.invalidateQueries({ queryKey: ["daily-check"] });
     },

@@ -433,3 +433,34 @@ def test_nominal_saved_in_part_file(tmp_path: Path) -> None:
         assert c.get("/api/parts/TP1/RH/pitch").json()["table"]["spec"] == [20.0, 20.0, 40.0]
         assert yaml.safe_load(f.read_text(encoding="utf-8")) == PART
         assert c.post("/api/parts/TP1/RH/nominal/undo").status_code == 409
+
+
+def test_inference_settings_saved_in_part_file(tmp_path: Path) -> None:
+    """Confidence and image size of a model step: listed, written into the part file (all variants), checked,
+    undone like the nominal values."""
+    home = make_home(tmp_path / "a", part=PART)
+    f = home / "config" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+    with app_client(home) as c:
+        r = c.get("/api/parts/TP1/RH/inference").json()
+        assert [s["step"] for s in r["steps"]] == ["raw"]  # only steps that run a model
+        s = r["steps"][0]
+        assert (s["conf_key"], s["conf"], s["size_key"], s["imgsz"]) == ("conf", 0.25, "imgsz", None)
+        assert s["scope"] == "all" and sorted(s["variants"]) == ["LH", "RH"] and s["model"] == "clip"
+        r = c.put("/api/parts/TP1/RH/inference/raw", json={"values": {"conf": 0.4, "imgsz": 1280}})
+        assert r.status_code == 200, r.text
+        assert r.json()["steps"][0]["conf"] == 0.4 and r.json()["backups"] == 1
+        raw = yaml.safe_load(f.read_text(encoding="utf-8"))
+        want = {"id": "raw", "step": "detect_yolo", "model": "clip", "conf": 0.4, "imgsz": 1280}
+        assert raw["pipeline"][0] == want
+        lh = c.get("/api/parts/TP1/LH/inference").json()["steps"][0]
+        assert (lh["conf"], lh["imgsz"]) == (0.4, 1280)  # the step's value: every variant
+        r = c.put("/api/parts/TP1/RH/inference/raw", json={"values": {"imgsz": None}}).json()
+        assert r["steps"][0]["imgsz"] is None and r["backups"] == 2
+        for bad in ({"imgsz": 16}, {"imgsz": 8192}, {"conf": 1.5}, {"iou": 0.5}):
+            assert c.put("/api/parts/TP1/RH/inference/raw", json={"values": bad}).status_code == 422
+        assert c.put("/api/parts/TP1/RH/inference/clips", json={"values": {"conf": 0.5}}).status_code == 422
+        assert c.put("/api/parts/TP1/RH/inference/nope", json={"values": {"conf": 0.5}}).status_code == 404
+        assert c.post("/api/parts/TP1/RH/test?source=canvas&values=notjson").status_code == 422
+        for _ in range(2):
+            c.post("/api/parts/TP1/RH/nominal/undo")
+        assert yaml.safe_load(f.read_text(encoding="utf-8")) == PART

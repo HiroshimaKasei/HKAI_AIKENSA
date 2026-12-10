@@ -177,11 +177,18 @@ class FilterSortParams(StepParams):
     drop_classes: list[ClassKey] = Field(default_factory=list)
     min_conf: float | None = Field(None, ge=0, le=1)
     sort: Literal["x", "y", "none"] = Field("x", description="x = by left edge (legacy bbox.minx)")
+    roi: Region | None = Field(
+        None, description="Keep only detections whose centre is in this window (日常点検: gauge position)"
+    )
 
 
 @register("filter_sort", FilterSortParams, "logic", "Keep / drop classes and sort detections")
 def filter_sort(ctx: RunContext, p: FilterSortParams) -> Detections:
     dets = _detections(ctx, p.source)
+    if p.roi is not None:
+        r = cut(ctx.image, p.roi.model_copy(update={"pad": 0}))
+        h, w = r.image.shape[:2]
+        dets = [d for d in dets if r.dx <= d.cx < r.dx + w and r.dy <= d.cy < r.dy + h]
     if p.keep_classes is not None:
         dets = [d for d in dets if _matches(d, p.keep_classes)]
     if p.drop_classes:

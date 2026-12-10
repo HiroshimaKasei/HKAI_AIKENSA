@@ -66,9 +66,10 @@ class _Ctx:
     z: Sizes
     t: TextRenderer
     lang: str
+    oy: int = 0  # rows of label lane above the part (long thin parts)
 
     def p(self, x: float, y: float) -> tuple[int, int]:
-        return round(x * self.s), round(y * self.s)
+        return round(x * self.s), round(y * self.s) + self.oy
 
     def rule_text(self, func: str, sid: str, negate: bool = False) -> tuple[str, str] | None:
         """(operator text, status) of the first verdict rule with the term ``[not] func(sid)``."""
@@ -91,7 +92,19 @@ def annotate(c: CompiledRecipe, res: InspectionResult, image: np.ndarray) -> np.
         body = cv2.cvtColor(body, cv2.COLOR_GRAY2BGR)
     h, w = body.shape[:2]
     t = text_renderer()
-    x = _Ctx(c, res, s, Sizes.for_image(w, h, cfg.scale), t, "ja" if t.japanese else "en")
+    z = Sizes.for_image(w, h, cfg.scale)
+    lane = 0
+    wide = Sizes.for_width(w, cfg.scale)
+    if wide.unit > z.unit * 1.2:
+        # A long thin part (a weatherstrip, 15:1): sized by its height, the text is unreadable once the image
+        # is shown full width. Size it by the width; the labels get a dark lane above and below the part.
+        z = wide
+        label_h = t.size("P1 0.0", z.font)[1] + t.size("0±0", z.font_small)[1] + 2 * z.pad + z.gap // 2
+        lane = z.tick + 2 * z.gap + label_h
+        band = np.empty((lane, w, 3), np.uint8)
+        band[:] = PALETTE.panel
+        body = np.vstack([band, body, band])
+    x = _Ctx(c, res, s, z, t, "ja" if t.japanese else "en", lane)
     outs = res.outputs
 
     _detections(x, body, outs)

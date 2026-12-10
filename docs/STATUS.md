@@ -105,6 +105,21 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
     window with the real models (recipe run up to that step), save per PC or copy the `roi:` line for the part
     file (docs/WORKFLOW_DESIGN.md §5.3, from legacy YA6A `katabu_crop`). Checked on devcalib with the saved
     merged image and the real YA6A models (board image: nothing found, as expected); not yet on a real part.
+  - **AI model settings per step** (2026-12-10): every step that runs a model has its input size (`imgsz`;
+    SAHI `image_size` = size each tile is resized to) and confidence (`conf`; classifier `min_confidence`) in the
+    part file. Card **AIモデルの設定** on the 検出ビューア (change → 検出する runs with the unsaved values → 品番ファイルに
+    保存) and on the part page (link to the viewer). Saving edits only those values in the text (comments, line
+    endings kept), a value a variant overrides is changed in that variant, backup + undo shared with the nominal
+    values (`GET /api/parts/{id}/inference`, `PUT …/inference/{step}`, `POST …/test?values=`). Checked on devcalib
+    (trial run); saving checked by tests only (not pressed on the real part files).
+  - **日常点検 = the shared crop only** (2026-12-10): the page shows the crop (live, as the model sees it) with
+    ①②③ windows + rulers instead of the whole canvas. The model (SAHI, step `detect`) always looks at the whole
+    crop — the same image for ①②③ — and step `gauge` (filter_sort with `roi`) keeps the gauge whose centre is in
+    the position's window (per-PC window overrides keep their step id `gauge`). Needs a server restart.
+  - **検査 layout** (2026-12-10): the image (live / result) takes the full width, the pitch table under it, then
+    one row with verdict + 検査 button, 現在数, output. Result images of long thin parts (wider than ~9:1, e.g.
+    6528×431) size their text by the width and put the pitch labels in dark lanes above / below the part (before,
+    the text was sized by the 215 px height and unreadable at screen width).
   - **New station onboarding** (2026-12-10): **セットアップ** page (`/engineering/setup`) = checklist install (GPU) →
     cameras → lens → homography → parts (models ready, crop set on this PC), each with links;
     **モデル管理 → 品番ごとの状態** (every part: models registered / loading / right task / class ids, crop);

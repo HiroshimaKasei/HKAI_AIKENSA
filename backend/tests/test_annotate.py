@@ -168,3 +168,14 @@ def test_sizes_follow_the_image_and_scale() -> None:
 
 def test_recipes_cannot_choose_colours() -> None:
     assert set(AnnotateConfig.model_fields) == {"scale", "labels", "result_scale"}
+
+
+def test_long_thin_part_gets_readable_text() -> None:
+    """A 15:1 strip: the text is sized by the width (readable when shown full width), labels go in lanes."""
+    c, res, img = inspect(NG_XS)
+    strip = np.ascontiguousarray(np.tile(img, (1, 6, 1))[:, : W * 6])  # 7200 x 240 -> 3600 x 120 at 0.5
+    out = annotate(c, res, strip)
+    z = Sizes.for_width(W * 3)
+    assert z.unit > Sizes.for_image(W * 3, H // 2).unit * 1.2
+    assert out.shape[1] == W * 3 and out.shape[0] > H // 2 + z.banner  # banner + lane + part + lane
+    assert near(out[: z.banner], PALETTE.ng) > 100

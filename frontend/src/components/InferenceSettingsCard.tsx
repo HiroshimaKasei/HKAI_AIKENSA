@@ -1,0 +1,263 @@
+// AI model settings of one part: for every step that runs a model, the model input size (imgsz; SAHI: the size
+// each tile is resized to) and the confidence threshold. They live in the part file (every station that uses it).
+// Workflow: on the 検出ビューア, change a value and press 検出する — the run uses the unsaved value — then 保存
+// writes it into the part file (backup kept; 元に戻す puts the previous file back). The part page shows the same
+// card with a link to the viewer.
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Anchor, Badge, Button, Card, Group, NumberInput, Stack, Table, Text, Tooltip } from "@mantine/core";
+import { IconArrowBackUp, IconDeviceFloppy, IconFocus2, IconX } from "@tabler/icons-react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
+
+import { api, type InferenceStep, type InferenceValues } from "@/api/client";
+
+type Row = { conf?: number; imgsz?: number | null };
+
+/** ``draft`` / ``onDraft``: the unsaved values, kept by the page (the 検出ビューア runs with them). Without
+ * them the card keeps its own. ``tryHint``: say that 検出する uses the unsaved values. */
+export function InferenceSettingsCard({
+  recipeId,
+  draft: outer,
+  onDraft,
+  tryHint = false,
+  viewerLink = false,
+}: {
+  recipeId: string;
+  draft?: InferenceValues;
+  onDraft?: (d: InferenceValues) => void;
+  tryHint?: boolean;
+  viewerLink?: boolean;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [own, setOwn] = useState<InferenceValues>({});
+  const draft = outer ?? own;
+  const setDraft = onDraft ?? setOwn;
+  const q = useQuery({
+    queryKey: ["part-inference", recipeId],
+    queryFn: () => api.partInference(recipeId),
+  });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["part-inference", recipeId] });
+    void qc.invalidateQueries({ queryKey: ["part-pitch", recipeId] });
+  };
+  const save = useMutation({
+    mutationFn: async () => {
+      for (const [step, values] of Object.entries(draft)) await api.setPartInference(recipeId, step, values);
+    },
+    onSuccess: () => (setDraft({}), refresh()),
+    onSettled: refresh,
+  });
+  const undo = useMutation({
+    mutationFn: () => api.undoPartNominal(recipeId),
+    onSuccess: () => (setDraft({}), refresh()),
+  });
+
+  const data = q.data;
+  const steps = data?.steps ?? [];
+  const dirty = Object.keys(draft).length > 0;
+
+  const change = (s: InferenceStep, patch: Row) => {
+    const next: Row = { ...draft[s.step], ...patch };
+    if (next.conf !== undefined && next.conf === s.conf) delete next.conf;
+    if (next.imgsz !== undefined && next.imgsz === s.imgsz) delete next.imgsz;
+    const all = { ...draft };
+    if (Object.keys(next).length) all[s.step] = next;
+    else delete all[s.step];
+    setDraft(all);
+  };
+
+  const scopeText = (s: InferenceStep) =>
+    s.scope === "variant"
+      ? t("infer.scopeVariant")
+      : s.variants.length > 1
+        ? t("infer.scopeAll", { list: s.variants.join(", ") })
+        : t("infer.scopeFile");
+
+  return (
+    <Card withBorder>
+      <Group justify="space-between" mb={4}>
+        <Text fw={700}>{t("infer.title")}</Text>
+        {viewerLink && (
+          <Anchor component={Link} to={`/engineering/detection?part=${encodeURIComponent(recipeId)}`} size="sm">
+            <Group gap={4}>
+              <IconFocus2 size={16} />
+              {t("infer.openViewer")}
+            </Group>
+          </Anchor>
+        )}
+      </Group>
+      <Text size="sm" c="dimmed" mb="xs">
+        {t("infer.help")} {tryHint && t("infer.tryHint")}
+      </Text>
+      {q.error && <Alert color="red">{q.error.message}</Alert>}
+      {data && steps.length === 0 && <Text c="dimmed">{t("infer.none")}</Text>}
+      {steps.length > 0 && (
+        <Table.ScrollContainer minWidth={760}>
+          <Table verticalSpacing={6}>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>{t("infer.step")}</Table.Th>
+                <Table.Th>{t("infer.model")}</Table.Th>
+                <Table.Th w={190}>{t("infer.imgsz")}</Table.Th>
+                <Table.Th w={150}>{t("infer.conf")}</Table.Th>
+                <Table.Th>{t("infer.appliesTo")}</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {steps.map((s) => {
+                const d = draft[s.step] ?? {};
+                const size = d.imgsz !== undefined ? d.imgsz : s.imgsz;
+                const conf = d.conf !== undefined ? d.conf : s.conf;
+                const changed = d.imgsz !== undefined || d.conf !== undefined;
+                return (
+                  <Table.Tr
+                    key={s.step}
+                    style={changed ? { background: "var(--mantine-color-orange-light)" } : undefined}
+                  >
+                    <Table.Td>
+                      <Group gap={6} wrap="nowrap">
+                        <Text ff="monospace" fw={600} size="sm">
+                          {s.step}
+                        </Text>
+                        {!s.enabled && (
+                          <Badge size="xs" color="gray">
+                            {t("detect.disabled")}
+                          </Badge>
+                        )}
+                        {changed && (
+                          <Badge size="xs" color="orange">
+                            {t("infer.unsaved")}
+                          </Badge>
+                        )}
+                      </Group>
+                      <Text size="xs" c="dimmed">
+                        {s.type}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td>
+                      <Group gap={6} wrap="nowrap">
+                        <Text size="sm" fw={600}>
+                          {s.model}
+                        </Text>
+                        {s.model_status !== "ok" && (
+                          <Badge size="xs" color="red">
+                            {t(`models.mst.${s.model_status}`)}
+                          </Badge>
+                        )}
+                      </Group>
+                      <Text size="xs" c="dimmed" ff="monospace">
+                        {s.alias ?? ""}
+                      </Text>
+                    </Table.Td>
+                    <Table.Td>
+                      {s.size_key ? (
+                        <Stack gap={2}>
+                          <NumberInput
+                            size="xs"
+                            value={size ?? ""}
+                            min={32}
+                            max={4096}
+                            step={32}
+                            allowDecimal={false}
+                            placeholder={
+                              s.trained_imgsz ? t("infer.trained", { n: s.trained_imgsz }) : t("infer.modelDefault")
+                            }
+                            onChange={(v) => change(s, { imgsz: v === "" ? null : Number(v) })}
+                          />
+                          <Text size="xs" c="dimmed">
+                            {[
+                              size != null && size % 32 !== 0
+                                ? t("infer.runsAt", { n: Math.ceil(size / 32) * 32 })
+                                : null,
+                              s.trained_imgsz ? t("infer.trainedShort", { n: s.trained_imgsz }) : null,
+                              s.slice ? t("infer.tile", { h: s.slice[0], w: s.slice[1] }) : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </Text>
+                        </Stack>
+                      ) : (
+                        <Text c="dimmed">—</Text>
+                      )}
+                    </Table.Td>
+                    <Table.Td>
+                      {s.conf_key ? (
+                        <Tooltip
+                          label={t(s.conf_key === "min_confidence" ? "infer.confClassifier" : "infer.confDetect")}
+                          multiline
+                          w={300}
+                        >
+                          <NumberInput
+                            size="xs"
+                            value={conf ?? ""}
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            decimalScale={3}
+                            onChange={(v) => v !== "" && change(s, { conf: Number(v) })}
+                          />
+                        </Tooltip>
+                      ) : (
+                        <Text c="dimmed">—</Text>
+                      )}
+                    </Table.Td>
+                    <Table.Td>
+                      <Text size="xs" c="dimmed">
+                        {scopeText(s)}
+                      </Text>
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
+      {(save.error || undo.error) && (
+        <Alert color="red" mt="xs">
+          {(save.error ?? undo.error)?.message}
+        </Alert>
+      )}
+      {steps.length > 0 && (
+        <Group justify="space-between" mt="sm">
+          <Text size="xs" c="dimmed">
+            {t("infer.saveTo", { file: data?.part_file ?? "?" })}
+          </Text>
+          <Group gap="xs">
+            <Button
+              size="xs"
+              variant="default"
+              leftSection={<IconArrowBackUp size={16} />}
+              disabled={!data?.backups || dirty}
+              loading={undo.isPending}
+              onClick={() => undo.mutate()}
+            >
+              {t("infer.undo", { n: data?.backups ?? 0 })}
+            </Button>
+            <Button
+              size="xs"
+              variant="default"
+              leftSection={<IconX size={16} />}
+              disabled={!dirty}
+              onClick={() => setDraft({})}
+            >
+              {t("infer.discard")}
+            </Button>
+            <Button
+              size="xs"
+              color="orange"
+              leftSection={<IconDeviceFloppy size={16} />}
+              disabled={!dirty}
+              loading={save.isPending}
+              onClick={() => save.mutate()}
+            >
+              {t("infer.save")}
+            </Button>
+          </Group>
+        </Group>
+      )}
+    </Card>
+  );
+}

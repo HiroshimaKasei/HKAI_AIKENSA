@@ -156,60 +156,62 @@ export function InspectionPage() {
         </Alert>
       )}
 
-      <Grid gutter="sm">
-        <Grid.Col span={{ base: 12, lg: 8 }}>
-          <Card withBorder padding="xs">
-            <Group justify="space-between" mb={6}>
-              <Group gap="sm">
-                <SegmentedControl
-                  value={view}
-                  onChange={(v) => setView(v as "result" | "live")}
-                  data={[
-                    { value: "result", label: t("prod.viewResult") },
-                    { value: "live", label: t("prod.liveMerged") },
-                  ]}
+      <Stack gap="sm">
+        <Card withBorder padding="xs">
+          <Group justify="space-between" mb={6}>
+            <Group gap="sm">
+              <SegmentedControl
+                size="md"
+                value={view}
+                onChange={(v) => setView(v as "result" | "live")}
+                data={[
+                  { value: "result", label: t("prod.viewResult") },
+                  { value: "live", label: t("prod.liveMerged") },
+                ]}
+              />
+              {view === "live" && (
+                <Switch
+                  size="md"
+                  label={t("prod.showAreas")}
+                  checked={areas}
+                  onChange={(e) => {
+                    const v = e.currentTarget.checked;
+                    setAreas(v);
+                    localStorage.setItem(AREAS_KEY, v ? "1" : "0");
+                  }}
                 />
-                {view === "live" && (
-                  <Switch
-                    size="sm"
-                    label={t("prod.showAreas")}
-                    checked={areas}
-                    onChange={(e) => {
-                      const v = e.currentTarget.checked;
-                      setAreas(v);
-                      localStorage.setItem(AREAS_KEY, v ? "1" : "0");
-                    }}
-                  />
-                )}
-              </Group>
-              {last && (
-                <Text size="sm" c="dimmed">
-                  {last.ts.replace("T", " ")} · {t("prod.duration", { ms: Math.round(last.duration_ms) })}
-                </Text>
               )}
             </Group>
-            <Box pos="relative">
-              {view === "live" ? (
-                <LiveView profile={prod.part.profile ?? null} part={prod.part.id} areas={areas} />
-              ) : (
-                <ResultImage last={last} />
-              )}
-              {busy && (
-                <Center pos="absolute" inset={0} bg="rgba(0,0,0,0.35)" style={{ borderRadius: 8 }}>
-                  <Stack align="center" gap={4}>
-                    <Loader size="xl" color="white" />
-                    <Text c="white" fw={700} size="xl">
-                      {t("prod.busy")}
-                    </Text>
-                  </Stack>
-                </Center>
-              )}
-            </Box>
-          </Card>
-          <PitchStrip spec={prod.part.pitch} m={(last?.measurements ?? {}) as PitchTable} />
-        </Grid.Col>
+            {last && (
+              <Text size="md" c="dimmed">
+                {last.ts.replace("T", " ")} · {t("prod.duration", { ms: Math.round(last.duration_ms) })}
+              </Text>
+            )}
+          </Group>
+          <Box pos="relative">
+            {view === "live" ? (
+              <LiveView profile={prod.part.profile ?? null} part={prod.part.id} areas={areas} />
+            ) : (
+              <ResultImage last={last} />
+            )}
+            {busy && (
+              <Center pos="absolute" inset={0} bg="rgba(0,0,0,0.35)" style={{ borderRadius: 8 }}>
+                <Stack align="center" gap={4}>
+                  <Loader size="xl" color="white" />
+                  <Text c="white" fw={700} size="xl">
+                    {t("prod.busy")}
+                  </Text>
+                </Stack>
+              </Center>
+            )}
+          </Box>
+        </Card>
+        <PitchStrip spec={prod.part.pitch} m={(last?.measurements ?? {}) as PitchTable} />
+      </Stack>
 
-        <Grid.Col span={{ base: 12, lg: 4 }}>
+      {/* under the image (it gets the full width): verdict + inspect button, counters, output */}
+      <Grid gutter="sm">
+        <Grid.Col span={{ base: 12, md: 6, lg: 4 }}>
           <Stack gap="sm">
             <Verdict last={last} lang={lang} />
             <Button
@@ -222,9 +224,13 @@ export function InspectionPage() {
             >
               {t("prod.inspect")}
             </Button>
-            <CounterCard prod={prod} />
-            <PartRate partId={prod.part.id} />
           </Stack>
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, md: 6, lg: 4 }}>
+          <CounterCard prod={prod} />
+        </Grid.Col>
+        <Grid.Col span={{ base: 12, lg: 4 }}>
+          <PartRate partId={prod.part.id} />
         </Grid.Col>
       </Grid>
 

@@ -34,6 +34,10 @@ export type SetupStatus = Schemas["SetupOut"];
 export type SetupStep = Schemas["SetupStepOut"];
 export type SetupItem = Schemas["SetupItemOut"];
 export type InspectionTest = Schemas["InspectionOut"];
+export type InferenceSettings = Schemas["InferenceSettingsOut"];
+export type InferenceStep = Schemas["InferenceStepOut"];
+/** Trial values per step id (not saved): confidence 0-1, model input size (null = the trained size). */
+export type InferenceValues = Record<string, { conf?: number; imgsz?: number | null }>;
 /** Where the detection viewer takes its image from. */
 export type TestSource =
   | { kind: "canvas" }
@@ -211,8 +215,9 @@ export const api = {
   partStatus: () => request<PartStatus[]>("/api/part-status"),
   setup: () => request<SetupStatus>("/api/setup"),
   /** Run a part's recipe on an image: verdict, every step's output, annotated image. Nothing is stored or signalled. */
-  testPart: (id: string, src: TestSource) => {
+  testPart: (id: string, src: TestSource, values?: InferenceValues) => {
     const q = new URLSearchParams({ source: src.kind });
+    if (values && Object.keys(values).length) q.set("values", JSON.stringify(values));
     if (src.kind === "sample") q.set("sample", src.sample);
     if (src.kind === "upload") q.set("upload_is", src.is);
     return request<InspectionTest>(`/api/parts/${partPath(id)}/test?${q.toString()}`, {
@@ -332,6 +337,15 @@ export const api = {
     request<PartPitch>(`/api/parts/${partPath(recipeId)}/nominal`, {
       method: "PUT",
       body: JSON.stringify({ spec }),
+    }),
+  /** Model input size and confidence of the part's AI steps (part file). */
+  partInference: (recipeId: string) =>
+    request<InferenceSettings>(`/api/parts/${partPath(recipeId)}/inference`),
+  /** Saved into the part file (every station); undo = undoPartNominal (the file's last change). */
+  setPartInference: (recipeId: string, step: string, values: { conf?: number; imgsz?: number | null }) =>
+    request<InferenceSettings>(`/api/parts/${partPath(recipeId)}/inference/${enc(step)}`, {
+      method: "PUT",
+      body: JSON.stringify({ values }),
     }),
   undoPartNominal: (recipeId: string) =>
     request<PartPitch>(`/api/parts/${partPath(recipeId)}/nominal/undo`, {

@@ -698,10 +698,15 @@ def test_daily_check_gauge_box_width() -> None:
     reasons = load_reasons(REPO_ROOT / "config" / "reasons.yaml")
     compile_recipe(r, reasons)  # every reason code is in the catalogue
 
-    def measure(widths: list[float]) -> Any:
-        dets = [det(300 + i * 900, 600, 0, "MARKING", w=w, h=80) for i, w in enumerate(widths)]
+    x0 = next(s for s in r.pipeline if s.id == "gauge").params["roi"]["rect"][0]  # 2_SEAM's window
+
+    def measure(widths: list[float], at: float = x0 + 300, variant: Any = r) -> Any:
+        dets = [det(at + i * 900, 600, 0, "MARKING", w=w, h=80) for i, w in enumerate(widths)]
         img = np.zeros((r.image.rect[3], r.image.rect[2], 3), np.uint8)  # the shared crop
-        return run_recipe(r, FakeBackend(detections={"gauge": dets}), img)
+        fb = FakeBackend(detections={"gauge": dets})
+        res = run_recipe(variant, fb, img)
+        assert [c["shape"][:2] for c in fb.calls] == [img.shape[:2]]  # SAHI: the whole crop, every position
+        return res
 
     ok = measure([100.4 / k])
     assert ok.status == "OK" and ok.measurements["values"] == [100.4]
@@ -712,6 +717,9 @@ def test_daily_check_gauge_box_width() -> None:
     assert measure([]).reason == "GAUGE_NOT_FOUND"
     two = measure([100 / k, 100 / k])
     assert two.reason == "GAUGE_COUNT_MISMATCH" and two.measurements["values"] == []
+    # a gauge in another position's window does not count for this one; it does for its own position
+    assert measure([100 / k], at=300).reason == "GAUGE_NOT_FOUND"
+    assert measure([100 / k], at=300, variant=pf.resolve("1_LEFT")).status == "OK"
 
 
 def test_span_modes() -> None:
@@ -876,3 +884,48 @@ def test_part_files_are_parsed_again_only_when_changed(tmp_path: Path) -> None:
     assert lib.files()["P1"].raw["part_number"] == "A"
     f.write_text("part_number: BB\nname: {ja: x}\n", encoding="utf-8")
     assert lib.files()["P1"].raw["part_number"] == "BB"
+
+
+def test_inference_values_edit_only_their_line(tmp_path: Path) -> None:
+    """Setting a step's confidence in a commented part file (flow + block YAML) changes just that text; a
+    value a variant overrides is changed in the variant; trial values apply without a file."""
+    from aikensa.core.paths import AppPaths
+    from aikensa.engine.inference_settings import apply_values, inference_steps
+    from aikensa.engine.part_edit import set_step_values
+
+    src = PARTS / "DAILY_CHECK" / "GAUGE" / "GAUGE_100MM.yaml"
+    f = tmp_path / "GAUGE_100MM.yaml"
+    f.write_bytes(src.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))  # a Windows checkout
+    paths = AppPaths(home=tmp_path, data_dir=tmp_path / "data")
+    reasons = load_reasons(REPO_ROOT / "config" / "reasons.yaml")
+    before = f.read_text(encoding="utf-8").split("\n")
+    set_step_values(load_part_file(f), "2_SEAM", "detect", {"conf": 0.35, "image_size": 1280}, reasons, paths)
+    after = f.read_text(encoding="utf-8").split("\n")
+    changed = [(a, b) for a, b in zip(before, after, strict=False) if a != b]
+    assert len(after) == len(before) + 1  # image_size added as one line
+    assert any(b.strip() == "conf: 0.35" for _, b in changed)
+    pf = load_part_file(f)
+    for v in pf.variants:  # the detect step is shared: every position
+        p = next(s for s in pf.resolve(v).pipeline if s.id == "detect").params
+        assert (p["conf"], p["image_size"]) == (0.35, 1280)
+    assert "# the whole shared crop" in "\n".join(after)  # comments kept
+    data = f.read_bytes()
+    assert data.count(b"\n") == data.count(b"\r\n")  # line endings kept
+    # a variant override is edited where it lives
+    t = f.read_text(encoding="utf-8").replace(
+        "steps: { gauge: { roi: { rect: [0, 0, 1890, 1342] } } }", "steps: { detect: { conf: 0.6 } }", 1
+    )
+    t = t.replace("    steps: { gauge: { roi: { rect: [2100, 0, 1890, 1342] } } }", "", 1)
+    f.write_text(t, encoding="utf-8")
+    set_step_values(load_part_file(f), "1_LEFT", "detect", {"conf": 0.7}, reasons, paths)
+    pf = load_part_file(f)
+    step = {v: next(s for s in pf.resolve(v).pipeline if s.id == "detect") for v in pf.variants}
+    confs = {v: s.params["conf"] for v, s in step.items()}
+    assert confs == {"1_LEFT": 0.7, "2_SEAM": 0.35, "3_RIGHT": 0.35}
+    assert set_step_values(pf, "1_LEFT", "detect", {"conf": 0.7}, reasons, paths) is None  # nothing to change
+    # trial values (検出ビューア): a recipe copy, the file is not touched
+    r = apply_values(pf.resolve("2_SEAM"), {"detect": {"conf": 0.2, "imgsz": 640}})
+    s = next(x for x in inference_steps(compile_recipe(r, reasons)) if x["step"] == "detect")
+    assert (s["conf"], s["imgsz"], s["size_key"]) == (0.2, 640, "image_size")
+    with pytest.raises(ValueError):
+        apply_values(pf.resolve("2_SEAM"), {"detect": {"imgsz": 16}})

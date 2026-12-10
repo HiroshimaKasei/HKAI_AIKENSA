@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -242,9 +243,14 @@ def _replace(paths: AppPaths, pf: PartFile, text: str) -> Path:
     backup = hist / f"{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.yaml"
     shutil.copy2(pf.path, backup)
     tmp = pf.path.with_suffix(".yaml.tmp")
-    tmp.write_bytes(text.encode("utf-8"))
+    tmp.write_bytes(_same_newlines(pf.path, text).encode("utf-8"))
     os.replace(tmp, pf.path)
     return backup
+
+
+def _same_newlines(path: Path, text: str) -> str:
+    """Keep the file's own line endings (a Windows checkout has CRLF; read_text gave LF)."""
+    return text.replace("\n", "\r\n") if b"\r\n" in path.read_bytes() else text
 
 
 def backups(paths: AppPaths, file_id: str) -> list[Path]:
@@ -262,10 +268,130 @@ def undo_last(pf: PartFile, reasons: Any, paths: AppPaths) -> Path:
     text = last.read_text(encoding="utf-8")
     _check_text(pf, text, reasons)
     tmp = pf.path.with_suffix(".yaml.tmp")
-    tmp.write_bytes(text.encode("utf-8"))
+    tmp.write_bytes(_same_newlines(last, text).encode("utf-8"))
     undone = history_dir(paths, pf.file_id) / "undone"
     undone.mkdir(exist_ok=True)
     shutil.copy2(pf.path, undone / f"{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.yaml")
     os.replace(tmp, pf.path)
     last.unlink()
     return last
+
+
+# ------------------------------------------------------------------------------------------------
+# Single step values (inference settings: confidence, image size)
+# ------------------------------------------------------------------------------------------------
+_SCALAR = re.compile(r"[^\s,}\]#]+")
+
+
+def _scalar_text(v: Any) -> str:
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    return _num(float(v))
+
+
+def _replace_scalar(txt: _Text, m: CommentedMap, key: str, value_text: str) -> None:
+    if isinstance(m[key], (dict, list)):
+        raise PartEditError(f"'{key}' is not a single value")
+    line, col = m.lc.value(key)
+    row = txt.lines[line]
+    if m[key] is None and (col >= len(row) or row[col] in "#,}"):  # `key:` with nothing after it
+        txt.lines[line] = row[:col].rstrip() + " " + value_text + (" " + row[col:] if col < len(row) else "")
+        return
+    hit = _SCALAR.match(row, col)
+    if hit is None:
+        raise PartEditError(f"cannot locate the value of '{key}' in the file")
+    txt.lines[line] = row[: hit.start()] + value_text + row[hit.end() :]
+
+
+def _insert_scalar(txt: _Text, m: CommentedMap, key: str, value_text: str) -> None:
+    """Add ``key: value`` to a map: first entry of a flow map; in a block map after its first key (list item
+    ``- id: x``) or before it."""
+    if m.fa.flow_style():
+        txt.insert_into_map(m, key, value_text)
+        return
+    first = next(iter(m))
+    kline, kcol = m.lc.key(first)
+    if txt.lines[kline][:kcol].strip().startswith("-"):
+        anchor = "model" if "model" in m and not isinstance(m["model"], (dict, list)) else first
+        if isinstance(m[anchor], (dict, list)):
+            raise PartEditError("cannot add a value to this step in the file")
+        aline, _ = m.lc.key(anchor)
+        txt.lines.insert(aline + 1, " " * kcol + f"{key}: {value_text}")
+    else:
+        txt.lines.insert(kline, " " * kcol + f"{key}: {value_text}")
+
+
+def set_step_values(
+    pf: PartFile, variant: str | None, step_id: str, values: dict[str, Any], reasons: Any, paths: AppPaths
+) -> Path | None:
+    """Write single values of one step (e.g. ``{"conf": 0.4, "imgsz": 1280}``) into the part file. A value the
+    variant overrides is changed in the variant; otherwise in the step itself (every variant that does not
+    override it). Only those values change in the text. Returns the backup, None when nothing changed."""
+    if pf.path is None:
+        raise PartEditError(f"{pf.file_id}: no file to edit")
+    current = pf.resolve(variant)
+    if not any(s.id == step_id for s in current.pipeline):
+        raise PartEditError(f"step '{step_id}' not found")
+    before = next(s for s in current.pipeline if s.id == step_id).params
+    changes = {k: v for k, v in values.items() if before.get(k, _MISSING) != v}
+    if not changes:
+        return None
+    original = pf.path.read_text(encoding="utf-8")
+    doc = _yaml().load(original)
+    txt = _Text(original)
+    variants = doc.get("variants") or {}
+    patch = variants.get(variant) if variant is not None else None
+    base_step = next((s for s in doc.get("pipeline") or [] if s.get("id") == step_id), None)
+    in_variant: dict[str, bool] = {}
+    for k, v in changes.items():
+        vt = _scalar_text(v)
+        if _patch_has(patch, "steps", step_id, k):
+            _replace_scalar(txt, patch["steps"][step_id], k, vt)
+            in_variant[k] = True
+        elif base_step is not None:
+            if k in base_step:
+                _replace_scalar(txt, base_step, k, vt)
+            else:
+                _insert_scalar(txt, base_step, k, vt)
+            in_variant[k] = False
+        else:
+            raise PartEditError(f"step '{step_id}' is not in the part file's pipeline")
+        doc = _yaml().load(txt.text())  # positions moved: find them again for the next value
+        variants = doc.get("variants") or {}
+        patch = variants.get(variant) if variant is not None else None
+        base_step = next((s for s in doc.get("pipeline") or [] if s.get("id") == step_id), None)
+    text = txt.text()
+    _check_text(pf, text, reasons)
+    _check_step_values(pf, text, variant, step_id, changes, in_variant)
+    return _replace(paths, pf, text)
+
+
+_MISSING = object()
+
+
+def _check_step_values(
+    pf: PartFile,
+    text: str,
+    variant: str | None,
+    step_id: str,
+    changes: dict[str, Any],
+    in_variant: dict[str, bool],
+) -> None:
+    """Every variant has the new value where it should and its old one everywhere else."""
+    import yaml as pyyaml
+
+    new = PartFile(raw=pyyaml.safe_load(text), file_id=pf.file_id, path=pf.path)
+    raw_variants = pf.raw.get("variants") or {}
+    for v in pf.variants or [None]:
+        old_p = next(s for s in pf.resolve(v).pipeline if s.id == step_id).params
+        new_p = next(s for s in new.resolve(v).pipeline if s.id == step_id).params
+        for k, value in changes.items():
+            own = v is not None and _patch_has(raw_variants.get(v), "steps", step_id, k)
+            hit = v == variant or (not in_variant[k] and not own)
+            want = value if hit else old_p.get(k, _MISSING)
+            if new_p.get(k, _MISSING) != want:
+                raise PartEditError(f"internal check failed for {v} {step_id}.{k} (file not changed)")
