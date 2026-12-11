@@ -4,7 +4,7 @@
 # Exposure / gain / white balance are not forced here, so the cameras keep their current settings;
 # set them (e.g. legacy 7GO: 14000 us / 20 dB / WB 2.2-1.0-2.2) once the lighting is fixed.
 id: lab
-name: 開発機 (実カメラ)
+name: ラボ検査機
 description: Two IC4 cameras + simulated I/O (virtual inspect button).
 
 cameras:

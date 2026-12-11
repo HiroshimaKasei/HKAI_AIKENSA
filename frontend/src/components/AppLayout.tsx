@@ -7,6 +7,7 @@ import {
   ScrollArea,
   SegmentedControl,
   Text,
+  ThemeIcon,
   useMantineColorScheme,
 } from "@mantine/core";
 import {
@@ -46,42 +47,40 @@ interface NavItem {
   key: string;
   icon: ReactNode;
   phase?: string; // shown as a badge while the screen is not implemented yet
+  color?: string; // operator screens: own colour (icon, left bar, active background) to find them at a glance
 }
 
+// 日常点検 right after the dashboard: it is done before production starts
 const PRODUCTION: NavItem[] = [
-  { to: "/", key: "dashboard", icon: <IconGauge size={18} /> },
-  { to: "/parts", key: "parts", icon: <IconListDetails size={18} /> },
-  { to: "/inspection", key: "inspection", icon: <IconScan size={18} /> },
-  { to: "/daily-check", key: "dailyCheck", icon: <IconChecklist size={18} /> },
-  {
-    to: "/results",
-    key: "results",
-    icon: <IconHistory size={18} />,
-  },
+  { to: "/", key: "dashboard", icon: <IconGauge size={20} />, color: "blue" },
+  { to: "/daily-check", key: "dailyCheck", icon: <IconChecklist size={20} />, color: "orange" },
+  { to: "/parts", key: "parts", icon: <IconListDetails size={20} />, color: "violet" },
+  { to: "/inspection", key: "inspection", icon: <IconScan size={20} />, color: "green" },
+  { to: "/results", key: "results", icon: <IconHistory size={20} />, color: "cyan" },
 ];
 
 const ENGINEERING: NavItem[] = [
-  { to: "/engineering/setup", key: "setup", icon: <IconRocket size={18} /> },
-  { to: "/engineering/parts", key: "partsEditor", icon: <IconBox size={18} /> },
-  { to: "/engineering/models", key: "models", icon: <IconCpu size={18} /> },
+  { to: "/engineering/setup", key: "setup", icon: <IconRocket size={20} /> },
+  { to: "/engineering/parts", key: "partsEditor", icon: <IconBox size={20} /> },
+  { to: "/engineering/models", key: "models", icon: <IconCpu size={20} /> },
   {
     to: "/engineering/detection",
     key: "detection",
-    icon: <IconFocus2 size={18} />,
+    icon: <IconFocus2 size={20} />,
   },
   {
     to: "/engineering/acquisition",
     key: "acquisition",
-    icon: <IconCameraPlus size={18} />,
+    icon: <IconCameraPlus size={20} />,
   },
   {
     to: "/engineering/calibration",
     key: "calibration",
-    icon: <IconAdjustments size={18} />,
+    icon: <IconAdjustments size={20} />,
   },
-  { to: "/io", key: "io", icon: <IconPlugConnected size={18} /> },
-  { to: "/settings", key: "settings", icon: <IconSettings size={18} /> },
-  { to: "/system", key: "system", icon: <IconInfoCircle size={18} /> },
+  { to: "/io", key: "io", icon: <IconPlugConnected size={20} /> },
+  { to: "/settings", key: "settings", icon: <IconSettings size={20} /> },
+  { to: "/system", key: "system", icon: <IconInfoCircle size={20} /> },
 ];
 
 function NavSection({ title, items }: { title: string; items: NavItem[] }) {
@@ -89,7 +88,7 @@ function NavSection({ title, items }: { title: string; items: NavItem[] }) {
   const { pathname } = useLocation();
   return (
     <>
-      <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="md" mb={4} px="sm">
+      <Text size="sm" fw={700} c="dimmed" tt="uppercase" mt="md" mb={4} px="sm">
         {title}
       </Text>
       {items.map((it) => (
@@ -98,7 +97,25 @@ function NavSection({ title, items }: { title: string; items: NavItem[] }) {
           component={RouterLink}
           to={it.to}
           label={t(`nav.${it.key}`)}
-          leftSection={it.icon}
+          leftSection={
+            it.color ? (
+              <ThemeIcon variant="light" color={it.color} size={32} radius="md">
+                {it.icon}
+              </ThemeIcon>
+            ) : (
+              it.icon
+            )
+          }
+          color={it.color}
+          variant={it.color ? "light" : undefined}
+          py={it.color ? 6 : 8}
+          mb={it.color ? 4 : 0}
+          styles={{
+            root: it.color
+              ? { borderLeft: `4px solid var(--mantine-color-${it.color}-6)`, borderRadius: 6 }
+              : undefined,
+            label: { fontSize: "var(--mantine-font-size-md)", fontWeight: it.color ? 700 : 500 },
+          }}
           active={it.to === "/" ? pathname === "/" : pathname.startsWith(it.to)}
           rightSection={
             it.phase ? (
