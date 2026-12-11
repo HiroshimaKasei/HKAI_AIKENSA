@@ -51,7 +51,7 @@ export function ModelImportPanel() {
   const [force, setForce] = useState(false);
 
   const upload = useMutation({
-    mutationFn: api.importModel,
+    mutationFn: (f: File) => api.importModel(f),
     onSuccess: (m) => {
       void qc.invalidateQueries({ queryKey: ["checkpoints"] });
       setSha(m.sha256);

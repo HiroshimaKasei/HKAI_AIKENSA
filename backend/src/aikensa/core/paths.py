@@ -120,6 +120,11 @@ class AppPaths:
         return self.data_dir / "settings"
 
     @property
+    def uploads_dir(self) -> Path:
+        """Big files arriving in pieces (packages, checkpoints) until the endpoint using them takes them."""
+        return self.data_dir / "uploads"
+
+    @property
     def logs_dir(self) -> Path:
         return self.data_dir / "logs"
 

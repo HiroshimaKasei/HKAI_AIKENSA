@@ -58,7 +58,9 @@ backend/src/aikensa/
   cli.py            `aikensa serve | supervise | app | config check | openapi | version`
   api/              FastAPI app factory, routers (system, cameras, io, calibration, parts, settings, sounds,
                     production = operator screen + /api/results (+ .csv) + /ws/production/live, daily_check,
-                    acquisition = データ収集, setup = セットアップ checklist + /api/part-status), schemas, deps
+                    acquisition = データ収集, setup = セットアップ checklist + /api/part-status,
+                    uploads = big files in 8 MB pieces: the station window (WebView2) dies on a 1 GB request body),
+                    schemas, deps
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
                     secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
                     single_instance (one server / supervisor / station window per PC: named mutexes)

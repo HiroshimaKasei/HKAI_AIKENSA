@@ -145,6 +145,31 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
+/** Pieces big files are sent in. The station window (WebView2) holds a request's whole body in memory, so a
+ * 1 GB package sent in one request can blank the window; /api/uploads takes it piece by piece. */
+const UPLOAD_PIECE = 8 * 1024 * 1024;
+
+/** Send a file to /api/uploads in pieces; returns the upload id the importing endpoint takes (``?upload=``).
+ * ``onProgress`` gets the fraction sent (0..1). */
+export async function sendInPieces(file: Blob, onProgress?: (done: number) => void): Promise<string> {
+  const { id } = await request<{ id: string; size: number }>("/api/uploads", { method: "POST" });
+  try {
+    for (let at = 0; at < file.size; at += UPLOAD_PIECE) {
+      const piece = file.slice(at, Math.min(at + UPLOAD_PIECE, file.size));
+      await request(`/api/uploads/${id}?offset=${at}`, {
+        method: "PUT",
+        body: piece,
+        headers: { "Content-Type": "application/octet-stream" },
+      });
+      onProgress?.(Math.min(1, (at + piece.size) / file.size));
+    }
+  } catch (err) {
+    void fetch(`/api/uploads/${id}`, { method: "DELETE" }).catch(() => undefined);
+    throw err;
+  }
+  return id;
+}
+
 /** The calibration board as printed (gray PNG), ``px`` pixels per square. */
 export const boardImageUrl = (board: BoardKind, px = 24) =>
   `/api/calibration/board/${board}.png?px=${px}`;
@@ -296,12 +321,12 @@ export const api = {
     request<ModelDetail>(`/api/models/detail?alias=${enc(alias)}`),
   allCheckpoints: () => request<ModelDetail[]>("/api/models/all"),
   /** Upload a .pt checkpoint (raw body; the server stores it by SHA-256 and reads its classes). */
-  importModel: (file: File) =>
-    request<ModelDetail>(`/api/models/import?filename=${enc(file.name)}`, {
+  importModel: async (file: File, onProgress?: (done: number) => void) => {
+    const upload = await sendInPieces(file, onProgress);
+    return request<ModelDetail>(`/api/models/import?filename=${enc(file.name)}&upload=${upload}`, {
       method: "POST",
-      body: file,
-      headers: { "Content-Type": "application/octet-stream" },
-    }),
+    });
+  },
   assignModel: (body: AssignIn) =>
     request<AssignOut>("/api/models/assign", {
       method: "POST",
@@ -478,12 +503,12 @@ export const api = {
     request<AcquisitionFolder[]>("/api/acquisition/folders"),
   transferContents: (q: ExportQuery) =>
     request<ExportContents>(`/api/transfer/contents?${exportQuery(q)}`),
-  uploadPackage: (file: File) =>
-    request<ImportUpload>(`/api/transfer/import?filename=${enc(file.name)}`, {
+  uploadPackage: async (file: File, onProgress?: (done: number) => void) => {
+    const upload = await sendInPieces(file, onProgress);
+    return request<ImportUpload>(`/api/transfer/import?filename=${enc(file.name)}&upload=${upload}`, {
       method: "POST",
-      body: file,
-      headers: { "Content-Type": "application/octet-stream" },
-    }),
+    });
+  },
   applyPackage: (token: string, body: ImportChoice) =>
     request<ImportResult>(`/api/transfer/import/${enc(token)}/apply`, {
       method: "POST",

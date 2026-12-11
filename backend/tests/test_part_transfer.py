@@ -313,6 +313,39 @@ def test_import_never_replaces_without_overwrite(tmp_path: Path) -> None:
         assert c.get(f"/api/transfer/import/{up['token']}").status_code == 404
 
 
+def test_package_sent_in_pieces(tmp_path: Path) -> None:
+    """The station window (WebView2) cannot hold a 1 GB request body: the UI sends big files in pieces."""
+    a = make_home(tmp_path / "a", part=PART, model=b"model-v2")
+    with app_client(a) as c:
+        package = export(c, settings=False)
+    b = make_home(tmp_path / "b")
+    with app_client(b) as c:
+        uid = c.post("/api/uploads").json()["id"]
+        step = max(1, len(package) // 3)
+        sent = 0
+        while sent < len(package):
+            piece = package[sent : sent + step]
+            r = c.put(f"/api/uploads/{uid}", params={"offset": sent}, content=piece)
+            assert r.status_code == 200, r.text
+            sent += len(piece)
+            assert r.json()["size"] == sent
+        # a repeated piece is refused, never appended twice
+        assert c.put(f"/api/uploads/{uid}", params={"offset": 0}, content=package[:step]).status_code == 409
+        up = c.post("/api/transfer/import", params={"upload": uid, "filename": "p.zip"})
+        assert up.status_code == 200, up.text
+        assert up.json()["plan"]["parts"][0]["file_id"] == "TP1"
+        assert not list((b / "data" / "uploads").glob("*.part"))  # the import took the file over
+        # used once only; unknown / malformed ids are 404
+        assert c.post("/api/transfer/import", params={"upload": uid}).status_code == 404
+        assert c.put("/api/uploads/../x", params={"offset": 0}, content=b"x").status_code == 404
+        assert c.post("/api/transfer/import", params={"upload": "nothex"}).status_code == 404
+        empty = c.post("/api/uploads").json()["id"]
+        assert c.post("/api/transfer/import", params={"upload": empty}).status_code == 422
+        gone = c.post("/api/uploads").json()["id"]
+        assert c.delete(f"/api/uploads/{gone}").status_code == 204
+        assert c.put(f"/api/uploads/{gone}", params={"offset": 0}, content=b"x").status_code == 404
+
+
 def test_bad_packages_are_refused(tmp_path: Path) -> None:
     a = make_home(tmp_path / "a", part=PART)
     with app_client(a) as c:

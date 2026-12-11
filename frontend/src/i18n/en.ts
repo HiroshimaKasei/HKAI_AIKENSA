@@ -929,6 +929,7 @@ const en: Translation = {
     importHelp:
       "Imports a .zip exported on another PC. First it is checked and the changes are listed (nothing changes yet). Replaced files are backed up and models can be rolled back.",
     choose: "Choose .zip",
+    sending: "Sending… {{pct}} %",
     checking: "Checking the package…",
     from: "{{file}} — station {{station}}, made {{at}}",
     part: "Part file",

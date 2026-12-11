@@ -9,6 +9,7 @@ import {
   FileButton,
   Group,
   Loader,
+  Progress,
   SimpleGrid,
   Stack,
   Switch,
@@ -129,8 +130,12 @@ function ImportCard() {
   const [chosen, setChosen] = useState<string[]>([]);
   const [overwrite, setOverwrite] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [sent, setSent] = useState(0);
   const send = useMutation({
-    mutationFn: api.uploadPackage,
+    mutationFn: (f: File) => {
+      setSent(0);
+      return api.uploadPackage(f, setSent);
+    },
     onSuccess: (u) => {
       setUpload(u);
       setResult(null);
@@ -170,7 +175,15 @@ function ImportCard() {
             )}
           </FileButton>
         )}
-        {send.isPending && <Text size="xs">{t("transfer.checking")}</Text>}
+        {send.isPending &&
+          (sent < 1 ? (
+            <Stack gap={4} maw={420}>
+              <Text size="xs">{t("transfer.sending", { pct: Math.floor(sent * 100) })}</Text>
+              <Progress value={sent * 100} size="sm" />
+            </Stack>
+          ) : (
+            <Text size="xs">{t("transfer.checking")}</Text>
+          ))}
         {send.error && <Alert color="red">{errText(send.error)}</Alert>}
 
         {plan && upload && (

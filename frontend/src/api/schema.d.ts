@@ -673,7 +673,8 @@ export interface paths {
         put?: never;
         /**
          * Import Model
-         * @description Upload a trained checkpoint (raw file body). It is checked (an ultralytics checkpoint that loads),
+         * @description Upload a trained checkpoint (raw file body, or ``upload`` = a file sent in pieces to /api/uploads).
+         *     It is checked (an ultralytics checkpoint that loads),
          *     stored by SHA-256 and its classes are read. Nothing uses it until it is linked to a recipe model slot.
          */
         post: operations["import_model_api_models_import_post"];
@@ -1481,8 +1482,10 @@ export interface paths {
         put?: never;
         /**
          * Upload Package
-         * @description Upload a part package (raw .zip body). It is checked (every file's SHA-256) and extracted; nothing is
-         *     changed yet. The plan lists what applying it would add or replace.
+         * @description Upload a part package (raw .zip body, or ``upload`` = a file sent in pieces to /api/uploads).
+         *     It is checked (every file's SHA-256) and extracted; nothing is changed yet. The plan lists what applying
+         *     it would
+         *     add or replace.
          */
         post: operations["upload_package_api_transfer_import_post"];
         delete?: never;
@@ -2106,6 +2109,41 @@ export interface paths {
         put: operations["set_this_pc_template_api_this_pc_template_put"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Upload */
+        post: operations["start_upload_api_uploads_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/uploads/{upload_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add Chunk */
+        put: operations["add_chunk_api_uploads__upload_id__put"];
+        post?: never;
+        /** Drop Upload */
+        delete: operations["drop_upload_api_uploads__upload_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6244,6 +6282,13 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** UploadOut */
+        UploadOut: {
+            /** Id */
+            id: string;
+            /** Size */
+            size: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -7524,6 +7569,8 @@ export interface operations {
             query: {
                 /** @description original file name (.pt) */
                 filename: string;
+                /** @description A finished /api/uploads id instead of a body (big files) */
+                upload?: string | null;
             };
             header?: never;
             path?: never;
@@ -9114,6 +9161,8 @@ export interface operations {
             query?: {
                 /** @description Original file name (shown back) */
                 filename?: string;
+                /** @description A finished /api/uploads id instead of a body (big files) */
+                upload?: string | null;
             };
             header?: never;
             path?: never;
@@ -10152,6 +10201,89 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ThisPcOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_upload_api_uploads_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadOut"];
+                };
+            };
+        };
+    };
+    add_chunk_api_uploads__upload_id__put: {
+        parameters: {
+            query: {
+                /** @description Bytes received so far (pieces arrive in order) */
+                offset: number;
+            };
+            header?: never;
+            path: {
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    drop_upload_api_uploads__upload_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                upload_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

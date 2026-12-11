@@ -183,6 +183,10 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
     approved). `ClipInsertionMachine` is written by another program (7 / 23 / 21 …). Not yet seen: a new row
     from the other lines after the change (no production in the evening), AIKENSA rows with a machine number
     (no PC has its 号機番号 set; `lab` sends test rows only when MySQL is enabled).
+- **Big uploads in pieces (2026-12-11):** the part-package import blanked the station window on the client (a 1 GB
+  request body kills the WebView2 page; nothing in the server log). Packages and checkpoints now go to `/api/uploads`
+  in 8 MB pieces with a progress line. Reproduced and checked in a pywebview window here (1 GB, ~25 s); not yet
+  re-run on the client.
 - `.\scripts\check.ps1`: **all checks passed** on 2026-12-09 (night).
 
 ## Next steps, in order

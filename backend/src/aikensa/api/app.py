@@ -26,6 +26,7 @@ from aikensa.api.routes import (
     system,
     this_pc,
     transfer,
+    uploads,
     variants,
 )
 from aikensa.api.routes import settings as settings_routes
@@ -89,6 +90,7 @@ def create_app(
     app.include_router(acquisition.router)
     app.include_router(setup.router)
     app.include_router(this_pc.router)
+    app.include_router(uploads.router)
     _mount_frontend(app, paths.frontend_dist)
     return app
 

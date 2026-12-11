@@ -87,6 +87,21 @@ def _import(client: TestClient, path: Path, name: str | None = None) -> Any:
     )
 
 
+def test_import_sent_in_pieces(client: TestClient, checkpoints: dict[str, Path], home: Path) -> None:
+    """The UI sends checkpoints in pieces (/api/uploads) so the station window never holds a whole file."""
+    data = checkpoints["good"].read_bytes()
+    uid = client.post("/api/uploads").json()["id"]
+    half = len(data) // 2
+    assert client.put(f"/api/uploads/{uid}", params={"offset": 0}, content=data[:half]).status_code == 200
+    assert client.put(f"/api/uploads/{uid}", params={"offset": half}, content=data[half:]).status_code == 200
+    r = client.post("/api/models/import", params={"filename": "hanire_v2.pt", "upload": uid})
+    assert r.status_code == 200, r.text
+    assert r.json()["sha256"] == _import(client, checkpoints["good"]).json()["sha256"]
+    assert not list((home / "data" / "uploads").glob("*.part"))
+    empty = client.post("/api/uploads").json()["id"]
+    assert client.post("/api/models/import", params={"filename": "x.pt", "upload": empty}).status_code == 422
+
+
 def test_import_link_and_rollback(client: TestClient, checkpoints: dict[str, Path], home: Path) -> None:
     r = _import(client, checkpoints["good"])
     assert r.status_code == 200, r.text

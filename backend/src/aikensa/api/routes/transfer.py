@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from aikensa.api.deps import AppState, get_state
+from aikensa.api.routes.uploads import take_upload
 from aikensa.transfer.package import (
     ImportChoice,
     ImportPlan,
@@ -194,9 +195,11 @@ async def upload_package(
     request: Request,
     state: AppState = Depends(get_state),
     filename: str = Query("package.zip", description="Original file name (shown back)"),
+    upload: str | None = Query(None, description="A finished /api/uploads id instead of a body (big files)"),
 ) -> ImportUploadOut:
-    """Upload a part package (raw .zip body). It is checked (every file's SHA-256) and extracted; nothing is
-    changed yet. The plan lists what applying it would add or replace."""
+    """Upload a part package (raw .zip body, or ``upload`` = a file sent in pieces to /api/uploads).
+    It is checked (every file's SHA-256) and extracted; nothing is changed yet. The plan lists what
+    applying it would add or replace."""
     root = _dir(state) / "incoming"
     _cleanup(root)
     token = uuid.uuid4().hex
@@ -205,12 +208,15 @@ async def upload_package(
     zip_path = d / "upload.zip"
     try:
         size = 0
-        with zip_path.open("wb") as f:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > MAX_PACKAGE:
-                    raise HTTPException(413, "package larger than 16 GB")
-                await run_in_threadpool(f.write, chunk)
+        if upload:
+            size = take_upload(state.runtime.paths, upload, zip_path)
+        else:
+            with zip_path.open("wb") as f:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_PACKAGE:
+                        raise HTTPException(413, "package larger than 16 GB")
+                    await run_in_threadpool(f.write, chunk)
         if size == 0:
             raise HTTPException(422, "empty upload")
         rt = state.runtime

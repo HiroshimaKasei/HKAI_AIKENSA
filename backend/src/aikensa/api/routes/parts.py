@@ -17,6 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
 from aikensa.api.deps import AppState, get_state
+from aikensa.api.routes.uploads import take_upload
 from aikensa.api.schemas import (
     AliasDetailOut,
     AssignIn,
@@ -209,8 +210,10 @@ async def import_model(
     request: Request,
     state: AppState = Depends(get_state),
     filename: str = Query(..., description="original file name (.pt)"),
+    upload: str | None = Query(None, description="A finished /api/uploads id instead of a body (big files)"),
 ) -> ModelDetailOut:
-    """Upload a trained checkpoint (raw file body). It is checked (an ultralytics checkpoint that loads),
+    """Upload a trained checkpoint (raw file body, or ``upload`` = a file sent in pieces to /api/uploads).
+    It is checked (an ultralytics checkpoint that loads),
     stored by SHA-256 and its classes are read. Nothing uses it until it is linked to a recipe model slot."""
     name = filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
     if not MODEL_FILE.match(name):
@@ -221,12 +224,17 @@ async def import_model(
     tmp = incoming / f"{uuid.uuid4().hex}.part"
     try:
         size = 0
-        with tmp.open("wb") as f:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > MAX_MODEL_UPLOAD:
-                    raise HTTPException(413, "checkpoint larger than 2 GB")
-                await run_in_threadpool(f.write, chunk)
+        if upload:
+            size = take_upload(state.runtime.paths, upload, tmp)
+            if size > MAX_MODEL_UPLOAD:
+                raise HTTPException(413, "checkpoint larger than 2 GB")
+        else:
+            with tmp.open("wb") as f:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_MODEL_UPLOAD:
+                        raise HTTPException(413, "checkpoint larger than 2 GB")
+                    await run_in_threadpool(f.write, chunk)
         if size == 0:
             raise HTTPException(422, "empty upload")
 
