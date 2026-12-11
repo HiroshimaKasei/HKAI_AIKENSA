@@ -3,7 +3,9 @@
 稼働時間 (operating time) is not recorded by anything: it is derived from the inspection times. Two
 consecutive inspections closer than ``idle_gap_s`` belong to one run and the time between them counts as
 running; a longer gap counts as stopped. Each run also counts the cycle time of its first inspection, so a
-single inspection is not 0 s of work. 出来高 = inspections / 稼働時間 (parts per hour).
+single inspection is not 0 s of work. 出来高 = inspections / 稼働時間 (parts per hour); サイクルタイム =
+稼働時間 / inspections (seconds per part: 3600 / サイクルタイム = 出来高). The AI time (``duration_ms``) is
+only the recipe run of one inspection (models + measuring), not the operator's handling between inspections.
 
 Daily-check inspections (日常点検 gauge) are reported apart and never counted as production. RECHECK is
 counted on its own (not NG), like the counters. Counter adjustments made by hand are not inspections and are
@@ -69,7 +71,9 @@ class _Acc:
             "active_s": round(self.active_s, 1),
             "per_hour": round(n / (self.active_s / 3600.0), 1) if self.active_s >= MIN_ACTIVE_S else None,
             "last_hour": self.last_hour,
-            "avg_cycle_ms": round(self.cycle_ms / self.cycles, 1) if self.cycles else None,
+            # seconds per part, the same figure as per_hour (3600 / per_hour), shown when per_hour is
+            "cycle_s": round(self.active_s / n, 1) if n and self.active_s >= MIN_ACTIVE_S else None,
+            "avg_ai_ms": round(self.cycle_ms / self.cycles, 1) if self.cycles else None,
             "first_ts": self.first.isoformat(timespec="seconds") if self.first else None,
             "last_ts": self.last.isoformat(timespec="seconds") if self.last else None,
         }

@@ -229,8 +229,13 @@ export function KpiRow({ sum }: { sum: ProductionSummary }) {
         accent={KPI_COLOR.cycle}
         icon={<IconStopwatch size={14} />}
         label={t("metrics.cycle")}
-        value={sum.avg_cycle_ms === null ? "—" : `${(sum.avg_cycle_ms / 1000).toFixed(1)} s`}
-        sub={t("metrics.cycleHelp")}
+        value={sum.cycle_s === null ? "—" : `${sum.cycle_s.toFixed(1)} s`}
+        sub={
+          <>
+            {t("metrics.cycleHelp")} · {t("metrics.aiTime")}{" "}
+            {sum.avg_ai_ms === null ? "—" : `${(sum.avg_ai_ms / 1000).toFixed(1)} s`}
+          </>
+        }
       />
     </SimpleGrid>
   );
@@ -366,6 +371,7 @@ export function PartsTable({ sum, lang, fill = false }: { sum: ProductionSummary
                 <Table.Th ta="right">{t("metrics.activeTime")}</Table.Th>
                 <Table.Th ta="right">{t("metrics.output")}</Table.Th>
                 <Table.Th ta="right">{t("metrics.cycle")}</Table.Th>
+                <Table.Th ta="right">{t("metrics.aiTime")}</Table.Th>
                 <Table.Th ta="right">{t("metrics.timeRange")}</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -395,7 +401,8 @@ export function PartsTable({ sum, lang, fill = false }: { sum: ProductionSummary
                   <Table.Td ta="right">{p.yield_pct === null ? "—" : `${p.yield_pct.toFixed(1)}%`}</Table.Td>
                   <Table.Td ta="right">{fmtHours(p.active_s)} h</Table.Td>
                   <Table.Td ta="right">{p.per_hour === null ? "—" : t("metrics.perHourValue", { n: Math.round(p.per_hour) })}</Table.Td>
-                  <Table.Td ta="right">{p.avg_cycle_ms === null ? "—" : `${(p.avg_cycle_ms / 1000).toFixed(1)} s`}</Table.Td>
+                  <Table.Td ta="right">{p.cycle_s === null ? "—" : `${p.cycle_s.toFixed(1)} s`}</Table.Td>
+                  <Table.Td ta="right">{p.avg_ai_ms === null ? "—" : `${(p.avg_ai_ms / 1000).toFixed(1)} s`}</Table.Td>
                   <Table.Td ta="right">
                     {fmtTime(p.first_ts)}–{fmtTime(p.last_ts)}
                   </Table.Td>
@@ -465,7 +472,8 @@ export function HealthRow({ sum, prod, status }: { sum: ProductionSummary; prod:
   );
 }
 
-/** 出来高 of the part on the 検査 page: parts per hour of 稼働時間 today, last 60 minutes, running time, cycle. */
+/** 出来高 of the part on the 検査 page: parts per hour of 稼働時間 today, last 60 minutes, running time, cycle time
+ * (稼働時間 / inspections = 3600 / 出来高) and the AI time of one inspection. */
 export function PartRateLine({ rate }: { rate: PartRate | undefined }) {
   const { t } = useTranslation();
   const cell = (label: string, value: ReactNode, big = false) => (
@@ -480,11 +488,12 @@ export function PartRateLine({ rate }: { rate: PartRate | undefined }) {
   );
   return (
     <Card withBorder padding="xs">
-      <SimpleGrid cols={4} spacing={4}>
+      <SimpleGrid cols={5} spacing={4}>
         {cell(t("metrics.output"), rate?.per_hour == null ? "—" : t("metrics.perHourValue", { n: Math.round(rate.per_hour) }), true)}
         {cell(t("metrics.lastHourShort"), t("metrics.pieces", { n: rate?.last_hour ?? 0 }))}
         {cell(t("metrics.activeTime"), `${fmtHours(rate?.active_s ?? 0)} h`)}
-        {cell(t("metrics.cycle"), rate?.avg_cycle_ms == null ? "—" : `${(rate.avg_cycle_ms / 1000).toFixed(1)} s`)}
+        {cell(t("metrics.cycle"), rate?.cycle_s == null ? "—" : `${rate.cycle_s.toFixed(1)} s`)}
+        {cell(t("metrics.aiTime"), rate?.avg_ai_ms == null ? "—" : `${(rate.avg_ai_ms / 1000).toFixed(1)} s`)}
       </SimpleGrid>
     </Card>
   );

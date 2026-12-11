@@ -50,7 +50,9 @@ def test_active_time_from_gaps_and_parts_per_hour() -> None:
     assert s["stopped_s"] == 57 * 60
     assert s["per_hour"] == round(7 / (304 / 3600), 1)
     assert s["running"] and s["since_last_s"] == 60 and s["last_hour"] == 4  # minutes 3..62
-    assert s["yield_pct"] == round(400 / 7, 1) and s["avg_cycle_ms"] == 2000.0
+    assert s["yield_pct"] == round(400 / 7, 1) and s["avg_ai_ms"] == 2000.0
+    assert s["cycle_s"] == round(304 / 7, 1)  # seconds per part: the same figure as per_hour
+    assert abs(3600 / s["cycle_s"] - s["per_hour"]) < 0.5
     assert s["hours"][8] == {"hour": 8, "ok": 3, "ng": 1, "recheck": 0}
     assert s["hours"][9] == {"hour": 9, "ok": 1, "ng": 1, "recheck": 1}
     assert s["reasons"][0] == {

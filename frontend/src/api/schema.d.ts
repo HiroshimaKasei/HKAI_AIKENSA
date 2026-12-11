@@ -5446,10 +5446,15 @@ export interface components {
              */
             last_hour: number;
             /**
-             * Avg Cycle Ms
-             * @description Mean time from the trigger to the verdict
+             * Cycle S
+             * @description サイクルタイム: 稼働時間 / inspections, s per part (3600 / per_hour; None below 1 min)
              */
-            avg_cycle_ms: number | null;
+            cycle_s: number | null;
+            /**
+             * Avg Ai Ms
+             * @description Mean AI time of one inspection (recipe run: models + measuring)
+             */
+            avg_ai_ms: number | null;
             /** First Ts */
             first_ts: string | null;
             /** Last Ts */
@@ -5680,10 +5685,15 @@ export interface components {
              */
             last_hour: number;
             /**
-             * Avg Cycle Ms
-             * @description Mean time from the trigger to the verdict
+             * Cycle S
+             * @description サイクルタイム: 稼働時間 / inspections, s per part (3600 / per_hour; None below 1 min)
              */
-            avg_cycle_ms: number | null;
+            cycle_s: number | null;
+            /**
+             * Avg Ai Ms
+             * @description Mean AI time of one inspection (recipe run: models + measuring)
+             */
+            avg_ai_ms: number | null;
             /** First Ts */
             first_ts: string | null;
             /** Last Ts */
@@ -5838,10 +5848,15 @@ export interface components {
              */
             last_hour: number;
             /**
-             * Avg Cycle Ms
-             * @description Mean time from the trigger to the verdict
+             * Cycle S
+             * @description サイクルタイム: 稼働時間 / inspections, s per part (3600 / per_hour; None below 1 min)
              */
-            avg_cycle_ms: number | null;
+            cycle_s: number | null;
+            /**
+             * Avg Ai Ms
+             * @description Mean AI time of one inspection (recipe run: models + measuring)
+             */
+            avg_ai_ms: number | null;
             /** First Ts */
             first_ts: string | null;
             /** Last Ts */

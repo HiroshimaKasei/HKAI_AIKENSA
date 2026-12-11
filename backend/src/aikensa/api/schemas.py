@@ -1407,7 +1407,12 @@ class RateOut(BaseModel):
     active_s: float = Field(description="稼働時間: running time derived from the inspection times (s)")
     per_hour: float | None = Field(description="出来高: inspections per hour of 稼働時間 (None below 1 min)")
     last_hour: int = Field(description="Inspections in the 60 minutes before now")
-    avg_cycle_ms: float | None = Field(description="Mean time from the trigger to the verdict")
+    cycle_s: float | None = Field(
+        description="サイクルタイム: 稼働時間 / inspections, s per part (3600 / per_hour; None below 1 min)"
+    )
+    avg_ai_ms: float | None = Field(
+        description="Mean AI time of one inspection (recipe run: models + measuring)"
+    )
     first_ts: str | None
     last_ts: str | None
 
