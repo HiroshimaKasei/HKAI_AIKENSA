@@ -22,10 +22,14 @@ def _wait(pred, timeout: float = 5.0) -> bool:  # type: ignore[no-untyped-def]
 
 
 def test_settings_are_checked(tmp_path: Path) -> None:
-    home = make_home(tmp_path / "h")
+    home = make_home(tmp_path / "h", part=PART)
     with app_client(home) as c:
         a = c.get("/api/acquisition").json()
-        assert a["settings"]["source"] == "cameras" and not a["armed"] and a["cameras"] == ["cam1"]
+        # default: a part's image region (not the whole canvas), the part selected for inspection
+        assert a["settings"]["source"] == "part" and a["settings"]["part"] is None and not a["armed"]
+        assert a["cameras"] == ["cam1"]
+        c.put("/api/production/part", json={"recipe_id": "TP1/RH"})
+        assert c.get("/api/acquisition").json()["settings"]["part"] == "TP1/RH"
         assert Path(a["target"]) == home / "data" / "datasets" / "dataset" and a["target_images"] == 0
         base = a["settings"]
         for bad in (
@@ -54,7 +58,8 @@ def test_capture_saves_files_only(tmp_path: Path) -> None:
     with app_client(home) as c:
         base = c.get("/api/acquisition").json()["settings"]
         c.put(
-            "/api/acquisition/settings", json={**base, "root": str(root), "folder": "NEW/OK", "prefix": "OK_"}
+            "/api/acquisition/settings",
+            json={**base, "source": "cameras", "root": str(root), "folder": "NEW/OK", "prefix": "OK_"},
         )
         r = c.post("/api/acquisition/capture").json()
         assert (
@@ -89,9 +94,11 @@ def test_capture_saves_files_only(tmp_path: Path) -> None:
 
 
 def test_plc_button_captures_only_while_armed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    home = make_home(tmp_path / "h")
+    home = make_home(tmp_path / "h", part=PART)
     with app_client(home) as c:
         acq = c.app.state.aikensa.runtime.acquisition  # type: ignore[attr-defined]
+        base = c.get("/api/acquisition").json()["settings"]
+        c.put("/api/acquisition/settings", json={**base, "source": "cameras"})
         assert c.post("/api/acquisition/arm", json={"on": True}).json()["armed"]
         assert c.post("/api/io/sim/inputs/0", json={"pulse_ms": 100}).status_code == 204
         assert _wait(lambda: acq.count == 1), "the armed button should capture"
@@ -110,3 +117,20 @@ def test_plc_button_captures_only_while_armed(tmp_path: Path, monkeypatch: pytes
         acq.arm(True)
         assert acq.armed()
         assert _wait(lambda: not acq.armed(), 2.0)
+
+
+def test_browse_lists_folders_only(tmp_path: Path) -> None:
+    """参照 dialog: the station's folders (names only), the drives without a path, bad paths refused."""
+    home = make_home(tmp_path / "home", part=PART)
+    d = tmp_path / "pick"
+    for name in ("b_dir", "A_dir", ".hidden", "$RECYCLE.BIN"):
+        (d / name).mkdir(parents=True)
+    (d / "file.png").write_bytes(b"x")
+    with app_client(home) as c:
+        r = c.get("/api/acquisition/browse", params={"path": str(d)}).json()
+        assert r == {"path": str(d), "parent": str(tmp_path), "dirs": ["A_dir", "b_dir"]}
+        top = c.get("/api/acquisition/browse").json()
+        assert top["path"] is None and top["parent"] is None and top["dirs"]
+        assert c.get("/api/acquisition/browse", params={"path": "relative"}).status_code == 400
+        missing = c.get("/api/acquisition/browse", params={"path": str(d / "nope" / "deeper")}).json()
+        assert missing["path"] == str(d)  # not made yet (the default folder before a capture): its parent

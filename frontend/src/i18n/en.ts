@@ -529,6 +529,8 @@ const en: Translation = {
       'Test station: every row is sent with the part name (partName) "{{name}}", so it never counts as production.',
     mysqlOverrideRows: 'Rows named "{{name}}" on the server: {{n}}',
     mysqlState: "Sending",
+    mysqlPendingSince:
+      "Oldest unsent: {{time}} (rows are sent every 5 s: one right after a result is normal; if this time stays old, sending is stuck)",
     tabPc: "This PC",
     tabCameras: "Cameras",
     tabImage: "Image",
@@ -1056,6 +1058,7 @@ const en: Translation = {
     error: "Could not inspect: {{message}}",
     rejectedBusy: "Inspection running. Press again when it has finished.",
     rejectedNoPart: "Select a part first",
+    rejectedNoInspector: "Employee no. is not entered. Enter it before inspecting (no inspection was done).",
     mysql: {
       disabled: "off",
       not_configured: "not configured",
@@ -1100,7 +1103,13 @@ const en: Translation = {
     where: "Destination",
     root: "Base folder",
     rootHelp:
-      "Empty = the default place (shown in grey). A USB drive or network folder works too (full path).",
+      "Empty = the default place (shown in grey). A USB drive or network folder works too (full path, or Browse…).",
+    browse: "Browse…",
+    browseTitle: "Choose the folder (folders of this inspection PC)",
+    browseUp: "Up",
+    browseDrives: "Drives",
+    browseEmpty: "No sub-folders",
+    browsePick: "Use this folder",
     folder: "Folder",
     folderHelp:
       "A folder inside the base folder (e.g. NEWPART/OK); created when missing.",

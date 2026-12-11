@@ -2116,6 +2116,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/acquisition/browse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Browse Folders
+         * @description Folder names of this PC for the base-folder 参照 dialog (the station's disks; never file names).
+         */
+        get: operations["browse_folders_api_acquisition_browse_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/acquisition/image/{name}": {
         parameters: {
             query?: never;
@@ -2270,6 +2290,24 @@ export interface components {
             /** Left S */
             left_s: number;
         };
+        /** AcquisitionBrowseOut */
+        AcquisitionBrowseOut: {
+            /**
+             * Path
+             * @description The folder listed (full path); None = the list of drives
+             */
+            path: string | null;
+            /**
+             * Parent
+             * @description Its parent folder; '' = the drives; None = at the drives
+             */
+            parent: string | null;
+            /**
+             * Dirs
+             * @description Sub-folder names (or the drive roots when path is None)
+             */
+            dirs: string[];
+        };
         /** AcquisitionCaptureOut */
         AcquisitionCaptureOut: {
             /** Folder */
@@ -2372,8 +2410,8 @@ export interface components {
             folder: string;
             /**
              * Source
-             * @description cameras = raw frame of each camera; merged = the calibrated two-camera canvas; part = the canvas cut to a part's image region (what its models see)
-             * @default cameras
+             * @description part (default) = the canvas cut to a part's image region (what its models see, not the whole canvas); cameras = raw frame of each camera; merged = the calibrated two-camera canvas
+             * @default part
              * @enum {string}
              */
             source: "cameras" | "merged" | "part";
@@ -10571,6 +10609,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AcquisitionFolderOut"][];
+                };
+            };
+        };
+    };
+    browse_folders_api_acquisition_browse_get: {
+        parameters: {
+            query?: {
+                /** @description Full path; empty = the drives */
+                path?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcquisitionBrowseOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

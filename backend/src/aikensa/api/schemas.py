@@ -1567,6 +1567,12 @@ class AcquisitionFileOut(BaseModel):
     time: datetime
 
 
+class AcquisitionBrowseOut(BaseModel):
+    path: str | None = Field(description="The folder listed (full path); None = the list of drives")
+    parent: str | None = Field(description="Its parent folder; '' = the drives; None = at the drives")
+    dirs: list[str] = Field(description="Sub-folder names (or the drive roots when path is None)")
+
+
 class AcquisitionFolderOut(BaseModel):
     folder: str
     images: int

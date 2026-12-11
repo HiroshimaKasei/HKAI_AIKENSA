@@ -12,8 +12,8 @@ and
 4. the result is published (``inspection.result``) with counters, sounds and a 拘束 / 梱包 prompt when due;
 5. the images (nama / kekka) are written.
 
-A trigger while ``busy`` or without a part is refused with an event (never queued: the operator presses
-again).
+A trigger while ``busy``, without a part or without a 検査員 (inspector) number is refused with an event
+(never queued: the operator presses again).
 A capture failure (camera missing, no calibration) produces no row - the part was not inspected - and an
 ``production.error`` event. PLC outputs are driven only here, only on configured bits (``io.outputs``).
 Selected part and operator entries are kept machine-locally (``data/settings/<station>/production.yaml``).
@@ -158,6 +158,9 @@ class ProductionController:
                 why = "no_part" if self.part is None else self.state
                 self.rt.bus.publish("production.rejected", source=source, reason=why)
                 return False, why
+            if not self.operator.inspector_id:  # every result must say who inspected it
+                self.rt.bus.publish("production.rejected", source=source, reason="no_inspector")
+                return False, "no_inspector"
             self.state, self.busy_since = "busy", time.monotonic()
             part, op = self.part, self.operator
         self._outputs(busy=True)

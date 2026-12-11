@@ -528,6 +528,8 @@ const ja = {
       "テスト用ステーション: 送信する行の品番 (partName) はすべて「{{name}}」になります (本番の集計に入りません)。",
     mysqlOverrideRows: "サーバー上の「{{name}}」の行: {{n}}",
     mysqlState: "送信状態",
+    mysqlPendingSince:
+      "最も古い未送信: {{time}} (5 秒ごとに送信します。結果の直後に 1 件あるのは正常です。時刻が古いままなら送信が止まっています)",
     tabPc: "この PC",
     tabCameras: "カメラ",
     tabImage: "画質",
@@ -1053,6 +1055,7 @@ const ja = {
     error: "検査できませんでした: {{message}}",
     rejectedBusy: "検査中です。終わってからもう一度押してください。",
     rejectedNoPart: "品番を選択してください",
+    rejectedNoInspector: "社員番号が未入力です。社員番号を入力してから検査してください (検査は行いません)。",
     mysql: {
       disabled: "無効",
       not_configured: "未設定",
@@ -1097,7 +1100,13 @@ const ja = {
     where: "保存先",
     root: "基準フォルダ",
     rootHelp:
-      "空欄 = 標準の場所 (灰色の表示)。USB ドライブやネットワークのフォルダも指定できます (フルパス)。",
+      "空欄 = 標準の場所 (灰色の表示)。USB ドライブやネットワークのフォルダも指定できます (フルパス、または「参照…」)。",
+    browse: "参照…",
+    browseTitle: "保存先フォルダを選ぶ (この検査 PC のフォルダ)",
+    browseUp: "上へ",
+    browseDrives: "ドライブ一覧",
+    browseEmpty: "サブフォルダはありません",
+    browsePick: "このフォルダにする",
     folder: "フォルダ名",
     folderHelp:
       "基準フォルダの中のフォルダ (例: 新品番/OK)。なければ作成します。",

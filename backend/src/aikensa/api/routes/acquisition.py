@@ -15,6 +15,7 @@ from aikensa.api.deps import AppState, get_state
 from aikensa.api.schemas import (
     AcquisitionArmIn,
     AcquisitionArmOut,
+    AcquisitionBrowseOut,
     AcquisitionCaptureOut,
     AcquisitionFileOut,
     AcquisitionFolderOut,
@@ -23,7 +24,7 @@ from aikensa.api.schemas import (
 from aikensa.calibration.service import CalibrationError
 from aikensa.domain.acquisition import AcquisitionSettings
 from aikensa.imageio import encode_jpeg, imread
-from aikensa.runtime.acquisition import AcquisitionError, count_images
+from aikensa.runtime.acquisition import AcquisitionError, browse, count_images
 
 router = APIRouter(tags=["acquisition"])
 T = TypeVar("T")
@@ -105,6 +106,14 @@ async def folders(state: AppState = Depends(get_state)) -> list[AcquisitionFolde
     """Folders under the base folder (two levels) with their image counts."""
     rows = await _call(lambda: state.runtime.acquisition.subfolders())
     return [AcquisitionFolderOut.model_validate(r) for r in rows]
+
+
+@router.get("/api/acquisition/browse", response_model=AcquisitionBrowseOut)
+async def browse_folders(
+    path: str | None = Query(None, description="Full path; empty = the drives"),
+) -> AcquisitionBrowseOut:
+    """Folder names of this PC for the base-folder 参照 dialog (the station's disks; never file names)."""
+    return AcquisitionBrowseOut.model_validate(await _call(lambda: browse(path), status=400))
 
 
 @router.get("/api/acquisition/image/{name}", responses={200: {"content": {"image/jpeg": {}}}})

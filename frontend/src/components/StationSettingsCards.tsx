@@ -529,6 +529,13 @@ export function MySqlSettingsCard() {
             {st.pending > 0 ? ` · ${t("prod.mysqlPending", { n: st.pending })}` : ""}
           </Badge>
         </Group>
+        {/* rows are sent every 5 s: one waiting right after a result is normal; an old one is stuck */}
+        {st.pending > 0 && st.oldest && (
+          <Text size="sm" c="dimmed">
+            {t("settings.mysqlPendingSince", { time: new Date(st.oldest).toLocaleString() })}
+            {st.last_error ? ` — ${st.last_error}` : ""}
+          </Text>
+        )}
         <Text size="sm" c="dimmed">
           {t("settings.mysqlHelp", { db: d.database, table: d.table })}
         </Text>

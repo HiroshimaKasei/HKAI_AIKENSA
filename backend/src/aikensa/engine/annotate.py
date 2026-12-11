@@ -396,6 +396,12 @@ def _count_detail(x: _Ctx) -> str:
         return ""
     for _, func, sid in (term for g in rule.terms for term in g):
         o = x.res.outputs.get(sid)
-        if func in ("fail", "count_mismatch") and isinstance(o, Check) and len(o.expected) == 1 and not o.ok:
+        if (
+            func in ("fail", "count_mismatch")
+            and isinstance(o, Check)
+            and len(o.expected) == 1
+            and o.actual
+            and not o.ok
+        ):
             return f"  ({o.actual[0]} / {o.expected[0]})"
     return ""

@@ -20,7 +20,10 @@ The arming is a lease that the page renews; when the page closes (or the network
 from __future__ import annotations
 
 import logging
+import os
 import re
+import string
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -65,6 +68,41 @@ def check_prefix(prefix: str) -> str:
     return prefix.strip()
 
 
+def drives() -> list[str]:
+    """The drive roots of this PC (C:\\, D:\\ ...; '/' elsewhere), without touching the drives themselves."""
+    if sys.platform != "win32":
+        return ["/"]
+    import ctypes
+
+    mask = ctypes.windll.kernel32.GetLogicalDrives()  # type: ignore[attr-defined]
+    return [f"{d}:\\" for i, d in enumerate(string.ascii_uppercase) if mask >> i & 1]
+
+
+def browse(path: str | None, limit: int = 1000) -> dict[str, Any]:
+    """The 参照 (browse) dialog for the base folder: the sub-folders of one folder of this PC (the station
+    saves the images, so it is the station's disks the operator picks from, also from a LAN PC). Folder
+    names only, never files. No path = the drives; a folder not made yet (the default data/datasets before
+    the first capture) opens its nearest existing parent."""
+    if not path or not path.strip():
+        return {"path": None, "parent": None, "dirs": drives()}
+    p = Path(path.strip())
+    if not p.is_absolute():
+        raise AcquisitionError(f"not a full path: {path}")
+    while not p.is_dir() and p.parent != p:
+        p = p.parent
+    if not p.is_dir():
+        raise AcquisitionError(f"no such folder: {path}")
+    try:
+        names = sorted(
+            (e.name for e in os.scandir(p) if e.is_dir(follow_symlinks=False) and e.name[0] not in ".$"),
+            key=str.lower,
+        )
+    except OSError as exc:
+        raise AcquisitionError(f"cannot open {p}: {exc.strerror or exc}") from None
+    parent = p.parent if p.parent != p else None
+    return {"path": str(p), "parent": str(parent) if parent else "", "dirs": names[:limit]}
+
+
 class AcquisitionService:
     def __init__(self, rt: StationRuntime) -> None:
         self.rt = rt
@@ -83,13 +121,18 @@ class AcquisitionService:
         return settings_dir(self.rt.paths, self.rt.config.id) / "acquisition.yaml"
 
     def settings(self) -> AcquisitionSettings:
+        s = AcquisitionSettings()
         f = self._file()
         if f.is_file():
             try:
-                return AcquisitionSettings.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+                s = AcquisitionSettings.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
             except ValueError as exc:
                 log.error("ignoring %s: %s", f, exc)
-        return AcquisitionSettings()
+        if s.part is None:  # no part chosen here yet: the part selected for inspection on this PC
+            production = getattr(self.rt, "production", None)
+            if production is not None and production.part:
+                s = s.model_copy(update={"part": production.part})
+        return s
 
     def save_settings(self, s: AcquisitionSettings) -> AcquisitionSettings:
         s = s.model_copy(update={"folder": check_folder(s.folder), "prefix": check_prefix(s.prefix)})

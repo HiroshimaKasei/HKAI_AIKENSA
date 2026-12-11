@@ -17,9 +17,9 @@ class AcquisitionSettings(BaseModel):
     root: str | None = Field(None, description="Base folder (full path); None = data/datasets")
     folder: str = Field("dataset", description="Sub-folder of root the images go to (may contain '/')")
     source: AcquisitionSource = Field(
-        "cameras",
-        description="cameras = raw frame of each camera; merged = the calibrated two-camera canvas; "
-        "part = the canvas cut to a part's image region (what its models see)",
+        "part",
+        description="part (default) = the canvas cut to a part's image region (what its models see, not the "
+        "whole canvas); cameras = raw frame of each camera; merged = the calibrated two-camera canvas",
     )
     cameras: list[str] = Field([], description="Cameras saved for source 'cameras'; empty = all")
     profile: str = Field("default", description="Calibration profile for source 'merged'")

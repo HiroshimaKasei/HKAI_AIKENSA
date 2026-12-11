@@ -19,7 +19,6 @@ import {
   Switch,
   Table,
   Text,
-  TextInput,
   Title,
 } from "@mantine/core";
 import { IconAlertTriangle, IconListDetails, IconPlayerPlay } from "@tabler/icons-react";
@@ -31,6 +30,7 @@ import { api, lastResultUrl, type AikensaEvent, type LastResult, type PitchSpec,
 import { FitScreen, fillStyle, useFitScreen } from "@/components/FitScreen";
 import { spanText } from "@/components/pitchSpan";
 import { LivePreview } from "@/components/LivePreview";
+import { OperatorInputs, rejectedKey } from "@/components/OperatorInputs";
 import { PartLiveView } from "@/components/PartLiveView";
 import { PartRateLine, useRefreshOnResult } from "@/components/ProductionMetrics";
 import { playSound, useNewEvents, useProduction, useProductionSummary } from "@/hooks/useProduction";
@@ -100,7 +100,7 @@ export function InspectionPage() {
     } else if (ev.type === "production.rejected") {
       setNotice({
         color: "yellow",
-        text: t(d.reason === "busy" ? "prod.rejectedBusy" : "prod.rejectedNoPart"),
+        text: t(rejectedKey(d.reason)),
       });
     }
   });
@@ -373,61 +373,6 @@ function Verdict({ last, lang }: { last: LastResult | null | undefined; lang: La
       <Text fz="xl" fw={700} c={last ? "white" : "dimmed"} mt={4} mih={30}>
         {last ? (last.message[lang] ?? last.message.ja ?? last.reason ?? "") : t("prod.waiting")}
       </Text>
-    </Card>
-  );
-}
-
-function OperatorInputs({ prod }: { prod: Production }) {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const [inspector, setInspector] = useState(prod.operator.inspector_id ?? "");
-  const [ppms, setPpms] = useState(prod.operator.ppms ?? "");
-  // follow changes made elsewhere (another window) unless the operator is typing
-  useEffect(() => setInspector(prod.operator.inspector_id ?? ""), [prod.operator.inspector_id]);
-  useEffect(() => setPpms(prod.operator.ppms ?? ""), [prod.operator.ppms]);
-  const save = useMutation({
-    mutationFn: () => api.setOperator(inspector || null, ppms || null),
-    onSuccess: (data) => qc.setQueryData(["production"], data),
-  });
-  const dirty = inspector !== (prod.operator.inspector_id ?? "") || ppms !== (prod.operator.ppms ?? "");
-  const commit = () => dirty && save.mutate();
-  const onKey = (e: React.KeyboardEvent) => e.key === "Enter" && commit();
-  return (
-    <Card withBorder padding="xs">
-      <Group gap="md" align="flex-end">
-        <TextInput
-          label={t("prod.inspector")}
-          value={inspector}
-          onChange={(e) => setInspector(e.currentTarget.value)}
-          onBlur={commit}
-          onKeyDown={onKey}
-          size="md"
-          style={{ flex: "2 1 150px" }}
-          error={!prod.operator.inspector_id}
-        />
-        <TextInput
-          label={t("prod.ppms")}
-          value={ppms}
-          onChange={(e) => setPpms(e.currentTarget.value)}
-          onBlur={commit}
-          onKeyDown={onKey}
-          size="md"
-          style={{ flex: "3 1 200px" }}
-          placeholder={t("prod.ppmsOptional")}
-        />
-        {/* PPMS is optional (it may not be available): only a missing inspector number is flagged */}
-        {!prod.operator.inspector_id && (
-          <Badge color="yellow" size="lg" leftSection={<IconAlertTriangle size={14} />} mb={6}>
-            {t("prod.input.no_inspector")}
-          </Badge>
-        )}
-        {save.isPending && <Loader size="sm" mb={8} />}
-        {save.error && (
-          <Text c="red" size="sm" mb={8}>
-            {save.error.message}
-          </Text>
-        )}
-      </Group>
     </Card>
   );
 }

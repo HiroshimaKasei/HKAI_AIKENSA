@@ -47,6 +47,7 @@ import {
   type PartGeometry,
 } from "@/api/client";
 import { AspectFit, FitScreen, useFitScreen } from "@/components/FitScreen";
+import { OperatorInputs, rejectedKey } from "@/components/OperatorInputs";
 import { WindowsFittedNote } from "@/components/WindowsFittedNote";
 import { useLiveJpeg } from "@/components/PartLiveView";
 import { playSound, useNewEvents, useProduction } from "@/hooks/useProduction";
@@ -120,7 +121,7 @@ export function DailyCheckPage() {
       return api.inspect();
     },
     onSuccess: (r) => {
-      if (!r.accepted) setNotice(t(r.reason === "busy" ? "prod.rejectedBusy" : "prod.rejectedNoPart"));
+      if (!r.accepted) setNotice(t(rejectedKey(r.reason)));
     },
     onError: (e: Error) => setNotice(e.message),
   });
@@ -175,6 +176,8 @@ export function DailyCheckPage() {
         <Text size="sm">{t("daily.explain")}</Text>
       </Alert>
       {data.problem && <Alert color="orange">{data.problem}</Alert>}
+      {/* the result goes to MySQL with the 社員番号 like an inspection: a press without it is refused */}
+      {prod && <OperatorInputs prod={prod} />}
       {notice && (
         <Alert color="red" withCloseButton onClose={() => setNotice(null)}>
           {notice}

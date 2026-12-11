@@ -518,6 +518,10 @@ export const api = {
     request<AcquisitionFile[]>(`/api/acquisition/recent?limit=${limit}`),
   acquisitionFolders: () =>
     request<AcquisitionFolder[]>("/api/acquisition/folders"),
+  browseFolders: (path: string | null) =>
+    request<Schemas["AcquisitionBrowseOut"]>(
+      `/api/acquisition/browse${path ? `?path=${encodeURIComponent(path)}` : ""}`,
+    ),
   transferContents: (q: ExportQuery) =>
     request<ExportContents>(`/api/transfer/contents?${exportQuery(q)}`),
   uploadPackage: async (file: File, onProgress?: (done: number) => void) => {

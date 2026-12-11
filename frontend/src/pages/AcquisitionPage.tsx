@@ -44,6 +44,7 @@ import {
   type AikensaEvent,
 } from "@/api/client";
 import { FitScreen, useFitScreen } from "@/components/FitScreen";
+import { FolderBrowser } from "@/components/FolderBrowser";
 import { LivePreview } from "@/components/LivePreview";
 import { MergePreview } from "@/components/MergePreview";
 import { useNewEvents } from "@/hooks/useProduction";
@@ -76,6 +77,7 @@ export function AcquisitionPage() {
     null,
   );
   const [plc, setPlc] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const [every, setEvery] = useState<number>(2);
   const [howMany, setHowMany] = useState<number>(20);
   const [auto, setAuto] = useState<{ left: number } | null>(null);
@@ -349,20 +351,20 @@ export function AcquisitionPage() {
                 <Text fw={700}>{t("acq.what")}</Text>
                 <SegmentedControl
                   fullWidth
-                  value={s.source ?? "cameras"}
+                  value={s.source ?? "part"}
                   onChange={(v) =>
                     set({ source: v as AcquisitionSettings["source"] })
                   }
                   data={[
-                    { value: "cameras", label: t("acq.srcCameras") },
-                    { value: "merged", label: t("acq.srcMerged") },
                     { value: "part", label: t("acq.srcPart") },
+                    { value: "merged", label: t("acq.srcMerged") },
+                    { value: "cameras", label: t("acq.srcCameras") },
                   ]}
                 />
                 <Text size="xs" c="dimmed">
-                  {t(`acq.help_${s.source ?? "cameras"}`)}
+                  {t(`acq.help_${s.source ?? "part"}`)}
                 </Text>
-                {(s.source ?? "cameras") === "cameras" && (
+                {s.source === "cameras" && (
                   <Group gap="md">
                     {a.cameras.map((c) => {
                       const all = !s.cameras?.length;
@@ -426,6 +428,26 @@ export function AcquisitionPage() {
                   value={s.root ?? ""}
                   onChange={(e) => set({ root: e.currentTarget.value || null })}
                   styles={{ input: { fontFamily: "monospace" } }}
+                  rightSectionWidth={96}
+                  rightSection={
+                    <Button
+                      size="compact-sm"
+                      variant="light"
+                      leftSection={<IconFolder size={14} />}
+                      onClick={() => setBrowsing(true)}
+                    >
+                      {t("acq.browse")}
+                    </Button>
+                  }
+                />
+                <FolderBrowser
+                  opened={browsing}
+                  start={s.root ?? a.default_root}
+                  onClose={() => setBrowsing(false)}
+                  onPick={(p) => {
+                    set({ root: p });
+                    setBrowsing(false);
+                  }}
                 />
                 <Autocomplete
                   label={t("acq.folder")}
@@ -525,7 +547,7 @@ function FillBox({ fit, children }: { fit: boolean; children: ReactNode }) {
 /** What the next capture will look like (live). */
 function Preview({ s, fit }: { s: AcquisitionSettings; fit: boolean }) {
   const { t } = useTranslation();
-  const source = s.source ?? "cameras";
+  const source = s.source ?? "part";
   const cams = useQuery({
     queryKey: ["acquisition"],
     queryFn: api.acquisition,

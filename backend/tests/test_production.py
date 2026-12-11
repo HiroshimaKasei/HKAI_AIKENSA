@@ -269,6 +269,9 @@ def test_production_cycle(prod_home: Path) -> None:
 
         s = client.put("/api/production/part", json={"recipe_id": "TP1"}).json()
         assert s["state"] == "ready" and s["part"]["bundle_every"] == 2 and s["part"]["pack_every"] == 3
+        # no 検査員 number: refused, nothing inspected (every result must say who inspected it)
+        no_one = client.post("/api/production/trigger").json()
+        assert no_one == {"accepted": False, "reason": "no_inspector"} and rt.results.recent() == []
         # PPMS is optional (user 2026-12-09: it may not be available): every press below runs without it
         s = client.put("/api/production/operator", json={"inspector_id": " 123 ", "ppms": ""}).json()
         assert s["operator"] == {"inspector_id": "123", "ppms": None, "input_status": "no_ppms"}
@@ -419,9 +422,59 @@ def test_trigger_from_plc_button(prod_home: Path) -> None:
         rt.inspector._backend = FakeBackend(detections={"clip": GOOD})
         rt.production._capture = lambda recipe, part: np.zeros((60, 200, 3), np.uint8)
         client.put("/api/production/part", json={"recipe_id": "TP1"})
+        seen: list[dict[str, Any]] = []
+        publish = rt.bus.publish
+
+        def spy(kind: str, **data: Any) -> None:
+            if kind == "production.rejected":
+                seen.append(data)
+            publish(kind, **data)
+
+        rt.bus.publish = spy  # type: ignore[method-assign]
+        rt.sim_io.pulse_input(0, 60)  # no 検査員 number yet: the press is refused
+        wait_for(lambda: any(d.get("reason") == "no_inspector" for d in seen))
+        assert rt.results.recent() == []
+        client.put("/api/production/operator", json={"inspector_id": "123"})
+        time.sleep(0.3)  # the first press is released (a new press needs a new edge)
         rt.sim_io.pulse_input(0, 60)
         wait_for(lambda: len(rt.results.recent()) == 1)
         assert rt.results.recent()[0]["trigger"] == "io"
+
+
+def test_daily_check_rows_go_to_mysql(prod_home: Path) -> None:
+    """A 日常点検 result is stored and queued for MySQL like an inspection (partName dailyTenken_0x)."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    from .test_part_transfer import GAUGE
+
+    gauge = json.loads(json.dumps(GAUGE))
+    gauge["models"] = {"gauge": {"file": "clip.pt", "task": "detect"}}
+    gauge["variants"]["1_LEFT"]["legacy"] = {
+        "app": "AIKENSA23_GO",
+        "widget": 21,
+        "result_dir": "dailyTenken_01",
+    }
+    d = prod_home / "data" / "parts" / "DAILY" / "G"
+    d.mkdir(parents=True)
+    (d / "GAUGE.yaml").write_text(yaml.safe_dump(gauge, allow_unicode=True), encoding="utf-8")
+    station = prod_home / "config" / "stations" / "prod.yaml"
+    station.write_text(station.read_text(encoding="utf-8").replace("[TP1]", "[TP1, GAUGE]"), encoding="utf-8")
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        rt = app.state.aikensa.runtime
+        gauge_dets = [
+            Detection(0, 10, 10, 90, 0, "g", 0.9, 5, 50),
+            Detection(190, 10, 200, 90, 0, "g", 0.9, 195, 50),
+        ]
+        rt.inspector._backend = FakeBackend(detections={"gauge": gauge_dets})
+        rt.production._capture = lambda recipe, part: np.zeros((100, 300, 3), np.uint8)
+        assert client.put("/api/production/part", json={"recipe_id": "GAUGE/1_LEFT"}).status_code == 200
+        client.put("/api/production/operator", json={"inspector_id": "123"})
+        assert client.post("/api/production/trigger").json()["accepted"]
+        wait_for(lambda: len(rt.results.recent()) == 1)
+        ((_, payload),) = rt.results.pending()
+        assert payload["partName"] == "dailyTenken_01" and payload["kensainName"] == "123"
 
 
 # -- Settings page: PLC timing, MySQL connection, test partName -----------------------------------
