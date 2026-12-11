@@ -8,8 +8,10 @@ file goes to the part's history (元に戻す).
 
 from __future__ import annotations
 
+import os
 import re
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +29,7 @@ from aikensa.engine.part_edit import (
     _replace,
     _yaml,
     edit_text,
+    history_dir,
     key_text,
     value_text,
 )
@@ -357,3 +360,51 @@ def split(
         p.rename(dest.with_name(f"{new_file_id}{p.suffix}"))
     load_part_file(dest, new_file_id)
     return dest
+
+
+def move_in(
+    pf: PartFile,
+    text: str,
+    vid: str,
+    src: PartFile,
+    src_vid: str | None,
+    reasons: Any,
+    paths: AppPaths,
+    others: dict[str, PartFile],
+) -> str:
+    """他の品番から: part ``src`` / ``src_vid`` leaves its own part file and becomes variant ``vid`` here
+    (``text`` = this file with the variant already added). Its file keeps its other variants; a file
+    that held only this part goes to the part history (``part_history/<file>/moved/``, to put back by
+    hand). Its own picture comes along. Returns what happened to the other file (for the log)."""
+    if src.path is None or pf.path is None:
+        raise PartEditError("no file to edit")
+    if src.file_id == pf.file_id:
+        raise PartEditError("the part is already in this part file")
+    whole = not src.variants or (len(src.variants) == 1 and src_vid in src.variants)
+    rest = {k: v for k, v in others.items() if k not in (pf.file_id, src.file_id)}
+    src_text: str | None = None
+    if not whole:
+        assert src_vid is not None
+        src_text = remove(src, src.path.read_text(encoding="utf-8"), src_vid)
+        rest[src.file_id] = check(src, src_text, reasons, rest)
+    check(pf, text, reasons, rest)  # this file with the new variant, the other one without it
+    pictures = thumbnails.conventional(src, src_vid) or (thumbnails.conventional(src, None) if whole else [])
+    backup = _replace(paths, pf, text)
+    try:
+        if src_text is not None:
+            _replace(paths, src, src_text)
+            what = f"variant {src_vid} removed from {src.file_id}"
+        else:
+            moved = history_dir(paths, src.file_id) / "moved"
+            moved.mkdir(parents=True, exist_ok=True)
+            dest = moved / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{src.path.name}"
+            os.replace(src.path, dest)
+            what = f"{src.path.name} moved to {dest}"
+    except Exception:
+        os.replace(backup, pf.path)  # this file as it was: the part stays where it is
+        raise
+    for pic in pictures:
+        target = pf.path.with_name(f"{pf.file_id}.{vid}{pic.suffix}")
+        if not target.exists():
+            os.replace(pic, target)
+    return what

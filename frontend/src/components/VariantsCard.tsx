@@ -45,6 +45,8 @@ type Form = {
   side: "LH" | "RH" | null;
   copy_from: string | null;
   base_id: string;
+  /** recipe id of a part of another part file that moves here as this variant */
+  move_from?: string | null;
 };
 
 export function VariantsCard({
@@ -360,6 +362,7 @@ export function VariantsCard({
                       ...body,
                       copy_from: f.copy_from,
                       base_id: vs.length ? null : f.base_id.trim() || null,
+                      move_from: f.move_from ?? null,
                     })
                   : await api.editPartVariant(fileId, form.vid!, body);
               return { data, focus: body.id };
@@ -489,8 +492,11 @@ function VariantForm({
   const first = mode === "add" && variants.length === 0;
   // parts of other part files, to fill this variant's number / names / side from one of them
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts, enabled: mode === "add" });
-  const others = (parts.data ?? []).filter((p) => p.file !== fileId && p.kind === "part");
+  const others = (parts.data ?? []).filter((p) => p.id.split("/")[0] !== fileId && p.kind === "part");
   const [picked, setPicked] = useState<string | null>(null);
+  const pickedPart = others.find((o) => o.id === picked);
+  // the picked part moves here only while it keeps its own part number (one part number = one part)
+  const moving = pickedPart && f.part_number.trim() === pickedPart.part_number ? pickedPart : null;
   const taken = new Set([...variants.map((v) => v.id), f.base_id.trim()].filter(Boolean));
   const ok =
     f.id.trim() &&
@@ -586,6 +592,11 @@ function VariantForm({
             color={f.side ? SIDE_COLOR[f.side] : undefined}
           />
         </Stack>
+        {moving && (
+          <Alert color="orange" variant="light" py={6}>
+            {t("variants.moveNote", { number: moving.part_number, file: moving.id.split("/")[0] })}
+          </Alert>
+        )}
         {mode === "add" && variants.length > 0 && (
           <Select
             label={t("variants.copyFrom")}
@@ -641,7 +652,7 @@ function VariantForm({
           <Button variant="default" onClick={onClose}>
             {t("common.cancel")}
           </Button>
-          <Button loading={pending} disabled={!ok} onClick={() => onSave(f)}>
+          <Button loading={pending} disabled={!ok} onClick={() => onSave({ ...f, move_from: moving?.id ?? null })}>
             {mode === "add" ? t("variants.add") : t("variants.save")}
           </Button>
         </Group>

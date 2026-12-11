@@ -157,3 +157,34 @@ def test_every_library_file_round_trips() -> None:
         assert V.check(pf, flipped, reasons, {}).variants == back, path
         pf2 = V.check(pf, flipped, reasons, {})
         assert V.reorder(pf2, flipped, pf.variants).rstrip("\n") == text.rstrip("\n"), path
+
+
+def test_part_of_another_file_moves_in(tmp_path: Path) -> None:
+    """他の品番から入力: the picked part leaves its own file (one part number = one part)."""
+    home = make_home(tmp_path, part=PART)
+    folder = _file(home).parent
+    alone = {k: v for k, v in copy.deepcopy(PART).items() if k != "variants"}
+    (folder / "TP2.yaml").write_text(yaml.safe_dump({**alone, "part_number": "TP-X"}), encoding="utf-8")
+    (folder / "TP2.png").write_bytes(png((0, 0, 200)))
+    two = {**copy.deepcopy(PART), "variants": {"A": {"part_number": "TP-A"}, "B": {"part_number": "TP-B"}}}
+    (folder / "TP3.yaml").write_text(yaml.safe_dump(two), encoding="utf-8")
+    with app_client(home) as c:
+        x = {"id": "X", "part_number": "TP-X", "name_ja": "X", "side": None}
+        assert c.post(URL, json=x).status_code == 422  # TP-X is TP2's: only a move may take it
+        assert c.post(URL, json={**x, "move_from": "TP3/A"}).status_code == 422  # another part number
+        assert c.put("/api/production/part", json={"recipe_id": "TP2"}).status_code == 200
+        assert c.post(URL, json={**x, "move_from": "TP2"}).status_code == 409  # being inspected
+        assert c.put("/api/production/part", json={"recipe_id": "TP1/RH"}).status_code == 200
+
+        assert _ids(c.post(URL, json={**x, "move_from": "TP2"})) == ["LH", "RH", "X"]
+        assert not (folder / "TP2.yaml").exists()  # a file that held only this part goes to the history
+        assert len(list((home / "data" / "part_history" / "TP2" / "moved").glob("*-TP2.yaml"))) == 1
+        assert (folder / "TP1.X.png").is_file() and not (folder / "TP2.png").exists()  # its picture
+
+        b = {"id": "B", "part_number": "TP-B", "name_ja": "B", "side": None, "move_from": "TP3/B"}
+        assert _ids(c.post(URL, json=b)) == ["LH", "RH", "X", "B"]
+        assert _ids(c.get("/api/part-files/TP3/variants")) == ["A"]  # the file keeps its other variant
+        numbers = {p["id"]: p["part_number"] for p in c.get("/api/parts").json()}
+        assert numbers == {
+            "TP1/RH": "TP-RH", "TP1/LH": "TP-LH", "TP1/X": "TP-X", "TP1/B": "TP-B", "TP3/A": "TP-A",
+        }  # fmt: skip

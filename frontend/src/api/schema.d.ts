@@ -6565,6 +6565,11 @@ export interface components {
              * @description A file without variants: the id for its current part number
              */
             base_id?: string | null;
+            /**
+             * Move From
+             * @description Recipe id of a part of another part file that moves here as this variant (same part number; it leaves its own file)
+             */
+            move_from?: string | null;
         };
         /** VariantIdentityIn */
         VariantIdentityIn: {

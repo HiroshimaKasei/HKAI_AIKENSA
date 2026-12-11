@@ -66,6 +66,11 @@ class VariantAddIn(VariantIdentityIn):
     base_id: str | None = Field(
         None, description="A file without variants: the id for its current part number"
     )
+    move_from: str | None = Field(
+        None,
+        description="Recipe id of a part of another part file that moves here as this variant"
+        " (same part number; it leaves its own file)",
+    )
 
 
 class VariantOrderIn(BaseModel):
@@ -160,7 +165,25 @@ async def add_variant(file_id: str, body: VariantAddIn, state: AppState = Depend
             pf, pf.path.read_text(encoding="utf-8"), body.id, body.part_number, body.name_ja, body.name_en,
             body.side, body.copy_from, body.base_id,
         )  # fmt: skip
-        _write(state, pf, text, f"+{body.id}")
+        if body.move_from:
+            src_id, _, src_vid = body.move_from.partition("/")
+            src = _file(state, src_id)
+            _guard(state, src, src_vid or None)
+            if state.runtime.production.part == body.move_from:
+                raise HTTPException(
+                    409, f"{body.move_from} is the part being inspected: select another part first"
+                )
+            if src.resolve(src_vid or None).part_number != body.part_number:
+                raise PartEditError(f"{body.move_from} has another part number than {body.part_number}")
+            insp = state.runtime.inspector
+            what = V.move_in(
+                pf, text, body.id, src, src_vid or None, insp.library.reasons, insp.paths, _files(state)
+            )
+            log.info("part file %s: +%s from %s (%s)", pf.path, body.id, body.move_from, what)
+            state.runtime.bus.publish("production.settings", part=src.file_id)
+            state.runtime.bus.publish("production.settings", part=pf.file_id)
+        else:
+            _write(state, pf, text, f"+{body.id}")
         if first and body.base_id:  # the current part number is now <file>/<base id>
             _follow(state, pf.file_id, f"{pf.file_id}/{body.base_id}")
         return _out(state, file_id)
