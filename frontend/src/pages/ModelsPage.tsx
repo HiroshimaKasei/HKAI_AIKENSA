@@ -457,7 +457,7 @@ export function ModelsPage() {
           <PartCheck part={part} setPart={setPart} />
         </Tabs.Panel>
         <Tabs.Panel value="import">
-          <ModelImportPanel />
+          <ModelImportPanel initialPart={params.get("part")} initialSlot={params.get("slot")} />
         </Tabs.Panel>
       </Tabs>
     </Stack>

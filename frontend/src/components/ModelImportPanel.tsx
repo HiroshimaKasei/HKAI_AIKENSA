@@ -39,14 +39,18 @@ function Classes({ names }: { names: Record<string, string> }) {
   );
 }
 
-export function ModelImportPanel() {
+/** ``initialPart`` / ``initialSlot``: opened from a part's check (?part=&slot= on the Models page). */
+export function ModelImportPanel({
+  initialPart = null,
+  initialSlot = null,
+}: { initialPart?: string | null; initialSlot?: string | null } = {}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const all = useQuery({ queryKey: ["checkpoints"], queryFn: api.allCheckpoints });
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts });
   const [sha, setSha] = useState<string | null>(null);
-  const [part, setPart] = useState<string | null>(null);
-  const [slot, setSlot] = useState<string | null>(null);
+  const [part, setPart] = useState<string | null>(initialPart);
+  const [slot, setSlot] = useState<string | null>(initialSlot);
   const [note, setNote] = useState("");
   const [force, setForce] = useState(false);
 

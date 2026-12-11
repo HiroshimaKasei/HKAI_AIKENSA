@@ -12,7 +12,6 @@ import { AppLayout } from "@/components/AppLayout";
 import { EventsProvider } from "@/hooks/useEvents";
 import { CalibrationPage } from "@/pages/CalibrationPage";
 import { AcquisitionPage } from "@/pages/AcquisitionPage";
-import { CropToolPage } from "@/pages/CropToolPage";
 import { ResultsPage } from "@/pages/ResultsPage";
 import { DailyCheckPage } from "@/pages/DailyCheckPage";
 import { DashboardPage } from "@/pages/DashboardPage";
@@ -73,7 +72,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="/system" element={<SystemPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/engineering/models" element={<ModelsPage />} />
-                  <Route path="/engineering/crop" element={<CropToolPage />} />
+                  <Route path="/engineering/crop" element={<Navigate to="/engineering/parts?ptab=area" replace />} />
                   <Route
                     path="/engineering/detection"
                     element={<DetectionPage />}

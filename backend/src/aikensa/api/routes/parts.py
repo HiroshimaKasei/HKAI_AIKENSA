@@ -59,11 +59,15 @@ from aikensa.api.schemas import (
     RegionTestOut,
     ResultHoldIn,
     StepTypeOut,
+    WindowCheckEnableIn,
+    WindowCheckIn,
+    WindowCheckOut,
+    WindowChecksOut,
     WindowFitOut,
 )
 from aikensa.calibration.service import CalibrationError
 from aikensa.domain.recipe import PartFile, prompt_every
-from aikensa.engine import clip_chain, thumbnails
+from aikensa.engine import clip_chain, thumbnails, window_checks
 from aikensa.engine.annotate import annotate
 from aikensa.engine.inference_settings import apply_values, check_values, inference_steps, keys_of
 from aikensa.engine.library import Inspector
@@ -93,6 +97,7 @@ from aikensa.engine.part_settings import (
     load_regions,
     part_image_size,
     quad_rect,
+    quad_size,
     quad_warp,
     rect_quad,
     rect_steps,
@@ -103,6 +108,7 @@ from aikensa.engine.part_settings import (
     variant_key,
     warp_quad,
     window_steps,
+    windows_outside,
 )
 from aikensa.engine.registry import catalogue
 from aikensa.engine.runner import RecipeError, chain_segments, compile_recipe, main_check, pitch_spec
@@ -1056,6 +1062,92 @@ async def save_clip_chain(
     return await _call(work)
 
 
+# -- window checks (a detector or a classifier on one window of the part image) ------------------------
+def _slots_ready(insp: Inspector, rec: Any) -> tuple[list[ClipModelOut], dict[str, str]]:
+    slots = [_model_slot(insp, rec, n) for n in rec.models]
+    return slots, {s.name: s.task for s in slots if s.status == "ok"}
+
+
+def _window_checks(state: AppState, recipe_id: str) -> WindowChecksOut:
+    insp = _insp(state)
+    pf, variant = _part_file(state, recipe_id)
+    rec = pf.resolve(variant)
+    slots, ready = _slots_ready(insp, rec)
+    checks = []
+    for c in window_checks.list_checks(rec):
+        task = "detect" if c.kind == "detect" else "classify"
+        st = "ok" if ready.get(c.model) == task else "missing" if c.model not in ready else "error"
+        checks.append(WindowCheckOut.model_validate({**c.__dict__, "model_state": st}))
+    size = part_image_size(rec)
+    return WindowChecksOut(
+        recipe_id=recipe_id, part_image_size=size, checks=checks, models=slots,
+        applies_to=list(pf.variants or []),
+    )  # fmt: skip
+
+
+def _window_edit(
+    state: AppState, recipe_id: str, fn: Callable[[window_checks.Edit, dict[str, str]], None]
+) -> None:
+    insp = _insp(state)
+    pf, variant = _part_file(state, recipe_id)
+    _, ready = _slots_ready(insp, pf.resolve(variant))
+    e = window_checks.start(pf)
+    fn(e, ready)
+    window_checks.save(e, insp.library.reasons, insp.paths)
+    state.runtime.bus.publish("production.settings", part=recipe_id)
+
+
+@router.get("/api/parts/{recipe_id:path}/window-checks", response_model=WindowChecksOut)
+async def part_window_checks(recipe_id: str, state: AppState = Depends(get_state)) -> WindowChecksOut:
+    """ウィンドウ検査: the checks on one window of the part image, and the part's model slots."""
+    return await _call(lambda: _window_checks(state, recipe_id))
+
+
+@router.post("/api/parts/{recipe_id:path}/window-checks", response_model=WindowChecksOut)
+async def add_window_check(
+    recipe_id: str, body: WindowCheckIn, state: AppState = Depends(get_state)
+) -> WindowChecksOut:
+    """Add a window check **to the part file** (every variant; backup first, undo with ``…/nominal/undo``).
+    Saved switched off while its model slot has no usable model on this PC."""
+
+    def work() -> WindowChecksOut:
+        op = body.model_dump()
+        _window_edit(state, recipe_id, lambda e, ready: window_checks.add(e, op, ready))
+        log.info("part file of %s: window check %s added (%s)", recipe_id, body.id, body.kind)
+        return _window_checks(state, recipe_id)
+
+    return await _call(work)
+
+
+@router.put("/api/parts/{recipe_id:path}/window-checks/{check_id}/enabled", response_model=WindowChecksOut)
+async def enable_window_check(
+    recipe_id: str, check_id: str, body: WindowCheckEnableIn, state: AppState = Depends(get_state)
+) -> WindowChecksOut:
+    """Switch a window check on (needs a usable model) or off, for every variant."""
+
+    def work() -> WindowChecksOut:
+        _window_edit(
+            state, recipe_id, lambda e, ready: window_checks.set_enabled(e, check_id, body.on, ready)
+        )
+        return _window_checks(state, recipe_id)
+
+    return await _call(work)
+
+
+@router.delete("/api/parts/{recipe_id:path}/window-checks/{check_id}", response_model=WindowChecksOut)
+async def remove_window_check(
+    recipe_id: str, check_id: str, state: AppState = Depends(get_state)
+) -> WindowChecksOut:
+    """Remove a window check: its steps and verdict rules (the model slot stays). Undo restores it."""
+
+    def work() -> WindowChecksOut:
+        _window_edit(state, recipe_id, lambda e, _ready: window_checks.remove(e, check_id))
+        log.info("part file of %s: window check %s removed", recipe_id, check_id)
+        return _window_checks(state, recipe_id)
+
+    return await _call(work)
+
+
 @router.post("/api/parts/{recipe_id:path}/clip-chain/link-model", response_model=LinkCheckModelOut)
 async def link_check_model(
     recipe_id: str, body: LinkCheckModelIn, state: AppState = Depends(get_state)
@@ -1389,7 +1481,20 @@ def _geometry_to_file(state: AppState, recipe_id: str, base: Any, body: PartGeom
             >= 0.5
         )
         if moved:  # the same corners give a slightly different matrix: keep the file's
-            values[("image", "warp")] = quad_warp(quad, (int(base.image.size[0]), int(base.image.size[1])))  # type: ignore[arg-type]
+            old = (int(base.image.size[0]), int(base.image.size[1]))
+            # corners dragged apart / together: the part image grows / shrinks so mm per px stays
+            size = quad_size(quad, fq, old) if fq is not None else old  # type: ignore[arg-type]
+            if max(abs(size[0] - old[0]), abs(size[1] - old[1])) <= 1:
+                size = old  # a move (or a rotation-free nudge): same size
+            if size != old:
+                outside = windows_outside(base, size)
+                if outside:
+                    raise ValueError(
+                        f"the part image would be {size[0]} × {size[1]} px: window(s) of "
+                        f"{', '.join(outside)} would be outside it: move / shrink them first."
+                    )
+                values[("image", "size")] = [size[0], size[1]]
+            values[("image", "warp")] = quad_warp(quad, size)  # type: ignore[arg-type]
     if body.rotation_deg is not None:
         rot = round(float(body.rotation_deg), 3)
         if rot or base.image.rotation:

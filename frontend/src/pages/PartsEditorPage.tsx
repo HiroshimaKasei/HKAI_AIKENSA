@@ -1,6 +1,7 @@
-// 品番・レシピ管理: per-part settings of this station - picture on 品番選択, pitch tolerances (judged / displayed),
-// 拘束 / 梱包 prompt intervals (stored on this PC, layered over the part file) - and the export / import of parts
-// with their models to another machine. Full recipe editing arrives in Phase 1c.
+// 品番・レシピ管理: everything about one part, in the order an engineer sets a part up (docs/WORKFLOW_DESIGN.md
+// §5.6): 基本 (variants, picture, prompts) → 領域・ウィンドウ (where the part sits on the canvas, its windows, extra
+// checks on a window) → クリップ・ピッチ (mm/px, clip chain, tolerances) → 検出設定. Values are saved in the part
+// file (data/parts, backup + undo). The other tab moves parts with their models to another machine.
 import {
   Alert,
   Badge,
@@ -24,7 +25,11 @@ import { useTranslation } from "react-i18next";
 import { InferenceSettingsCard } from "@/components/InferenceSettingsCard";
 import { useSearchParams } from "react-router-dom";
 import { api, type PartOperator } from "@/api/client";
+import { CanvasSourcePicker } from "@/components/CanvasSourcePicker";
 import { ClipChainCard } from "@/components/ClipChainCard";
+import { PartAreaCard } from "@/components/PartAreaCard";
+import { PartWindowsPanel } from "@/components/PartWindowsPanel";
+import { WindowChecksCard } from "@/components/WindowChecksCard";
 import { PartPictureCard } from "@/components/PartPictureCard";
 import { PartPitchCard } from "@/components/PartPitchCard";
 import { PartScaleCard } from "@/components/PartScaleCard";
@@ -87,7 +92,7 @@ export function PartsEditorPage() {
     });
   }, [parts.data]);
   // ?part=<file>/<variant> opens that part (link from the 日常点検 page)
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const wanted = params.get("part");
   const [file, setFile] = useState<string | null>(wanted ? (wanted.split("/")[0] ?? null) : null);
   useEffect(() => {
@@ -101,6 +106,18 @@ export function PartsEditorPage() {
   }, [sel?.file]); // eslint-disable-line react-hooks/exhaustive-deps
   const recipeId = sel ? (variant && sel.variants.includes(variant) ? `${sel.file}/${variant}` : sel.id) : null;
   const cur = sel?.items.find((i) => i.variant === (variant ?? sel.variants[0]));
+  // the section of the part (?ptab=area opens 領域・ウィンドウ: links from the old 切り出しツール / 検査領域)
+  const ptab = params.get("ptab") ?? "basic";
+  const setPtab = (v: string | null) =>
+    setParams(
+      (p) => {
+        p.set("ptab", v ?? "basic");
+        return p;
+      },
+      { replace: true },
+    );
+  const [sample, setSample] = useState<string | null>(null); // live cameras or a saved merged image
+  const [focus, setFocus] = useState<string | null>(null); // the window shown in the windows editor
 
   return (
     <Stack>
@@ -155,36 +172,75 @@ export function PartsEditorPage() {
                 })}
               </Text>
             )}
-            {sel && (
-              <Tinted color="cyan">
-                <VariantsCard fileId={sel.file} onChanged={(v) => v && setVariant(v)} />
-              </Tinted>
-            )}
-            {recipeId && (
-              <>
-                <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md">
-                  <Tinted color="grape">
-                    <PartPictureCard recipeId={recipeId} />
-                  </Tinted>
-                  {sel && (
-                    <Tinted color="yellow">
-                      <PromptsCard recipeId={sel.id} />
+            {recipeId && sel && (
+              <Tabs value={ptab} onChange={setPtab} variant="pills" keepMounted={false}>
+                <Tabs.List mb="sm">
+                  {(["basic", "area", "clips", "detect"] as const).map((k, i) => (
+                    <Tabs.Tab key={k} value={k}>
+                      {`${i + 1}. ${t(`parts.sec.${k}`)}`}
+                    </Tabs.Tab>
+                  ))}
+                </Tabs.List>
+                <Tabs.Panel value="basic">
+                  <Stack>
+                    <Tinted color="cyan">
+                      <VariantsCard fileId={sel.file} onChanged={(v) => v && setVariant(v)} />
                     </Tinted>
-                  )}
-                </SimpleGrid>
-                <Tinted color="teal">
-                  <PartScaleCard recipeId={recipeId} />
-                </Tinted>
-                <Tinted color="blue">
-                  <ClipChainCard recipeId={recipeId} />
-                </Tinted>
-                <Tinted color="orange">
-                  <PartPitchCard recipeId={recipeId} />
-                </Tinted>
-                <Tinted color="pink">
-                  <InferenceSettingsCard recipeId={recipeId} viewerLink />
-                </Tinted>
-              </>
+                    <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md">
+                      <Tinted color="grape">
+                        <PartPictureCard recipeId={recipeId} />
+                      </Tinted>
+                      <Tinted color="yellow">
+                        <PromptsCard recipeId={sel.id} />
+                      </Tinted>
+                    </SimpleGrid>
+                  </Stack>
+                </Tabs.Panel>
+                <Tabs.Panel value="area">
+                  <Stack>
+                    <Text size="sm" c="dimmed">
+                      {t("parts.areaFlow")}
+                    </Text>
+                    <CanvasSourcePicker value={sample} onChange={setSample} />
+                    <Tinted color="teal">
+                      <PartAreaCard sample={sample} part={recipeId} onPart={() => undefined} hidePicker />
+                    </Tinted>
+                    <Tinted color="indigo">
+                      <Card withBorder>
+                        <PartWindowsPanel part={recipeId} sample={sample} focus={focus} />
+                      </Card>
+                    </Tinted>
+                    <Tinted color="orange">
+                      <WindowChecksCard
+                        recipeId={recipeId}
+                        sample={sample}
+                        onShowWindow={(step) => {
+                          setFocus(step);
+                          document.getElementById("part-windows")?.scrollIntoView({ behavior: "smooth" });
+                        }}
+                      />
+                    </Tinted>
+                  </Stack>
+                </Tabs.Panel>
+                <Tabs.Panel value="clips">
+                  <Stack>
+                    <Tinted color="teal">
+                      <PartScaleCard recipeId={recipeId} />
+                    </Tinted>
+                    <Tinted color="blue">
+                      <ClipChainCard recipeId={recipeId} />
+                    </Tinted>
+                    <Tinted color="orange">
+                      <PartPitchCard recipeId={recipeId} />
+                    </Tinted>
+                  </Stack>
+                </Tabs.Panel>
+                <Tabs.Panel value="detect">
+                  <Tinted color="pink">
+                    <InferenceSettingsCard recipeId={recipeId} viewerLink />
+                  </Tinted>
+                </Tabs.Panel>
+              </Tabs>
             )}
           </Stack>
         </Tabs.Panel>

@@ -15,7 +15,6 @@ import {
   IconChecklist,
   IconCpu,
   IconCameraPlus,
-  IconCrop,
   IconFocus2,
   IconGauge,
   IconHistory,
@@ -69,11 +68,6 @@ const ENGINEERING: NavItem[] = [
     to: "/engineering/detection",
     key: "detection",
     icon: <IconFocus2 size={18} />,
-  },
-  {
-    to: "/engineering/crop",
-    key: "crop",
-    icon: <IconCrop size={18} />,
   },
   {
     to: "/engineering/acquisition",

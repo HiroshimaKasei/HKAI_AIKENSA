@@ -15,6 +15,7 @@ export function usePartRefresh() {
     for (const key of [
       "part-geometry",
       "part-regions",
+      "window-checks",
       "part-pitch",
       "part-inference",
       "daily-check",

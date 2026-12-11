@@ -82,7 +82,7 @@ more simple. The setting could be made only for the daily inspection."
 * **Migration:** per-PC values that still exist for a production part are listed on its page with
   「品番ファイルへ移す」 / 「破棄」. Until then they keep applying, so nothing changes without the engineer
   seeing it. On this lab PC there are none (only `GAUGE_100MM`).
-  Settings → 検査領域 then only edits 日常点検.
+  The 日常点検 crop / windows stay per PC (日常点検 → 位置の調整).
 * **Git:** since 2026-12-11 part files are not in git: they live in `data/parts/` of each PC, so a part-file
   edit never blocks `update.ps1`. Parts move between PCs only as part packages (.zip); a new PC starts empty.
   (Before, an edit left `config/parts` changed and `update.ps1` refused to fast-forward.)
@@ -115,7 +115,7 @@ One page per part file. Its tabs follow the order an adjustment is usually made.
 | Tab | What is edited | Today |
 |---|---|---|
 | 概要 | identity, picture, variants, status (models ready, 下書き / 公開), 拘束 / 梱包, sounds, result time | partly (picture, prompts) |
-| 切り出し | the part crop on the canvas, then the windows on the part image (型部 rect, end strips), each with 試す (the model's boxes inside the window) | per PC on Settings / 切り出しツール → moves here, into the part file |
+| 切り出し | the part crop on the canvas, then the windows on the part image (型部 rect, end strips), each with 試す (the model's boxes inside the window) | **built** (§5.6: section 領域・ウィンドウ, with window checks) |
 | **クリップ構成** | the clip chain: count, type (clip id) per position, pitches + tolerances, checks per clip (§5.4) | pitch table only |
 | AIモデル | model slots, status, image size / confidence | done (InferenceSettingsCard) |
 | 判定 | verdict rules in priority order, reason code per rule (from `reasons.yaml`), step on / off | file only |
@@ -207,7 +207,7 @@ backup, diff, 元に戻す); results and MySQL rows use the variant's part numbe
 
 ### 3.5 Build order (proposal)
 
-1. Part values into the part file (§1.2) + migration of per-PC values; Settings → 検査領域 only for 日常点検.
+1. Part values into the part file (§1.2) + migration of per-PC values; 日常点検 stays per PC.
 2. Part-file patch engine: list edits (insert / remove an index in every spec array), diff, 試す with a patch.
 3. クリップ構成 editor (add / remove / type / teach), positions for checks (§5.4).
 4. Replay test against stored inspections.
@@ -386,7 +386,7 @@ keeps the legacy model as the rollback target.
 
 ---
 
-### 5.3 Windows (sub-crops) of the part image — 切り出しツール
+### 5.3 Windows (sub-crops) of the part image
 
 **Legacy (7GO, 828387YA6A 型部 / katabu).** The part registry gives each katabu part a `katabu_crop:
 [x, y, w, h, w_out, h_out]` (widget 41: `[5350, 70, 480, 240, 480, 240]`, 42: `[560, 70, 480, 240, …]`;
@@ -429,14 +429,14 @@ gauge step (left / centre / right). The crop, its rotation and the scale are one
 a small live view under it at its own resolution, and the frames of all windows can be drawn on the crop (switch
 検査範囲の枠を表示). After an inspection the result stays for the part's result time, then the live view returns.
 
-**切り出しツール (`/engineering/crop`)** is where windows are designed:
+**品番・レシピ管理 → 領域・ウィンドウ** (was the 切り出しツール page, §5.6) is where windows are designed:
 pick the part and the image (live canvas or a saved merged canvas), see every step's window on the part
 image (rect, strips, "around each detection"), click / type to move or resize a rectangle, and **Test**:
 the recipe runs up to that step on the window being tried (`POST /api/parts/{id}/regions/{step}/test`,
 `runner.run(until=…)`, nothing stored) and the window comes back with the model's boxes / points and
-confidences. Then **Save on this PC**, or copy the `roi:` line shown for the part file (all variants or one
-variant). Adding a window to a step that has none, and editing strips, is done in the part file (Phase 1c
-part editor will do it on screen).
+confidences. Then **品番ファイルに保存**, or copy the `roi:` line shown for the part file (all variants or one
+variant). A new window with its own detection or classification is added as a window check (§5.6); editing
+strips is done in the part file.
 
 ### 5.4 Checks per clip, at chosen positions, compounded (proposed 2026-12-10)
 
@@ -608,6 +608,50 @@ inspections and from データ収集; ③ ラベル付け; ④ 評価 (table + s
 or a network folder shared by the stations); production `save_crops` on or off by default (proposed: off, switched
 on per check while collecting).
 
+### 5.6 Everything of a part on its page; window checks (built 2026-12-11)
+
+User (2026-12-11): "The inspection region is per part so combine them. The crop tool is also not necessary. Make
+everything in the part and recipes. It should be able to add extra detection or extra cropping there."
+
+**The part page (品番・レシピ管理 → 品番の設定)** has four sections, in the order a part is set up
+(`?ptab=basic|area|clips|detect`):
+
+| Section | Cards |
+|---|---|
+| 1. 基本 | バリエーション, picture on 品番選択, 拘束 / 梱包 prompts and result time |
+| 2. 領域・ウィンドウ | picture source (live / saved merged canvas) → **部品の切り出し範囲** (the part on the canvas: rectangle, or 4 corners) → **ウィンドウ** (every step's window on the part image, move / resize, テスト) → **ウィンドウ検査** (add a detection or classification on a window) |
+| 3. クリップ・ピッチ | スケール (mm/px), クリップ構成, ピッチ規格と公差 |
+| 4. 検出設定 | AI model image size / confidence per step |
+
+Removed: 設定 → 検査領域 and the 切り出しツール page (`/engineering/crop` now opens 領域・ウィンドウ). The 日常点検
+gauge crop / windows are adjusted on 日常点検 → 位置の調整.
+
+**4 corners (warp parts).** 「まとめて移動」 moves the 4 corners together (size and mm/px stay, as before);
+「角ごと」 drags one corner (or types it). The **part image size follows the frame at the same scale**: width × the
+mean of the top / bottom edge lengths ÷ the old mean, height likewise (`engine/part_settings.quad_size`; a change
+of ≤ 1 px keeps the old size). The page shows the new size before saving; the server writes `image.size` and
+`image.warp` together and refuses when a window of the part would fall outside the new size
+(`windows_outside`). mm/px does not change, so pitch values stay valid.
+
+**Window checks** (`engine/window_checks.py`, `GET/POST /api/parts/{id}/window-checks`,
+`PUT …/{check}/enabled`, `DELETE …/{check}`). Two kinds, both written into the part file for every variant (a
+variant with its own `verdict:` is refused), with a backup (undo = 元に戻す):
+
+* **検出して数える** — a detector looks inside the window only, the number of objects (all classes or chosen ones) is
+  checked: `expect` with `mode: at_least | exact | at_most` (new `count_check` field). Writes
+  `<id>_find` (`detect_yolo` + `roi.rect`), `<id>_keep` (`filter_sort`, only when classes are chosen) and `<id>`
+  (`count_check`), and the rule `fail(<id>)` → reason.
+* **切り出して分類** — the window is cut out and classified (new step `region_classify`: `roi`, `model`,
+  `classes: {name: OK|NG}`, optional `min_confidence` + `below: NG|OK|recheck`). The result is drawn as a box
+  on the window; rules `ng(<id>)` → reason (+ `recheck(<id>)` → RECHECK).
+
+The model is a **slot** of the part (§5.1): an existing slot of the right task, or a new one
+(`alias: <file>/<slot>@current`). While the slot has no usable model on this PC the steps are saved
+`enabled: false` (switching on is refused); the list links to モデル管理 → 取り込み with the part and slot chosen.
+A window check is found again by its shape in the part file, so a hand-written one of the same shape is listed
+too; removing refuses when another step or a mixed verdict rule uses its steps. After adding, the window
+appears in the ウィンドウ card, where it is moved and tested like any other.
+
 ---
 
 ## 6. Settings page
@@ -721,7 +765,8 @@ inspection time (today it stores the id only).
 ```
 Operator:     Inspect (part select, counters, last result, live view) · Results · Daily check (日常点検)
 Engineering:  Setup (セットアップ: onboarding checklist of this PC, see below)
-              Parts (list, new/clone, part page tabs of §3.1, new part checklist §3.4)
+              Parts (list, new/clone, part page sections of §5.6: 基本 / 領域・ウィンドウ / クリップ・ピッチ /
+              検出設定; new part checklist §3.4)
               Models (状態 per part, registry, compare, promote/rollback) · Datasets (crops, relabel)
               Detection viewer (one image: live / saved canvas / file → trace per step, nothing stored;
               AIモデルの設定: image size + confidence per AI step, try unsaved → save into the part file;
@@ -740,7 +785,7 @@ each step's state read from the PC, each with a link to where it is done:
 4. **Homography** — both cameras onto the canvas, for every profile the station's parts use (→ 2).
 5. **Parts** — import parts + models (品番・レシピ管理 → エクスポート / インポート); every part's AI models
    must be ready (`GET /api/part-status`: registered, loads, right task, every class id / name the recipe uses;
-   モデル管理 → 品番ごとの状態; 品番選択 cards say AIモデル未準備); adjust each part's crop (設定 → 検査領域; only
+   モデル管理 → 品番ごとの状態; 品番選択 cards say AIモデル未準備); adjust each part's crop (品番・レシピ管理 → 領域・ウィンドウ; only
    advised — the part file's crop may already fit); check detections on the 検出ビューア
    (`POST /api/parts/{id}/test`, a sandbox: no results, counters, PLC or MySQL).
 

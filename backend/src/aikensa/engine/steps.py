@@ -208,6 +208,9 @@ class CountCheckParams(StepParams):
     source: StepRef
     expect: int | None = Field(None, ge=0)
     expect_len_of: str | None = Field(None, json_schema_extra={"x-ref": "spec"})
+    mode: Literal["exact", "at_least", "at_most"] = Field(
+        "exact", description="exact = the same number; at_least / at_most = a minimum / maximum"
+    )
 
     @model_validator(mode="after")
     def _one(self) -> CountCheckParams:
@@ -220,7 +223,43 @@ class CountCheckParams(StepParams):
 def count_check(ctx: RunContext, p: CountCheckParams) -> Check:
     n = len(_detections(ctx, p.source))
     want = p.expect if p.expect is not None else len(ctx.spec_values(p.expect_len_of or ""))
-    return Check(n == want, [n == want], n == want, [want], [n], p.source)
+    ok = n >= want if p.mode == "at_least" else n <= want if p.mode == "at_most" else n == want
+    return Check(ok, [ok], ok, [want], [n], p.source)
+
+
+class RegionClassifyParams(StepParams):
+    roi: Region = Field(description="The window of the part image that is classified")
+    model: ModelName
+    imgsz: int | None = None
+    classes: dict[str, Annotated[Literal["OK", "NG"], Field()]] = Field(
+        description="Classifier class name -> meaning. Unknown classes count as NG."
+    )
+    min_confidence: float = Field(0.0, ge=0, le=1)
+    below_confidence: Literal["NG", "OK", "recheck"] = "NG"
+
+    @model_validator(mode="after")
+    def _rect(self) -> RegionClassifyParams:
+        if self.roi.rect is None and self.roi.strip is None:
+            raise ValueError("roi needs a rect (or a strip)")
+        return self
+
+
+@register(
+    "region_classify",
+    RegionClassifyParams,
+    "classify",
+    "Classify one window of the part image (e.g. a label / marking is right)",
+)
+def region_classify(ctx: RunContext, p: RegionClassifyParams) -> Classified:
+    r = cut(ctx.image, p.roi)
+    h, w = r.image.shape[:2]
+    (pr,) = ctx.need_backend().classify(ctx.model(p.model), [r.image], imgsz=p.imgsz)
+    label, conf = pr.top1
+    outcome: Any = p.classes.get(label, "NG")
+    if conf < p.min_confidence:
+        outcome = p.below_confidence
+    box = Detection(r.dx, r.dy, r.dx + w, r.dy + h, -1, label, conf, r.dx + w / 2, r.dy + h / 2)
+    return Classified([ClassifiedItem(0, box, label, conf, outcome, None, r.image)], source="window")
 
 
 class ClassSequenceParams(StepParams):

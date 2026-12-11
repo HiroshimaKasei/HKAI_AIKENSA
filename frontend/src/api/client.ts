@@ -52,6 +52,9 @@ export type PartRegions = Schemas["PartRegionsOut"];
 export type WindowStep = Schemas["WindowStepOut"];
 export type RegionTest = Schemas["RegionTestOut"];
 export type Rect4 = [number, number, number, number];
+export type WindowChecks = Schemas["WindowChecksOut"];
+export type WindowCheck = Schemas["WindowCheckOut"];
+export type WindowCheckIn = Schemas["WindowCheckIn"];
 export type CameraControlsInfo = Schemas["CameraControlsOut"];
 export type CameraControl = Schemas["CameraControlOut"];
 export type CameraControlsIn = Schemas["CameraControlsIn"];
@@ -301,6 +304,16 @@ export const api = {
   },
   partRegions: (id: string) =>
     request<PartRegions>(`/api/parts/${partPath(id)}/regions`),
+  windowChecks: (id: string) => request<WindowChecks>(`/api/parts/${partPath(id)}/window-checks`),
+  addWindowCheck: (id: string, body: WindowCheckIn) =>
+    request<WindowChecks>(`/api/parts/${partPath(id)}/window-checks`, { method: "POST", body: JSON.stringify(body) }),
+  enableWindowCheck: (id: string, check: string, on: boolean) =>
+    request<WindowChecks>(`/api/parts/${partPath(id)}/window-checks/${enc(check)}/enabled`, {
+      method: "PUT",
+      body: JSON.stringify({ on }),
+    }),
+  removeWindowCheck: (id: string, check: string) =>
+    request<WindowChecks>(`/api/parts/${partPath(id)}/window-checks/${enc(check)}`, { method: "DELETE" }),
   setPartRegion: (id: string, step: string, rect: Rect4 | null) =>
     request<PartRegions>(`/api/parts/${partPath(id)}/regions/${enc(step)}`, {
       method: "PUT",

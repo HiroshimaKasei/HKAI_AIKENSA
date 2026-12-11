@@ -25,7 +25,7 @@ const LINKS: Record<SetupStep["key"], { to: string; key: string }[]> = {
   parts: [
     { to: "/engineering/parts?tab=transfer", key: "setup.goImport" },
     { to: "/engineering/models?tab=status", key: "setup.goModels" },
-    { to: "/settings?tab=regions", key: "setup.goCrop" },
+    { to: "/engineering/parts?ptab=area", key: "setup.goCrop" },
     { to: "/engineering/detection", key: "setup.goDetect" },
   ],
 };

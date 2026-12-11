@@ -30,8 +30,9 @@ part page: 拘束 / 梱包 intervals per station. Phases 1a/1b done (calibration
 legacy parity). This PC now has an RTX 5060 (torch cu128 on uv's own Python 3.11): verified on real KENGEN images. Next (details
 in docs/STATUS.md): real-camera inspection on `lab`, real MySQL check (user enters the login in Settings → MySQL),
 real-hardware run on a station, then Phase 1c (part editor). Done since: 検査結果 (results history + CSV) and
-切り出しツール (part-image windows, docs/WORKFLOW_DESIGN.md §5.3), part values in the part file (§1.2), and the
-クリップ構成 editor with checks per clip (§3.6).**
+part-image windows (§5.3), part values in the part file (§1.2), the クリップ構成 editor with checks per clip (§3.6),
+and one part page for everything of a part: 領域・ウィンドウ (canvas crop incl. 4 corners, windows, window checks =
+extra detection / classification on a window; §5.6), which replaced 設定 → 検査領域 and the 切り出しツール.**
 
 ## 2. Glossary (Japanese terms used in code, UI and data)
 
@@ -89,7 +90,8 @@ backend/src/aikensa/
                     part_settings (local crops / tolerances), model_check (class ids vs models),
                     model_assign (link a model), thumbnails (part pictures), part_edit (line edits of a part
                     file: values, steps, verdict rules; backup + undo), clip_chain (クリップ構成: clip count / types /
-                    pitch columns / checks per clip, edited as operations; docs/WORKFLOW_DESIGN.md §3.6)
+                    pitch columns / checks per clip, edited as operations; docs/WORKFLOW_DESIGN.md §3.6),
+                    window_checks (ウィンドウ検査: a detector + count or a window classifier on one window; §5.6)
   transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings)
   results/          store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer

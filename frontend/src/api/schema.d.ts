@@ -1006,6 +1006,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/window-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Part Window Checks
+         * @description ウィンドウ検査: the checks on one window of the part image, and the part's model slots.
+         */
+        get: operations["part_window_checks_api_parts__recipe_id__window_checks_get"];
+        put?: never;
+        /**
+         * Add Window Check
+         * @description Add a window check **to the part file** (every variant; backup first, undo with ``…/nominal/undo``).
+         *     Saved switched off while its model slot has no usable model on this PC.
+         */
+        post: operations["add_window_check_api_parts__recipe_id__window_checks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/{recipe_id}/window-checks/{check_id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Enable Window Check
+         * @description Switch a window check on (needs a usable model) or off, for every variant.
+         */
+        put: operations["enable_window_check_api_parts__recipe_id__window_checks__check_id__enabled_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/parts/{recipe_id}/window-checks/{check_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Window Check
+         * @description Remove a window check: its steps and verdict rules (the model slot stays). Undo restores it.
+         */
+        delete: operations["remove_window_check_api_parts__recipe_id__window_checks__check_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/clip-chain/link-model": {
         parameters: {
             query?: never;
@@ -6550,6 +6615,156 @@ export interface components {
             /** Coverage */
             coverage: number[][];
         };
+        /** WindowCheckEnableIn */
+        WindowCheckEnableIn: {
+            /** On */
+            on: boolean;
+        };
+        /**
+         * WindowCheckIn
+         * @description A new window check. ``model``: a slot of the right task, or a new slot name (link it later).
+         */
+        WindowCheckIn: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "detect" | "classify";
+            /**
+             * Rect
+             * @description [x, y, w, h] in part-image pixels
+             */
+            rect: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Model */
+            model: string;
+            /**
+             * Reason
+             * @description NG reason code (config/reasons.yaml)
+             */
+            reason: string;
+            /** Note */
+            note?: string | null;
+            /**
+             * Classes
+             * @description detect: class ids / names to count (empty = all); classify: class -> OK / NG
+             */
+            classes?: (number | string)[] | {
+                [key: string]: "OK" | "NG";
+            } | null;
+            /**
+             * Expect
+             * @default 1
+             */
+            expect: number;
+            /**
+             * Mode
+             * @default at_least
+             * @enum {string}
+             */
+            mode: "exact" | "at_least" | "at_most";
+            /**
+             * Conf
+             * @default 0.5
+             */
+            conf: number;
+            /**
+             * Min Confidence
+             * @default 0
+             */
+            min_confidence: number;
+            /**
+             * Below
+             * @default NG
+             * @enum {string}
+             */
+            below: "NG" | "OK" | "recheck";
+        };
+        /**
+         * WindowCheckOut
+         * @description A check on one window of the part image (detector + count, or window classifier).
+         */
+        WindowCheckOut: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "detect" | "classify";
+            /** Rect */
+            rect: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Model */
+            model: string;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Steps
+             * @description Its steps in the part file (the window is on window_step)
+             */
+            steps: string[];
+            /** Window Step */
+            window_step: string;
+            /** Reasons */
+            reasons: string[];
+            /** Keep Classes */
+            keep_classes?: (number | string)[] | null;
+            /** Expect */
+            expect?: number | null;
+            /** Mode */
+            mode?: ("exact" | "at_least" | "at_most") | null;
+            /** Conf */
+            conf?: number | null;
+            /** Classes */
+            classes?: {
+                [key: string]: "OK" | "NG";
+            } | null;
+            /** Min Confidence */
+            min_confidence?: number | null;
+            /** Below */
+            below?: string | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Model State
+             * @description ok = a usable model of the right task is linked to the slot on this PC
+             * @enum {string}
+             */
+            model_state: "ok" | "missing" | "error";
+        };
+        /** WindowChecksOut */
+        WindowChecksOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /** Part Image Size */
+            part_image_size: [
+                number,
+                number
+            ] | null;
+            /** Checks */
+            checks: components["schemas"]["WindowCheckOut"][];
+            /**
+             * Models
+             * @description Every model slot of the part (new checks can reuse one)
+             */
+            models: components["schemas"]["ClipModelOut"][];
+            /**
+             * Applies To
+             * @description Variants of the file (a check is added to all of them)
+             */
+            applies_to: string[];
+        };
         /**
          * WindowFitOut
          * @description A window moved / shrunk to fit a changed shared crop (日常点検).
@@ -8295,6 +8510,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClipChainPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    part_window_checks_api_parts__recipe_id__window_checks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WindowChecksOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_window_check_api_parts__recipe_id__window_checks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WindowCheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WindowChecksOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enable_window_check_api_parts__recipe_id__window_checks__check_id__enabled_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WindowCheckEnableIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WindowChecksOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_window_check_api_parts__recipe_id__window_checks__check_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WindowChecksOut"];
                 };
             };
             /** @description Validation Error */

@@ -41,16 +41,18 @@ type Rect4 = [number, number, number, number];
 type Quad = [number, number][];
 const PREVIEW_SCALE = 0.15;
 
-/** ``part`` / ``onPart``: a part selection shared with another card (設定 → 検査領域); without them the card
- *  keeps its own. */
+/** ``part`` / ``onPart``: a part selection shared with the page; without them the card keeps its own.
+ *  ``hidePicker``: the page chooses the part (品番・レシピ管理). */
 export function PartAreaCard({
   sample = null,
   part: shared,
   onPart,
+  hidePicker = false,
 }: {
   sample?: string | null;
   part?: string | null;
   onPart?: (id: string | null) => void;
+  hidePicker?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith("en") ? "en" : "ja";
@@ -94,8 +96,11 @@ export function PartAreaCard({
     () => (part ? partImageUrl(part, 1600, sample) : null),
     [part, stamp, g?.image_rect?.join(","), g?.warp_quad?.join(","), g?.rotation_deg, sample],
   );
-  // a part cut with a warp: its 4 canvas corners move together (the size, and so mm/px, stays)
+  // a part cut with a warp: its 4 canvas corners move together (the size, and so mm/px, stays), or one corner
+  // at a time (the part image grows / shrinks with the frame so mm/px stays: the server works out the size)
   const [quadDraft, setQuadDraft] = useState<Quad | null>(null);
+  const [quadMode, setQuadMode] = useState<"move" | "corners">("move");
+  const [dragCorner, setDragCorner] = useState<number | null>(null);
   useEffect(() => setQuadDraft(null), [part, g?.warp_quad?.join(",")]);
   const quad = quadDraft ?? ((g?.warp_quad ?? null) as Quad | null);
   const quadDirty = quadDraft != null && g?.warp_quad != null && quadDraft.join(",") !== g.warp_quad.join(",");
@@ -193,6 +198,37 @@ export function PartAreaCard({
     const d = (Number(v) || 0) - quad[0]![i];
     setQuadDraft(shiftQuad(quad, i === 0 ? d : 0, i === 1 ? d : 0));
   };
+  /** One corner to (x, y) on the canvas (the frame is drawn turned by ``rot`` around its centre). */
+  const setCorner = (k: number, x: number, y: number) => {
+    if (!quad) return;
+    const cx = quad.reduce((s, p) => s + p[0], 0) / 4;
+    const cy = quad.reduce((s, p) => s + p[1], 0) / 4;
+    const a = (-rot * Math.PI) / 180; // undo the drawn rotation
+    const ux = cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a);
+    const uy = cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a);
+    const q = quad.map((p) => [...p]) as Quad;
+    q[k] = [Math.round(Math.max(0, Math.min(cw, ux)) * 10) / 10, Math.round(Math.max(0, Math.min(ch, uy)) * 10) / 10];
+    setQuadDraft(q);
+  };
+  const svgPoint = (e: React.PointerEvent<SVGSVGElement>): [number, number] => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return [((e.clientX - box.left) / box.width) * cw, ((e.clientY - box.top) / box.height) * ch];
+  };
+  // the part image size the corners give (same rule as the server: mm/px stays)
+  const quadSize = (): [number, number] | null => {
+    const fq = (g?.warp_quad ?? null) as Quad | null;
+    const size = g?.part_image_size as [number, number] | undefined;
+    if (!quad || !fq || !size) return null;
+    const d = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const [tl, tr, br, bl] = quad as [number, number][];
+    const [otl, otr, obr, obl] = fq as [number, number][];
+    const w = Math.round((size[0] * (d(tl!, tr!) + d(bl!, br!))) / Math.max(d(otl!, otr!) + d(obl!, obr!), 1e-9));
+    const h = Math.round((size[1] * (d(tl!, bl!) + d(tr!, br!))) / Math.max(d(otl!, obl!) + d(otr!, obr!), 1e-9));
+    return Math.abs(w - size[0]) <= 1 && Math.abs(h - size[1]) <= 1 ? size : [Math.max(8, w), Math.max(8, h)];
+  };
+  const newSize = quadSize();
+  const sizeChanged =
+    newSize != null && g?.part_image_size != null && newSize.join(",") !== g.part_image_size.join(",");
   const fileQuad = (g?.file_warp_quad ?? null) as Quad | null;
   const label = (p: (typeof valid)[number]) => p.name[lang] ?? p.name.ja ?? p.id;
   const fileRect = (g?.file_image_rect ?? null) as Rect4 | null;
@@ -225,7 +261,7 @@ export function PartAreaCard({
             {t("settings.areaHelp")}
           </Text>
         </div>
-        <Group align="end" wrap="wrap">
+        <Group align="end" wrap="wrap" display={hidePicker ? "none" : undefined}>
           {daily.length > 0 && (
             <Stack gap={4}>
               <Text size="sm" fw={500}>
@@ -282,7 +318,14 @@ export function PartAreaCard({
               <svg
                 viewBox={`0 0 ${cw} ${ch}`}
                 preserveAspectRatio="none"
-                onClick={moveQuadTo}
+                onClick={quadMode === "move" ? moveQuadTo : undefined}
+                onPointerMove={(e) => {
+                  if (dragCorner == null) return;
+                  const [x, y] = svgPoint(e);
+                  setCorner(dragCorner, x, y);
+                }}
+                onPointerUp={() => setDragCorner(null)}
+                onPointerLeave={() => setDragCorner(null)}
                 style={{
                   position: "absolute",
                   inset: 0,
@@ -310,7 +353,22 @@ export function PartAreaCard({
                     strokeWidth={cw / 250}
                   />
                   {quad.map(([x, y], i) => (
-                    <circle key={i} cx={x} cy={y} r={cw / 160} fill={quadDirty || rotDirty ? "#fab005" : "#228be6"} />
+                    <circle
+                      key={i}
+                      cx={x}
+                      cy={y}
+                      r={quadMode === "corners" ? cw / 110 : cw / 160}
+                      fill={quadDirty || rotDirty ? "#fab005" : "#228be6"}
+                      stroke={quadMode === "corners" ? "#fff" : "none"}
+                      strokeWidth={cw / 600}
+                      style={{ cursor: quadMode === "corners" ? "grab" : undefined }}
+                      onPointerDown={(e) => {
+                        if (quadMode !== "corners") return;
+                        e.stopPropagation();
+                        (e.currentTarget.ownerSVGElement as SVGSVGElement | null)?.setPointerCapture(e.pointerId);
+                        setDragCorner(i);
+                      }}
+                    />
                   ))}
                 </g>
               </svg>
@@ -323,21 +381,71 @@ export function PartAreaCard({
                 ph: g.part_image_size?.[1] ?? "?",
               })}
             </Text>
-            <Group align="end" gap="md">
-              <SimpleGrid cols={2} spacing="xs" w={320}>
-                {(["x", "y"] as const).map((n, i) => (
-                  <NumberInput
-                    key={n}
-                    label={`${n} (${t("settings.areaQuadCorner")})`}
-                    value={quad[0]![i]}
-                    step={10}
-                    decimalScale={1}
-                    onChange={(v) => setQuadCorner(i as 0 | 1, v)}
-                  />
-                ))}
-              </SimpleGrid>
-              {rotInput}
-            </Group>
+            <SegmentedControl
+              w="fit-content"
+              value={quadMode}
+              onChange={(v) => setQuadMode(v as "move" | "corners")}
+              data={[
+                { value: "move", label: t("settings.areaQuadMove") },
+                { value: "corners", label: t("settings.areaQuadCornersMode") },
+              ]}
+            />
+            {quadMode === "move" ? (
+              <Group align="end" gap="md">
+                <SimpleGrid cols={2} spacing="xs" w={320}>
+                  {(["x", "y"] as const).map((n, i) => (
+                    <NumberInput
+                      key={n}
+                      label={`${n} (${t("settings.areaQuadCorner")})`}
+                      value={quad[0]![i]}
+                      step={10}
+                      decimalScale={1}
+                      onChange={(v) => setQuadCorner(i as 0 | 1, v)}
+                    />
+                  ))}
+                </SimpleGrid>
+                {rotInput}
+              </Group>
+            ) : (
+              <Stack gap="xs">
+                <Text size="xs" c="dimmed">
+                  {t("settings.areaQuadCornersHelp")}
+                </Text>
+                <SimpleGrid cols={{ base: 2, md: 4 }} spacing="xs" maw={900}>
+                  {quad.map(([x, y], k) => (
+                    <Group key={k} gap={4} wrap="nowrap" align="end">
+                      {([x, y] as const).map((v, j) => (
+                        <NumberInput
+                          key={j}
+                          label={`${["TL", "TR", "BR", "BL"][k]} ${j === 0 ? "x" : "y"}`}
+                          value={v}
+                          step={5}
+                          decimalScale={1}
+                          w={100}
+                          onChange={(n) => {
+                            const q = quad.map((p) => [...p]) as Quad;
+                            q[k]![j] = Math.max(0, Math.min(j === 0 ? cw : ch, Number(n) || 0));
+                            setQuadDraft(q);
+                          }}
+                        />
+                      ))}
+                    </Group>
+                  ))}
+                </SimpleGrid>
+              </Stack>
+            )}
+            {newSize && (
+              <Text size="sm" fw={sizeChanged ? 700 : undefined} c={sizeChanged ? "yellow" : "dimmed"}>
+                {sizeChanged
+                  ? t("settings.areaQuadNewSize", {
+                      w: newSize[0],
+                      h: newSize[1],
+                      ow: g.part_image_size?.[0],
+                      oh: g.part_image_size?.[1],
+                    })
+                  : t("settings.areaQuadSize", { w: newSize[0], h: newSize[1] })}
+              </Text>
+            )}
             <Group gap="xs">
               <Button
                 leftSection={<IconDeviceFloppy size={16} />}

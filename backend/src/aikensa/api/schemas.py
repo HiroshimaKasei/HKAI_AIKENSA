@@ -662,6 +662,63 @@ class ClipColumnOut(BaseModel):
     nominal: float
 
 
+class WindowCheckOut(BaseModel):
+    """A check on one window of the part image (detector + count, or window classifier)."""
+
+    id: str
+    kind: Literal["detect", "classify"]
+    rect: tuple[int, int, int, int]
+    model: str
+    enabled: bool
+    steps: list[str] = Field(description="Its steps in the part file (the window is on window_step)")
+    window_step: str
+    reasons: list[str]
+    keep_classes: list[int | str] | None = None
+    expect: int | None = None
+    mode: Literal["exact", "at_least", "at_most"] | None = None
+    conf: float | None = None
+    classes: dict[str, Literal["OK", "NG"]] | None = None
+    min_confidence: float | None = None
+    below: str | None = None
+    note: str | None = None
+    model_state: Literal["ok", "missing", "error"] = Field(
+        description="ok = a usable model of the right task is linked to the slot on this PC"
+    )
+
+
+class WindowChecksOut(BaseModel):
+    recipe_id: str
+    part_image_size: tuple[int, int] | None
+    checks: list[WindowCheckOut]
+    models: list[ClipModelOut] = Field(description="Every model slot of the part (new checks can reuse one)")
+    applies_to: list[str] = Field(description="Variants of the file (a check is added to all of them)")
+
+
+class WindowCheckIn(BaseModel):
+    """A new window check. ``model``: a slot of the right task, or a new slot name (link it later)."""
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,40}$")
+    kind: Literal["detect", "classify"]
+    rect: tuple[int, int, int, int] = Field(description="[x, y, w, h] in part-image pixels")
+    model: str = Field(pattern=r"^[a-z][a-z0-9_]{0,40}$")
+    reason: str = Field(description="NG reason code (config/reasons.yaml)")
+    note: str | None = Field(None, max_length=500)
+    # detect
+    classes: list[int | str] | dict[str, Literal["OK", "NG"]] | None = Field(
+        None, description="detect: class ids / names to count (empty = all); classify: class -> OK / NG"
+    )
+    expect: int = Field(1, ge=0, le=1000)
+    mode: Literal["exact", "at_least", "at_most"] = "at_least"
+    conf: float = Field(0.5, gt=0, le=1)
+    # classify
+    min_confidence: float = Field(0.0, ge=0, le=1)
+    below: Literal["NG", "OK", "recheck"] = "NG"
+
+
+class WindowCheckEnableIn(BaseModel):
+    on: bool
+
+
 class ClipModelOut(BaseModel):
     """A model slot of the part (detector of the chain, or a classifier for checks)."""
 

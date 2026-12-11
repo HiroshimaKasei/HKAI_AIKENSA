@@ -307,6 +307,29 @@ def quad_warp(quad: Quad, size: tuple[int, int]) -> list[list[float]]:
     return cv2.getPerspectiveTransform(np.float32(quad), dst).tolist()  # type: ignore[no-any-return]
 
 
+def quad_size(quad: Quad, old_quad: Quad, old_size: tuple[int, int]) -> tuple[int, int]:
+    """Part image size for new corners at the same scale (mm per px) as before: each side grows / shrinks with
+    the mean length of its two edges on the canvas (top + bottom: width, left + right: height)."""
+
+    def d(a: tuple[float, float], b: tuple[float, float]) -> float:
+        return float(np.hypot(a[0] - b[0], a[1] - b[1]))
+
+    tl, tr, br, bl = quad
+    otl, otr, obr, obl = old_quad
+    w = old_size[0] * (d(tl, tr) + d(bl, br)) / max(d(otl, otr) + d(obl, obr), 1e-9)
+    h = old_size[1] * (d(tl, bl) + d(tr, br)) / max(d(otl, obl) + d(otr, obr), 1e-9)
+    return max(8, round(w)), max(8, round(h))
+
+
+def windows_outside(recipe: Recipe, size: tuple[int, int]) -> list[str]:
+    """Steps whose window (roi.rect) would not fit a part image of ``size``."""
+    return [
+        s["step"]
+        for s in rect_steps(recipe)
+        if s["rect"][0] + s["rect"][2] > size[0] or s["rect"][1] + s["rect"][3] > size[1]
+    ]
+
+
 def check_image_quad(recipe: Recipe, quad: Quad, canvas: tuple[int, int] | None = None) -> None:
     if recipe.image.warp is None:
         raise ValueError(f"{recipe.id} is cut from the canvas with a rectangle, not a warp")

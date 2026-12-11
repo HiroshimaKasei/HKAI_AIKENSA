@@ -5,6 +5,13 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
 
 ## Where the project stands
 
+- **One part page for everything of a part** since 2026-12-11 (docs/WORKFLOW_DESIGN.md §5.6): 品番・レシピ管理 → 品番の設定
+  has the sections 基本 / 領域・ウィンドウ / クリップ・ピッチ / 検出設定. 領域・ウィンドウ = canvas crop (4-corner parts can
+  now be dragged corner by corner; the part image size follows, mm/px stays), the windows with テスト, and
+  **ウィンドウ検査** (add a detection + count or a classification on a window; saved off until a model is linked).
+  設定 → 検査領域 and the 切り出しツール page are removed (`/engineering/crop` redirects). Tested in unit / API tests and
+  in the browser on a scratch server with copies of the fixture parts (add a check, corner drag + save). Not yet run
+  with a real model on a window check (no such model exists yet).
 - **Stations are per PC since 2026-12-11** (`data/station/station.yaml`, docs/WORKFLOW_DESIGN.md §6.3): the first start
   makes it from `config/station_templates/` (or takes over the old `-Station` file); セットアップ step 1 「この PC」 names it.
   Tested on a scratch install and in tests; not yet on a client PC. This lab PC's file was taken over from `lab.yaml`.
@@ -217,7 +224,7 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
      1. Mount the cameras over the jig.
      2. Calibrate on キャリブレーション: lens with the intrinsic board in several poses, then the template board
         in both cameras.
-     3. Set the part crops on 切り出しツール.
+     3. Set the part crops on 品番・レシピ管理 → 領域・ウィンドウ.
    - Without calibration, 検査 fails cleanly: "no homographies yet", nothing stored, counters unchanged. The
      inspection page then shows both cameras side by side with a note. The merged view comes back on its own
      once calibration is saved.

@@ -1,4 +1,4 @@
-// 切り出しツール: the windows ("sub-crops") of a part. A step can look at only part of the part image, e.g. the
+// 品番・レシピ管理 → 領域・ウィンドウ: the windows ("sub-crops") of a part (was the 切り出しツール page). A step can look at only part of the part image, e.g. the
 // 型部 (katabu) detector of 828387YA6A sees a 480 × 240 px window near the katabu clip (legacy part registry
 // `katabu_crop`; recipe `roi: { rect: [x, y, w, h] }`). Here the engineer sees every window on the part image,
 // moves / resizes one, runs the recipe up to that step on the window being tried and sees what the model
@@ -17,7 +17,6 @@ import {
   Image,
   Loader,
   NumberInput,
-  Select,
   SimpleGrid,
   Stack,
   Table,
@@ -34,21 +33,24 @@ import {
 } from "@tabler/icons-react";
 
 import { api, partImageUrl, type RegionTest, type WindowStep } from "@/api/client";
-import { CanvasSourcePicker } from "@/components/CanvasSourcePicker";
 import { SaveTargetBadge, usePartRefresh } from "@/components/PartFileNote";
-import { partOptions } from "@/partLabel";
 
 type Rect4 = [number, number, number, number];
 const COLORS = ["#22b8cf", "#fab005", "#40c057", "#e64980", "#7950f2", "#fd7e14"];
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export function CropToolPage() {
+/** The windows of one part (the part page chooses the part and the picture). ``focus``: select this step. */
+export function PartWindowsPanel({
+  part,
+  sample,
+  focus,
+}: {
+  part: string | null;
+  sample: string | null;
+  focus?: string | null;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts });
-  const valid = (parts.data ?? []).filter((p) => p.valid && p.kind !== "daily_check");
-  const [part, setPart] = useState<string | null>(null);
-  const [sample, setSample] = useState<string | null>(null);
   const [stamp, setStamp] = useState(0);
   const regions = useQuery({
     queryKey: ["part-regions", part],
@@ -65,6 +67,9 @@ export function CropToolPage() {
       cur && w.some((x) => x.step === cur) ? cur : ((w.find((x) => x.kind === "rect") ?? w[0])?.step ?? null),
     );
   }, [data?.recipe_id]);
+  useEffect(() => {
+    if (focus && windows.some((x) => x.step === focus)) setStepId(focus);
+  }, [focus, windows.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const sel = windows.find((w) => w.step === stepId) ?? null;
   const fileRect = (data?.steps.find((s) => s.step === stepId)?.recipe_rect ?? null) as Rect4 | null;
   const local = data?.steps.find((s) => s.step === stepId)?.local ?? false;
@@ -144,35 +149,23 @@ export function CropToolPage() {
   const colorOf = (step: string, i: number) => (step === stepId && dirty ? "#fab005" : COLORS[i % COLORS.length]);
 
   return (
-    <Stack>
-      <div>
-        <Title order={2}>{t("crop.title")}</Title>
-        <Text c="dimmed" size="sm">
-          {t("crop.help")}
-        </Text>
-      </div>
-      <Card withBorder>
-        <Group align="end" wrap="wrap">
-          <Select
-            label={t("crop.part")}
-            searchable
-            w={480}
-            value={part}
-            onChange={setPart}
-            data={partOptions(valid)}
-            nothingFoundMessage="—"
-          />
-          <CanvasSourcePicker value={sample} onChange={setSample} />
-          <Button
-            variant="subtle"
-            leftSection={<IconRefresh size={16} />}
-            onClick={() => setStamp((s) => s + 1)}
-            disabled={!part}
-          >
-            {t("crop.reload")}
-          </Button>
-        </Group>
-      </Card>
+    <Stack id="part-windows">
+      <Group justify="space-between" align="end">
+        <div>
+          <Title order={4}>{t("crop.title")}</Title>
+          <Text c="dimmed" size="sm">
+            {t("crop.help")}
+          </Text>
+        </div>
+        <Button
+          variant="subtle"
+          leftSection={<IconRefresh size={16} />}
+          onClick={() => setStamp((s) => s + 1)}
+          disabled={!part}
+        >
+          {t("crop.reload")}
+        </Button>
+      </Group>
 
       {regions.isLoading && <Loader size="sm" />}
       {regions.error && <Alert color="red">{errText(regions.error)}</Alert>}

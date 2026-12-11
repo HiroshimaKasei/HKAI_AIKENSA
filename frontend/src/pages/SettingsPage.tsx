@@ -29,8 +29,6 @@ import { CameraControlsCard } from "@/components/CameraControlsCard";
 import { FitScreen, fillStyle, useFitScreen } from "@/components/FitScreen";
 import { FpsText } from "@/components/FpsText";
 import { LivePreview } from "@/components/LivePreview";
-import { PartAreaCard } from "@/components/PartAreaCard";
-import { PartRegionsCard } from "@/components/PartRegionsCard";
 import { StateBadge } from "@/components/StateBadge";
 import { ThisPcForm } from "@/components/ThisPcCard";
 import {
@@ -41,7 +39,6 @@ import {
   PlcTimingCard,
   SioAddressCard,
 } from "@/components/StationSettingsCards";
-import { CanvasSourcePicker } from "@/components/CanvasSourcePicker";
 import { useStatus } from "@/hooks/useStatus";
 
 function CameraRoles({ data, fit = false }: { data: CameraSettings; fit?: boolean }) {
@@ -381,8 +378,8 @@ export function SettingsPage() {
     refetchInterval: 5000,
   });
   const [tab, setTab] = useState<string | null>(params.get("tab") ?? "pc");
-  // 1920 x 1080: every tab fits the screen (long parts scroll in their own box), except 検査領域 which flows
-  const fit = useFitScreen("75em") && tab !== "regions";
+  // 1920 x 1080: every tab fits the screen (long parts scroll in their own box)
+  const fit = useFitScreen("75em");
   const panel = fit ? { flex: 1, minHeight: 0, overflowY: "auto" as const } : undefined;
   return (
     <FitScreen fit={fit} minHeight={640}>
@@ -403,7 +400,6 @@ export function SettingsPage() {
           <Tabs.Tab value="pc">{t("settings.tabPc")}</Tabs.Tab>
           <Tabs.Tab value="cameras">{t("settings.tabCameras")}</Tabs.Tab>
           <Tabs.Tab value="image">{t("settings.tabImage")}</Tabs.Tab>
-          <Tabs.Tab value="regions">{t("settings.tabRegions")}</Tabs.Tab>
           <Tabs.Tab value="plc">{t("settings.tabPlc")}</Tabs.Tab>
           <Tabs.Tab value="display">{t("settings.tabDisplay")}</Tabs.Tab>
           <Tabs.Tab value="metrics">{t("settings.tabMetrics")}</Tabs.Tab>
@@ -439,9 +435,6 @@ export function SettingsPage() {
         <Tabs.Panel value="image" style={fit ? fillStyle() : undefined}>
           {q.data && <CameraControlsCard cameraIds={q.data.cameras.map((c) => c.id)} fit={fit} />}
         </Tabs.Panel>
-        <Tabs.Panel value="regions">
-          <RegionsTab />
-        </Tabs.Panel>
         <Tabs.Panel value="plc" style={panel}>
           <SioAddressCard />
           <PlcTimingCard />
@@ -460,19 +453,5 @@ export function SettingsPage() {
         </Tabs.Panel>
       </Tabs>
     </FitScreen>
-  );
-}
-
-/** 検査領域: both crop editors show the same canvas (live cameras or a saved merged image). */
-function RegionsTab() {
-  const [sample, setSample] = useState<string | null>(null);
-  // one part for both cards: its area on the canvas and its windows (型部 etc.) inside that area
-  const [part, setPart] = useState<string | null>(null);
-  return (
-    <Stack>
-      <CanvasSourcePicker value={sample} onChange={setSample} />
-      <PartAreaCard sample={sample} part={part} onPart={setPart} />
-      <PartRegionsCard sample={sample} part={part} onPart={setPart} />
-    </Stack>
   );
 }
