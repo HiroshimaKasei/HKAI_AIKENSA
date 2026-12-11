@@ -114,7 +114,7 @@ function NavSection({ title, items }: { title: string; items: NavItem[] }) {
             root: it.color
               ? { borderLeft: `4px solid var(--mantine-color-${it.color}-6)`, borderRadius: 6 }
               : undefined,
-            label: { fontSize: "var(--mantine-font-size-md)", fontWeight: it.color ? 700 : 500 },
+            label: { fontSize: "var(--mantine-font-size-md)", fontWeight: 500 },
           }}
           active={it.to === "/" ? pathname === "/" : pathname.startsWith(it.to)}
           rightSection={
@@ -147,8 +147,11 @@ export function AppLayout() {
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="sm" wrap="nowrap">
-            <AikensaLogo size={24} />
-            <Text fw={600}>{status ? status.station.name || status.station.id : "…"}</Text>
+            <AikensaLogo size={30} />
+            {/* the program's name; this PC's station name (設定 → この PC) shows on hover */}
+            <Text fw={600} size="lg" title={status ? status.station.name || status.station.id : undefined}>
+              {t("app.title")}
+            </Text>
           </Group>
           <Group gap="sm" wrap="nowrap">
             <StateBadge

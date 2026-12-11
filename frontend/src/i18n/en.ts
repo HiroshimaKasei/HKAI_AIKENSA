@@ -2,7 +2,7 @@ import type { Translation } from "./ja";
 
 const en: Translation = {
   app: {
-    title: "AI Inspection",
+    title: "Inspection Software",
     backend: "Server",
     cameraWarning: "Camera problem — inspection is not possible",
   },

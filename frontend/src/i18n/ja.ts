@@ -1,7 +1,7 @@
 // Japanese (primary). Keep keys identical to en.ts — TypeScript checks en.ts against this shape.
 const ja = {
   app: {
-    title: "AI検査",
+    title: "検査ソフト",
     backend: "サーバー",
     cameraWarning: "カメラの問題 — 検査できません",
   },
