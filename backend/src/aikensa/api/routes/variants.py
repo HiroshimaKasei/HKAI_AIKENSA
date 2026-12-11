@@ -123,6 +123,16 @@ def _guard(state: AppState, pf: PartFile, vid: str | None) -> None:
         raise HTTPException(409, f"{prod.part} is the part being inspected: select another part first")
 
 
+def _follow(state: AppState, old: str, new: str) -> None:
+    """The part being inspected got another recipe id (first variant added, variant renamed): select it under
+    the new id, so the 検査 page goes on with the same part. Its counters are per recipe id: they start again
+    from 0 under the new id (the inspections stay stored under the old one)."""
+    prod = state.runtime.production
+    if prod.part == old:
+        prod.select_part(new)
+        log.info("part being inspected %s is now %s", old, new)
+
+
 def _write(state: AppState, pf: PartFile, text: str, what: str) -> None:
     insp = state.runtime.inspector
     V.save(pf, text, insp.library.reasons, insp.paths, _files(state))
@@ -143,17 +153,16 @@ async def add_variant(file_id: str, body: VariantAddIn, state: AppState = Depend
     def work() -> VariantsOut:
         pf = _file(state, file_id)
         assert pf.path is not None
-        if not pf.variants:
+        first = not pf.variants
+        if first:
             _guard(state, pf, None)
-            if state.runtime.production.part == pf.file_id:
-                raise HTTPException(
-                    409, f"{pf.file_id} is the part being inspected: select another part first"
-                )
         text = V.add(
             pf, pf.path.read_text(encoding="utf-8"), body.id, body.part_number, body.name_ja, body.name_en,
             body.side, body.copy_from, body.base_id,
         )  # fmt: skip
         _write(state, pf, text, f"+{body.id}")
+        if first and body.base_id:  # the current part number is now <file>/<base id>
+            _follow(state, pf.file_id, f"{pf.file_id}/{body.base_id}")
         return _out(state, file_id)
 
     return await _call(work)
@@ -168,7 +177,7 @@ async def edit_variant(
     def work() -> VariantsOut:
         pf = _file(state, file_id)
         assert pf.path is not None
-        _guard(state, pf, vid if body.id != vid else None)
+        _guard(state, pf, None)
         text = V.edit(
             pf, pf.path.read_text(encoding="utf-8"), vid, body.id, body.part_number, body.name_ja,
             body.name_en, body.side,
@@ -178,6 +187,7 @@ async def edit_variant(
         _write(state, pf, text, f"{vid} edited" + (f" (now {body.id})" if body.id != vid else ""))
         if body.id != vid:
             V.rename_picture(pf, vid, body.id)
+            _follow(state, f"{pf.file_id}/{vid}", f"{pf.file_id}/{body.id}")
         return _out(state, file_id)
 
     return await _call(work)

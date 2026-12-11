@@ -91,9 +91,23 @@ def test_selected_part_is_protected(tmp_path: Path) -> None:
         assert c.get(URL).json()["selected"] == "TP1/LH"
         assert c.delete(f"{URL}/LH").status_code == 409
         edit = {"id": "LHX", "part_number": "TP-LH", "name_ja": "テスト部品", "name_en": "Test part"}
-        assert c.put(f"{URL}/LH", json=edit).status_code == 409
+        assert c.put(f"{URL}/LH", json=edit).status_code == 200  # renamed: the inspection follows it
+        assert c.get("/api/production").json()["part"]["id"] == "TP1/LHX"
+        assert c.get(URL).json()["selected"] == "TP1/LHX"
+        assert c.delete(f"{URL}/LHX").status_code == 409
         assert c.delete(f"{URL}/RH").status_code == 200  # another variant is fine
-        assert c.delete(f"{URL}/LH").status_code in (409, 422)  # the last one stays anyway
+        assert c.delete(f"{URL}/LHX").status_code in (409, 422)  # the last one stays anyway
+
+
+def test_first_variant_added_to_the_inspected_part(tmp_path: Path) -> None:
+    part = {k: v for k, v in copy.deepcopy(PART).items() if k != "variants"}
+    home = make_home(tmp_path, part=part)
+    with app_client(home) as c:
+        assert c.put("/api/production/part", json={"recipe_id": "TP1"}).status_code == 200
+        body = {"id": "LH", "part_number": "TP-LH", "name_ja": "左", "side": "LH", "base_id": "RH"}
+        assert _ids(c.post(URL, json=body)) == ["RH", "LH"]
+        assert c.get("/api/production").json()["part"]["id"] == "TP1/RH"  # same part, new id
+        assert c.get(URL).json()["selected"] == "TP1/RH"
 
 
 def test_first_variant_names_the_current_part(tmp_path: Path) -> None:
