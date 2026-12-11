@@ -31,7 +31,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type PartVariant, type PartVariants } from "@/api/client";
+import { api, type PartVariant, type PartVariants, type RecipeInfo } from "@/api/client";
+import { partOptions } from "@/partLabel";
 import { SIDE_COLOR } from "@/parts";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -321,6 +322,7 @@ export function VariantsCard({
 
       {form && (
         <VariantForm
+          fileId={fileId}
           mode={form.mode}
           initial={form.f}
           current={form.vid ? vs.find((v) => v.id === form.vid) : undefined}
@@ -442,7 +444,22 @@ export function VariantsCard({
   );
 }
 
+/** The fields of a variant taken from a part of another part file (ID suggested from its variant / side). */
+function fromPart(f: Form, p: RecipeInfo, taken: Set<string>): Form {
+  const ownVariant = p.id.includes("/") ? p.id.split("/").pop()! : "";
+  const id = f.id.trim() || [ownVariant, p.side ?? "", p.part_number].find((x) => x && !taken.has(x)) || "";
+  return {
+    ...f,
+    id,
+    part_number: p.part_number,
+    name_ja: p.name.ja ?? "",
+    name_en: p.name.en ?? "",
+    side: p.side ?? null,
+  };
+}
+
 function VariantForm({
+  fileId,
   mode,
   initial,
   current,
@@ -454,6 +471,7 @@ function VariantForm({
   onSave,
   onReset,
 }: {
+  fileId: string;
   mode: "add" | "edit";
   initial: Form;
   current: PartVariant | undefined;
@@ -465,10 +483,15 @@ function VariantForm({
   onSave: (f: Form) => void;
   onReset: (path: string[]) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [f, setF] = useState<Form>(initial);
   const set = (k: keyof Form, v: string | null) => setF({ ...f, [k]: v });
   const first = mode === "add" && variants.length === 0;
+  // parts of other part files, to fill this variant's number / names / side from one of them
+  const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts, enabled: mode === "add" });
+  const others = (parts.data ?? []).filter((p) => p.file !== fileId && p.kind === "part");
+  const [picked, setPicked] = useState<string | null>(null);
+  const taken = new Set([...variants.map((v) => v.id), f.base_id.trim()].filter(Boolean));
   const ok =
     f.id.trim() &&
     f.part_number.trim() &&
@@ -499,6 +522,23 @@ function VariantForm({
               required
             />
           </>
+        )}
+        {mode === "add" && others.length > 0 && (
+          <Select
+            label={t("variants.fromPart")}
+            description={t("variants.fromPartHelp")}
+            placeholder={t("variants.fromPartPick")}
+            searchable
+            clearable
+            leftSection={<IconCopy size={14} />}
+            data={partOptions(others, undefined, i18n.language?.startsWith("en") ? "en" : "ja")}
+            value={picked}
+            onChange={(v) => {
+              setPicked(v);
+              const p = others.find((o) => o.id === v);
+              if (p) setF(fromPart(f, p, taken));
+            }}
+          />
         )}
         <Group grow align="flex-start">
           <TextInput
