@@ -632,6 +632,10 @@ mean of the top / bottom edge lengths ÷ the old mean, height likewise (`engine/
 of ≤ 1 px keeps the old size). The page shows the new size before saving; the server writes `image.size` and
 `image.warp` together and refuses when a window of the part would fall outside the new size
 (`windows_outside`). mm/px does not change, so pitch values stay valid.
+Both modes show x / y (top-left corner), w / h (frame size on the canvas; changing them resizes the part
+image the same way) and the rotation in one row. **他の品番にコピー** also gives a part of another image size the frame
+together with its size, at that part's own mm/px (a rectangle part 1:1); a part whose windows would fall outside is
+reported and left unchanged. 日常点検 positions still only take the same size.
 
 **Window checks** (`engine/window_checks.py`, `GET/POST /api/parts/{id}/window-checks`,
 `PUT …/{check}/enabled`, `DELETE …/{check}`). Two kinds, both written into the part file for every variant (a

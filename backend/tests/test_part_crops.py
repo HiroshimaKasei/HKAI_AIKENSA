@@ -58,7 +58,7 @@ def test_copy_crop_to_other_parts(tmp_path: Path) -> None:
         res = {o["recipe_id"]: o for o in r.json()}
         assert "TP1/RH" not in res  # the source itself is skipped
         assert res["TP1/LH"]["ok"] and res["TP2/RH"]["ok"] and res["TP3/RH"]["ok"]
-        assert not res["TP4/RH"]["ok"] and "differs" in res["TP4/RH"]["error"]  # another image size
+        assert res["TP4/RH"]["ok"]  # another image size: the part image follows the frame (1:1)
         assert not res["NOPE/RH"]["ok"]
         for rid in ("TP1/LH", "TP2/RH"):  # saved in the part files (TP1: RH and LH share the crop)
             g = c.get(f"/api/parts/{rid}/geometry").json()
@@ -108,9 +108,37 @@ def test_copy_crop_to_other_parts(tmp_path: Path) -> None:
         assert r.json() == [{"recipe_id": "TP4/LH", "ok": True, "error": None}]
         g = c.get("/api/parts/TP4/LH/geometry").json()
         assert g["mm_per_px"] == 0.52 and g["image_rect"] == [0, 0, 100, 50]
+        assert c.get("/api/parts/TP4/RH/geometry").json()["image_rect"] == [40, 30, 200, 60]
         nothing = {"targets": ["TP2/LH"], "area": False}
         assert c.post("/api/parts/TP1/RH/geometry/copy", json=nothing).status_code == 422
-        assert info(c, "TP3/RH")["image_size"] == [200, 60] and info(c, "TP4/RH")["image_size"] == [100, 50]
+        assert info(c, "TP3/RH")["image_size"] == [200, 60] and info(c, "TP4/LH")["image_size"] == [100, 50]
+        assert info(c, "TP4/RH")["image_size"] == [200, 60]
+
+
+def test_copy_crop_to_parts_of_another_size(tmp_path: Path) -> None:
+    """A part of another image size takes the frame and its size at its own mm/px; refused per part when
+    one of its windows would fall outside the new size."""
+    home = make_home(tmp_path, part=PART)
+    big = copy.deepcopy(PART)  # 4 corners, 300 x 80 at 1:1
+    big["image"] = {"warp": [[1, 0, -10], [0, 1, -10], [0, 0, 1]], "size": [300, 80]}
+    windowed = copy.deepcopy(PART)  # a rectangle with a window at x 250..290: needs >= 290 px
+    windowed["image"] = {"rect": [0, 0, 300, 80]}
+    windowed["pipeline"][0]["roi"] = {"rect": [250, 10, 40, 40]}
+    _add_part(home, "TP5", big)
+    _add_part(home, "TP6", windowed)
+    with app_client(home) as c:
+        assert c.put("/api/parts/TP1/RH/geometry", json={"image_rect": [40, 30, 200, 60]}).status_code == 200
+        r = c.post("/api/parts/TP1/RH/geometry/copy", json={"targets": ["TP5/RH", "TP6/RH"]})
+        res = {o["recipe_id"]: o for o in r.json()}
+        assert res["TP5/RH"]["ok"], res
+        g = c.get("/api/parts/TP5/RH/geometry").json()
+        assert g["warp_quad"] == [[40, 30], [240, 30], [240, 90], [40, 90]]
+        assert g["part_image_size"] == [200, 60]
+        assert not res["TP6/RH"]["ok"] and "outside" in res["TP6/RH"]["error"]
+        assert c.get("/api/parts/TP6/RH/geometry").json()["image_rect"] == [0, 0, 300, 80]  # unchanged
+        # saving a smaller rectangle directly is refused the same way
+        small = c.put("/api/parts/TP6/RH/geometry", json={"image_rect": [0, 0, 200, 80]})
+        assert small.status_code == 422 and "raw" in small.json()["detail"]
 
 
 def test_warp_crop_moves_the_part_image(tmp_path: Path) -> None:

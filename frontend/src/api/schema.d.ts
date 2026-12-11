@@ -3628,7 +3628,7 @@ export interface components {
             targets: string[];
             /**
              * Area
-             * @description Copy the crop area (rectangle or 4 corners), only to parts of the same image size
+             * @description Copy the crop area (rectangle or 4 corners); a part of another image size takes the size of the frame at its own mm/px (日常点検: same size only)
              * @default true
              */
             area: boolean;

@@ -1470,6 +1470,15 @@ def _geometry_to_file(state: AppState, recipe_id: str, base: Any, body: PartGeom
         values[("mm_per_px",)] = float(body.mm_per_px)
     if body.image_rect is not None:
         check_image_rect(base, body.image_rect, (canvas.width, canvas.height))
+        new = (int(body.image_rect[2]), int(body.image_rect[3]))  # a rectangle's part image is the rectangle
+        old_rect = base.image.rect
+        if old_rect is not None and new != (int(old_rect[2]), int(old_rect[3])):
+            outside = windows_outside(base, new)
+            if outside:
+                raise ValueError(
+                    f"the part image would be {new[0]} × {new[1]} px: window(s) of "
+                    f"{', '.join(outside)} would be outside it: move / shrink them first."
+                )
         values[("image", "rect")] = [int(v) for v in body.image_rect]
     if body.warp_quad is not None:
         quad = tuple((float(x), float(y)) for x, y in body.warp_quad)
@@ -1609,9 +1618,10 @@ async def part_local_settings(
 
 
 def _area_for(src: PartGeometryOut, tg: PartGeometryOut) -> dict[str, Any]:
-    """The source's crop area in the target's form. Only between parts with the same part image size:
-    another size would change the target's mm per pixel (warp) or its part image (rectangle)."""
-    if src.part_image_size != tg.part_image_size:
+    """The source's crop area in the target's form. A part (saved in its part file) takes another size too:
+    its part image follows the frame at its own mm per pixel (rectangle 1:1, 4 corners: ``quad_size``) and
+    the save refuses a size its windows would not fit. A 日常点検 gauge (per PC) only takes the same size."""
+    if src.part_image_size != tg.part_image_size and tg.storage != "part_file":
         s, t = src.part_image_size or (0, 0), tg.part_image_size or (0, 0)
         raise ValueError(f"part image size {t[0]}x{t[1]} differs from {s[0]}x{s[1]}")
     turn = {"rotation_deg": src.rotation_deg or None}  # the crop's angle goes with it

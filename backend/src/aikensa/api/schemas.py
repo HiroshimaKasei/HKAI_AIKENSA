@@ -929,7 +929,8 @@ class GeometryCopyIn(BaseModel):
     targets: list[str] = Field(min_length=1, max_length=500)
     area: bool = Field(
         True,
-        description="Copy the crop area (rectangle or 4 corners), only to parts of the same image size",
+        description="Copy the crop area (rectangle or 4 corners); a part of another image size takes the "
+        "size of the frame at its own mm/px (日常点検: same size only)",
     )
     mm_per_px: bool = Field(False, description="Copy mm per pixel")
 

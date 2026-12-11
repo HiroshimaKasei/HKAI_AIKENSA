@@ -123,17 +123,16 @@ export function PartAreaCard({
   useEffect(() => setRotDraft(null), [part, g?.rotation_deg]);
   const rot = rotDraft ?? g?.rotation_deg ?? 0;
   const rotDirty = rotDraft != null && rotDraft !== (g?.rotation_deg ?? 0);
+  // one row of short labels (x / y / w / h / 回転, all inputs on one line); what they mean is one line below
   const rotInput = (
     <NumberInput
       label={t("settings.areaRotation")}
-      description={t("settings.areaRotationHelp")}
       value={rot}
       min={-45}
       max={45}
       step={0.1}
       decimalScale={2}
       suffix="°"
-      w={220}
       onChange={(v) => setRotDraft(Math.max(-45, Math.min(45, Number(v) || 0)))}
     />
   );
@@ -415,12 +414,11 @@ export function PartAreaCard({
               ]}
             />
             {/* both modes: position of the top-left corner, frame size, rotation */}
-            <Group align="end" gap="md">
-              <SimpleGrid cols={4} spacing="xs" w={640}>
+            <SimpleGrid cols={5} spacing="xs" maw={760}>
                 {(["x", "y"] as const).map((n, i) => (
                   <NumberInput
                     key={n}
-                    label={`${n} (${t("settings.areaQuadCorner")})`}
+                    label={n}
                     value={quad[0]![i]}
                     step={10}
                     decimalScale={1}
@@ -430,7 +428,7 @@ export function PartAreaCard({
                 {(["w", "h"] as const).map((n, i) => (
                   <NumberInput
                     key={n}
-                    label={t(i === 0 ? "settings.areaQuadW" : "settings.areaQuadH")}
+                    label={n}
                     value={Math.round(quadExtent(quad)[i as 0 | 1] * 10) / 10}
                     min={16}
                     step={10}
@@ -438,9 +436,11 @@ export function PartAreaCard({
                     onChange={(v) => setQuadExtent(i as 0 | 1, v)}
                   />
                 ))}
+                {rotInput}
               </SimpleGrid>
-              {rotInput}
-            </Group>
+            <Text size="xs" c="dimmed" mt={-8}>
+              {t("settings.areaQuadFields")} · {t("settings.areaRotationHelp")}
+            </Text>
             {quadMode === "corners" && (
               <Stack gap="xs">
                 <Text size="xs" c="dimmed">
@@ -623,8 +623,7 @@ export function PartAreaCard({
             <Text size="xs" c="dimmed">
               {t("settings.areaClick", { w: cw, h: ch })}
             </Text>
-            <Group align="end" gap="md">
-              <SimpleGrid cols={4} spacing="xs" w={560}>
+            <SimpleGrid cols={5} spacing="xs" maw={760}>
                 {(["x", "y", "w", "h"] as const).map((n, i) => (
                   <NumberInput
                     key={n}
@@ -635,9 +634,11 @@ export function PartAreaCard({
                     onChange={(v) => set(i, v)}
                   />
                 ))}
+                {rotInput}
               </SimpleGrid>
-              {rotInput}
-            </Group>
+            <Text size="xs" c="dimmed" mt={-8}>
+              {t("settings.areaRectFields")} · {t("settings.areaRotationHelp")}
+            </Text>
             <Group gap="xs">
               <Button
                 leftSection={<IconDeviceFloppy size={16} />}
@@ -761,16 +762,21 @@ function CopyAreaModal({
   const [result, setResult] = useState<GeometryCopy[] | null>(null);
   // same kind only: a product's area is not a 日常点検 gauge position
   const candidates = parts.filter((p) => p.id !== source.id && p.kind === source.kind);
-  // a crop area only fits a part with the same part image size (else its mm/px or its image would change)
-  const fits = (p: RecipeInfo) =>
-    !withRect || (size != null && p.image_size?.[0] === size[0] && p.image_size?.[1] === size[1]);
+  // a part (part file) of another image size takes the frame with its size, at its own mm/px (the server refuses
+  // a part whose windows would not fit); a 日常点検 gauge position only takes the same size
+  const sameSize = (p: RecipeInfo) =>
+    size != null && p.image_size?.[0] === size[0] && p.image_size?.[1] === size[1];
+  const resizes = source.kind !== "daily_check";
+  const fits = (p: RecipeInfo) => !withRect || resizes || sameSize(p);
   const allowed = candidates.filter(fits);
+  const sameSizeParts = candidates.filter(sameSize);
   const sameVehicle = allowed.filter((p) => p.vehicle_code && p.vehicle_code === source.vehicle_code);
   const byId = new Map(parts.map((p) => [p.id, p]));
   const options = partOptions(candidates).map((o) => {
     const p = byId.get(o.value);
-    if (!p || fits(p)) return o;
+    if (!p || !withRect || sameSize(p)) return o;
     const s = p.image_size ? `${p.image_size[0]}×${p.image_size[1]}` : "?";
+    if (fits(p)) return { ...o, label: `${o.label}  — ${t("settings.copyResize", { s })}` };
     return {
       ...o,
       label: `${o.label}  — ${t("settings.copyOtherSize", { s })}`,
@@ -828,22 +834,32 @@ function CopyAreaModal({
         <Group gap="xs">
           {sameVehicle.length > 0 && (
             <Button size="xs" variant="default" onClick={() => setTargets(sameVehicle.map((p) => p.id))}>
-              {t("settings.copySameVehicle", {
+              {t(withRect && !resizes ? "settings.copySameVehicle" : "settings.copyVehicleAll", {
                 v: source.vehicle_code,
                 n: sameVehicle.length,
               })}
             </Button>
           )}
-          <Button
-            size="xs"
-            variant="default"
-            disabled={allowed.length === 0}
-            onClick={() => setTargets(allowed.map((p) => p.id))}
-          >
-            {withRect
-              ? t("settings.copySameSize", { n: allowed.length })
-              : t("settings.copyAll", { n: allowed.length })}
-          </Button>
+          {withRect && (
+            <Button
+              size="xs"
+              variant="default"
+              disabled={sameSizeParts.length === 0}
+              onClick={() => setTargets(sameSizeParts.map((p) => p.id))}
+            >
+              {t("settings.copySameSize", { n: sameSizeParts.length })}
+            </Button>
+          )}
+          {(!withRect || resizes) && (
+            <Button
+              size="xs"
+              variant="default"
+              disabled={allowed.length === 0}
+              onClick={() => setTargets(allowed.map((p) => p.id))}
+            >
+              {t("settings.copyAll", { n: allowed.length })}
+            </Button>
+          )}
         </Group>
         <Text size="xs" c="dimmed">
           {t("settings.copyHelp")}
