@@ -83,8 +83,11 @@ class _Ctx:
         return step.cfg.label.get(self.lang) if step is not None and step.cfg.label else sid
 
 
-def annotate(c: CompiledRecipe, res: InspectionResult, image: np.ndarray) -> np.ndarray:
-    """Result banner on top of the (``result_scale``-resized) part image. Returns a new BGR image."""
+def annotate(
+    c: CompiledRecipe, res: InspectionResult, image: np.ndarray, line_width: float = 1.0
+) -> np.ndarray:
+    """Result banner on top of the (``result_scale``-resized) part image. Returns a new BGR image.
+    ``line_width`` scales the lines and boxes (this PC's Settings → 検査画面 value)."""
     cfg = c.recipe.annotate
     s = cfg.result_scale
     body = cv2.resize(image, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s != 1 else image.copy()
@@ -92,9 +95,9 @@ def annotate(c: CompiledRecipe, res: InspectionResult, image: np.ndarray) -> np.
         body = cv2.cvtColor(body, cv2.COLOR_GRAY2BGR)
     h, w = body.shape[:2]
     t = text_renderer()
-    z = Sizes.for_image(w, h, cfg.scale)
+    z = Sizes.for_image(w, h, cfg.scale, line_width)
     lane = 0
-    wide = Sizes.for_width(w, cfg.scale)
+    wide = Sizes.for_width(w, cfg.scale, line_width)
     if wide.unit > z.unit * 1.2:
         # A long thin part (a weatherstrip, 15:1): sized by its height, the text is unreadable once the image
         # is shown full width. Size it by the width; the labels get a dark lane above and below the part.

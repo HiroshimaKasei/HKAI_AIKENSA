@@ -440,12 +440,15 @@ const ja = {
     tabMysql: "MySQL",
     tabMetrics: "稼働時間",
     tabDisplay: "検査画面",
-    displayTitle: "検査結果の表示時間",
+    displayTitle: "検査結果の表示",
     displayHelp:
       "検査のあと、結果画像をこの秒数だけ表示してからライブ表示 (部品の範囲) に戻ります。0 = 自動で戻らない (切り替えるまで結果を表示)。品番ごとに変えることもできます (品番・レシピ管理)。旧アプリは 1.5 秒でした。",
     displayHold: "表示時間",
     seconds: " 秒",
     displayStation: "号機ファイルの値: {{s}} 秒",
+    displayLine: "結果画像の線の太さ",
+    displayLineHelp:
+      "測定線・ピッチの線・枠の太さ (文字の大きさは変わりません)。×1 = 以前の太さ、標準 ×{{s}}。次の検査から反映されます。",
     tabStorage: "画像の保存",
     storageTitle: "検査画像の保存期間",
     storageHelp:

@@ -1285,7 +1285,9 @@ async def test_clip_chain(
             measured = {clip_chain.col_key(s): v for s, v in zip(segs, m.values, strict=True)}
         out = InspectionOut.model_validate(res.to_json())
         if image:
-            out.image_jpeg_b64 = base64.b64encode(encode_jpeg(annotate(tc, res, img), 85)).decode("ascii")
+            out.image_jpeg_b64 = base64.b64encode(
+                encode_jpeg(annotate(tc, res, img, insp.line_width), 85)
+            ).decode("ascii")
         return ClipChainTestOut(
             inspection=out, detected=len(dets), clips=clips, measured=measured, skipped=skipped
         )
@@ -1899,7 +1901,7 @@ async def test_part(
         img = _test_image(state, c.recipe, recipe_id, source, sample, upload_is, body)
         if trial:
             tc, res = insp.trial(apply_values(insp.recipe(recipe_id), trial), img)
-            annotated = annotate(tc, res, img) if image else None
+            annotated = annotate(tc, res, img, insp.line_width) if image else None
         else:
             res, annotated = insp.inspect(recipe_id, img, with_image=image)
         out = InspectionOut.model_validate(res.to_json())

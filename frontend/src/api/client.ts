@@ -374,10 +374,10 @@ export const api = {
       body: JSON.stringify({ keep_images_days }),
     }),
   displaySettings: () => request<DisplaySettings>("/api/settings/display"),
-  setDisplaySettings: (result_hold_s: number | null) =>
+  setDisplaySettings: (result_hold_s: number | null, result_line_width: number | null) =>
     request<DisplaySettings>("/api/settings/display", {
       method: "PUT",
-      body: JSON.stringify({ result_hold_s }),
+      body: JSON.stringify({ result_hold_s, result_line_width }),
     }),
   metricsSettings: () => request<MetricsSettings>("/api/settings/metrics"),
   setMetricsSettings: (idle_gap_min: number | null) =>

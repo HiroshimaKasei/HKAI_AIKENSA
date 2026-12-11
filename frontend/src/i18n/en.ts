@@ -441,12 +441,15 @@ const en: Translation = {
     tabMysql: "MySQL",
     tabMetrics: "Running time",
     tabDisplay: "Inspection screen",
-    displayTitle: "Result display time",
+    displayTitle: "Result display",
     displayHelp:
       "After an inspection the result image stays on screen for this many seconds, then the live view (part area) comes back. 0 = stays until switched. Each part can have its own time (Parts & recipes). The legacy app used 1.5 s.",
     displayHold: "Display time",
     seconds: " s",
     displayStation: "Station file value: {{s}} s",
+    displayLine: "Result image line width",
+    displayLineHelp:
+      "Width of measurement lines, pitch lines and boxes (text size stays). ×1 = the earlier width, default ×{{s}}. Applies from the next inspection.",
     tabStorage: "Image storage",
     storageTitle: "How long inspection images are kept",
     storageHelp:

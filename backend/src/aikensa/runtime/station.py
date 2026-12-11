@@ -106,6 +106,7 @@ class StationRuntime:
     # -- lifecycle -------------------------------------------------------------------------------
     def start(self) -> None:
         """Create all drivers first (fail fast on config errors), then start the threads."""
+        self.display_settings()  # also hands this PC's result-image line width to the inspector
         with self._lock:
             if self._started:
                 return
@@ -283,19 +284,29 @@ class StationRuntime:
         cached = self._display
         if cached is None:
             local = load_display(self.paths, self.config.id)
-            station = self.config.ui.result_hold_s
+            station, station_lw = self.config.ui.result_hold_s, self.config.ui.result_line_width
             mine = local.result_hold_s if local else None
+            mine_lw = local.result_line_width if local else None
             cached = {
                 "result_hold_s": station if mine is None else mine,
                 "station_result_hold_s": station,
-                "local": mine is not None,
+                "result_line_width": station_lw if mine_lw is None else mine_lw,
+                "station_result_line_width": station_lw,
+                "local": mine is not None or mine_lw is not None,
             }
             self._display = cached
+            self.inspector.line_width = float(cached["result_line_width"])  # the next result image uses it
         return dict(cached)
 
-    def set_display(self, result_hold_s: float | None) -> dict[str, Any]:
+    def set_display(
+        self, result_hold_s: float | None, result_line_width: float | None = None
+    ) -> dict[str, Any]:
         """Save on this PC (None = back to the station file)."""
-        save_display(self.paths, self.config.id, DisplayFile(result_hold_s=result_hold_s))
+        save_display(
+            self.paths,
+            self.config.id,
+            DisplayFile(result_hold_s=result_hold_s, result_line_width=result_line_width),
+        )
         self._display = None
         self.bus.publish("production.settings")
         return self.display_settings()

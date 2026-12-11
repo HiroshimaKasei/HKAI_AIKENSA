@@ -256,6 +256,12 @@ class UiConfig(_Strict):
         description="検査 page: seconds a result stays on screen before the live view comes back "
         "(0 = until switched; legacy: 1.5 s)",
     )
+    result_line_width: float = Field(
+        0.6,
+        ge=0.2,
+        le=3.0,
+        description="Result image (kekka): width of lines and boxes, 1 = the original width",
+    )
 
 
 class MetricsConfig(_Strict):
@@ -280,6 +286,7 @@ class DisplayFile(_Strict):
     """Machine-local override of ``ui.result_hold_s`` (Settings;data/settings/<station>/display.yaml)."""
 
     result_hold_s: float | None = Field(None, ge=0, le=600)
+    result_line_width: float | None = Field(None, ge=0.2, le=3.0)
     updated_at: datetime | None = None
 
 

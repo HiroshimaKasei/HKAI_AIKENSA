@@ -677,7 +677,13 @@ def test_result_hold_time_pc_and_part(prod_home: Path) -> None:
     app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
     with TestClient(app) as client:
         d = client.get("/api/settings/display").json()
-        assert d == {"result_hold_s": 3.0, "station_result_hold_s": 3.0, "local": False}
+        assert d == {
+            "result_hold_s": 3.0,
+            "station_result_hold_s": 3.0,
+            "result_line_width": 0.6,
+            "station_result_line_width": 0.6,
+            "local": False,
+        }
         assert client.put("/api/settings/display", json={"result_hold_s": -1}).status_code == 422
         assert client.put("/api/settings/display", json={"result_hold_s": 1.5}).json()["local"]
         assert client.put("/api/production/part", json={"recipe_id": "TP1"}).status_code == 200
@@ -700,6 +706,42 @@ def test_result_hold_time_pc_and_part(prod_home: Path) -> None:
         assert back["seconds"] == 1.5 and back["recipe_seconds"] is None
         assert "result_hold_s" not in part_file.read_text(encoding="utf-8")
         assert client.put("/api/settings/display", json={}).json()["result_hold_s"] == 3.0
+
+
+def test_result_line_width_setting(prod_home: Path) -> None:
+    """Settings → 検査画面: the result image's line width, per PC; text sizes stay."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+    from aikensa.engine.annotate_style import Sizes
+
+    thin, base = Sizes.for_image(5672, 1342, line=0.5), Sizes.for_image(5672, 1342)
+    assert thin.line < base.line and thin.line_ng < base.line_ng and thin.box_flag < base.box_flag
+    assert thin.font == base.font and thin.marker == base.marker
+
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        rt = app.state.aikensa.runtime
+        assert rt.inspector.line_width == 0.6  # the station default, handed over at start
+        assert client.put("/api/settings/display", json={"result_line_width": 0.1}).status_code == 422
+        d = client.put("/api/settings/display", json={"result_hold_s": 2, "result_line_width": 1.5}).json()
+        assert d["result_line_width"] == 1.5 and d["result_hold_s"] == 2 and d["local"]
+        assert rt.inspector.line_width == 1.5
+        rt.inspector._backend = FakeBackend(detections={"clip": GOOD})
+        rt.production._capture = lambda recipe, part: np.zeros((60, 200, 3), np.uint8)
+        client.put("/api/production/part", json={"recipe_id": "TP1"})
+        client.put("/api/production/operator", json={"inspector_id": "1"})
+        from aikensa.engine import library
+
+        seen: list[float] = []
+        draw = library.annotate
+        library.annotate = lambda c, res, img, lw=1.0: seen.append(lw) or draw(c, res, img, lw)  # type: ignore[assignment]
+        try:
+            client.put("/api/settings/display", json={"result_line_width": 0.3})
+            assert rt.inspector.inspect("TP1", np.zeros((60, 200, 3), np.uint8))[1] is not None
+        finally:
+            library.annotate = draw
+        assert seen == [0.3]  # the result image is drawn with this PC's value
+        assert client.put("/api/settings/display", json={}).json()["result_line_width"] == 0.6
 
 
 def test_part_live_view_reports_problems(prod_home: Path) -> None:

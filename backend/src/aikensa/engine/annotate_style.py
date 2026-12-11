@@ -101,20 +101,24 @@ class Sizes:
     font_sub: int
 
     @classmethod
-    def for_width(cls, width: int, scale: float = 1.0) -> Sizes:
+    def for_width(cls, width: int, scale: float = 1.0, line: float = 1.0) -> Sizes:
         """Sizes for an image shown at full width, whatever its height (long thin parts)."""
-        return cls.for_image(width, 10**9, scale)
+        return cls.for_image(width, 10**9, scale, line)
 
     @classmethod
-    def for_image(cls, width: int, height: int, scale: float = 1.0) -> Sizes:
+    def for_image(cls, width: int, height: int, scale: float = 1.0, line: float = 1.0) -> Sizes:
+        """``line`` scales only the widths of lines and boxes (Settings → 検査画面, per PC), not text."""
         u = max(10.0, min(width / 64, height / 7) * scale)
 
         def px(f: float, lo: int = 1) -> int:
             return max(lo, round(u * f))
 
+        def lw(f: float, lo: int = 1) -> int:
+            return max(lo, round(u * f * line))
+
         return cls(
-            unit=u, line=px(0.11, 2), line_ng=px(0.17, 3), halo=px(0.05), box=px(0.06, 1),
-            box_flag=px(0.14, 2), margin=px(0.18, 2), tick=px(0.32, 4), marker=px(0.42, 5),
+            unit=u, line=lw(0.11, 2), line_ng=lw(0.17, 3), halo=lw(0.05), box=lw(0.06, 1),
+            box_flag=lw(0.14, 2), margin=px(0.18, 2), tick=px(0.32, 4), marker=px(0.42, 5),
             font=px(0.72, 10), font_small=px(0.52, 9), pad=px(0.16, 2), gap=px(0.12, 2),
             banner=px(2.5, 24), font_status=px(1.25, 12), font_title=px(0.82, 10), font_sub=px(0.6, 9),
         )  # fmt: skip

@@ -1349,11 +1349,16 @@ class MetricsSettingsOut(BaseModel):
 class DisplaySettingsOut(BaseModel):
     result_hold_s: float = Field(description="This PC's default: seconds a result stays on the 検査 page")
     station_result_hold_s: float
+    result_line_width: float = Field(description="Result image lines and boxes: width factor (1 = original)")
+    station_result_line_width: float
     local: bool = Field(description="True when this PC overrides the station file")
 
 
 class DisplaySettingsIn(BaseModel):
     result_hold_s: float | None = Field(None, ge=0, le=600, description="None = the station file's value")
+    result_line_width: float | None = Field(
+        None, ge=0.2, le=3.0, description="None = the station file's value"
+    )
 
 
 class ImageUsageOut(BaseModel):

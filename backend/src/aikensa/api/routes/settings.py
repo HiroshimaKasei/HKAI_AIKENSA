@@ -238,7 +238,7 @@ async def put_display_settings(
 ) -> DisplaySettingsOut:
     """Save on this PC (null = station file value). A part can override it (part page)."""
     return DisplaySettingsOut.model_validate(
-        await run_in_threadpool(lambda: state.runtime.set_display(body.result_hold_s))
+        await run_in_threadpool(lambda: state.runtime.set_display(body.result_hold_s, body.result_line_width))
     )
 
 

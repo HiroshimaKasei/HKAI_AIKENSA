@@ -10,6 +10,7 @@ import {
   PasswordInput,
   SegmentedControl,
   SimpleGrid,
+  Slider,
   Stack,
   Text,
   TextInput,
@@ -30,17 +31,23 @@ import {
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** 検査 page: how long a result stays on screen before the live view comes back (this PC's default). */
+/** 検査 page: how long a result stays on screen before the live view comes back (this PC's default), and how
+ * thick the lines and boxes of the result image are. */
 export function DisplayCard() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["displaySettings"], queryFn: api.displaySettings });
   const [hold, setHold] = useState<number>(3);
+  const [line, setLine] = useState<number>(0.6);
   useEffect(() => {
-    if (q.data) setHold(q.data.result_hold_s);
+    if (q.data) {
+      setHold(q.data.result_hold_s);
+      setLine(q.data.result_line_width);
+    }
   }, [q.data]);
   const save = useMutation({
-    mutationFn: (v: number | null) => api.setDisplaySettings(v),
+    mutationFn: (v: { hold: number; line: number } | null) =>
+      v ? api.setDisplaySettings(v.hold, v.line) : api.setDisplaySettings(null, null),
     onSuccess: (d: DisplaySettings) => {
       qc.setQueryData(["displaySettings"], d);
       void qc.invalidateQueries({ queryKey: ["production"] });
@@ -49,7 +56,7 @@ export function DisplayCard() {
   });
   const d = q.data;
   if (!d) return q.error ? <Alert color="red">{errText(q.error)}</Alert> : null;
-  const dirty = hold !== d.result_hold_s;
+  const dirty = hold !== d.result_hold_s || line !== d.result_line_width;
   return (
     <Card withBorder>
       <Stack>
@@ -74,12 +81,31 @@ export function DisplayCard() {
         <Text size="sm" c="dimmed">
           {t("settings.displayStation", { s: d.station_result_hold_s })}
         </Text>
+        <Stack gap={4} maw={520}>
+          <Text size="sm" fw={500}>
+            {t("settings.displayLine")}: ×{line.toFixed(1)}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {t("settings.displayLineHelp", { s: d.station_result_line_width })}
+          </Text>
+          <Slider
+            mt={4}
+            mb="lg"
+            min={0.2}
+            max={2}
+            step={0.1}
+            value={line}
+            onChange={setLine}
+            label={(v) => `×${v.toFixed(1)}`}
+            marks={[0.2, 0.6, 1, 1.5, 2].map((v) => ({ value: v, label: `×${v}` }))}
+          />
+        </Stack>
         <Group>
           <Button
             leftSection={<IconDeviceFloppy size={16} />}
             disabled={!dirty}
             loading={save.isPending}
-            onClick={() => save.mutate(hold)}
+            onClick={() => save.mutate({ hold, line })}
           >
             {t("settings.save")}
           </Button>

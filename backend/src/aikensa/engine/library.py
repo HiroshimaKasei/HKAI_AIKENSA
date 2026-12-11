@@ -205,6 +205,7 @@ class Inspector:
         self.device = device
         self.half = half
         self._backend = backend
+        self.line_width = 1.0  # result image lines (this PC's Settings → 検査画面 value, set by the runtime)
         self._cache: dict[str, tuple[tuple[float, float, float], CompiledRecipe]] = {}
         self._lock = threading.Lock()
 
@@ -284,7 +285,7 @@ class Inspector:
         c = self.compiled(recipe_id)
         models = self.models_for(c)
         res = run(c, part_image, self.backend if models else self._backend, models)
-        return res, (annotate(c, res, part_image) if with_image else None)
+        return res, (annotate(c, res, part_image, self.line_width) if with_image else None)
 
 
 def _load_catalogue(path: Path) -> ReasonCatalog | None:

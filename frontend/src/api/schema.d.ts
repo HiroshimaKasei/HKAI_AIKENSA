@@ -3588,6 +3588,11 @@ export interface components {
              * @description None = the station file's value
              */
             result_hold_s?: number | null;
+            /**
+             * Result Line Width
+             * @description None = the station file's value
+             */
+            result_line_width?: number | null;
         };
         /** DisplaySettingsOut */
         DisplaySettingsOut: {
@@ -3598,6 +3603,13 @@ export interface components {
             result_hold_s: number;
             /** Station Result Hold S */
             station_result_hold_s: number;
+            /**
+             * Result Line Width
+             * @description Result image lines and boxes: width factor (1 = original)
+             */
+            result_line_width: number;
+            /** Station Result Line Width */
+            station_result_line_width: number;
             /**
              * Local
              * @description True when this PC overrides the station file
