@@ -1,0 +1,251 @@
+"""バリエーション of a part file: list, add, edit (id, part number, name, side), remove, reorder,
+基本に戻す, 分ける (docs/WORKFLOW_DESIGN.md §3.4.1). Every change is written into the part file with a backup;
+元に戻す is the part's usual undo (``POST /api/parts/<recipe>/nominal/undo``)."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from typing import Literal, TypeVar
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field
+
+from aikensa.api.deps import AppState, get_state
+from aikensa.domain.recipe import PartFile
+from aikensa.engine import variants as V
+from aikensa.engine.part_edit import PartEditError
+from aikensa.engine.part_edit import backups as part_backups
+from aikensa.engine.runner import RecipeError
+
+log = logging.getLogger(__name__)
+router = APIRouter(tags=["parts"])
+T = TypeVar("T")
+
+
+class VariantOverrideOut(BaseModel):
+    path: list[str] = Field(description="e.g. ['spec', 'pitch'] or ['mm_per_px']")
+    text: str = Field(description="The variant's own value as YAML text")
+
+
+class VariantOut(BaseModel):
+    id: str
+    recipe_id: str
+    part_number: str
+    name_ja: str
+    name_en: str
+    side: Literal["LH", "RH"] | None
+    own: list[str] = Field(description="Identity fields the variant sets itself (part_number / name / side)")
+    overrides: list[VariantOverrideOut]
+
+
+class VariantsOut(BaseModel):
+    file_id: str
+    part_file: str | None = Field(None, description="Path of the part file, relative to the install folder")
+    variants: list[VariantOut] = Field(description="Empty: the part file has no variants (one part number)")
+    part_number: str = Field(description="Part number of the base (the file without variants)")
+    selected: str | None = Field(
+        None, description="Recipe id being inspected now (it cannot be renamed / removed)"
+    )
+    backups: int = Field(description="Earlier versions of the part file (元に戻す)")
+
+
+class VariantIdentityIn(BaseModel):
+    id: str
+    part_number: str
+    name_ja: str
+    name_en: str = ""
+    side: Literal["LH", "RH"] | None = None
+
+
+class VariantAddIn(VariantIdentityIn):
+    copy_from: str | None = Field(
+        None, description="Variant whose own values the new one starts with (None = base)"
+    )
+    base_id: str | None = Field(
+        None, description="A file without variants: the id for its current part number"
+    )
+
+
+class VariantOrderIn(BaseModel):
+    order: list[str]
+
+
+class VariantSplitIn(BaseModel):
+    file_id: str = Field(description="Name of the new part file (without .yaml)")
+
+
+async def _call(fn: Callable[[], T]) -> T:
+    try:
+        return await run_in_threadpool(fn)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc.args[0]) if exc.args else "not found") from None
+    except (PartEditError, RecipeError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+def _files(state: AppState) -> dict[str, PartFile]:
+    return state.runtime.inspector.library.files()
+
+
+def _file(state: AppState, file_id: str) -> PartFile:
+    pf = _files(state).get(file_id)
+    if pf is None or pf.path is None:
+        raise KeyError(f"part '{file_id}' not found")
+    return pf
+
+
+def _out(state: AppState, file_id: str) -> VariantsOut:
+    insp = state.runtime.inspector
+    pf = _file(state, file_id)
+    assert pf.path is not None
+    try:
+        rel: str | None = pf.path.relative_to(insp.paths.home).as_posix()
+    except ValueError:
+        rel = str(pf.path)
+    return VariantsOut(
+        file_id=file_id,
+        part_file=rel,
+        variants=[VariantOut.model_validate(v) for v in V.summary(pf)],
+        part_number=str(pf.raw.get("part_number", "")),
+        selected=state.runtime.production.part,
+        backups=len(part_backups(insp.paths, file_id)),
+    )
+
+
+def _guard(state: AppState, pf: PartFile, vid: str | None) -> None:
+    """The part being inspected keeps its recipe id while it is selected; nothing changes while busy."""
+    prod = state.runtime.production
+    if prod.state == "busy" and prod.part and prod.part.split("/")[0] == pf.file_id:
+        raise HTTPException(409, "an inspection of this part is running: try again in a moment")
+    if vid is not None and prod.part == f"{pf.file_id}/{vid}":
+        raise HTTPException(409, f"{prod.part} is the part being inspected: select another part first")
+
+
+def _write(state: AppState, pf: PartFile, text: str, what: str) -> None:
+    insp = state.runtime.inspector
+    V.save(pf, text, insp.library.reasons, insp.paths, _files(state))
+    log.info("part file %s: variants %s", pf.path, what)
+    state.runtime.bus.publish("production.settings", part=pf.file_id)
+
+
+@router.get("/api/part-files/{file_id}/variants", response_model=VariantsOut)
+async def list_variants(file_id: str, state: AppState = Depends(get_state)) -> VariantsOut:
+    """The variants of a part file: identity and the values each one has of its own."""
+    return await _call(lambda: _out(state, file_id))
+
+
+@router.post("/api/part-files/{file_id}/variants", response_model=VariantsOut)
+async def add_variant(file_id: str, body: VariantAddIn, state: AppState = Depends(get_state)) -> VariantsOut:
+    """追加: a new part number of this family (a copy of the base or of another variant's own values)."""
+
+    def work() -> VariantsOut:
+        pf = _file(state, file_id)
+        assert pf.path is not None
+        if not pf.variants:
+            _guard(state, pf, None)
+            if state.runtime.production.part == pf.file_id:
+                raise HTTPException(
+                    409, f"{pf.file_id} is the part being inspected: select another part first"
+                )
+        text = V.add(
+            pf, pf.path.read_text(encoding="utf-8"), body.id, body.part_number, body.name_ja, body.name_en,
+            body.side, body.copy_from, body.base_id,
+        )  # fmt: skip
+        _write(state, pf, text, f"+{body.id}")
+        return _out(state, file_id)
+
+    return await _call(work)
+
+
+@router.put("/api/part-files/{file_id}/variants/{vid}", response_model=VariantsOut)
+async def edit_variant(
+    file_id: str, vid: str, body: VariantIdentityIn, state: AppState = Depends(get_state)
+) -> VariantsOut:
+    """編集: id, part number, name and side of a variant (written as the variant's own values)."""
+
+    def work() -> VariantsOut:
+        pf = _file(state, file_id)
+        assert pf.path is not None
+        _guard(state, pf, vid if body.id != vid else None)
+        text = V.edit(
+            pf, pf.path.read_text(encoding="utf-8"), vid, body.id, body.part_number, body.name_ja,
+            body.name_en, body.side,
+        )  # fmt: skip
+        if text == pf.path.read_text(encoding="utf-8"):
+            return _out(state, file_id)
+        _write(state, pf, text, f"{vid} edited" + (f" (now {body.id})" if body.id != vid else ""))
+        if body.id != vid:
+            V.rename_picture(pf, vid, body.id)
+        return _out(state, file_id)
+
+    return await _call(work)
+
+
+@router.delete("/api/part-files/{file_id}/variants/{vid}", response_model=VariantsOut)
+async def remove_variant(file_id: str, vid: str, state: AppState = Depends(get_state)) -> VariantsOut:
+    """削除 (元に戻す brings it back)."""
+
+    def work() -> VariantsOut:
+        pf = _file(state, file_id)
+        assert pf.path is not None
+        _guard(state, pf, vid)
+        _write(state, pf, V.remove(pf, pf.path.read_text(encoding="utf-8"), vid), f"-{vid}")
+        return _out(state, file_id)
+
+    return await _call(work)
+
+
+@router.put("/api/part-files/{file_id}/variants-order", response_model=VariantsOut)
+async def reorder_variants(
+    file_id: str, body: VariantOrderIn, state: AppState = Depends(get_state)
+) -> VariantsOut:
+    """並べ替え: the order on 品番選択 and in the variant switch."""
+
+    def work() -> VariantsOut:
+        pf = _file(state, file_id)
+        assert pf.path is not None
+        _guard(state, pf, None)
+        _write(state, pf, V.reorder(pf, pf.path.read_text(encoding="utf-8"), body.order), "reordered")
+        return _out(state, file_id)
+
+    return await _call(work)
+
+
+@router.delete("/api/part-files/{file_id}/variants/{vid}/override", response_model=VariantsOut)
+async def reset_variant_value(
+    file_id: str,
+    vid: str,
+    state: AppState = Depends(get_state),
+    path: str = Query(..., description="e.g. spec.pitch or mm_per_px"),
+) -> VariantsOut:
+    """基本に戻す: the variant drops one value of its own and uses the base's."""
+
+    def work() -> VariantsOut:
+        pf = _file(state, file_id)
+        assert pf.path is not None
+        _guard(state, pf, None)
+        text = V.reset(pf, pf.path.read_text(encoding="utf-8"), vid, path.split("."))
+        _write(state, pf, text, f"{vid}: {path} back to the base")
+        return _out(state, file_id)
+
+    return await _call(work)
+
+
+@router.post("/api/part-files/{file_id}/variants/{vid}/split", response_model=VariantsOut)
+async def split_variant(
+    file_id: str, vid: str, body: VariantSplitIn, state: AppState = Depends(get_state)
+) -> VariantsOut:
+    """分ける: the variant becomes a part file of its own (then it can get other steps / checks)."""
+
+    def work() -> VariantsOut:
+        pf = _file(state, file_id)
+        insp = state.runtime.inspector
+        _guard(state, pf, vid)
+        dest = V.split(pf, vid, body.file_id, insp.library.reasons, insp.paths, _files(state))
+        log.info("part file %s: variant %s split into %s", pf.path, vid, dest)
+        state.runtime.bus.publish("production.settings", part=pf.file_id)
+        return _out(state, file_id)
+
+    return await _call(work)

@@ -3,6 +3,11 @@
 import type { components } from "./schema";
 
 export type Schemas = components["schemas"];
+export type PartVariants = Schemas["VariantsOut"];
+export type ThisPc = Schemas["ThisPcOut"];
+export type PartVariant = Schemas["VariantOut"];
+export type VariantAddIn = Schemas["VariantAddIn"];
+export type VariantIdentityIn = Schemas["VariantIdentityIn"];
 export type Status = Schemas["StatusOut"];
 export type CameraStatus = Schemas["CameraStatusOut"];
 export type IoStatus = Schemas["IoStatusOut"];
@@ -349,6 +354,11 @@ export const api = {
       body: JSON.stringify(body),
     }),
   mysqlSettings: () => request<MySqlSettings>("/api/settings/mysql"),
+  thisPc: () => request<ThisPc>("/api/this-pc"),
+  setThisPc: (body: Schemas["ThisPcIn"]) =>
+    request<ThisPc>("/api/this-pc", { method: "PUT", body: JSON.stringify(body) }),
+  setThisPcTemplate: (body: Schemas["ThisPcTemplateIn"]) =>
+    request<ThisPc>("/api/this-pc/template", { method: "PUT", body: JSON.stringify(body) }),
   setMysqlSettings: (body: MySqlSettingsIn) =>
     request<MySqlSettings>("/api/settings/mysql", {
       method: "PUT",
@@ -406,6 +416,31 @@ export const api = {
     request<PartGeometry>(`/api/parts/${partPath(recipeId)}/local-settings`, {
       method: "POST",
       body: JSON.stringify({ action }),
+    }),
+  partVariants: (fileId: string) => request<PartVariants>(`/api/part-files/${enc(fileId)}/variants`),
+  addPartVariant: (fileId: string, body: VariantAddIn) =>
+    request<PartVariants>(`/api/part-files/${enc(fileId)}/variants`, { method: "POST", body: JSON.stringify(body) }),
+  editPartVariant: (fileId: string, vid: string, body: VariantIdentityIn) =>
+    request<PartVariants>(`/api/part-files/${enc(fileId)}/variants/${enc(vid)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  removePartVariant: (fileId: string, vid: string) =>
+    request<PartVariants>(`/api/part-files/${enc(fileId)}/variants/${enc(vid)}`, { method: "DELETE" }),
+  reorderPartVariants: (fileId: string, order: string[]) =>
+    request<PartVariants>(`/api/part-files/${enc(fileId)}/variants-order`, {
+      method: "PUT",
+      body: JSON.stringify({ order }),
+    }),
+  resetPartVariantValue: (fileId: string, vid: string, path: string[]) =>
+    request<PartVariants>(
+      `/api/part-files/${enc(fileId)}/variants/${enc(vid)}/override?path=${enc(path.join("."))}`,
+      { method: "DELETE" },
+    ),
+  splitPartVariant: (fileId: string, vid: string, newFileId: string) =>
+    request<PartVariants>(`/api/part-files/${enc(fileId)}/variants/${enc(vid)}/split`, {
+      method: "POST",
+      body: JSON.stringify({ file_id: newFileId }),
     }),
   undoPartNominal: (recipeId: string) =>
     request<PartPitch>(`/api/parts/${partPath(recipeId)}/nominal/undo`, {

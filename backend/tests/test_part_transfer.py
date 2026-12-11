@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import io
 import math
 import zipfile
 from collections.abc import Iterator
@@ -239,6 +240,11 @@ def test_export_import_roundtrip(tmp_path: Path) -> None:
         assert [m["name"] for m in contents["models"]] == ["tp1_clip.pt"]
         assert "ZZ_TEST_ONLY" in contents["reasons"]
         package = export(c)
+        # the 品番選択 picture travels in every package, also without models / PC settings
+        bare = c.get("/api/transfer/contents", params={"models": False, "settings": False}).json()
+        assert bare["parts"][0]["pictures"] == 1
+        with zipfile.ZipFile(io.BytesIO(export(c, models=False, settings=False))) as z:
+            assert "parts/TEST/M_T1/TP1.RH.jpg" in z.namelist()
 
     b = make_home(tmp_path / "b")  # another machine: no parts, no models, no ZZ_TEST_ONLY
     with app_client(b) as c:
@@ -257,6 +263,10 @@ def test_export_import_roundtrip(tmp_path: Path) -> None:
         assert res["settings_written"] == []  # station settings only when asked
         assert (Path(res["backup"]) / "config" / "reasons.yaml").is_file()  # changed: kept first
         assert (b / "data" / "parts" / "TEST" / "M_T1" / "TP1.RH.jpg").is_file()
+        shown = {p["id"]: p for p in c.get("/api/parts").json()}  # what 品番選択 shows on this PC
+        assert shown["TP1/RH"]["thumbnail"] and shown["TP1/RH"]["thumbnail_source"] == "variant"
+        pic = c.get("/api/parts/TP1/RH/thumbnail")
+        assert pic.status_code == 200 and pic.headers["content-type"] == "image/jpeg"
         assert {p["id"]: p["valid"] for p in c.get("/api/parts").json()} == {"TP1/RH": True, "TP1/LH": True}
         assert c.get("/api/parts/TP1/RH/pitch").json()["table"]["tol"] == [0.5, 0.5, 1.0]
         reg = ModelRegistry(b / "data" / "models")

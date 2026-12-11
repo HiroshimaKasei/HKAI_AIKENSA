@@ -15,8 +15,8 @@
   For start at Windows logon use install-autostart.ps1 instead (the shortcuts then only open the window).
 
 .EXAMPLE
-  .\scripts\create-shortcuts.ps1                 # station from .env
-  .\scripts\create-shortcuts.ps1 -Station 7go
+  .\scripts\create-shortcuts.ps1                 # this PC's station (data\station\station.yaml)
+  .\scripts\create-shortcuts.ps1 -Station dev    # development station
   .\scripts\create-shortcuts.ps1 -NoStartMenu -Browser   # Desktop only, opens the web browser
   .\scripts\create-shortcuts.ps1 -WhatIf         # show what would be created
   .\scripts\create-shortcuts.ps1 -Uninstall

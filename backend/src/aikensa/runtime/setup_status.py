@@ -82,6 +82,20 @@ def _worst(items: list[dict[str, Any]], empty: str = "todo") -> str:
 def setup_status(rt: StationRuntime) -> dict[str, Any]:
     steps: list[dict[str, Any]] = []
 
+    # 0 この PC: this PC's station has a name (a development station of config/stations needs none)
+    from aikensa.runtime.pc_station import source
+
+    own = source(rt.paths, rt.config.id) == "pc"
+    named = bool(rt.config.name.strip())
+    pc_state = "ok" if named or not own else "todo"
+    steps.append(
+        _step(
+            "pc",
+            pc_state,
+            [{"label": rt.config.name or rt.config.id, "status": pc_state, "detail": rt.config.id}],
+        )
+    )
+
     # 1 install: the server runs; the GPU (inference works on the CPU too, only slowly)
     ml = _ml()
     gpu = "ok" if ml.get("gpu_ok") else "warn"

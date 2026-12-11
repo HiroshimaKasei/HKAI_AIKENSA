@@ -36,6 +36,7 @@ import { AikensaLogo, CompanyLogo } from "@/components/Brand";
 import { QuitButton } from "@/components/QuitButton";
 import { CameraProblems } from "@/components/CameraProblems";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { NoNameBanner } from "@/components/NoNameBanner";
 import { NoPartsBanner } from "@/components/NoPartsBanner";
 import { useEvents } from "@/hooks/useEvents";
 import { useStatus } from "@/hooks/useStatus";
@@ -136,7 +137,7 @@ export function AppLayout() {
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="sm" wrap="nowrap">
             <AikensaLogo size={24} />
-            <Text fw={600}>{status?.station.name ?? "…"}</Text>
+            <Text fw={600}>{status ? status.station.name || status.station.id : "…"}</Text>
           </Group>
           <Group gap="sm" wrap="nowrap">
             <StateBadge
@@ -199,6 +200,7 @@ export function AppLayout() {
       <AppShell.Main>
         <CameraProblems problems={status?.camera_problems ?? []} />
         {/* a new PC has no parts until a part package (.zip) is imported */}
+        <NoNameBanner showButton={pathname !== "/engineering/setup"} />
         <NoPartsBanner showButton={pathname !== "/engineering/parts"} />
         {/* a page that crashes shows its error instead of a blank window; another page clears it */}
         <ErrorBoundary key={pathname}>

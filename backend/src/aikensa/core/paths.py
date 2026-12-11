@@ -40,7 +40,13 @@ class AppPaths:
 
     @property
     def stations_dir(self) -> Path:
+        """Development stations (simulated hardware) and the old hand-written ones (adopted once)."""
         return self.config_dir / "stations"
+
+    @property
+    def station_templates_dir(self) -> Path:
+        """Kinds of machine (hardware) a PC's own station is made from (docs/WORKFLOW_DESIGN.md §6.3)."""
+        return self.config_dir / "station_templates"
 
     @property
     def legacy_parts_dir(self) -> Path:
@@ -81,6 +87,11 @@ class AppPaths:
         a new PC starts empty and gets its parts from a part package (.zip, 品番・レシピ管理 →
         エクスポート / インポート)."""
         return self.data_dir / "parts"
+
+    @property
+    def pc_station_file(self) -> Path:
+        """This PC's own station (made on the first start, named on セットアップ / 設定)."""
+        return self.data_dir / "station" / "station.yaml"
 
     @property
     def part_history_dir(self) -> Path:

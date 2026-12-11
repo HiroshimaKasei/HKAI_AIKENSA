@@ -121,7 +121,7 @@ foreach ($d in 'db', 'images', 'models', 'calibration', 'samples\cam1', 'logs') 
 $envFile = Join-Path $Root '.env'
 if (-not (Test-Path $envFile)) {
     Copy-Item (Join-Path $Root '.env.example') $envFile
-    Write-Host "Created .env from .env.example - set AIKENSA_STATION for this PC."
+    Write-Host "Created .env from .env.example. The first start makes this PC's station: name it on セットアップ."
 }
 
 if ($SamplesFrom) {
@@ -137,4 +137,4 @@ if ($SamplesFrom) {
 Write-Step 'Validating station configs'
 Invoke-VenvPy -m aikensa config check --all
 Write-Host ''
-Write-Host 'Done. Start with:  .\scripts\run.ps1 -Station dev   (or -Station lab for the real cameras)' -ForegroundColor Green
+Write-Host 'Done. Start with:  .\scripts\run.ps1 -App   (development without hardware: -Station dev)' -ForegroundColor Green

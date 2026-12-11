@@ -32,6 +32,7 @@ import { LivePreview } from "@/components/LivePreview";
 import { PartAreaCard } from "@/components/PartAreaCard";
 import { PartRegionsCard } from "@/components/PartRegionsCard";
 import { StateBadge } from "@/components/StateBadge";
+import { ThisPcForm } from "@/components/ThisPcCard";
 import {
   DisplayCard,
   ImageRetentionCard,
@@ -378,7 +379,7 @@ export function SettingsPage() {
     queryFn: api.cameraSettings,
     refetchInterval: 5000,
   });
-  const [tab, setTab] = useState<string | null>(params.get("tab") ?? "cameras");
+  const [tab, setTab] = useState<string | null>(params.get("tab") ?? "pc");
   // 1920 x 1080: every tab fits the screen (long parts scroll in their own box), except 検査領域 which flows
   const fit = useFitScreen("75em") && tab !== "regions";
   const panel = fit ? { flex: 1, minHeight: 0, overflowY: "auto" as const } : undefined;
@@ -398,6 +399,7 @@ export function SettingsPage() {
       {q.error && <Alert color="red">{q.error instanceof Error ? q.error.message : String(q.error)}</Alert>}
       <Tabs value={tab} onChange={setTab} keepMounted={false} style={fit ? fillStyle() : undefined}>
         <Tabs.List mb="md">
+          <Tabs.Tab value="pc">{t("settings.tabPc")}</Tabs.Tab>
           <Tabs.Tab value="cameras">{t("settings.tabCameras")}</Tabs.Tab>
           <Tabs.Tab value="image">{t("settings.tabImage")}</Tabs.Tab>
           <Tabs.Tab value="regions">{t("settings.tabRegions")}</Tabs.Tab>
@@ -407,6 +409,17 @@ export function SettingsPage() {
           <Tabs.Tab value="storage">{t("settings.tabStorage")}</Tabs.Tab>
           <Tabs.Tab value="mysql">{t("settings.tabMysql")}</Tabs.Tab>
         </Tabs.List>
+        <Tabs.Panel value="pc" style={panel}>
+          <Card withBorder maw={900}>
+            <Stack gap="xs">
+              <Title order={4}>{t("thisPc.title")}</Title>
+              <Text size="sm" c="dimmed">
+                {t("thisPc.help")}
+              </Text>
+              <ThisPcForm />
+            </Stack>
+          </Card>
+        </Tabs.Panel>
         <Tabs.Panel value="cameras" style={panel}>
           {q.data && (
             <Box

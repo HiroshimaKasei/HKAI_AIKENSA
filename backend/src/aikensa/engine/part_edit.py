@@ -204,7 +204,12 @@ def _nest(path: list[str], leaf: str) -> str:
 
 
 def _check_text(
-    pf: PartFile, text: str, reasons: Any, variant: str | None = None, values: list[float] | None = None
+    pf: PartFile,
+    text: str,
+    reasons: Any,
+    variant: str | None = None,
+    values: list[float] | None = None,
+    same_variants: bool = True,
 ) -> None:
     """The new text must load, every variant must compile, the edited variant must have exactly the new
     values and every other variant its old ones."""
@@ -212,7 +217,7 @@ def _check_text(
 
     raw = pyyaml.safe_load(text)
     new = PartFile(raw=raw, file_id=pf.file_id, path=pf.path)
-    if new.variants != pf.variants:
+    if same_variants and new.variants != pf.variants:
         raise PartEditError("the edit changed the variants")
     for v in new.variants or [None]:
         c = compile_recipe(new.resolve(v), reasons)
@@ -267,7 +272,7 @@ def undo_last(pf: PartFile, reasons: Any, paths: AppPaths) -> Path:
         raise PartEditError(f"{pf.file_id}: no earlier version to go back to")
     last = found[0]
     text = last.read_text(encoding="utf-8")
-    _check_text(pf, text, reasons)
+    _check_text(pf, text, reasons, same_variants=False)  # the last change may have been to the variants
     tmp = pf.path.with_suffix(".yaml.tmp")
     tmp.write_bytes(_same_newlines(last, text).encode("utf-8"))
     undone = history_dir(paths, pf.file_id) / "undone"
@@ -881,10 +886,14 @@ def _remove_map_entry(text: str, m: CommentedMap, key: str, where: str) -> str:
     lines = text.split("\n")
     kline, kcol = m.lc.key(key)
     if not m.fa.flow_style():
+        # a block list may sit at the key's own indent (`key:` then `- item` lines, as PyYAML writes it)
+        dashes = isinstance(m[key], CommentedSeq) and not m[key].fa.flow_style()
         stop = kline + 1
         while stop < len(lines):
             s = lines[stop]
-            if s.strip() and not s.strip().startswith("#") and len(s) - len(s.lstrip()) <= kcol:
+            ind = len(s) - len(s.lstrip())
+            item = dashes and ind == kcol and s.lstrip().startswith("- ")
+            if s.strip() and not s.strip().startswith("#") and ind <= kcol and not item:
                 break
             stop += 1
         end = _content_end(lines, kline, stop)

@@ -167,8 +167,8 @@ Operations (each updates every array of the part file together, so they can neve
 
 | # | Step | Where | Done when |
 |---|---|---|---|
-| 1 | Start from: **copy** of an existing part (sister part, RH↔LH, same family; recommended) or a **template**: クリップピッチ / クリップピッチ + 型部 / クリップ挿入機 (clip→clip). Templates are part files in `config/parts/_templates/` with the legacy logic (steps, verdict, reasons) and an empty spec | 新規 dialog | file created |
-| 2 | 品番, name ja / en, customer, vehicle (= folder), variants (RH / LH part numbers), stations | 概要 | required fields set |
+| 1 | Start from: **copy** of an existing part (sister part, RH↔LH, same family; recommended) or a **template**: クリップピッチ / クリップピッチ + 型部 / クリップ挿入機 (clip→clip). Templates are part files in `config/part_templates/` (in git; parts themselves are per PC since 2026-12-11) with the legacy logic (steps, verdict, reasons) and an empty spec | 新規 dialog | file created |
+| 2 | 品番, name ja / en, customer, vehicle (= folder), **variants** (§3.4.1), stations | 概要 / バリエーション | required fields set |
 | 3 | Images of the new part on this machine: OK samples, NG samples if any | データ収集 → `data/datasets/<品番>/` | ≥ 1 image |
 | 4 | Part crop on the canvas | 切り出し | crop set |
 | 5 | Models: the template's slots (clip detector, end keypoint, 型部, classifiers) → link or import a `.pt` (class ids checked). An unneeded slot turns its step off | AIモデル / モデル管理 | every used slot ready |
@@ -181,6 +181,29 @@ Operations (each updates every array of the part file together, so they can neve
 
 The 概要 tab shows this list as a checklist (same style as the セットアップ page); steps can be done in any order.
 A model can be trained later: the draft just stays unpublished.
+
+#### 3.4.1 Variants (バリエーション)
+
+**What a variant is:** variants are not detected. A part file is one **family** of part numbers that share one
+inspection (same steps, same model slots, same verdict rules); each variant is one part number of it and lists only
+what differs from the base: part number, name, side (LH / RH), nominal pitches / tolerances, clip types, mm/px, a
+model of its own (e.g. 6582X7UX0A: UJ0A has its own end-keypoint model), step settings (confidence, image size,
+windows), 拘束 / 梱包. The ported files group the part numbers the legacy apps ran with one code path. A part that
+needs other steps or checks is its own part file, not a variant.
+
+**Editing them (新規 and the part page, バリエーション tab):** the engineer decides the grouping.
+
+| Action | What it does |
+|---|---|
+| 追加 | new variant: id (e.g. `LH`, `090P`, `UA0A_RH`), part number, name ja / en, side; starts as a copy of the base or of another variant (「〇〇 をコピー」) |
+| 編集 | id, part number, name, side; a table of the values this variant overrides, each with 「基本に戻す」 (drop the override) |
+| 削除 | removes the variant (refused while it is the only one, or while it has results today: confirm) |
+| 分ける | moves a variant into a new part file of its own (it then gets its own steps) |
+| 並べ替え | order on 品番選択 and in the switch |
+
+Rules: ids and part numbers are unique on the PC; a variant is saved only if it compiles (same checks as every save:
+backup, diff, 元に戻す); results and MySQL rows use the variant's part number, so renaming an id keeps history
+(the recipe id in old results stays readable).
 
 ### 3.5 Build order (proposal)
 
@@ -594,7 +617,7 @@ on per check while collecting).
 | Layer | File | Edited by | Holds |
 |---|---|---|---|
 | Built-in defaults | Pydantic models in code | developers | safe defaults |
-| **Station file** | `config/stations/<id>.yaml` (git) | developer / admin via PR | hardware topology: cameras + serials, I/O driver + address, which parts |
+| **Station file** | `data/station/station.yaml` per PC, made from `config/station_templates/` (§6.3); development: `config/stations/<id>.yaml` | developer / admin via PR | hardware topology: cameras + serials, I/O driver + address, which parts |
 | **Local overrides** | `data/settings/local.yaml` (machine) | **Settings page** | tunable values: exposure, gain, WB, debounce, retention, sounds, language, thresholds |
 | Access | `data/settings/access.yaml` (machine, never exported) | Settings → Access | salted PIN hashes per role, timeout |
 | Secrets | `.env` / environment | admin, manually | MySQL host/user/password |
@@ -620,6 +643,76 @@ and asks once: "apply now (restart the station runtime ~5 s)?". Every change goe
 | **Database** | local DB path (read-only), MySQL mirror on/off, outbox status, retry now; credentials shown as "set / not set" only | live |
 | **Access** | change Engineer / Admin PIN, timeout, audit log viewer | live |
 | **System** | version, disk usage, logs (download), backup / restore of `config` + `data/settings` + calibration, auto-start status | — |
+
+### 6.3 This PC's station: made on the PC, named by the user (built 2026-12-11)
+
+**As built** (differences from the proposal below): the 号機 number stays in `data/settings/mysql.yaml`, where the
+MySQL sender already reads it (この PC edits that value). Another kind of machine restarts AIKENSA by itself (exit
+code 77; the supervisor and `run.ps1` start it again), or applies at the next start where a restart is not possible
+(`serve --reload`). Command-line tools and the schema export never make a station file (only a running server does);
+before the first start they say so. The id comes from the computer name (open point 1); results store the id only
+(open point 2, unchanged). Code: `runtime/pc_station.py`, `api/routes/this_pc.py`, `components/ThisPcCard.tsx`.
+
+
+**Today.** Station files are written by hand in git (`config/stations/7go.yaml`, `23go.yaml`, `lab.yaml`, …) and a
+PC must be started with the matching id (`-Station`, `.env` `AIKENSA_STATION`, shortcut argument, autostart task).
+A new machine needs a commit; a typo stops the server with a traceback (a client PC started with `2GO`, 2026-12-11:
+`station config …\config\stations\2GO.yaml not found`); 2号機 and 3号機 share `23go` so their results cannot be told
+apart locally. The station files hardly differ: every line PC is 2 × DFK 33UX178 (IC4) + the SiO unit at
+192.168.0.100:40001 + MySQL, and the per-PC parts (camera serials, rotation, PLC timing, 号機 number) are already
+set on the Settings page.
+
+**Proposal: one station per PC, created on the PC, like the parts (§1.1, 2026-12-11).**
+
+| | Where | In git? | Who |
+|---|---|---|---|
+| Station templates (hardware kinds) | `config/station_templates/<kind>.yaml` | yes | developer (a new kind of machine = a new file, no code) |
+| **This PC's station** | `data/station/station.yaml` | no (per PC) | created automatically; named on セットアップ, edited on 設定 |
+| Development stations | `config/stations/dev.yaml`, `devcalib.yaml` | yes | only with `--station` (simulators, tests) |
+
+1. **Templates.** `ic4x2-sio` (today's lines: 2 × IC4 3072×2048, SiO, MySQL on, cuda) and `simulated` (synthetic
+   camera + sim I/O). A template has a display name (ja / en) and the hardware sections of the station schema;
+   no id, no name, no serials.
+2. **This PC's station file** = template + `id` + `name` + `machine_no` (+ `template:` it came from).
+   - `id` is generated once and never changes: from the Windows computer name (`AIKENSA-02` → `aikensa-02`),
+     else `pc-<6 hex>`. It names the folders (`data/settings/<id>`, `data/calibration/<id>`) and the results'
+     `station` column, so renaming the machine never moves data. Shown read-only.
+   - `name` is free text, Japanese allowed ("2号機", "3号機 JC2D"); shown in the header, the station window title,
+     the export file name and the part package's "exported from".
+   - `machine_no` (MySQL `machineNo`) moves here from `data/settings/mysql.yaml`; suggested from the digits of the
+     name, editable.
+3. **Start-up** (`aikensa serve` / `supervise` / `app` without `--station`):
+   1. `data/station/station.yaml` exists → use it.
+   2. Else an old id was given (`.env` `AIKENSA_STATION`, the autostart / shortcut argument) and
+      `config/stations/<id>.yaml` exists → **adopt** it once: copy it, keep its id (calibration, settings and
+      results of that PC continue), its name becomes the starting name. (lab, 7go, 23go PCs move this way.)
+   3. Else → **create** it from `ic4x2-sio` with an empty name. The server starts normally (cameras show
+      "no camera chosen" until Settings → カメラ, as today); every screen shows a banner
+      "この PC の名前を付けてください" with a button to セットアップ.
+   An unknown `--station` is never a traceback any more: the log / console says which ids exist and that
+   starting without `--station` uses this PC's own station.
+4. **セットアップ, new step 0 「この PC」**: 名前 (required), 号機番号 (optional, for MySQL), 機器構成 (template:
+   radio list from `config/station_templates`; changing it after cameras are set asks first). Save writes
+   `station.yaml`; the name applies at once, a template change restarts the station runtime (~5 s, refused while
+   an inspection runs). The step is "done" when the name is set.
+5. **設定 → 一般 「この PC」**: the same fields (name, 号機番号, 機器構成) plus the id read-only and the file path.
+   Name / number apply live; every change goes to the log.
+6. **Scripts**: `-Station` becomes optional everywhere and is only for development (`-Station dev`). `setup.ps1`
+   stops asking for `AIKENSA_STATION`; `install-autostart.ps1` no longer requires `-Station`; shortcuts are
+   "AIKENSA" (the window title shows the name). `run.ps1` prints this PC's station (id + name) before starting.
+7. **Moved out of git** once every PC has adopted its file: `config/stations/7go.yaml`, `23go.yaml`, `lab.yaml`
+   (to `backend/tests/fixtures/stations/` as references). Their legacy placement guides (`reference_views`) stay
+   in the adopted files of those PCs; new PCs have none (only a guide).
+
+**Not changed:** the station schema (`domain/station.py`), the machine-local overrides in `data/settings/<id>/`,
+part packages (they already carry "PC settings" by station; import onto a PC uses that PC's id).
+
+**Tests:** create on an empty install (id from a computer name, name empty, banner state), adopt from
+`config/stations/<id>.yaml` once, never twice, keep id on rename, unknown `--station` message, template change
+refused while busy, `machine_no` moved from `mysql.yaml`.
+
+**Open points:** id from the computer name vs. always random; whether the results history stores the name at
+inspection time (today it stores the id only).
 
 ---
 

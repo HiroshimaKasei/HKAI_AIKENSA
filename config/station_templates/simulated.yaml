@@ -1,0 +1,26 @@
+# Kind of machine: no cameras, no PLC (training / demonstration / office PC). docs/WORKFLOW_DESIGN.md §6.3
+label: { ja: "シミュレーション (カメラ・PLC なし)", en: "Simulation (no cameras, no PLC)" }
+description: Synthetic cameras and virtual I/O (press the inspect button on the I/O page).
+
+cameras:
+  - id: cam1
+    driver: synthetic
+    resolution: [3072, 2048]
+    fps: 5
+  - id: cam2
+    driver: synthetic
+    resolution: [3072, 2048]
+    fps: 5
+
+io:
+  driver: sim
+  poll_interval_ms: 20
+  trigger: { input: 0, debounce_ms: 40 }
+
+# MySQL off; if turned on, rows carry this partName so they never count as production
+mysql:
+  enabled: false
+  part_name_override: AIKENSA_TEST
+
+inference:
+  device: cuda:0

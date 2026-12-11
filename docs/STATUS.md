@@ -5,6 +5,12 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
 
 ## Where the project stands
 
+- **Stations are per PC since 2026-12-11** (`data/station/station.yaml`, docs/WORKFLOW_DESIGN.md §6.3): the first start
+  makes it from `config/station_templates/` (or takes over the old `-Station` file); セットアップ step 1 「この PC」 names it.
+  Tested on a scratch install and in tests; not yet on a client PC. This lab PC's file was taken over from `lab.yaml`.
+  The 2号機 client that failed with `2GO.yaml not found` should start normally after updating.
+- **Variant editor (バリエーション card, part page)** since 2026-12-11: add / edit / rename / reorder / 基本に戻す / 分ける /
+  削除 with undo; tested on scratch copies of the part files only.
 - **Parts are per PC since 2026-12-11** (`data/parts/`, not in git): a new PC starts empty and works after a part
   package (.zip) is imported; this lab PC's 16 part files were moved there. Clients updating from git lose the parts
   that were in git (import the .zip again); files they had imported into `config/parts` are copied once.

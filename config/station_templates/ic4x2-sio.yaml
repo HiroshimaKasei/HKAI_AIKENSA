@@ -1,0 +1,33 @@
+# Kind of machine: a production line PC (docs/WORKFLOW_DESIGN.md §6.3).
+# A PC's own station (data/station/station.yaml) is made from this file on the first start; this file has no
+# id / name / serials: cam1 / cam2 are chosen on 設定 → カメラ, the name on セットアップ. A new kind of machine = a new
+# file here (same sections as a station file, plus label).
+label: { ja: "生産ライン (IC4 カメラ 2 台 + SiO)", en: "Production line (2 IC4 cameras + SiO)" }
+description: 2 x The Imaging Source DFK 33UX178 (IC4) + SiO Ethernet I/O unit, results to MySQL.
+
+cameras:
+  - id: cam1
+    driver: ic4
+    serial: ""          # per PC: 設定 → カメラ
+    resolution: [3072, 2048]
+    fps: 15
+    rotate_180: true
+  - id: cam2
+    driver: ic4
+    serial: ""
+    resolution: [3072, 2048]
+    fps: 15
+    rotate_180: true
+
+io:
+  driver: sio
+  host: 192.168.0.100
+  port: 40001
+  poll_interval_ms: 50
+  trigger: { input: 0, debounce_ms: 40 }
+
+mysql:
+  enabled: true   # login: 設定 → MySQL
+
+inference:
+  device: cuda:0

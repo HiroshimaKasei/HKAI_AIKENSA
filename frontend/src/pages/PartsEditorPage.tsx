@@ -29,6 +29,7 @@ import { PartPictureCard } from "@/components/PartPictureCard";
 import { PartPitchCard } from "@/components/PartPitchCard";
 import { PartScaleCard } from "@/components/PartScaleCard";
 import { PartTransferPanel } from "@/components/PartTransferPanel";
+import { VariantsCard } from "@/components/VariantsCard";
 import { SIDE_COLOR, type Side, sideOf, variantColor } from "@/parts";
 import { partLabel, partName, partNumber, uiLang } from "@/partLabel";
 
@@ -153,6 +154,11 @@ export function PartsEditorPage() {
                   name: cur.name,
                 })}
               </Text>
+            )}
+            {sel && (
+              <Tinted color="cyan">
+                <VariantsCard fileId={sel.file} onChanged={(v) => v && setVariant(v)} />
+              </Tinted>
             )}
             {recipeId && (
               <>

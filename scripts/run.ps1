@@ -3,9 +3,9 @@
   Start AIKENSA.
 
 .EXAMPLE
-  .\scripts\run.ps1 -Station lab                 # backend + built web UI on http://127.0.0.1:8000
-  .\scripts\run.ps1 -Station lab -App            # ...and open the full-screen station window
-  .\scripts\run.ps1 -Station lab -Browser        # ...and open the UI in the default web browser
+  .\scripts\run.ps1                             # this PC's station: backend + built web UI on http://127.0.0.1:8000
+  .\scripts\run.ps1 -App                        # ...and open the full-screen station window
+  .\scripts\run.ps1 -Browser                    # ...and open the UI in the default web browser
   .\scripts\run.ps1 -Mode dev -Station dev       # hot-reload backend (new window) + Vite dev server :5173
 
   Double-click launchers in bat\ call this script: bat\AIKENSA.bat (-App), bat\AIKENSA-browser.bat (-Browser).
@@ -15,7 +15,9 @@
   prod: one process serves API + built UI (what the station runs).
   dev:  backend with --reload in a second window, UI from the Vite dev server with hot reload.
 .PARAMETER Station
-  Station id (config\stations\<id>.yaml). Default: AIKENSA_STATION from .env, else 'dev'.
+  Leave out on a line PC: it runs its own station (data\station\station.yaml, made on the first start, named on
+  セットアップ). Development: a simulated station of config\stations (dev, devcalib). An old id (7go, 23go, lab) is
+  taken over once as this PC's station; any other id is ignored with a warning. Default: AIKENSA_STATION in .env.
 .PARAMETER BindHost
   127.0.0.1 = this PC only; 0.0.0.0 = also reachable from office PCs on the LAN.
 .PARAMETER NoUpdate
@@ -91,7 +93,11 @@ if ($Build -or -not (Test-Path (Join-Path $Frontend 'dist\index.html'))) {
 Open-Ui
 Write-Step "AIKENSA on http://${BindHost}:$Port  (Ctrl+C to stop)"
 Set-Location $Root
-& $VenvPy @serveArgs
+# 77 = restart asked from the UI (e.g. another kind of machine on この PC): start again at once
+do {
+    & $VenvPy @serveArgs
+    if ($LASTEXITCODE -eq 77) { Write-Step 'AIKENSA restarts / 再起動します' }
+} while ($LASTEXITCODE -eq 77)
 # 76 = quit with the 終了 button in the UI (aikensa.core.lifecycle): a wanted stop, close this window
 if ($LASTEXITCODE -eq 76) { Write-Step 'AIKENSA was quit from the UI / 終了しました'; exit 0 }
 exit $LASTEXITCODE

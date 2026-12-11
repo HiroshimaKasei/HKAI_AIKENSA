@@ -26,8 +26,8 @@ from aikensa.domain.station import (
     apply_camera_assignment,
     apply_camera_controls,
     apply_io_timing,
-    load_station,
 )
+from aikensa.runtime.pc_station import base_station
 
 log = logging.getLogger(__name__)
 
@@ -92,9 +92,10 @@ def save_camera_controls(paths: AppPaths, station_id: str, data: CameraControlsF
 
 
 def load_effective_station(paths: AppPaths, station_id: str) -> StationConfig:
-    """The station file with this machine's local settings applied (an invalid local file is ignored
+    """The station file (this PC's own, or a development one in config/stations) with this machine's local
+    settings applied (an invalid local file is ignored
     with an error in the log, so the station still starts)."""
-    cfg = load_station(paths.stations_dir, station_id)
+    cfg = base_station(paths, station_id)
     try:
         cfg = apply_camera_assignment(cfg, load_camera_assignment(paths, station_id))
     except ValueError as exc:  # pydantic ValidationError is a ValueError too

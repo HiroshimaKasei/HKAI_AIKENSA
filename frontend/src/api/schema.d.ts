@@ -1535,6 +1535,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/part-files/{file_id}/variants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Variants
+         * @description The variants of a part file: identity and the values each one has of its own.
+         */
+        get: operations["list_variants_api_part_files__file_id__variants_get"];
+        put?: never;
+        /**
+         * Add Variant
+         * @description 追加: a new part number of this family (a copy of the base or of another variant's own values).
+         */
+        post: operations["add_variant_api_part_files__file_id__variants_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-files/{file_id}/variants/{vid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit Variant
+         * @description 編集: id, part number, name and side of a variant (written as the variant's own values).
+         */
+        put: operations["edit_variant_api_part_files__file_id__variants__vid__put"];
+        post?: never;
+        /**
+         * Remove Variant
+         * @description 削除 (元に戻す brings it back).
+         */
+        delete: operations["remove_variant_api_part_files__file_id__variants__vid__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-files/{file_id}/variants-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Reorder Variants
+         * @description 並べ替え: the order on 品番選択 and in the variant switch.
+         */
+        put: operations["reorder_variants_api_part_files__file_id__variants_order_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-files/{file_id}/variants/{vid}/override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Reset Variant Value
+         * @description 基本に戻す: the variant drops one value of its own and uses the base's.
+         */
+        delete: operations["reset_variant_value_api_part_files__file_id__variants__vid__override_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-files/{file_id}/variants/{vid}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Split Variant
+         * @description 分ける: the variant becomes a part file of its own (then it can get other steps / checks).
+         */
+        post: operations["split_variant_api_part_files__file_id__variants__vid__split_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/production": {
         parameters: {
             query?: never;
@@ -1954,6 +2062,48 @@ export interface paths {
          */
         get: operations["get_part_status_api_part_status_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/this-pc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** This Pc */
+        get: operations["this_pc_api_this_pc_get"];
+        /**
+         * Set This Pc
+         * @description Name (live: header, window title) and 号機 number (MySQL machineNo, live).
+         */
+        put: operations["set_this_pc_api_this_pc_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/this-pc/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set This Pc Template
+         * @description Make this PC's station again from another kind of machine (id and name stay). The hardware changes
+         *     when AIKENSA starts again: with ``restart`` it restarts at once (refused while an inspection runs).
+         */
+        put: operations["set_this_pc_template_api_this_pc_template_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5866,7 +6016,7 @@ export interface components {
              * Key
              * @enum {string}
              */
-            key: "install" | "cameras" | "lens" | "homography" | "parts";
+            key: "pc" | "install" | "cameras" | "lens" | "homography" | "parts";
             /**
              * Status
              * @enum {string}
@@ -5905,6 +6055,19 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** StationTemplateOut */
+        StationTemplateOut: {
+            /** Key */
+            key: string;
+            /** Label Ja */
+            label_ja: string;
+            /** Label En */
+            label_en: string;
+            /** Description */
+            description?: string | null;
+            /** Simulated */
+            simulated: boolean;
         };
         /** StatusOut */
         StatusOut: {
@@ -5959,6 +6122,89 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** ThisPcIn */
+        ThisPcIn: {
+            /**
+             * Name
+             * @description New name (None = keep)
+             */
+            name?: string | null;
+            /**
+             * Machine No
+             * @description 号機 number (null = none)
+             */
+            machine_no?: number | null;
+            /**
+             * Set Machine No
+             * @description Change machine_no (it may be set to null)
+             * @default false
+             */
+            set_machine_no: boolean;
+        };
+        /** ThisPcOut */
+        ThisPcOut: {
+            /**
+             * Id
+             * @description Station id: made once, never changes (names data/settings/<id> …)
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Name Set
+             * @description False = this PC still needs a name (banner on every screen)
+             */
+            name_set: boolean;
+            /**
+             * Source
+             * @description pc = this PC's own station (data/station); dev = a station of config/stations
+             * @enum {string}
+             */
+            source: "pc" | "dev";
+            /**
+             * File
+             * @description The station file, relative to the install folder
+             */
+            file?: string | null;
+            /**
+             * Template
+             * @description Kind of machine the running station was made from
+             */
+            template?: string | null;
+            /**
+             * File Template
+             * @description Kind of machine in the file (differs = restart needed)
+             */
+            file_template?: string | null;
+            /** Templates */
+            templates: components["schemas"]["StationTemplateOut"][];
+            /**
+             * Machine No
+             * @description 号機 number sent to MySQL (machineNo)
+             */
+            machine_no?: number | null;
+            /**
+             * Can Restart
+             * @description AIKENSA can restart itself (not with serve --reload)
+             */
+            can_restart: boolean;
+            /**
+             * Restarting
+             * @default false
+             */
+            restarting: boolean;
+        };
+        /** ThisPcTemplateIn */
+        ThisPcTemplateIn: {
+            /** Template */
+            template: string;
+            /**
+             * Restart
+             * @description Restart AIKENSA now (the new hardware applies at the next start)
+             * @default true
+             */
+            restart: boolean;
+        };
         /** TraceEntryOut */
         TraceEntryOut: {
             /** Id */
@@ -6010,6 +6256,126 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VariantAddIn */
+        VariantAddIn: {
+            /** Id */
+            id: string;
+            /** Part Number */
+            part_number: string;
+            /** Name Ja */
+            name_ja: string;
+            /**
+             * Name En
+             * @default
+             */
+            name_en: string;
+            /** Side */
+            side?: ("LH" | "RH") | null;
+            /**
+             * Copy From
+             * @description Variant whose own values the new one starts with (None = base)
+             */
+            copy_from?: string | null;
+            /**
+             * Base Id
+             * @description A file without variants: the id for its current part number
+             */
+            base_id?: string | null;
+        };
+        /** VariantIdentityIn */
+        VariantIdentityIn: {
+            /** Id */
+            id: string;
+            /** Part Number */
+            part_number: string;
+            /** Name Ja */
+            name_ja: string;
+            /**
+             * Name En
+             * @default
+             */
+            name_en: string;
+            /** Side */
+            side?: ("LH" | "RH") | null;
+        };
+        /** VariantOrderIn */
+        VariantOrderIn: {
+            /** Order */
+            order: string[];
+        };
+        /** VariantOut */
+        VariantOut: {
+            /** Id */
+            id: string;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Part Number */
+            part_number: string;
+            /** Name Ja */
+            name_ja: string;
+            /** Name En */
+            name_en: string;
+            /** Side */
+            side: ("LH" | "RH") | null;
+            /**
+             * Own
+             * @description Identity fields the variant sets itself (part_number / name / side)
+             */
+            own: string[];
+            /** Overrides */
+            overrides: components["schemas"]["VariantOverrideOut"][];
+        };
+        /** VariantOverrideOut */
+        VariantOverrideOut: {
+            /**
+             * Path
+             * @description e.g. ['spec', 'pitch'] or ['mm_per_px']
+             */
+            path: string[];
+            /**
+             * Text
+             * @description The variant's own value as YAML text
+             */
+            text: string;
+        };
+        /** VariantSplitIn */
+        VariantSplitIn: {
+            /**
+             * File Id
+             * @description Name of the new part file (without .yaml)
+             */
+            file_id: string;
+        };
+        /** VariantsOut */
+        VariantsOut: {
+            /** File Id */
+            file_id: string;
+            /**
+             * Part File
+             * @description Path of the part file, relative to the install folder
+             */
+            part_file?: string | null;
+            /**
+             * Variants
+             * @description Empty: the part file has no variants (one part number)
+             */
+            variants: components["schemas"]["VariantOut"][];
+            /**
+             * Part Number
+             * @description Part number of the base (the file without variants)
+             */
+            part_number: string;
+            /**
+             * Selected
+             * @description Recipe id being inspected now (it cannot be renamed / removed)
+             */
+            selected?: string | null;
+            /**
+             * Backups
+             * @description Earlier versions of the part file (元に戻す)
+             */
+            backups: number;
         };
         /** ViewsOut */
         ViewsOut: {
@@ -8870,6 +9236,246 @@ export interface operations {
             };
         };
     };
+    list_variants_api_part_files__file_id__variants_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_variant_api_part_files__file_id__variants_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VariantAddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_variant_api_part_files__file_id__variants__vid__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+                vid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VariantIdentityIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_variant_api_part_files__file_id__variants__vid__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+                vid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_variants_api_part_files__file_id__variants_order_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VariantOrderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_variant_value_api_part_files__file_id__variants__vid__override_delete: {
+        parameters: {
+            query: {
+                /** @description e.g. spec.pitch or mm_per_px */
+                path: string;
+            };
+            header?: never;
+            path: {
+                file_id: string;
+                vid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    split_variant_api_part_files__file_id__variants__vid__split_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+                vid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VariantSplitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     production_status_api_production_get: {
         parameters: {
             query?: never;
@@ -9468,6 +10074,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PartStatusOut"][];
+                };
+            };
+        };
+    };
+    this_pc_api_this_pc_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThisPcOut"];
+                };
+            };
+        };
+    };
+    set_this_pc_api_this_pc_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThisPcIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThisPcOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_this_pc_template_api_this_pc_template_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThisPcTemplateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThisPcOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

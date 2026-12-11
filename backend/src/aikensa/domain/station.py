@@ -292,8 +292,11 @@ class StorageFile(_Strict):
 
 class StationConfig(_Strict):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
-    name: str
+    name: str = Field(description="Shown in the header; this PC's own station: set on セットアップ / 設定")
     description: str | None = None
+    template: str | None = Field(
+        None, description="config/station_templates/<template>.yaml it was made from"
+    )
     cameras: list[CameraConfig] = Field(min_length=1)
     io: IoConfig
     parts: PartsSelection = PartsSelection()

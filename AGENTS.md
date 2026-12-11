@@ -62,11 +62,13 @@ backend/src/aikensa/
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
                     secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
                     single_instance (one server / supervisor / station window per PC: named mutexes)
-  domain/           Pydantic schemas: station.py (config/stations/*.yaml), recipe.py (part files), calibration.py,
+  domain/           Pydantic schemas: station.py (station files), recipe.py (part files), calibration.py,
                     reasons.py (config/reasons.yaml), results.py (inspector / PPMS / input status)
   hardware/cameras/ base (driver + Frame), stream (capture thread), sim (file/synthetic), opencv_cam, ic4_cam
   hardware/io/      base, sim (virtual I/O), sio (SiO Ethernet unit), monitor (poll + debounce + trigger)
-  runtime/          station.py: owns hardware + results store + MySQL writer, hands triggers to production;
+  runtime/          pc_station.py: this PC's own station (data/station/station.yaml: made from a template or taken
+                    over from config/stations on the first start; name / kind of machine edited on この PC);
+                    station.py: owns hardware + results store + MySQL writer, hands triggers to production;
                     setup_status.py: onboarding checklist (install → cameras → lens → homography → parts) and
                     which parts are ready (models registered, loadable, right task, class ids);
                     production.py: the inspection cycle (no_part / ready / busy), counters, prompts, PLC outputs;
@@ -96,8 +98,9 @@ backend/tests/      pytest (uses temp install roots; no hardware needed); fixtur
                     left git on 2026-12-11 (reference recipes for tests); fixtures/parts = retired recipes kept as
                     legacy-parity references (KENGEN)
 frontend/src/       api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en)
-config/stations/    dev.yaml (simulated), devcalib.yaml (simulated calibration boards), lab.yaml (this PC: 2 real
-                    IC4 cameras), 7go.yaml, 23go.yaml
+config/station_templates/  kinds of machine a PC's own station is made from: ic4x2-sio (line PC), simulated
+config/stations/    development stations: dev.yaml (simulated), devcalib.yaml (simulated calibration boards); old
+                    hand-written lab.yaml / 7go.yaml / 23go.yaml, taken over once by the PC started with that id
 config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en text (the only place reason texts live)
 config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy)
 config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
@@ -117,10 +120,10 @@ data/               runtime output, gitignored (db, images, models, calibration,
 ```powershell
 .\scripts\setup.ps1                        # install/update backend venv (uv) + build UI
 .\scripts\run.ps1 -Station dev             # simulated hardware, http://127.0.0.1:8000
-.\scripts\run.ps1 -Station lab -App        # real cameras + full-screen station window
+.\scripts\run.ps1 -App                     # this PC's station + full-screen station window
 .\scripts\run.ps1 -Mode dev -Station dev   # hot reload: backend window + Vite on :5173
 .\scripts\check.ps1                        # lint, format, tests, configs, API types, UI build  (-Fix to autofix)
-.\scripts\install-autostart.ps1 -Station 7go   # start at Windows logon (-WhatIf / -Uninstall)
+.\scripts\install-autostart.ps1            # start at Windows logon (-WhatIf / -Uninstall)
 .\scripts\update.ps1 -DryRun               # boot-time git fast-forward (run.ps1 prod + autostart; AIKENSA_AUTO_UPDATE=0 = off)
 backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib   # render simulated calibration boards
 backend\.venv\Scripts\python.exe -m aikensa calib board out.png --board template   # printable board image
@@ -157,7 +160,8 @@ After changing any API route or response model: `.\scripts\check.ps1` regenerate
 1. **No hardcoding.** Part numbers, widget IDs, paths, IPs, serials, crop boxes, thresholds, specs live in
    `config/` (or the model registry), never in Python/TS code. If you need a constant, add a config field.
 2. **Every path comes from `core.paths.AppPaths`.** Never build paths from the working directory.
-3. **Station differences go in `config/stations/<id>.yaml`.** The code is identical on every machine.
+3. **Station differences go in the PC's station file** (`data/station/station.yaml`, made from
+   `config/station_templates/`) **or the Settings page** (`data/settings/<id>/`). The code is identical on every machine.
 4. **Images are BGR uint8 inside the backend; every model sees RGB.** The IC4 SDK delivers BGR8; ultralytics
    gets BGR (it converts itself), SAHI gets RGB (the backend converts). Never add your own swap. The legacy apps
    mixed RGB/BGR (7GO debayered GenICam BayerRG8 with OpenCV `BayerRG2BGR` → RGB frames) and it broke classifiers.
@@ -179,8 +183,12 @@ After changing any API route or response model: `.\scripts\check.ps1` regenerate
 
 ## 6. How-to checklists
 
-**Add a station (machine):** copy `config/stations/dev.yaml` → `<id>.yaml`, set `id` = file name, cameras
-(Settings → カメラ lists the connected IC4 serials; API `GET /api/cameras/discover`), I/O, `mysql.enabled`; run `.\scripts\check.ps1`.
+**Add a station (machine):** nothing in git. Install AIKENSA on the PC and start it without `-Station`: the first start
+makes `data/station/station.yaml` from `config/station_templates/ic4x2-sio.yaml` (id from the computer name; an old
+`-Station 7go|23go|lab` takes that file over once). Name it on セットアップ → この PC (also 設定 → この PC), choose
+cam1 / cam2 on 設定 → カメラ. A new *kind* of machine (other cameras / I/O) = a new file in `config/station_templates/`
+(same sections as a station file + `label: {ja, en}`), checked by `aikensa config check --all`. Details:
+docs/WORKFLOW_DESIGN.md §6.3; code `runtime/pc_station.py`.
 
 **Add a camera driver:** subclass `hardware/cameras/base.CameraDriver` (open/read/close, return a fresh BGR
 array per `read()`), add a `*CameraConfig` to the discriminated union in `domain/station.py`, wire it in
@@ -237,6 +245,8 @@ sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be tra
 - **Auto-start:** Task Scheduler at logon → `scripts\update.ps1` (git fast-forward, always exits 0), then
   `aikensa supervise` (restarts the server if it dies) and
   `aikensa app` (WebView2 full-screen window that waits for the server).
+- **Restart from the UI** (another kind of machine on この PC): the server exits with code 77; the supervisor and
+  `run.ps1` start it again at once.
 - **Quit (終了 button, header):** `POST /api/system/quit` (`core/lifecycle.py`) stops the server cleanly and it
   exits with code 76: the supervisor stops too (no restart until the next logon / shortcut), `run.ps1` closes its
   console, the station window closes itself (`window.pywebview.api.close()`). Only from the station PC itself

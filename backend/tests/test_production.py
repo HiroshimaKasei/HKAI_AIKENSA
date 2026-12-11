@@ -679,7 +679,7 @@ def test_setup_checklist_and_part_status(prod_home: Path, monkeypatch: pytest.Mo
         assert tp1["models"][0]["name"] == "clip" and tp1["models"][0]["status"] == "error"
 
         s = client.get("/api/setup").json()
-        assert [st["key"] for st in s["steps"]] == ["install", "cameras", "lens", "homography", "parts"]
+        assert [st["key"] for st in s["steps"]] == ["pc", "install", "cameras", "lens", "homography", "parts"]
         steps = {st["key"]: st for st in s["steps"]}
         assert steps["install"]["status"] == "warn"  # no GPU: inspection still runs, slowly
         assert steps["install"]["items"][1]["detail"] == "no GPU"

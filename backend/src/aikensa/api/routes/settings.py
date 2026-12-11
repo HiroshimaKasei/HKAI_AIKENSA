@@ -27,9 +27,10 @@ from aikensa.api.schemas import (
     MySqlSettingsIn,
     MySqlSettingsOut,
 )
-from aikensa.domain.station import IC4CameraConfig, device_id, load_station
+from aikensa.domain.station import IC4CameraConfig, device_id
 from aikensa.hardware.cameras.base import CameraError
 from aikensa.runtime.local_settings import load_camera_assignment, settings_dir
+from aikensa.runtime.pc_station import base_station
 
 router = APIRouter(tags=["settings"])
 
@@ -56,7 +57,7 @@ def camera_settings(state: AppState, moved: list[str] | None = None) -> CameraSe
     rt = state.runtime
     cfg = rt.config
     paths = rt.paths
-    base = load_station(paths.stations_dir, cfg.id)
+    base = base_station(paths, cfg.id)
     devices, problem = discovered(state)
     roles = []
     for c in cfg.cameras:

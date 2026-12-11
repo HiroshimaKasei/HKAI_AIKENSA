@@ -1,7 +1,8 @@
 """Process-level settings (environment / ``.env``).
 
 Only things that differ per *process launch* live here (which station, where data goes, the port).
-Everything about the machine itself (cameras, PLC, enabled parts) is in ``config/stations/<id>.yaml``.
+Everything about the machine itself (cameras, PLC, enabled parts) is in this PC's station file
+(``data/station/station.yaml``, see ``aikensa.runtime.pc_station``).
 """
 
 from __future__ import annotations
@@ -32,7 +33,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    station: str = Field("dev", description="Station id = file name in config/stations without .yaml")
+    station: str | None = Field(
+        None,
+        description="Empty = this PC's own station (data/station). A development station of config/stations "
+        "(simulated hardware) by id; an old hand-written one there is adopted as this PC's station once",
+    )
     home: Path | None = Field(None, description="Install root; auto-detected when empty")
     data_dir: Path | None = Field(None, description="Runtime data root; defaults to <home>/data")
     host: str = "127.0.0.1"

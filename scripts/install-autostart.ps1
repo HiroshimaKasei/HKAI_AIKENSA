@@ -16,9 +16,9 @@
   involves the account password.
 
 .EXAMPLE
-  .\scripts\install-autostart.ps1 -Station 7go
-  .\scripts\install-autostart.ps1 -Station lab -NoDisplay -BindHost 0.0.0.0
-  .\scripts\install-autostart.ps1 -Station 7go -WhatIf      # show what would be registered
+  .\scripts\install-autostart.ps1                     # this PC's station (data\station\station.yaml)
+  .\scripts\install-autostart.ps1 -NoDisplay -BindHost 0.0.0.0
+  .\scripts\install-autostart.ps1 -WhatIf             # show what would be registered
   .\scripts\install-autostart.ps1 -Uninstall
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
@@ -48,9 +48,12 @@ if ($Uninstall) {
     return
 }
 
-if (-not $Station) { throw 'Give -Station <id> (the config\stations\<id>.yaml this PC runs).' }
+# No -Station: this PC's own station (data\station\station.yaml; the first start makes it). -Station <old id>
+# (7go, 23go, lab) takes that file over once.
+$stationArg = ''
+if ($Station) { $stationArg = "--station $Station " }
 Assert-Venv
-Invoke-VenvPy -m aikensa config check --station $Station
+if ($Station) { Invoke-VenvPy -m aikensa config check --station $Station } else { Invoke-VenvPy -m aikensa config check }
 if (-not (Test-Path (Join-Path $Frontend 'dist\index.html'))) { throw 'Web UI not built. Run scripts\setup.ps1 first.' }
 
 $user = "$env:USERDOMAIN\$env:USERNAME"
@@ -61,9 +64,9 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 
 # pythonw = no console window; all output goes to data\logs\aikensa.log
 $serverAction = New-ScheduledTaskAction -Execute $VenvPyW -WorkingDirectory $Root `
-    -Argument "-m aikensa supervise --station $Station --port $Port --host $BindHost"
+    -Argument "-m aikensa supervise $stationArg--port $Port --host $BindHost"
 $serverActions = @($serverAction)
-$serverWhat = "$VenvPyW -m aikensa supervise --station $Station --port $Port"
+$serverWhat = "$VenvPyW -m aikensa supervise $stationArg--port $Port"
 if (-not $NoUpdate) {
     # Task actions run one after the other: first the git update (always exits 0, log: data\logs\update.log),
     # then the server. AIKENSA_AUTO_UPDATE=0 in .env turns the update off without re-registering.

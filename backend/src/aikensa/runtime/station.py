@@ -33,7 +33,6 @@ from aikensa.domain.station import (
     StationConfig,
     apply_camera_assignment,
     camera_key,
-    load_station,
 )
 from aikensa.engine.library import Inspector
 from aikensa.hardware.cameras.factory import create_camera
@@ -60,6 +59,7 @@ from aikensa.runtime.local_settings import (
     save_mysql_connection,
     with_local_controls,
 )
+from aikensa.runtime.pc_station import base_station
 from aikensa.runtime.production import ProductionController
 
 log = logging.getLogger(__name__)
@@ -160,7 +160,7 @@ class StationRuntime:
 
         A rotation change converts that camera's lens and homography records to the turned image (exact, no
         recalibration; the previous records go to history)."""
-        base = load_station(self.paths.stations_dir, self.config.id)
+        base = base_station(self.paths, self.config.id)
         if rotate is None:
             rotate = {c.id: c.rotate_180 for c in self.config.cameras}
         ids = {c.id for c in base.cameras}  # unknown ids pass on: apply_camera_assignment names them
@@ -260,7 +260,7 @@ class StationRuntime:
     def _apply_mysql_local(self) -> MySqlCredentials:
         """Machine-local connection over env values; its ``enabled`` (if set) over the station file."""
         local = load_mysql_connection(self.paths)
-        base = load_station(self.paths.stations_dir, self.config.id).mysql.enabled
+        base = base_station(self.paths, self.config.id).mysql.enabled
         enabled = local.enabled if local and local.enabled is not None else base
         self.config = self.config.model_copy(
             update={"mysql": self.config.mysql.model_copy(update={"enabled": enabled})}
@@ -328,7 +328,7 @@ class StationRuntime:
         cfg = self.config.mysql
         return {
             "enabled": cfg.enabled,
-            "station_enabled": load_station(self.paths.stations_dir, self.config.id).mysql.enabled,
+            "station_enabled": base_station(self.paths, self.config.id).mysql.enabled,
             "enabled_override": local.enabled if local else None,
             "host": creds.host,
             "port": creds.port,
@@ -377,7 +377,7 @@ class StationRuntime:
 
     # -- PLC input timing (Settings page) --------------------------------------------------------
     def io_timing(self) -> dict[str, Any]:
-        base = load_station(self.paths.stations_dir, self.config.id).io
+        base = base_station(self.paths, self.config.id).io
         local = load_io_timing(self.paths, self.config.id)
         io = self.config.io
         return {
@@ -395,7 +395,7 @@ class StationRuntime:
         """Save on this PC (None = back to the station file) and apply live to the I/O monitor."""
         timing = IoTimingFile(poll_interval_ms=poll_interval_ms, debounce_ms=debounce_ms)
         save_io_timing(self.paths, self.config.id, timing)
-        base = load_station(self.paths.stations_dir, self.config.id).io
+        base = base_station(self.paths, self.config.id).io
         io = base.model_copy(
             update={
                 "poll_interval_ms": poll_interval_ms or base.poll_interval_ms,

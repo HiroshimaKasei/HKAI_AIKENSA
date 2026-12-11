@@ -1,0 +1,145 @@
+"""バリエーション editor: add / edit / remove / reorder / 基本に戻す / 分ける, through the API
+(docs/WORKFLOW_DESIGN.md §3.4.1)."""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from aikensa.domain.reasons import load_reasons
+from aikensa.domain.recipe import load_part_file
+from aikensa.engine import variants as V
+from tests.conftest import REPO_ROOT
+from tests.test_part_transfer import PART, app_client, info, make_home, png
+
+URL = "/api/part-files/TP1/variants"
+LIBRARY = REPO_ROOT / "backend" / "tests" / "fixtures" / "library"
+
+
+def _file(home: Path) -> Path:
+    return home / "data" / "parts" / "TEST" / "M_T1" / "TP1.yaml"
+
+
+def _ids(r: Any) -> list[str]:
+    assert r.status_code == 200, r.text
+    return [v["id"] for v in r.json()["variants"]]
+
+
+def test_add_edit_reorder_reset_remove_and_undo(tmp_path: Path) -> None:
+    part = copy.deepcopy(PART)
+    part["variants"]["LH"]["spec"] = {"pitch": [21.0, 20.0, 41.0]}
+    home = make_home(tmp_path, part=part)
+    with app_client(home) as c:
+        r = c.get(URL).json()
+        # (the test file is written with sorted keys: LH first)
+        assert [(v["id"], v["part_number"]) for v in r["variants"]] == [("LH", "TP-LH"), ("RH", "TP-RH")]
+        assert r["variants"][0]["overrides"] == [{"path": ["spec", "pitch"], "text": "[21.0, 20.0, 41.0]"}]
+
+        # 追加: a copy of LH's own values with its own identity
+        body = {
+            "id": "LH2",
+            "part_number": "TP-LH2",
+            "name_ja": "二",
+            "name_en": "Two",
+            "side": "LH",
+            "copy_from": "LH",
+        }
+        assert _ids(c.post(URL, json=body)) == ["LH", "RH", "LH2"]
+        lh2 = info(c, "TP1/LH2")
+        assert lh2["part_number"] == "TP-LH2" and lh2["side"] == "LH"
+        assert c.get("/api/parts/TP1/LH2/pitch").json()["table"]["spec"] == [21.0, 20.0, 41.0]
+        assert c.post(URL, json={**body, "part_number": "TP-RH"}).status_code == 422  # number in use
+        assert c.post(URL, json={**body, "id": "bad id"}).status_code == 422
+
+        # 編集: rename + identity; its picture follows the new id
+        assert c.put("/api/parts/TP1/LH2/thumbnail", content=png((0, 0, 255))).status_code == 200
+        edit = {"id": "LH9", "part_number": "TP-LH9", "name_ja": "九", "name_en": "Nine", "side": "LH"}
+        assert _ids(c.put(f"{URL}/LH2", json=edit)) == ["LH", "RH", "LH9"]
+        assert (_file(home).parent / "TP1.LH9.jpg").is_file()
+        assert info(c, "TP1/LH9")["thumbnail_source"] == "variant"
+        assert c.get("/api/parts/TP1/RH/pitch").json()["table"]["spec"] == [20.0, 20.0, 40.0]  # others same
+
+        # 並べ替え
+        assert _ids(c.put(f"{URL}-order", json={"order": ["LH9", "RH", "LH"]})) == ["LH9", "RH", "LH"]
+        assert [p["id"] for p in c.get("/api/parts").json()] == ["TP1/LH9", "TP1/RH", "TP1/LH"]
+        assert c.put(f"{URL}-order", json={"order": ["RH"]}).status_code == 422
+
+        # 基本に戻す: LH uses the base pitch again
+        r = c.delete(f"{URL}/LH/override", params={"path": "spec.pitch"})
+        assert (
+            r.status_code == 200
+            and next(v for v in r.json()["variants"] if v["id"] == "LH")["overrides"] == []
+        )
+        assert c.get("/api/parts/TP1/LH/pitch").json()["table"]["spec"] == [20.0, 20.0, 40.0]
+        assert "LH: {" in _file(home).read_text(encoding="utf-8") or "LH:" in _file(home).read_text(
+            encoding="utf-8"
+        )
+
+        # 削除, then 元に戻す brings it back (the usual undo of the part file)
+        assert _ids(c.delete(f"{URL}/LH9")) == ["RH", "LH"]  # (in the order set above)
+        assert c.post("/api/parts/TP1/RH/nominal/undo").status_code == 200
+        assert _ids(c.get(URL)) == ["LH9", "RH", "LH"]
+
+
+def test_selected_part_is_protected(tmp_path: Path) -> None:
+    home = make_home(tmp_path, part=PART)
+    with app_client(home) as c:
+        assert c.put("/api/production/part", json={"recipe_id": "TP1/LH"}).status_code == 200
+        assert c.get(URL).json()["selected"] == "TP1/LH"
+        assert c.delete(f"{URL}/LH").status_code == 409
+        edit = {"id": "LHX", "part_number": "TP-LH", "name_ja": "テスト部品", "name_en": "Test part"}
+        assert c.put(f"{URL}/LH", json=edit).status_code == 409
+        assert c.delete(f"{URL}/RH").status_code == 200  # another variant is fine
+        assert c.delete(f"{URL}/LH").status_code in (409, 422)  # the last one stays anyway
+
+
+def test_first_variant_names_the_current_part(tmp_path: Path) -> None:
+    part = {k: v for k, v in copy.deepcopy(PART).items() if k != "variants"}
+    home = make_home(tmp_path, part=part)
+    with app_client(home) as c:
+        body = {"id": "LH", "part_number": "TP-LH", "name_ja": "左", "side": "LH"}
+        assert c.post(URL, json=body).status_code == 422  # the current part needs an id first
+        assert _ids(c.post(URL, json={**body, "base_id": "RH"})) == ["RH", "LH"]
+        assert c.post(URL, json={**body, "id": "LH3", "base_id": "RH"}).status_code == 422  # TP-LH is taken
+        assert {p["id"]: p["part_number"] for p in c.get("/api/parts").json()} == {
+            "TP1/RH": "TP-RH",
+            "TP1/LH": "TP-LH",
+        }
+
+
+def test_split_into_its_own_file(tmp_path: Path) -> None:
+    home = make_home(tmp_path, part=PART)
+    with app_client(home) as c:
+        assert c.put("/api/parts/TP1/LH/thumbnail", content=png((0, 255, 0))).status_code == 200
+        r = c.post(f"{URL}/LH/split", json={"file_id": "TP1_LH"})
+        assert _ids(r) == ["RH"]
+        new = _file(home).parent / "TP1_LH.yaml"
+        raw = yaml.safe_load(new.read_text(encoding="utf-8"))
+        assert raw["part_number"] == "TP-LH" and "variants" not in raw
+        assert (new.parent / "TP1_LH.jpg").is_file()
+        ids = {p["id"]: p for p in c.get("/api/parts").json()}
+        assert set(ids) == {"TP1/RH", "TP1_LH"} and ids["TP1_LH"]["valid"]
+        assert c.post(f"{URL}/RH/split", json={"file_id": "TP1_LH"}).status_code == 422  # name taken
+
+
+def test_every_library_file_round_trips() -> None:
+    """On the real part files: removing an added variant gives the file back byte for byte, and a reorder
+    there and back too (comments and layout kept)."""
+    reasons = load_reasons(REPO_ROOT / "config" / "reasons.yaml")
+    for path in sorted(LIBRARY.rglob("*.yaml")):
+        pf = load_part_file(path)
+        if not pf.variants:
+            continue
+        text = path.read_text(encoding="utf-8")
+        added = V.add(pf, text, "ZZ_NEW", "ZZ-0001", "新", "New", None, copy_from=pf.variants[-1])
+        new = V.check(pf, added, reasons, {})
+        assert new.variants == [*pf.variants, "ZZ_NEW"], path
+        assert V.remove(new, added, "ZZ_NEW") == text, path
+        back = list(reversed(pf.variants))
+        flipped = V.reorder(pf, text, back)
+        assert V.check(pf, flipped, reasons, {}).variants == back, path
+        pf2 = V.check(pf, flipped, reasons, {})
+        assert V.reorder(pf2, flipped, pf.variants).rstrip("\n") == text.rstrip("\n"), path

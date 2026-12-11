@@ -24,7 +24,9 @@ from aikensa.api.routes import (
     setup,
     sounds,
     system,
+    this_pc,
     transfer,
+    variants,
 )
 from aikensa.api.routes import settings as settings_routes
 from aikensa.core.events import EventBus
@@ -32,6 +34,7 @@ from aikensa.core.log_setup import setup_logging
 from aikensa.core.settings import Settings, load_settings
 from aikensa.results.mysql_writer import MySqlCredentials
 from aikensa.runtime.local_settings import load_effective_station
+from aikensa.runtime.pc_station import resolve_station_id
 from aikensa.runtime.station import StationRuntime
 
 log = logging.getLogger(__name__)
@@ -45,7 +48,8 @@ def create_app(
     if configure_logging:
         setup_logging(paths.logs_dir, settings.log_level)
     paths.ensure_runtime_dirs()
-    station = load_effective_station(paths, settings.station)
+    # this PC's station (made / adopted on the first real start; never by a schema export)
+    station = load_effective_station(paths, resolve_station_id(paths, settings.station, create=start_runtime))
     bus = EventBus()
     pw = settings.mysql_password
     creds = MySqlCredentials(
@@ -79,10 +83,12 @@ def create_app(
     app.include_router(settings_routes.router)
     app.include_router(sounds.router)
     app.include_router(transfer.router)
+    app.include_router(variants.router)
     app.include_router(production.router)
     app.include_router(daily_check.router)
     app.include_router(acquisition.router)
     app.include_router(setup.router)
+    app.include_router(this_pc.router)
     _mount_frontend(app, paths.frontend_dist)
     return app
 

@@ -1,7 +1,7 @@
 @echo off
 rem Double-click to start AIKENSA: server + full-screen station window.
-rem   AIKENSA.bat            station from .env (AIKENSA_STATION)
-rem   AIKENSA.bat 7go        a specific station (config\stations\7go.yaml)
+rem   AIKENSA.bat            this PC's station (data\station\station.yaml; named on the setup page)
+rem   AIKENSA.bat dev        development: a simulated station of config\stations
 rem Keep this window open: it is the server. Closing it stops AIKENSA.
 setlocal
 title AIKENSA server

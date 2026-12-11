@@ -1,7 +1,7 @@
 @echo off
 rem Double-click to start AIKENSA: server + the UI in the default web browser.
-rem   AIKENSA-browser.bat            station from .env (AIKENSA_STATION)
-rem   AIKENSA-browser.bat 7go        a specific station (config\stations\7go.yaml)
+rem   AIKENSA-browser.bat            this PC's station (data\station\station.yaml)
+rem   AIKENSA-browser.bat dev        development: a simulated station of config\stations
 rem Keep this window open: it is the server. Closing it stops AIKENSA.
 setlocal
 title AIKENSA server

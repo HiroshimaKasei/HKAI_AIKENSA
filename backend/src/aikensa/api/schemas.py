@@ -500,7 +500,7 @@ class SetupItemOut(BaseModel):
 
 
 class SetupStepOut(BaseModel):
-    key: Literal["install", "cameras", "lens", "homography", "parts"]
+    key: Literal["pc", "install", "cameras", "lens", "homography", "parts"]
     status: Literal["ok", "warn", "todo"]
     items: list[SetupItemOut]
     counts: dict[str, int] | None = None

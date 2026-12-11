@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import type { TFunction } from "i18next";
 import { api, type SetupItem, type SetupStep } from "@/api/client";
+import { ThisPcForm } from "@/components/ThisPcCard";
 
 type St = "ok" | "warn" | "todo";
 const COLOR: Record<St, string> = { ok: "green", warn: "yellow", todo: "red" };
@@ -16,6 +17,7 @@ const ICON: Record<St, typeof IconCheck> = { ok: IconCheck, warn: IconAlertTrian
 
 /** Where each step is done (the first link is the main one). */
 const LINKS: Record<SetupStep["key"], { to: string; key: string }[]> = {
+  pc: [{ to: "/settings?tab=pc", key: "setup.goPc" }],
   install: [{ to: "/system", key: "nav.system" }],
   cameras: [{ to: "/settings?tab=cameras", key: "setup.goCameras" }],
   lens: [{ to: "/engineering/calibration?tab=intrinsics", key: "setup.goLens" }],
@@ -112,7 +114,8 @@ function StepCard({ n, s }: { n: number; s: SetupStep }) {
                 {t(`setup.empty.${s.key}`)}
               </Text>
             )}
-            <Stack gap={2} mt={4}>
+            {s.key === "pc" && <ThisPcForm compact />}
+            <Stack gap={2} mt={4} display={s.key === "pc" ? "none" : undefined}>
               {shown.map((it) => {
                 const I = ICON[it.status];
                 return (

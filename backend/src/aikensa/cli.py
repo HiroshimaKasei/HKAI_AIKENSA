@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
@@ -96,6 +97,9 @@ def serve(
     server = uvicorn.Server(config)
     lifecycle.set_quit_handler(lambda: setattr(server, "should_exit", True))
     server.run()
+    if lifecycle.restart_requested():
+        typer.echo("AIKENSA restarts (asked from the UI). / AIKENSA を再起動します。")
+        raise typer.Exit(lifecycle.RESTART_EXIT)
     if lifecycle.quit_requested():
         typer.echo("AIKENSA was quit from the UI. / AIKENSA を終了しました。")
         raise typer.Exit(lifecycle.QUIT_EXIT)
@@ -116,7 +120,7 @@ def supervise(
     import time
 
     from aikensa.core import single_instance as si
-    from aikensa.core.lifecycle import QUIT_EXIT
+    from aikensa.core.lifecycle import QUIT_EXIT, RESTART_EXIT
     from aikensa.core.settings import load_settings
 
     settings = load_settings(station=station)
@@ -149,6 +153,8 @@ def supervise(
                 f.write(f"{stamp} quit from the UI after {ran:.0f}s; supervisor stops\n")
             return
         delay = 2.0 if ran > 60 else min(delay * 2, 60.0)  # back off if it keeps crashing at startup
+        if code == RESTART_EXIT:  # asked from the UI (e.g. another kind of machine): start again now
+            delay = 2.0 if ran < 10 else 0.5
         if code == si.ALREADY_RUNNING_EXIT:  # a server started by hand: wait until it is closed
             delay = 30.0
         with open(log_path, "a", encoding="utf-8") as f:
@@ -188,28 +194,51 @@ def desktop_app(
 @config_app.command("check")
 def config_check(
     station: StationOpt = None,
-    all_: Annotated[bool, typer.Option("--all", help="Validate every station file")] = False,
+    all_: Annotated[
+        bool, typer.Option("--all", help="Every station file, this PC's and the templates")
+    ] = False,
 ) -> None:
-    """Validate station configuration files."""
+    """Validate station files: this PC's station (data/station), config/stations and the templates
+    (config/station_templates)."""
     from pydantic import ValidationError
 
     from aikensa.core.settings import load_settings
-    from aikensa.domain.station import list_station_ids, load_station
+    from aikensa.domain.station import StationConfig, list_station_ids, load_station
+    from aikensa.runtime import pc_station as pcs
 
     settings = load_settings(station=station)
-    stations_dir = settings.paths.stations_dir
-    ids = list_station_ids(stations_dir) if all_ else [settings.station]
-    failed = 0
-    for sid in ids:
-        try:
-            cfg = load_station(stations_dir, sid)
-            typer.echo(
-                f"OK    {sid:<10} {cfg.name}  cameras={[c.id + ':' + c.driver for c in cfg.cameras]} "
-                f"io={cfg.io.driver}"
+    paths = settings.paths
+    checks: list[tuple[str, Callable[[], StationConfig]]] = []
+    if all_:
+        checks += [
+            (sid, lambda sid=sid: load_station(paths.stations_dir, sid))
+            for sid in list_station_ids(paths.stations_dir)
+        ]
+        tdir = paths.station_templates_dir
+        for f in sorted(tdir.glob("*.yaml")) if tdir.is_dir() else []:
+            checks.append(
+                (f"template:{f.stem}", lambda k=f.stem: pcs.template_station(paths, k, "template", ""))
             )
-        except (ValidationError, ValueError, FileNotFoundError) as exc:
+        if paths.pc_station_file.is_file():
+            checks.append(("this PC", lambda: pcs.read_pc_station(paths)))  # type: ignore[arg-type,return-value]
+    else:
+        try:
+            sid = pcs.resolve_station_id(paths, settings.station, create=False)
+        except pcs.StationNotSet as exc:
+            typer.echo(str(exc))
+            raise typer.Exit(0) from None
+        checks.append((sid, lambda: pcs.base_station(paths, sid)))
+    failed = 0
+    for label, load in checks:
+        try:
+            cfg = load()
+            typer.echo(
+                f"OK    {label:<20} {cfg.id:<10} {cfg.name or '(no name)'}  "
+                f"cameras={[c.id + ':' + c.driver for c in cfg.cameras]} io={cfg.io.driver}"
+            )
+        except (ValidationError, ValueError, FileNotFoundError, KeyError) as exc:
             failed += 1
-            typer.echo(f"ERROR {sid}: {exc}", err=True)
+            typer.echo(f"ERROR {label}: {exc}", err=True)
     raise typer.Exit(1 if failed else 0)
 
 
@@ -222,12 +251,11 @@ def calib_board(
     station: StationOpt = None,
 ) -> None:
     """Printable image of a calibration board, exactly as configured for the station."""
-    from aikensa.core.settings import load_settings
     from aikensa.imageio import imwrite
     from aikensa.runtime.local_settings import load_effective_station
     from aikensa.vision.boards import render_board
 
-    settings = load_settings(station=station)
+    settings = _settings(station)
     cfg = load_effective_station(settings.paths, settings.station).calibration
     spec = cfg.intrinsic_board if board == "intrinsic" else cfg.template_board
     img = render_board(spec, px_per_square, round(margin_squares * px_per_square))
@@ -244,12 +272,11 @@ def calib_fit_canvas(
     station: StationOpt = None,
 ) -> None:
     """Fit the canvas spec (board origin + square size in px) to a template image."""
-    from aikensa.core.settings import load_settings
     from aikensa.imageio import imread
     from aikensa.runtime.local_settings import load_effective_station
     from aikensa.vision.boards import fit_canvas
 
-    settings = load_settings(station=station)
+    settings = _settings(station)
     cfg = load_effective_station(settings.paths, settings.station).calibration
     img = imread(image)
     if img is None:
@@ -270,10 +297,9 @@ def calib_import_legacy(
     """Import legacy Calibration_camera_*.yaml + homography_param_cam*.yaml (files are only read)."""
     from aikensa.calibration.legacy import import_legacy
     from aikensa.calibration.store import CalibrationStore
-    from aikensa.core.settings import load_settings
     from aikensa.runtime.local_settings import load_effective_station
 
-    settings = load_settings(station=station)
+    settings = _settings(station)
     st = load_effective_station(settings.paths, settings.station)
     w, h = (int(v) for v in image_size.lower().split("x"))
     store = CalibrationStore.for_station(settings.paths.calibration_dir, st.id)
@@ -295,12 +321,11 @@ def calib_synth_scene(
     """Render a simulated calibration scene (both boards, known lens) for the 'devcalib' station."""
     import numpy as np
 
-    from aikensa.core.settings import load_settings
     from aikensa.imageio import imwrite
     from aikensa.runtime.local_settings import load_effective_station
     from aikensa.vision import boards, synthetic
 
-    settings = load_settings(station=station)
+    settings = _settings(station)
     cfg = load_effective_station(settings.paths, settings.station).calibration
     root = settings.paths.resolve_data(out)
     size = (width, height)
@@ -344,9 +369,15 @@ def ml_check(
 def _settings(station: str | None = None):  # type: ignore[no-untyped-def]
     from aikensa.core.settings import load_settings
     from aikensa.engine.library import adopt_legacy_parts
+    from aikensa.runtime.pc_station import StationNotSet, resolve_station_id
 
     settings = load_settings(station=station)
     adopt_legacy_parts(settings.paths)
+    try:  # this PC's station (or the development one asked for); tools never make one
+        settings.station = resolve_station_id(settings.paths, settings.station, create=False)
+    except StationNotSet as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from None
     return settings
 
 
@@ -685,9 +716,9 @@ def parts_import(
 
 def _mysql_target(station: str | None) -> tuple[object, object]:
     """The station's MySQL table config and this PC's saved login (Settings page over AIKENSA_MYSQL_*)."""
-    from aikensa.domain.station import load_station
     from aikensa.results.mysql_writer import MySqlCredentials, resolve_credentials
     from aikensa.runtime.local_settings import load_mysql_connection
+    from aikensa.runtime.pc_station import base_station
 
     s = _settings(station)
     pw = s.mysql_password
@@ -696,7 +727,7 @@ def _mysql_target(station: str | None) -> tuple[object, object]:
     if not creds.complete:
         typer.echo("MySQL host / user are not set (Settings -> MySQL)", err=True)
         raise typer.Exit(2)
-    return load_station(s.paths.stations_dir, s.station).mysql, creds
+    return base_station(s.paths, s.station).mysql, creds
 
 
 @mysql_app.command("check")
@@ -735,8 +766,10 @@ def openapi(
 ) -> None:
     """Export the OpenAPI schema (used to generate the frontend API types)."""
     from aikensa.api.app import create_app
+    from aikensa.core.settings import load_settings
 
-    schema = create_app(start_runtime=False, configure_logging=False).openapi()
+    # the development station: the schema is the same on every PC, and this never makes a PC's station file
+    schema = create_app(load_settings(station="dev"), start_runtime=False, configure_logging=False).openapi()
     text = json.dumps(schema, ensure_ascii=False, indent=2)
     if out:
         out.write_text(text + "\n", encoding="utf-8")
