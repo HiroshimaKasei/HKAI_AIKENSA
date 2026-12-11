@@ -363,10 +363,13 @@ def _regions(state: AppState, recipe_id: str) -> PartRegionsOut:
     path = regions_path(insp.paths, station, file_id)
     from aikensa.engine.part_settings import part_image_size
 
+    # the part image as cut on this PC (a 日常点検 crop is this PC's own): the size the windows are drawn
+    # on, and the size a save / test checks them against
+    here = insp.recipe(recipe_id)
     return PartRegionsOut.model_validate(
         {
             "recipe_id": recipe_id,
-            "image_size": part_image_size(base),
+            "image_size": part_image_size(here),
             "steps": steps,
             "windows": window_steps(insp.recipe(recipe_id)),
             "siblings": siblings,

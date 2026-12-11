@@ -482,6 +482,9 @@ def test_part_scale_and_rect_per_pc(tmp_path: Path) -> None:
         ]
         p0, p = c.get("/api/daily-check").json()["positions"]
         assert p0["zone"] == [0, 0, 100, 50] and p["zone"] == [100, 0, 100, 50]
+        # the window editor draws on this PC's crop (not the part file's 300 x 100), the size a save checks
+        assert c.get("/api/parts/GAUGE/2_SEAM/regions").json()["image_size"] == [200, 50]
+        assert c.put("/api/parts/GAUGE/2_SEAM/regions/g", json={"rect": [100, 0, 100, 60]}).status_code == 422
         # back to the crop of before: the windows already fit, nothing changes
         r = c.put("/api/parts/GAUGE/1_LEFT/geometry", json={"image_rect": [20, 0, 280, 100]}).json()
         assert r["windows_fitted"] == []
