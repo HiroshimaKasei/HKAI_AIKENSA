@@ -1,4 +1,4 @@
-// Settings page: PLC inspect-button timing, the 稼働時間 rule, the 検査 page result time and the central MySQL
+// Settings page: the SiO unit's address, PLC inspect-button timing, the 稼働時間 rule, the 検査 page result time and the central MySQL
 // connection (stored on this PC only).
 import {
   Alert,
@@ -271,7 +271,7 @@ export function PlcTimingCard() {
       setPoll(q.data.poll_interval_ms);
       setDeb(q.data.debounce_ms);
     }
-  }, [q.data]);
+  }, [q.data?.poll_interval_ms, q.data?.debounce_ms]);
   const save = useMutation({
     mutationFn: (body: { poll_interval_ms?: number | null; debounce_ms?: number | null }) => api.setIoTiming(body),
     onSuccess: (d: IoTiming) => {
@@ -336,6 +336,124 @@ export function PlcTimingCard() {
           </Button>
           {save.isSuccess && !dirty && <Text c="green">{t("settings.saved")}</Text>}
         </Group>
+        {save.error && <Alert color="red">{errText(save.error)}</Alert>}
+      </Stack>
+    </Card>
+  );
+}
+
+/** 設定 → PLC入力: where the SiO I/O unit is (IP address / port) on this PC; 接続テスト reads its inputs once. */
+export function SioAddressCard() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["ioTiming"], queryFn: api.ioTiming, refetchInterval: 3000 });
+  const [host, setHost] = useState("");
+  const [port, setPort] = useState<number>(40001);
+  useEffect(() => {
+    if (q.data?.host != null) setHost(q.data.host);
+    if (q.data?.port != null) setPort(q.data.port);
+  }, [q.data?.host, q.data?.port]);
+  const test = useMutation({ mutationFn: () => api.testIoAddress({ host: host.trim(), port }) });
+  const save = useMutation({
+    mutationFn: (body: { host?: string | null; port?: number | null }) => api.setIoAddress(body),
+    onSuccess: (d: IoTiming) => {
+      qc.setQueryData(["ioTiming"], d);
+      test.reset();
+      void qc.invalidateQueries({ queryKey: ["status"] });
+    },
+  });
+  const d = q.data;
+  if (!d) return q.error ? <Alert color="red">{errText(q.error)}</Alert> : null;
+  if (d.driver !== "sio") return null;
+  const valid = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(host.trim()) && port >= 1 && port <= 65535;
+  const dirty = host.trim() !== d.host || port !== d.port;
+  const r = test.data;
+  return (
+    <Card withBorder>
+      <Stack>
+        <Group justify="space-between">
+          <Title order={4}>{t("settings.sioTitle")}</Title>
+          <Group gap="xs">
+            <Badge color={d.connected ? "green" : "red"}>
+              {d.connected ? t("settings.sioConnected") : t("settings.sioDisconnected")}
+            </Badge>
+            {d.address_local && <Badge color="orange">{t("settings.plcLocal")}</Badge>}
+          </Group>
+        </Group>
+        <Text size="sm" c="dimmed">
+          {t("settings.sioHelp")}
+        </Text>
+        {!d.connected && d.last_error && (
+          <Text size="sm" c="red">
+            {d.last_error}
+          </Text>
+        )}
+        <SimpleGrid cols={{ base: 1, sm: 2 }} maw={520}>
+          <TextInput
+            label={t("settings.sioHost")}
+            value={host}
+            placeholder="192.168.0.100"
+            error={host.trim() && !valid ? t("settings.sioBadHost") : undefined}
+            onChange={(e) => {
+              setHost(e.currentTarget.value);
+              test.reset();
+            }}
+          />
+          <NumberInput
+            label={t("settings.sioPort")}
+            value={port}
+            min={1}
+            max={65535}
+            allowDecimal={false}
+            onChange={(v) => {
+              setPort(Number(v) || 40001);
+              test.reset();
+            }}
+          />
+        </SimpleGrid>
+        <Text size="sm" c="dimmed">
+          {t("settings.sioStation", { host: d.station_host ?? "—", port: d.station_port ?? "—" })}
+        </Text>
+        <Group>
+          <Button
+            variant="default"
+            leftSection={<IconPlugConnected size={16} />}
+            disabled={!valid}
+            loading={test.isPending}
+            onClick={() => test.mutate()}
+          >
+            {t("settings.sioTest")}
+          </Button>
+          <Button
+            leftSection={<IconDeviceFloppy size={16} />}
+            disabled={!dirty || !valid}
+            loading={save.isPending}
+            onClick={() => save.mutate({ host: host.trim(), port })}
+          >
+            {t("settings.sioSave")}
+          </Button>
+          <Button
+            variant="default"
+            leftSection={<IconRestore size={16} />}
+            disabled={!d.address_local}
+            onClick={() => save.mutate({})}
+          >
+            {t("settings.plcReset")}
+          </Button>
+          {save.isSuccess && !dirty && <Text c="green">{t("settings.saved")}</Text>}
+        </Group>
+        {r && (
+          <Alert color={r.ok ? "green" : "red"} variant="light" py={6}>
+            {r.in_use
+              ? r.ok
+                ? t("settings.sioInUseOk")
+                : t("settings.sioInUseFail", { error: r.error ?? "" })
+              : r.ok
+                ? t("settings.sioTestOk", { bits: (r.inputs ?? []).join("") })
+                : t("settings.sioTestFail", { error: r.error ?? "" })}
+          </Alert>
+        )}
+        {test.error && <Alert color="red">{errText(test.error)}</Alert>}
         {save.error && <Alert color="red">{errText(save.error)}</Alert>}
       </Stack>
     </Card>

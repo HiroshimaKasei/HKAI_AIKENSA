@@ -1278,6 +1278,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/io/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Io Address
+         * @description The SiO unit's address on this PC (null = station file value). Saved, then the I/O reconnects at once.
+         *     409 while an inspection is running, 422 when the station has no SiO unit.
+         */
+        put: operations["put_io_address_api_settings_io_address_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/io/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Io Address
+         * @description 接続テスト: connect to a SiO unit and read its inputs once (never writes an output; nothing saved).
+         */
+        post: operations["test_io_address_api_settings_io_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/metrics": {
         parameters: {
             query?: never;
@@ -1483,9 +1524,8 @@ export interface paths {
         /**
          * Upload Package
          * @description Upload a part package (raw .zip body, or ``upload`` = a file sent in pieces to /api/uploads).
-         *     It is checked (every file's SHA-256) and extracted; nothing is changed yet. The plan lists what applying
-         *     it would
-         *     add or replace.
+         *     It is checked (every file's SHA-256) and extracted; nothing is changed yet. The plan lists what
+         *     applying it would add or replace.
          */
         post: operations["upload_package_api_transfer_import_post"];
         delete?: never;
@@ -4082,6 +4122,19 @@ export interface components {
             /** Dist Coeffs */
             dist_coeffs: number[];
         };
+        /**
+         * IoAddressIn
+         * @description The SiO unit's address on this PC; None = the station file's value.
+         */
+        IoAddressIn: {
+            /**
+             * Host
+             * @description IPv4 address or host name
+             */
+            host?: string | null;
+            /** Port */
+            port?: number | null;
+        };
         /** IoStatusOut */
         IoStatusOut: {
             /** Driver */
@@ -4103,6 +4156,33 @@ export interface components {
             driver_info: {
                 [key: string]: unknown;
             };
+        };
+        /** IoTestIn */
+        IoTestIn: {
+            /** Host */
+            host: string;
+            /**
+             * Port
+             * @default 40001
+             */
+            port: number;
+        };
+        /** IoTestOut */
+        IoTestOut: {
+            /** Ok */
+            ok: boolean;
+            /**
+             * In Use
+             * @description Address in use: the live connection's state (no second connection)
+             */
+            in_use: boolean;
+            /** Error */
+            error: string | null;
+            /**
+             * Inputs
+             * @description Input bits read once (0 / 1), when a new address answered
+             */
+            inputs: number[] | null;
         };
         /**
          * IoTimingIn
@@ -4136,6 +4216,34 @@ export interface components {
             min_press_ms: number;
             /** Trigger Input */
             trigger_input: number;
+            /**
+             * Driver
+             * @description I/O driver of this station (sio = SiO Ethernet unit, sim = simulated)
+             */
+            driver: string;
+            /**
+             * Host
+             * @description SiO unit address in use (sio only)
+             */
+            host: string | null;
+            /** Port */
+            port: number | null;
+            /**
+             * Station Host
+             * @description Address in the station file
+             */
+            station_host: string | null;
+            /** Station Port */
+            station_port: number | null;
+            /**
+             * Address Local
+             * @description True when this PC sets its own SiO address
+             */
+            address_local: boolean;
+            /** Connected */
+            connected: boolean;
+            /** Last Error */
+            last_error: string | null;
         };
         /** LastResultOut */
         LastResultOut: {
@@ -8775,6 +8883,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IoTimingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_io_address_api_settings_io_address_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IoAddressIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IoTimingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_io_address_api_settings_io_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IoTestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IoTestOut"];
                 };
             };
             /** @description Validation Error */

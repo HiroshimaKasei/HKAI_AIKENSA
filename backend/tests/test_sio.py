@@ -180,3 +180,85 @@ def _wait(cond: Any, timeout: float = 5.0) -> None:
         if time.monotonic() > deadline:
             raise AssertionError("condition not met in time")
         time.sleep(0.01)
+
+
+SIO_STATION = """\
+id: siotest
+name: SiO test
+cameras:
+  - {{ id: cam1, driver: synthetic, resolution: [320, 240], fps: 20 }}
+io:
+  driver: sio
+  host: 127.0.0.1
+  port: {port}
+  timeout_s: 0.5
+  poll_interval_ms: 10
+  trigger: {{ input: 0, debounce_ms: 10 }}
+mysql: {{ enabled: false }}
+"""
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def test_address_from_the_settings_page(home: Any, unit: FakeSio) -> None:
+    """設定 → PLC入力: the SiO address is saved on this PC, the I/O reconnects, 接続テスト only reads."""
+    from fastapi.testclient import TestClient
+
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    dead = _free_port()  # nothing listens here: the station file's address is wrong
+    station = home / "config" / "stations" / "siotest.yaml"
+    station.write_text(SIO_STATION.format(port=dead), encoding="utf-8")
+    app = create_app(Settings(station="siotest", home=home), configure_logging=False)
+    with TestClient(app) as c:
+        t = c.get("/api/settings/io").json()
+        assert (t["driver"], t["host"], t["port"], t["address_local"]) == ("sio", "127.0.0.1", dead, False)
+        assert t["station_port"] == dead and not t["connected"]
+
+        # 接続テスト: the right unit answers with its inputs; nothing is saved, no output is written
+        unit.inputs[2] = True
+        r = c.post("/api/settings/io/test", json={"host": "127.0.0.1", "port": unit.port}).json()
+        assert r["ok"] and not r["in_use"] and r["inputs"][2] == 1
+        assert not any(cmd.startswith("@W") for cmd in unit.commands)
+        bad = c.post("/api/settings/io/test", json={"host": "127.0.0.1", "port": _free_port()}).json()
+        assert not bad["ok"] and bad["error"]
+        assert c.post("/api/settings/io/test", json={"host": "bad host!", "port": 1}).status_code == 422
+        assert c.get("/api/settings/io").json()["port"] == dead
+
+        # save the timing first: the address must not undo it, and the other way round
+        c.put("/api/settings/io", json={"poll_interval_ms": 20, "debounce_ms": 30})
+        t = c.put("/api/settings/io/address", json={"host": "127.0.0.1", "port": unit.port}).json()
+        got = (t["port"], t["address_local"], t["poll_interval_ms"], t["debounce_ms"])
+        assert got == (unit.port, True, 20, 30)
+        rt = app.state.aikensa.runtime
+        deadline = time.monotonic() + 5
+        while not rt.io.status.connected and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert rt.io.status.connected  # the new monitor reached the unit
+        assert c.post("/api/settings/io/test", json={"host": "127.0.0.1", "port": unit.port}).json()["in_use"]
+        t = c.put("/api/settings/io", json={}).json()
+        assert (t["port"], t["poll_interval_ms"]) == (unit.port, 10)
+    # kept after a restart; null goes back to the station file
+    app2 = create_app(Settings(station="siotest", home=home), configure_logging=False)
+    with TestClient(app2) as c:
+        assert c.get("/api/settings/io").json()["port"] == unit.port
+        t = c.put("/api/settings/io/address", json={}).json()
+        assert (t["port"], t["address_local"]) == (dead, False)
+
+
+def test_address_refused_without_a_sio_unit(home: Any) -> None:
+    from fastapi.testclient import TestClient
+
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    app = create_app(Settings(station="test", home=home), configure_logging=False)
+    with TestClient(app) as c:
+        t = c.get("/api/settings/io").json()
+        assert t["driver"] == "sim" and t["host"] is None
+        assert c.put("/api/settings/io/address", json={"host": "192.168.0.100"}).status_code == 422

@@ -39,6 +39,7 @@ import {
   MetricsCard,
   MySqlSettingsCard,
   PlcTimingCard,
+  SioAddressCard,
 } from "@/components/StationSettingsCards";
 import { CanvasSourcePicker } from "@/components/CanvasSourcePicker";
 import { useStatus } from "@/hooks/useStatus";
@@ -442,6 +443,7 @@ export function SettingsPage() {
           <RegionsTab />
         </Tabs.Panel>
         <Tabs.Panel value="plc" style={panel}>
+          <SioAddressCard />
           <PlcTimingCard />
         </Tabs.Panel>
         <Tabs.Panel value="display" style={panel}>

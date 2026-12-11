@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aikensa.domain.acquisition import AcquisitionSettings
 from aikensa.domain.calibration import BoardSpec, CanvasSpec, HomographyCamera, IntrinsicsRecord, MergeAdjust
-from aikensa.domain.station import CameraControls
+from aikensa.domain.station import IO_HOST, CameraControls
 
 
 class CameraProblemOut(BaseModel):
@@ -1272,6 +1272,14 @@ class IoTimingOut(BaseModel):
     local: bool = Field(description="True when this PC overrides the station file")
     min_press_ms: int = Field(description="Shortest button press that is recognised (poll + debounce)")
     trigger_input: int
+    driver: str = Field(description="I/O driver of this station (sio = SiO Ethernet unit, sim = simulated)")
+    host: str | None = Field(description="SiO unit address in use (sio only)")
+    port: int | None
+    station_host: str | None = Field(description="Address in the station file")
+    station_port: int | None
+    address_local: bool = Field(description="True when this PC sets its own SiO address")
+    connected: bool
+    last_error: str | None
 
 
 class MetricsSettingsOut(BaseModel):
@@ -1390,6 +1398,25 @@ class IoTimingIn(BaseModel):
 
     poll_interval_ms: int | None = Field(None, ge=5, le=1000)
     debounce_ms: int | None = Field(None, ge=0, le=2000)
+
+
+class IoAddressIn(BaseModel):
+    """The SiO unit's address on this PC; None = the station file's value."""
+
+    host: str | None = Field(None, pattern=IO_HOST, description="IPv4 address or host name")
+    port: int | None = Field(None, ge=1, le=65535)
+
+
+class IoTestIn(BaseModel):
+    host: str = Field(pattern=IO_HOST)
+    port: int = Field(40001, ge=1, le=65535)
+
+
+class IoTestOut(BaseModel):
+    ok: bool
+    in_use: bool = Field(description="Address in use: the live connection's state (no second connection)")
+    error: str | None
+    inputs: list[int] | None = Field(description="Input bits read once (0 / 1), when a new address answered")
 
 
 class MySqlSettingsOut(BaseModel):

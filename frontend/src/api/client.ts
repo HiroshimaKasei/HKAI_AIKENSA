@@ -378,6 +378,10 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  setIoAddress: (body: Schemas["IoAddressIn"]) =>
+    request<IoTiming>("/api/settings/io/address", { method: "PUT", body: JSON.stringify(body) }),
+  testIoAddress: (body: Schemas["IoTestIn"]) =>
+    request<Schemas["IoTestOut"]>("/api/settings/io/test", { method: "POST", body: JSON.stringify(body) }),
   mysqlSettings: () => request<MySqlSettings>("/api/settings/mysql"),
   thisPc: () => request<ThisPc>("/api/this-pc"),
   setThisPc: (body: Schemas["ThisPcIn"]) =>

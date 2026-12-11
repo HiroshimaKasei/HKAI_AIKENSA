@@ -27,11 +27,14 @@ from aikensa.domain.station import (
     CameraControlsFile,
     DisplayFile,
     IC4CameraConfig,
+    IoConfig,
     IoTimingFile,
     MetricsFile,
     MySqlConnectionFile,
+    SioIoConfig,
     StationConfig,
     apply_camera_assignment,
+    apply_io_timing,
     camera_key,
 )
 from aikensa.engine.library import Inspector
@@ -40,6 +43,7 @@ from aikensa.hardware.cameras.stream import CameraStream
 from aikensa.hardware.io.factory import create_io
 from aikensa.hardware.io.monitor import IoMonitor
 from aikensa.hardware.io.sim import SimIo
+from aikensa.hardware.io.sio import SioIo
 from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter, resolve_credentials
 from aikensa.results.store import ResultStore
 from aikensa.results.summary import summarize
@@ -107,15 +111,7 @@ class StationRuntime:
                 return
             cams = {c.id: self._stream(c) for c in self.config.cameras}
             io_cfg = self.config.io
-            io = IoMonitor(
-                create_io(io_cfg),
-                io_cfg.driver,
-                io_cfg.poll_interval_ms,
-                io_cfg.trigger.input,
-                io_cfg.trigger.debounce_ms,
-                on_trigger=lambda: self.trigger("io"),
-                bus=self.bus,
-            )
+            io = self._io_monitor(io_cfg)
             for s in cams.values():
                 s.start()
             io.start()
@@ -376,40 +372,103 @@ class StationRuntime:
         return self.mysql.check(self.config.mysql, creds)
 
     # -- PLC input timing (Settings page) --------------------------------------------------------
+    def _io_monitor(self, io_cfg: IoConfig) -> IoMonitor:
+        return IoMonitor(
+            create_io(io_cfg),
+            io_cfg.driver,
+            io_cfg.poll_interval_ms,
+            io_cfg.trigger.input,
+            io_cfg.trigger.debounce_ms,
+            on_trigger=lambda: self.trigger("io"),
+            bus=self.bus,
+        )
+
     def io_timing(self) -> dict[str, Any]:
         base = base_station(self.paths, self.config.id).io
-        local = load_io_timing(self.paths, self.config.id)
+        local = load_io_timing(self.paths, self.config.id) or IoTimingFile()
         io = self.config.io
+        sio = isinstance(io, SioIoConfig)
         return {
             "poll_interval_ms": io.poll_interval_ms,
             "debounce_ms": io.trigger.debounce_ms,
             "station_poll_interval_ms": base.poll_interval_ms,
             "station_debounce_ms": base.trigger.debounce_ms,
-            "local": local is not None
-            and (local.poll_interval_ms is not None or local.debounce_ms is not None),
+            "local": local.poll_interval_ms is not None or local.debounce_ms is not None,
             "min_press_ms": io.poll_interval_ms + io.trigger.debounce_ms,
             "trigger_input": io.trigger.input,
+            "driver": io.driver,
+            "host": io.host if sio else None,
+            "port": io.port if sio else None,
+            "station_host": base.host if isinstance(base, SioIoConfig) else None,
+            "station_port": base.port if isinstance(base, SioIoConfig) else None,
+            "address_local": sio and (local.host is not None or local.port is not None),
+            "connected": bool(self.io and self.io.status.connected),
+            "last_error": self.io.status.last_error if self.io else None,
         }
+
+    def _apply_io_local(self, local: IoTimingFile, reconnect: bool) -> None:
+        """Rebuild the ``io`` section from the station file + ``local`` and apply it to the running monitor:
+        timing live; a new address replaces the monitor (it connects to the new unit)."""
+        base = base_station(self.paths, self.config.id).io
+        base = base.model_copy(update={"outputs": self.config.io.outputs})
+        io = apply_io_timing(self.config.model_copy(update={"io": base}), local).io
+        with self._lock:
+            self.config = self.config.model_copy(update={"io": io})
+            if not self.io:
+                return
+            if reconnect:
+                old = self.io
+                old.stop()
+                self.io = self._io_monitor(io)
+                self.io.start()
+            else:
+                self.io.set_timing(io.poll_interval_ms, io.trigger.debounce_ms)
 
     def set_io_timing(self, poll_interval_ms: int | None, debounce_ms: int | None) -> dict[str, Any]:
         """Save on this PC (None = back to the station file) and apply live to the I/O monitor."""
-        timing = IoTimingFile(poll_interval_ms=poll_interval_ms, debounce_ms=debounce_ms)
-        save_io_timing(self.paths, self.config.id, timing)
-        base = base_station(self.paths, self.config.id).io
-        io = base.model_copy(
-            update={
-                "poll_interval_ms": poll_interval_ms or base.poll_interval_ms,
-                "trigger": base.trigger.model_copy(
-                    update={"debounce_ms": base.trigger.debounce_ms if debounce_ms is None else debounce_ms}
-                ),
-                "outputs": self.config.io.outputs,
-            }
-        )
-        self.config = self.config.model_copy(update={"io": io})
-        if self.io:
-            self.io.set_timing(io.poll_interval_ms, io.trigger.debounce_ms)
+        local = load_io_timing(self.paths, self.config.id) or IoTimingFile()
+        local = local.model_copy(update={"poll_interval_ms": poll_interval_ms, "debounce_ms": debounce_ms})
+        save_io_timing(self.paths, self.config.id, IoTimingFile.model_validate(local.model_dump()))
+        self._apply_io_local(local, reconnect=False)
+        io = self.config.io
         log.info("I/O timing: poll %d ms, debounce %d ms", io.poll_interval_ms, io.trigger.debounce_ms)
         return self.io_timing()
+
+    def set_io_address(self, host: str | None, port: int | None) -> dict[str, Any]:
+        """The SiO unit's address on this PC (None = the station file's value); reconnects at once.
+        Refused while an inspection is running (its result would lose the PLC)."""
+        if not isinstance(self.config.io, SioIoConfig):
+            raise ValueError(f"this station has no SiO unit (I/O driver: {self.config.io.driver})")
+        if self.production.state == "busy":
+            raise RuntimeError("an inspection is running; try again when it has finished")
+        local = load_io_timing(self.paths, self.config.id) or IoTimingFile()
+        local = IoTimingFile.model_validate({**local.model_dump(), "host": host, "port": port})
+        save_io_timing(self.paths, self.config.id, local)
+        self._apply_io_local(local, reconnect=True)
+        io = self.config.io
+        assert isinstance(io, SioIoConfig)
+        log.info("I/O address: SiO %s:%d", io.host, io.port)
+        return self.io_timing()
+
+    def test_io_address(self, host: str, port: int) -> dict[str, Any]:
+        """Try a SiO unit: connect and read the inputs once (read only: never writes an output). The address
+        in use is not opened a second time (a unit may take one client): its live state is returned."""
+        io = self.config.io
+        if isinstance(io, SioIoConfig) and (io.host, io.port) == (host, port) and self.io:
+            st = self.io.status
+            return {"ok": st.connected, "in_use": True, "error": st.last_error, "inputs": None}
+        drv = SioIo(host, port, timeout_s=2.0)
+        try:
+            drv.connect()
+            inputs = drv.read_inputs()
+        except Exception as exc:
+            return {"ok": False, "in_use": False, "error": str(exc) or type(exc).__name__, "inputs": None}
+        finally:
+            try:
+                drv.close()
+            except Exception:
+                log.debug("SiO test close failed", exc_info=True)
+        return {"ok": True, "in_use": False, "error": None, "inputs": [int(b) for b in inputs]}
 
     @property
     def sim_io(self) -> SimIo | None:

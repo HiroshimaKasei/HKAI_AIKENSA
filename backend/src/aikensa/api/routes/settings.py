@@ -18,6 +18,9 @@ from aikensa.api.schemas import (
     DisplaySettingsOut,
     ImageSettingsIn,
     ImageSettingsOut,
+    IoAddressIn,
+    IoTestIn,
+    IoTestOut,
     IoTimingIn,
     IoTimingOut,
     MetricsSettingsIn,
@@ -178,6 +181,31 @@ async def put_io_timing(body: IoTimingIn, state: AppState = Depends(get_state)) 
         return IoTimingOut.model_validate(out)
 
     return await run_in_threadpool(work)
+
+
+@router.put("/api/settings/io/address", response_model=IoTimingOut)
+async def put_io_address(body: IoAddressIn, state: AppState = Depends(get_state)) -> IoTimingOut:
+    """The SiO unit's address on this PC (null = station file value). Saved, then the I/O reconnects at once.
+    409 while an inspection is running, 422 when the station has no SiO unit."""
+
+    def work() -> IoTimingOut:
+        try:
+            out = state.runtime.set_io_address(body.host, body.port)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        state.station = state.runtime.config
+        return IoTimingOut.model_validate(out)
+
+    return await run_in_threadpool(work)
+
+
+@router.post("/api/settings/io/test", response_model=IoTestOut)
+async def test_io_address(body: IoTestIn, state: AppState = Depends(get_state)) -> IoTestOut:
+    """接続テスト: connect to a SiO unit and read its inputs once (never writes an output; nothing saved)."""
+    out = await run_in_threadpool(state.runtime.test_io_address, body.host, body.port)
+    return IoTestOut.model_validate(out)
 
 
 # -- production metrics ---------------------------------------------------------------------------

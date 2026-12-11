@@ -461,12 +461,19 @@ def list_station_ids(stations_dir: Path) -> list[str]:
     return sorted(p.stem for p in stations_dir.glob("*.yaml"))
 
 
+IO_HOST = r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$"  # IPv4 address or host name
+
+
 class IoTimingFile(_Strict):
-    """Machine-local PLC input timing (Settings page), applied over the station file's ``io`` section.
-    A button press is recognised when it lasts at least ``poll_interval_ms + debounce_ms``."""
+    """Machine-local PLC settings (Settings → PLC入力; data/settings/<station>/io.yaml), applied over the
+    station file's ``io`` section. A button press is recognised when it lasts at least
+    ``poll_interval_ms + debounce_ms``. ``host`` / ``port``: the SiO unit's address (sio driver only).
+    None = the station file's value."""
 
     poll_interval_ms: int | None = Field(None, ge=5, le=1000)
     debounce_ms: int | None = Field(None, ge=0, le=2000)
+    host: str | None = Field(None, pattern=IO_HOST)
+    port: int | None = Field(None, ge=1, le=65535)
     updated_at: datetime | None = None
 
 
@@ -479,6 +486,11 @@ def apply_io_timing(cfg: StationConfig, timing: IoTimingFile | None) -> StationC
         upd["poll_interval_ms"] = timing.poll_interval_ms
     if timing.debounce_ms is not None:
         upd["trigger"] = io.trigger.model_copy(update={"debounce_ms": timing.debounce_ms})
+    if isinstance(io, SioIoConfig):
+        if timing.host is not None:
+            upd["host"] = timing.host
+        if timing.port is not None:
+            upd["port"] = timing.port
     if not upd:
         return cfg
     return cfg.model_copy(update={"io": io.model_copy(update=upd)})

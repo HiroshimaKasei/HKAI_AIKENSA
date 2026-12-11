@@ -80,7 +80,7 @@ backend/src/aikensa/
                     image_retention.py: deletes nama / kekka images older than N days (Settings → 画像の保存,
                     default 30, 0 = keep; only image files in data/images/<YYYYMMDD>/, never the DB / outbox);
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
-                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px only (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
+                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing + SiO address, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px only (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
                     data/settings/mysql.yaml = MySQL connection of this PC)
   vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import
@@ -235,7 +235,9 @@ sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be tra
   Every station uses the IC4 driver (`camera_requirements.drivers`); 2号機 / 3号機 (station `23go`) moved from the
   legacy DirectShow setup. Only DFK 33UX178 at 3072×2048 is accepted (`camera_requirements`); which serial is
   cam1 / cam2, 180° rotation and fps are set on the Settings page (machine-local).
-- **I/O:** "SiO" Ethernet I/O unit, ASCII over TCP 192.168.0.100:40001 (`@R01` read, `@W04…` write).
+- **I/O:** "SiO" Ethernet I/O unit, ASCII over TCP 192.168.0.100:40001 (`@R01` read, `@W04…` write). The address
+  is set per PC on Settings → PLC入力 (saved in `io.yaml`, reconnects at once; 接続テスト reads the inputs once and
+  never writes, and never opens a second connection to the address in use).
   Input 0 = inspect button; a press must last poll interval + debounce (default 50 + 40 ms; Settings → PLC入力,
   saved per PC in `data/settings/<station>/io.yaml`). Driver
   `hardware/io/sio.py` (tested against a fake unit; not yet on a real one). Outputs only on bits set in
