@@ -1024,6 +1024,7 @@ const ja = {
     noPart: "品番が選択されていません",
     goSelect: "品番を選択",
     changePart: "品番変更",
+    editRecipe: "レシピ編集",
     inspect: "検査",
     busy: "検査中…",
     waiting: "検査待ち",

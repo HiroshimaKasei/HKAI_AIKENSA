@@ -21,7 +21,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { IconAlertTriangle, IconListDetails, IconPlayerPlay } from "@tabler/icons-react";
+import { IconAdjustmentsHorizontal, IconAlertTriangle, IconListDetails, IconPlayerPlay } from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -141,6 +141,15 @@ export function InspectionPage() {
         </Group>
         <Group gap="xs" wrap="nowrap">
           <MySqlBadge prod={prod} />
+          {/* shortcut to this part on 品番・レシピ管理 (crop, windows, pitches, detection settings) */}
+          <Button
+            component={Link}
+            to={`/engineering/parts?part=${encodeURIComponent(prod.part.id)}`}
+            variant="default"
+            leftSection={<IconAdjustmentsHorizontal size={18} />}
+          >
+            {t("prod.editRecipe")}
+          </Button>
           <Button component={Link} to="/parts" variant="default" leftSection={<IconListDetails size={18} />}>
             {t("prod.changePart")}
           </Button>

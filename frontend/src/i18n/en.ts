@@ -1027,6 +1027,7 @@ const en: Translation = {
     noPart: "No part selected",
     goSelect: "Select part",
     changePart: "Change part",
+    editRecipe: "Edit recipe",
     inspect: "Inspect",
     busy: "Inspecting…",
     waiting: "Waiting",
