@@ -198,6 +198,29 @@ export function PartAreaCard({
     const d = (Number(v) || 0) - quad[0]![i];
     setQuadDraft(shiftQuad(quad, i === 0 ? d : 0, i === 1 ? d : 0));
   };
+  /** The frame's width / height on the canvas (the corners' extent). */
+  const quadExtent = (q: Quad): [number, number] => {
+    const xs = q.map((p) => p[0]);
+    const ys = q.map((p) => p[1]);
+    return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+  };
+  /** Stretch the frame to width / height ``v`` around its top-left corner (the part image size follows). */
+  const setQuadExtent = (i: 0 | 1, v: number | string) => {
+    if (!quad) return;
+    const ext = quadExtent(quad)[i];
+    const want = Number(v) || 0;
+    if (ext <= 0 || want < 16) return;
+    const o = quad[0]![i];
+    const lim = i === 0 ? cw : ch;
+    const f = Math.min(want / ext, Math.max(...quad.map((p) => (p[i] > o ? (lim - o) / (p[i] - o) : Infinity))));
+    setQuadDraft(
+      quad.map((p) => {
+        const q = [...p] as [number, number];
+        q[i] = Math.round((o + (p[i] - o) * f) * 10) / 10;
+        return q;
+      }) as Quad,
+    );
+  };
   /** One corner to (x, y) on the canvas (the frame is drawn turned by ``rot`` around its centre). */
   const setCorner = (k: number, x: number, y: number) => {
     if (!quad) return;
@@ -384,29 +407,41 @@ export function PartAreaCard({
             <SegmentedControl
               w="fit-content"
               value={quadMode}
+              color="blue"
               onChange={(v) => setQuadMode(v as "move" | "corners")}
               data={[
                 { value: "move", label: t("settings.areaQuadMove") },
                 { value: "corners", label: t("settings.areaQuadCornersMode") },
               ]}
             />
-            {quadMode === "move" ? (
-              <Group align="end" gap="md">
-                <SimpleGrid cols={2} spacing="xs" w={320}>
-                  {(["x", "y"] as const).map((n, i) => (
-                    <NumberInput
-                      key={n}
-                      label={`${n} (${t("settings.areaQuadCorner")})`}
-                      value={quad[0]![i]}
-                      step={10}
-                      decimalScale={1}
-                      onChange={(v) => setQuadCorner(i as 0 | 1, v)}
-                    />
-                  ))}
-                </SimpleGrid>
-                {rotInput}
-              </Group>
-            ) : (
+            {/* both modes: position of the top-left corner, frame size, rotation */}
+            <Group align="end" gap="md">
+              <SimpleGrid cols={4} spacing="xs" w={640}>
+                {(["x", "y"] as const).map((n, i) => (
+                  <NumberInput
+                    key={n}
+                    label={`${n} (${t("settings.areaQuadCorner")})`}
+                    value={quad[0]![i]}
+                    step={10}
+                    decimalScale={1}
+                    onChange={(v) => setQuadCorner(i as 0 | 1, v)}
+                  />
+                ))}
+                {(["w", "h"] as const).map((n, i) => (
+                  <NumberInput
+                    key={n}
+                    label={t(i === 0 ? "settings.areaQuadW" : "settings.areaQuadH")}
+                    value={Math.round(quadExtent(quad)[i as 0 | 1] * 10) / 10}
+                    min={16}
+                    step={10}
+                    decimalScale={1}
+                    onChange={(v) => setQuadExtent(i as 0 | 1, v)}
+                  />
+                ))}
+              </SimpleGrid>
+              {rotInput}
+            </Group>
+            {quadMode === "corners" && (
               <Stack gap="xs">
                 <Text size="xs" c="dimmed">
                   {t("settings.areaQuadCornersHelp")}

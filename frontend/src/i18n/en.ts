@@ -599,6 +599,8 @@ const en: Translation = {
       "Canvas {{w}} × {{h}} px. This part is cut with 4 corners (perspective) into a {{pw}} × {{ph}} px part image. 'Move together': click to move all 4 corners (size and mm/px stay). 'Corner by corner': drag a corner (the part image grows / shrinks with the frame, mm/px stays). Blue = current, yellow = unsaved, grey dashed = part file value",
     areaQuadCorner: "top-left corner",
     areaQuadMove: "Move together",
+    areaQuadW: "w (frame width, canvas px)",
+    areaQuadH: "h (frame height, canvas px)",
     areaQuadCornersMode: "Corner by corner",
     areaQuadCornersHelp: "Drag a corner or type its position. The part image size follows the edge lengths, so mm/px stays. Refused if a window would fall outside (move / shrink the windows first).",
     areaQuadSize: "Part image {{w}} × {{h}} px",
