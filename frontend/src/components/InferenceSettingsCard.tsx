@@ -3,6 +3,7 @@
 // Workflow: on the 検出ビューア, change a value and press 検出する — the run uses the unsaved value — then 保存
 // writes it into the part file (backup kept; 元に戻す puts the previous file back). The part page shows the same
 // card with a link to the viewer. 備考: a one-line note per step, saved with the same button (not a trial value).
+// A sam_refine step (YOLO box → SAM outline) has the box expansion instead: % of the box + px on every side.
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -22,9 +23,9 @@ import { IconArrowBackUp, IconDeviceFloppy, IconFocus2, IconInfoCircle, IconX } 
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
-import { api, type InferenceStep, type InferenceValues } from "@/api/client";
+import { api, type InferenceStep, type InferenceValues, type StepValues } from "@/api/client";
 
-type Row = { conf?: number; imgsz?: number | null };
+type Row = StepValues;
 
 /** ``draft`` / ``onDraft``: the unsaved values, kept by the page (the 検出ビューア runs with them). Without
  * them the card keeps its own. ``tryHint``: say that 検出する uses the unsaved values. */
@@ -77,11 +78,14 @@ export function InferenceSettingsCard({
   const data = q.data;
   const steps = data?.steps ?? [];
   const dirty = Object.keys(draft).length > 0 || steps.some(noteChanged);
+  const expandCol = steps.some((s) => s.expand_keys.length > 0);
 
   const change = (s: InferenceStep, patch: Row) => {
     const next: Row = { ...draft[s.step], ...patch };
     if (next.conf !== undefined && next.conf === s.conf) delete next.conf;
     if (next.imgsz !== undefined && next.imgsz === s.imgsz) delete next.imgsz;
+    if (next.margin_px !== undefined && next.margin_px === s.margin_px) delete next.margin_px;
+    if (next.margin !== undefined && next.margin === s.margin) delete next.margin;
     const all = { ...draft };
     if (Object.keys(next).length) all[s.step] = next;
     else delete all[s.step];
@@ -131,6 +135,16 @@ export function InferenceSettingsCard({
                 <Table.Th>{t("infer.model")}</Table.Th>
                 <Table.Th w={230}>{t("infer.imgsz")}</Table.Th>
                 <Table.Th w={110}>{t("infer.conf")}</Table.Th>
+                {expandCol && (
+                  <Table.Th w={220}>
+                    <Tooltip label={t("infer.expandHelp")} multiline w={320}>
+                      <Group gap={4} wrap="nowrap" style={{ cursor: "help" }}>
+                        {t("infer.expand")}
+                        <IconInfoCircle size={14} style={{ opacity: 0.6 }} />
+                      </Group>
+                    </Tooltip>
+                  </Table.Th>
+                )}
                 <Table.Th>{t("infer.appliesTo")}</Table.Th>
                 <Table.Th miw={220}>{t("infer.note")}</Table.Th>
               </Table.Tr>
@@ -140,7 +154,14 @@ export function InferenceSettingsCard({
                 const d = draft[s.step] ?? {};
                 const size = d.imgsz !== undefined ? d.imgsz : s.imgsz;
                 const conf = d.conf !== undefined ? d.conf : s.conf;
-                const changed = d.imgsz !== undefined || d.conf !== undefined || noteChanged(s);
+                const marginPx = d.margin_px !== undefined ? d.margin_px : s.margin_px;
+                const margin = d.margin !== undefined ? d.margin : s.margin;
+                const changed =
+                  d.imgsz !== undefined ||
+                  d.conf !== undefined ||
+                  d.margin_px !== undefined ||
+                  d.margin !== undefined ||
+                  noteChanged(s);
                 return (
                   <Table.Tr
                     key={s.step}
@@ -227,6 +248,39 @@ export function InferenceSettingsCard({
                         <Text c="dimmed">—</Text>
                       )}
                     </Table.Td>
+                    {expandCol && (
+                      <Table.Td>
+                        {s.expand_keys.length > 0 ? (
+                          <Group gap={4} wrap="nowrap">
+                            <NumberInput
+                              size="xs"
+                              w={84}
+                              min={0}
+                              max={200}
+                              step={1}
+                              decimalScale={1}
+                              suffix={` ${t("infer.expandPct")}`}
+                              value={margin != null ? Math.round(margin * 1000) / 10 : ""}
+                              onChange={(v) => v !== "" && change(s, { margin: Number(v) / 100 })}
+                            />
+                            <Text size="xs">+</Text>
+                            <NumberInput
+                              size="xs"
+                              w={84}
+                              min={0}
+                              max={500}
+                              step={2}
+                              allowDecimal={false}
+                              suffix={` ${t("infer.expandPx")}`}
+                              value={marginPx ?? ""}
+                              onChange={(v) => v !== "" && change(s, { margin_px: Number(v) })}
+                            />
+                          </Group>
+                        ) : (
+                          <Text c="dimmed">—</Text>
+                        )}
+                      </Table.Td>
+                    )}
                     <Table.Td>
                       <Text size="xs" c="dimmed">
                         {scopeText(s)}

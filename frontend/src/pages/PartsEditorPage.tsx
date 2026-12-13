@@ -104,6 +104,11 @@ export function PartsEditorPage() {
     const [wf, wv] = (wanted ?? "").split("/");
     setVariant(sel && wf === sel.file && wv && sel.variants.includes(wv) ? wv : (sel?.variants[0] ?? null));
   }, [sel?.file]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a variant removed or undone: show the file's first one instead of a stale id (not while the list reloads:
+  // a renamed variant is selected under its new id before the list has it)
+  useEffect(() => {
+    if (sel && variant && !parts.isFetching && !sel.variants.includes(variant)) setVariant(sel.variants[0] ?? null);
+  }, [sel, variant, parts.isFetching]);
   const recipeId = sel ? (variant && sel.variants.includes(variant) ? `${sel.file}/${variant}` : sel.id) : null;
   const cur = sel?.items.find((i) => i.variant === (variant ?? sel.variants[0]));
   // the section of the part (?ptab=area opens 領域・ウィンドウ: links from the old 切り出しツール / 検査領域)

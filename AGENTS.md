@@ -80,6 +80,9 @@ backend/src/aikensa/
                     data/datasets; the page can lease the PLC button (captures instead of inspecting, 20 s lease);
                     image_retention.py: deletes nama / kekka images older than N days (Settings → 画像の保存,
                     default 30, 0 = keep; only image files in data/images/<YYYYMMDD>/, never the DB / outbox);
+                    sam_models.py: SAM 2 of this PC (Settings → SAM 2, data/settings/sam.yaml): downloads the chosen
+                    model (config/models/sam2.yaml sources, in order; error when all fail, nothing linked) and links it
+                    to every part's `sam` slot; at the start (auto_download) only slots without a model;
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
                     camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing + SiO address, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px only (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
                     data/settings/mysql.yaml = MySQL connection of this PC)
@@ -95,20 +98,26 @@ backend/src/aikensa/
   transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings)
   results/          store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer
-  inference/        backend interface + FakeBackend, ultralytics/SAHI backend, model registry, environment (GPU)
+  inference/        backend interface + FakeBackend, ultralytics/SAHI backend, model registry, environment (GPU),
+                    sam (SAM 2 architecture from name / weights), sam_download (sources tried in order, file verified)
   desktop.py        full-screen station window (pywebview / WebView2)
   imageio.py        unicode-safe imread/imwrite/encode_jpeg
 backend/tests/      pytest (uses temp install roots; no hardware needed); fixtures/library = the part files as they
                     left git on 2026-12-11 (reference recipes for tests); fixtures/parts = retired recipes kept as
                     legacy-parity references (KENGEN)
-frontend/src/       api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en)
+frontend/src/       api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en),
+                    help/ = the in-app manual 取扱説明書 (worker / engineer × ja / en Markdown, page /help, header
+                    button 説明書 opens the section of the open screen: HELP map in AppLayout.tsx; print page /manual-print)
+frontend/public/manual/  the manual's pictures (<lang>/<name>.jpg) and PDFs, made by scripts/manual.mjs
 config/station_templates/  kinds of machine a PC's own station is made from: ic4x2-sio (line PC), simulated
 config/stations/    development stations: dev.yaml (simulated), devcalib.yaml (simulated calibration boards); old
                     hand-written lab.yaml / 7go.yaml / 23go.yaml, taken over once by the PC started with that id
 config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en text (the only place reason texts live)
-config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy)
+config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy);
+                    sam2.yaml: SAM 2 / 2.1 models the program downloads (Hugging Face → Meta → ultralytics)
 config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
-scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1 (PowerShell 5.1)
+scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1 (PowerShell 5.1);
+                    manual.mjs + manual-shots.mjs (Node: manual screenshots and PDFs through headless Chrome)
 bat/                double-click launchers: setup.bat (install; window stays open), AIKENSA.bat, AIKENSA-browser.bat, create-desktop-shortcut.bat,
                     remove-desktop-shortcut.bat (all call scripts/*.ps1)
 assets/             aikensa-logo.svg (the AIKENSA mark, master) + aikensa.ico (shortcuts use a copy data\iconsikensa-<hash>.ico: Windows caches icons by path); the same mark is
@@ -134,6 +143,7 @@ backend\.venv\Scripts\python.exe -m aikensa calib board out.png --board template
 backend\.venv\Scripts\python.exe -m aikensa calib import-legacy <legacy param\camera dir> -s 7go
 backend\.venv\Scripts\python.exe -m aikensa ml check                    # torch build + does the GPU really run?
 backend\.venv\Scripts\python.exe -m aikensa models import-legacy ..\AIKENSA23_GO   # checkpoints -> data/models
+backend\.venv\Scripts\python.exe -m aikensa models sam-download sam2_t           # SAM 2 -> every part's sam slot
 backend\.venv\Scripts\python.exe -m aikensa parts check                 # validate every recipe
 backend\.venv\Scripts\python.exe -m aikensa mysql check -s lab          # read-only MySQL test (Settings login)
 backend\.venv\Scripts\python.exe -m aikensa mysql add-columns -s lab    # add machineNo (dry run; --apply)
@@ -141,6 +151,9 @@ backend\.venv\Scripts\python.exe -m aikensa parts run 828XXW0X0P_CLIPSOUNYUUKI/0
 backend\.venv\Scripts\python.exe -m aikensa parts replay 828XXW0X0P_CLIPSOUNYUUKI/090P <folder> -s 23go --legacy-db <db> --report r.csv
 backend\.venv\Scripts\python.exe -m aikensa parts export --out parts.zip -s lab      # parts + models + PC settings
 backend\.venv\Scripts\python.exe -m aikensa parts import parts.zip -s lab           # dry run; --apply [--overwrite]
+node scripts\manual.mjs --base http://127.0.0.1:8016 --mask "<data folder>=C:\AIKENSA"   # manual pictures + PDFs from a
+                                           # running simulated server (--lang ja|en, --only a,b, --no-shots, --no-pdf);
+                                           # then rebuild the UI so dist/ has them
 ```
 
 `setup.ps1` installs the `ml` extra with the PyTorch build matching the NVIDIA driver: cu128 (driver ≥ 570.65,
@@ -202,7 +215,9 @@ array per `read()`), add a `*CameraConfig` to the discriminated union in `domain
 `backend/tests/test_api.py`, run `check.ps1` to regenerate the TS types, use them via `api/client.ts`.
 
 **Add a UI page:** `frontend/src/pages/XPage.tsx`, route in `main.tsx`, nav entry in
-`components/AppLayout.tsx`, strings in `i18n/ja.ts` + `en.ts`.
+`components/AppLayout.tsx`, strings in `i18n/ja.ts` + `en.ts`, a section in the manual (`frontend/src/help/*.md`,
+ja + en, `{#id}` + the `HELP` map in AppLayout.tsx) and its pictures (`scripts/manual-shots.mjs`). A changed screen
+changes its manual section too.
 
 **Calibration rules:** two different boards — intrinsic (lens, per camera) and template (homography to the
 canvas). Both legacy boards use OpenCV's *new* ChArUco layout (`legacy_pattern: false`, verified). Never warp

@@ -438,6 +438,35 @@ def models_info(
         typer.echo(f"    {i:3d}  {n}")
 
 
+@models_app.command("sam-download")
+def models_sam_download(
+    model: Annotated[
+        str | None,
+        typer.Argument(help="sam2_t, sam2_b, sam2.1_t … (config/models/sam2.yaml); default: the chosen one"),
+    ] = None,
+) -> None:
+    """Download a SAM 2 model (unless this PC has it) and link it to every SAM slot of the parts, as
+    設定 → SAM 2 → 適用 does. Exit 1 when every source failed."""
+    from aikensa.engine.library import PartLibrary
+    from aikensa.inference.registry import ModelRegistry
+    from aikensa.runtime.sam_models import SamModels
+
+    paths = _settings().paths
+    sam = SamModels(
+        paths, PartLibrary(paths.parts_dir, reasons_file=paths.reasons_file), ModelRegistry(paths.models_dir)
+    )
+    try:
+        out = sam.apply(model, wait=True)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    job = out["job"]
+    if job["state"] != "done":
+        typer.echo(f"FAILED   {job['model']}: {job['error']}", err=True)
+        raise typer.Exit(1)
+    linked = ", ".join(job["linked"]) or "(no SAM slot in the parts)"
+    typer.echo(f"OK       {job['model']} linked to: {linked}")
+
+
 @models_app.command("import-legacy")
 def models_import_legacy(
     repo: Annotated[Path, typer.Argument(help="Legacy repository root, e.g. ../AIKENSA23_GO")],

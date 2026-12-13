@@ -92,11 +92,7 @@ export function VariantsCard({
     },
   });
   const undo = useMutation({
-    mutationFn: async () => {
-      const first = q.data?.variants[0]?.recipe_id ?? fileId;
-      await api.undoPartNominal(first);
-      return api.partVariants(fileId);
-    },
+    mutationFn: () => api.undoPartFile(fileId),
     onSuccess: (data) => done(data),
   });
 

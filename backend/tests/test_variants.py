@@ -188,3 +188,86 @@ def test_part_of_another_file_moves_in(tmp_path: Path) -> None:
         assert numbers == {
             "TP1/RH": "TP-RH", "TP1/LH": "TP-LH", "TP1/X": "TP-X", "TP1/B": "TP-B", "TP3/A": "TP-A",
         }  # fmt: skip
+
+
+def test_undo_keeps_the_inspected_part(tmp_path: Path) -> None:
+    """元に戻す of a rename / of the first variant: the part being inspected follows (same part number), the
+    answer is not an error although the variant it was asked for is gone."""
+    part = {k: v for k, v in copy.deepcopy(PART).items() if k != "variants"}
+    home = make_home(tmp_path, part=part)
+    with app_client(home) as c:
+        assert c.put("/api/production/part", json={"recipe_id": "TP1"}).status_code == 200
+        body = {"id": "LH", "part_number": "TP-LH", "name_ja": "左", "side": "LH", "base_id": "RH"}
+        assert _ids(c.post(URL, json=body)) == ["RH", "LH"]
+        edit = {"id": "R", "part_number": "TP-RH", "name_ja": "右", "name_en": "Right", "side": "RH"}
+        assert _ids(c.put(f"{URL}/RH", json=edit)) == ["R", "LH"]
+        assert c.get("/api/production").json()["part"]["id"] == "TP1/R"
+
+        # the part page's undo, asked for the variant that the undo takes away
+        r = c.post("/api/parts/TP1/R/nominal/undo")
+        assert r.status_code == 200, r.text
+        assert r.json()["recipe_id"] == "TP1/RH"
+        prod = c.get("/api/production").json()
+        assert prod["part"]["id"] == "TP1/RH" and not prod["part"].get("error")
+
+        # the variants card's undo: no variants any more, the part is TP1 again
+        assert _ids(c.post(f"{URL[: -len('/variants')]}/undo")) == []
+        prod = c.get("/api/production").json()
+        assert prod["part"]["id"] == "TP1" and not prod["part"].get("error")
+        assert c.post(f"{URL[: -len('/variants')]}/undo").status_code == 422  # nothing left to undo
+
+
+def test_undo_without_the_part_unselects_it(tmp_path: Path) -> None:
+    """The inspected part's number is gone after the undo: no part is selected (never a missing recipe id)."""
+    home = make_home(tmp_path, part=PART)
+    with app_client(home) as c:
+        assert c.put("/api/production/part", json={"recipe_id": "TP1/LH"}).status_code == 200
+        edit = {"id": "LH2", "part_number": "TP-LH2", "name_ja": "左", "name_en": "", "side": None}
+        assert _ids(c.put(f"{URL}/LH", json=edit)) == ["LH2", "RH"]
+        assert c.get("/api/production").json()["part"]["id"] == "TP1/LH2"
+        assert _ids(c.post("/api/part-files/TP1/undo")) == ["LH", "RH"]
+        # TP-LH2 is not in the file any more, TP-LH is another part number: the operator chooses again
+        prod = c.get("/api/production").json()
+        assert prod["part"] is None and prod["state"] == "no_part"
+
+
+def test_pictures_follow_remove_rename_and_undo(tmp_path: Path) -> None:
+    home = make_home(tmp_path, part=PART)
+    folder = _file(home).parent
+    with app_client(home) as c:
+        assert c.put("/api/parts/TP1/LH/thumbnail", content=png((0, 0, 255))).status_code == 200
+        assert (folder / "TP1.LH.jpg").is_file()
+
+        # 削除: its picture goes to the history; a new LH does not get the old picture
+        assert _ids(c.delete(f"{URL}/LH")) == ["RH"]
+        assert not (folder / "TP1.LH.jpg").exists()
+        body = {"id": "LH", "part_number": "TP-LH-NEW", "name_ja": "新", "side": "LH"}
+        assert _ids(c.post(URL, json=body)) == ["RH", "LH"]
+        assert info(c, "TP1/LH")["thumbnail_source"] != "variant"
+
+        # 元に戻す twice: the new LH goes, the old one comes back with its picture
+        assert _ids(c.post("/api/part-files/TP1/undo")) == ["RH"]
+        assert _ids(c.post("/api/part-files/TP1/undo")) == ["LH", "RH"]
+        assert (folder / "TP1.LH.jpg").is_file()
+        assert info(c, "TP1/LH")["part_number"] == "TP-LH"
+
+        # rename and undo: the picture follows there and back
+        edit = {"id": "LH9", "part_number": "TP-LH", "name_ja": "部品", "name_en": "Part", "side": None}
+        assert _ids(c.put(f"{URL}/LH", json=edit)) == ["LH9", "RH"]
+        assert (folder / "TP1.LH9.jpg").is_file() and not (folder / "TP1.LH.jpg").exists()
+        assert _ids(c.post("/api/part-files/TP1/undo")) == ["LH", "RH"]
+        assert (folder / "TP1.LH.jpg").is_file() and not (folder / "TP1.LH9.jpg").exists()
+
+
+def test_side_from_the_base_cannot_be_emptied(tmp_path: Path) -> None:
+    part = copy.deepcopy(PART)
+    part["side"] = "RH"
+    part["variants"]["LH"]["side"] = "LH"
+    home = make_home(tmp_path, part=part)
+    with app_client(home) as c:
+        lh = {"id": "LH", "part_number": "TP-LH", "name_ja": "部品", "name_en": "Part", "side": None}
+        r = c.put(f"{URL}/LH", json=lh)  # its own LH would go and the base's RH come back
+        assert r.status_code == 422, r.text
+        assert next(v for v in c.get(URL).json()["variants"] if v["id"] == "LH")["side"] == "LH"
+        assert c.put(f"{URL}/RH", json={**lh, "id": "RH", "part_number": "TP-RH"}).status_code == 422
+        assert _ids(c.put(f"{URL}/LH", json={**lh, "side": "RH"})) == ["LH", "RH"]  # a side is fine

@@ -1,0 +1,272 @@
+/* The manual (help page and its print / PDF view). Colours come from Mantine's variables, so the page follows
+   the app's dark theme; .manual-print sets them to a white page. */
+.manual {
+  --man-text: var(--mantine-color-text);
+  --man-dim: var(--mantine-color-dimmed);
+  --man-border: var(--mantine-color-default-border);
+  --man-soft: var(--mantine-color-default-hover);
+  --man-accent: var(--mantine-color-hkBlue-4);
+  --man-code: var(--mantine-color-dark-5);
+  color: var(--man-text);
+  font-size: 16px;
+  line-height: 1.75;
+  max-width: 980px;
+}
+.manual h1 {
+  font-size: 30px;
+  margin: 0 0 8px;
+  line-height: 1.3;
+}
+.manual h2 {
+  font-size: 24px;
+  margin: 48px 0 12px;
+  padding: 6px 0 6px 14px;
+  border-left: 6px solid var(--man-accent);
+  background: var(--man-soft);
+  border-radius: 4px;
+  line-height: 1.4;
+  scroll-margin-top: 80px;
+}
+.manual h3 {
+  font-size: 19px;
+  margin: 28px 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--man-border);
+  scroll-margin-top: 80px;
+}
+.manual h4 {
+  font-size: 16px;
+  margin: 18px 0 4px;
+  scroll-margin-top: 80px;
+}
+.manual p {
+  margin: 8px 0;
+}
+.manual ul,
+.manual ol {
+  margin: 6px 0 10px;
+  padding-left: 28px;
+}
+.manual li {
+  margin: 3px 0;
+}
+.manual li > ul,
+.manual li > ol {
+  margin: 2px 0 4px;
+}
+.manual code {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 0.9em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--man-code);
+}
+.manual pre.code {
+  margin: 0.6em 0 1em;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--man-code);
+  overflow-x: auto;
+  line-height: 1.5;
+  break-inside: avoid;
+}
+@media print {
+  .manual pre.code {
+    white-space: pre-wrap;
+  }
+}
+.manual pre.code code {
+  padding: 0;
+  background: none;
+  font-size: 0.85em;
+}
+.manual a {
+  color: var(--man-accent);
+}
+.manual hr {
+  border: 0;
+  border-top: 1px solid var(--man-border);
+  margin: 28px 0;
+}
+.manual figure {
+  margin: 14px 0 18px;
+  text-align: center;
+}
+.manual figure img {
+  max-width: 100%;
+  border: 1px solid var(--man-border);
+  border-radius: 6px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+.manual figure.small img {
+  max-width: 520px;
+}
+.manual figcaption {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--man-dim);
+}
+.manual .table-wrap {
+  overflow-x: auto;
+  margin: 10px 0 14px;
+}
+.manual table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.manual th,
+.manual td {
+  border: 1px solid var(--man-border);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.manual th {
+  background: var(--man-soft);
+  white-space: nowrap;
+}
+.manual .callout {
+  margin: 14px 0;
+  padding: 10px 16px;
+  border-radius: 6px;
+  border-left: 5px solid var(--man-c);
+  background: color-mix(in srgb, var(--man-c) 12%, transparent);
+  --man-c: #4dabf7;
+}
+.manual .callout.tip {
+  --man-c: #40c057;
+}
+.manual .callout.warning,
+.manual .callout.caution {
+  --man-c: #fd7e14;
+}
+.manual .callout.important {
+  --man-c: #fa5252;
+}
+.manual .callout-title {
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.manual .callout-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--man-c);
+  color: #fff;
+  font-size: 13px;
+}
+.manual .callout > p:first-of-type {
+  margin-top: 4px;
+}
+
+/* the help page: table of contents beside the text */
+.manual-toc a {
+  display: block;
+  padding: 4px 10px;
+  border-radius: 4px;
+  color: var(--mantine-color-text);
+  text-decoration: none;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.manual-toc a:hover {
+  background: var(--mantine-color-default-hover);
+}
+.manual-toc a.active {
+  background: var(--mantine-color-hkBlue-light);
+  color: var(--mantine-color-hkBlue-light-color);
+  font-weight: 600;
+}
+.manual-toc a.sub {
+  padding-left: 22px;
+  font-size: 13px;
+  color: var(--mantine-color-dimmed);
+}
+
+/* print / PDF: a white A4 page */
+.manual-print {
+  background: #fff;
+  color: #1a1b1e;
+  min-height: 100vh;
+  padding: 0;
+}
+.manual-print .manual {
+  --man-text: #1a1b1e;
+  --man-dim: #5c5f66;
+  --man-border: #ced4da;
+  --man-soft: #f1f3f5;
+  --man-accent: #1c5aa6;
+  --man-code: #f1f3f5;
+  max-width: none;
+  font-size: 11.5pt;
+  line-height: 1.7;
+}
+.manual-print .manual h2 {
+  break-before: page;
+  margin-top: 0;
+  font-size: 18pt;
+}
+.manual-print .manual h3 {
+  font-size: 14pt;
+  break-after: avoid;
+}
+.manual-print .manual h4 {
+  break-after: avoid;
+}
+.manual-print .manual figure,
+.manual-print .manual .callout,
+.manual-print .manual tr {
+  break-inside: avoid;
+}
+.manual-print .manual figure img {
+  box-shadow: none;
+  max-height: 125mm;
+}
+.manual-print .cover {
+  height: 255mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 18px;
+  break-after: page;
+}
+.manual-print .cover h1 {
+  font-size: 30pt;
+  margin: 0;
+}
+.manual-print .cover .sub {
+  font-size: 16pt;
+  color: #1c5aa6;
+  font-weight: 700;
+}
+.manual-print .cover .meta {
+  font-size: 11pt;
+  color: #5c5f66;
+}
+.manual-print .print-toc {
+  break-after: page;
+}
+.manual-print .print-toc h2 {
+  break-before: auto;
+}
+.manual-print .print-toc ol {
+  font-size: 12pt;
+  line-height: 2;
+}
+.manual-print .print-toc a {
+  color: #1a1b1e;
+  text-decoration: none;
+}
+@page {
+  size: A4;
+  margin: 14mm 14mm 16mm;
+}

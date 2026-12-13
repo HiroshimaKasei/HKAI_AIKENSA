@@ -125,11 +125,25 @@ def _jsonable(v: Any) -> Any:
 
 
 def checkpoint_info(path: Path) -> dict[str, Any]:
-    """What a recipe author needs: task, class id -> name, keypoints, training image size and date."""
+    """What a recipe author needs: task, class id -> name, keypoints, training image size and date. A SAM /
+    SAM 2 checkpoint (weights only, no ultralytics model object) is task ``sam``."""
     from ultralytics.nn.tasks import guess_model_task
 
-    ck = read_checkpoint(path)
+    from aikensa.inference.sam import sam_info
+
+    try:
+        ck = read_checkpoint(path)
+    except CheckpointError:
+        info = sam_info(path)
+        if info is None:
+            raise
+        return info
     model = ck.model
+    if isinstance(model, dict):  # {"model": state dict}: guess_model_task would call it a detect model
+        info = sam_info(path)
+        if info is not None:
+            return info
+        raise CheckpointError(f"{path.name} holds only weights (no model): not a model AIKENSA can run")
     names = {int(k): str(v) for k, v in (getattr(model, "names", None) or {}).items()}
     yaml_cfg = getattr(model, "yaml", None) or {}
     train = ck.data.get("train_args") or {}

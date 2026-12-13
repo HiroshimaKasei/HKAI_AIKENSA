@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import shutil
 import threading
 from pathlib import Path
 from typing import Any
@@ -214,3 +216,50 @@ class UltralyticsBackend:
             names = [str(r.names[i]) for i in range(len(r.names))]
             out.append(ClassProbs(names, r.probs.data.cpu().numpy().astype(float).tolist()))
         return out
+
+    # -- SAM / SAM 2 (box prompts) -----------------------------------------------------------------
+    def _sam(self, model: ModelHandle) -> Any:
+        """A SAM model; ultralytics picks the architecture from the file name, so a checkpoint stored under
+        another name is loaded through a link named for its architecture (inference/sam.py)."""
+        key = (model.sha256, "sam")
+        m = self._models.get(key)
+        if m is None:
+            from ultralytics import SAM
+
+            from aikensa.inference.sam import arch_of
+
+            arch = arch_of(model.path)
+            if arch is None:
+                raise RuntimeError(f"{model.path.name} is not a SAM / SAM 2 checkpoint")
+            path = model.path
+            if not path.name.endswith(arch):
+                folder = self.compat_dir or path.parent / "compat"
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / f"{model.sha256[:12]}-{arch}"
+                if not path.is_file():
+                    try:
+                        os.link(model.path, path)
+                    except OSError:
+                        shutil.copy2(model.path, path)
+            log.info("loading SAM model %s (%s, %s)", model.path.name, arch, model.sha256[:12])
+            m = SAM(str(path))
+            self._models[key] = m
+        return m
+
+    def segment_boxes(self, model, image, boxes):  # type: ignore[no-untyped-def]
+        """One bool mask (image size) per box prompt; None when SAM returned nothing for that box. The image
+        is BGR numpy, which ultralytics expects (it converts for the model itself)."""
+        if not boxes:
+            return []
+        with self._lock:
+            sam = self._sam(model)
+            res = sam.predict(
+                _bgr_for_model(image, model), bboxes=[list(map(float, b)) for b in boxes],
+                device=self.device, verbose=False,
+            )  # fmt: skip
+        masks = res[0].masks if res else None
+        if masks is None or len(masks) == 0:
+            return [None] * len(boxes)
+        data = masks.data.cpu().numpy() > 0.5
+        out: list[np.ndarray | None] = [data[i] for i in range(min(len(data), len(boxes)))]
+        return out + [None] * (len(boxes) - len(out))

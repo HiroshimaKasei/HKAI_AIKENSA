@@ -62,7 +62,10 @@ class ModelRef(_Strict):
 
     alias: str | None = None
     file: str | None = None
-    task: Literal["detect", "pose", "segment", "classify"]
+    task: Literal["detect", "pose", "segment", "classify", "sam"] = Field(
+        description="sam = Segment Anything (SAM 2 tiny / base …): outlines what a box points at "
+        "(step sam_refine)"
+    )
     swap_rb: bool = Field(
         False,
         description="Feed the model R/B-swapped images. Only for legacy checkpoints that were used (and "

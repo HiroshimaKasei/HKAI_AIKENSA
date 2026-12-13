@@ -31,6 +31,12 @@ io:
 """
 
 
+@pytest.fixture(autouse=True)
+def _no_downloads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never download anything (SAM 2 weights: only file:// sources work)."""
+    monkeypatch.setenv("AIKENSA_NO_DOWNLOAD", "1")
+
+
 @pytest.fixture
 def home(tmp_path: Path) -> Path:
     """A throw-away install root with one test station and two sample images (Japanese path)."""

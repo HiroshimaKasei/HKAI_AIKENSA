@@ -1,5 +1,6 @@
 // Settings: machine-local station settings: camera roles (which physical camera is cam1 = left, cam2 = right,
-// chosen by serial number), image controls, crop regions, PLC button timing and the MySQL connection.
+// chosen by serial number), image controls, crop regions, PLC button timing, the MySQL connection and the SAM 2
+// model (downloaded by the program) with every part's box expansion before SAM.
 import {
   Alert,
   Badge,
@@ -29,6 +30,7 @@ import { CameraControlsCard } from "@/components/CameraControlsCard";
 import { FitScreen, fillStyle, useFitScreen } from "@/components/FitScreen";
 import { FpsText } from "@/components/FpsText";
 import { LivePreview } from "@/components/LivePreview";
+import { SamSettingsPanel } from "@/components/SamSettingsCard";
 import { StateBadge } from "@/components/StateBadge";
 import { ThisPcForm } from "@/components/ThisPcCard";
 import {
@@ -405,6 +407,7 @@ export function SettingsPage() {
           <Tabs.Tab value="metrics">{t("settings.tabMetrics")}</Tabs.Tab>
           <Tabs.Tab value="storage">{t("settings.tabStorage")}</Tabs.Tab>
           <Tabs.Tab value="mysql">{t("settings.tabMysql")}</Tabs.Tab>
+          <Tabs.Tab value="sam">{t("settings.tabSam")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="pc" style={panel}>
           <Card withBorder maw={900}>
@@ -450,6 +453,9 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="mysql" style={panel}>
           <MySqlSettingsCard />
+        </Tabs.Panel>
+        <Tabs.Panel value="sam" style={panel}>
+          <SamSettingsPanel />
         </Tabs.Panel>
       </Tabs>
     </FitScreen>

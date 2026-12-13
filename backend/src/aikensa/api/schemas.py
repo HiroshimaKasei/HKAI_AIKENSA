@@ -1062,6 +1062,13 @@ class InferenceStepOut(BaseModel):
     size_key: str | None = Field(None, description="imgsz, or image_size for SAHI")
     imgsz: int | None = Field(None, description="Model input size; empty = the trained size")
     slice: list[int] | None = Field(None, description="SAHI tile [height, width] px")
+    expand_keys: list[str] = Field(
+        [], description="sam_refine: margin_px / margin = how much larger the box is before it goes to SAM"
+    )
+    margin_px: int | None = Field(None, description="Box expansion in pixels on every side (sam_refine)")
+    margin: float | None = Field(
+        None, description="Box expansion, part of the box size on every side (sam_refine)"
+    )
     scope: Literal["all", "variant"] = Field(
         "all", description="all: the step's value (every variant listed); variant: this variant overrides it"
     )
@@ -1077,7 +1084,9 @@ class InferenceSettingsOut(BaseModel):
 
 class InferenceStepIn(BaseModel):
     values: dict[str, float | int | None] = Field(
-        {}, description="conf (0-1) and / or imgsz (multiple of 32, null = the trained size)"
+        {},
+        description="conf (0-1), imgsz (multiple of 32, null = the trained size); sam_refine: "
+        "margin_px (0-500) and margin (0-2, part of the box size)",
     )
     note: str | None = Field(
         None,
@@ -1388,6 +1397,70 @@ class ImageSettingsOut(BaseModel):
     last_cleanup: ImageCleanupOut | None = Field(
         None, description="The last cleanup since the server started"
     )
+
+
+class SamModelOut(BaseModel):
+    id: str
+    label: dict[str, str]
+    file: str = Field(description="sam2_t.pt …")
+    size_mb: float
+    sources: list[str] = Field(description="Tried in this order")
+    downloaded: bool = Field(description="In this PC's model registry")
+
+
+class SamSlotOut(BaseModel):
+    """A SAM model slot of this PC's parts (one per alias)."""
+
+    alias: str
+    slot: str
+    recipes: list[str]
+    sha256: str | None = Field(None, description="The model linked now; None = no model yet")
+    file: str | None = None
+    model: str | None = Field(None, description="Catalogue id when it is a model this program downloaded")
+
+
+class SamJobOut(BaseModel):
+    state: Literal["idle", "running", "done", "error", "cancelled"]
+    model: str | None = None
+    bytes: int = 0
+    total: int | None = None
+    url: str | None = Field(None, description="The source being downloaded")
+    error: str | None = None
+    linked: list[str] = Field([], description="Aliases linked to the model")
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
+class SamPartStepOut(BaseModel):
+    """A sam_refine step of a part: how much larger the detection box is before it goes to SAM."""
+
+    recipe_id: str
+    file_id: str
+    variant: str | None = Field(None, description="Set when this variant has its own values")
+    name: dict[str, str | None]
+    step: str
+    enabled: bool
+    margin_px: int | None
+    margin: float | None
+
+
+class SamSettingsOut(BaseModel):
+    model: str = Field(description="The chosen SAM 2 model (catalogue id)")
+    default: str
+    auto_download: bool = Field(description="At the start, give SAM slots without a model the chosen model")
+    models: list[SamModelOut]
+    slots: list[SamSlotOut]
+    job: SamJobOut
+    parts: list[SamPartStepOut]
+
+
+class SamSettingsIn(BaseModel):
+    model: str | None = Field(None, description="Catalogue id; None = the catalogue's default")
+    auto_download: bool = True
+
+
+class SamApplyIn(BaseModel):
+    model: str | None = Field(None, description="None = the chosen model")
 
 
 class ImageSettingsIn(BaseModel):

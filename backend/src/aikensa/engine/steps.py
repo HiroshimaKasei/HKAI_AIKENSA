@@ -11,6 +11,8 @@ import itertools
 import math
 from typing import Annotated, Any, Literal
 
+import cv2
+import numpy as np
 from pydantic import Field, model_validator
 
 from aikensa.domain.recipe import Recipe
@@ -107,6 +109,106 @@ def detect_yolo(ctx: RunContext, p: DetectYoloParams) -> Detections:
         ctx.model(p.model), r.image, conf=p.conf, iou=p.iou, imgsz=p.imgsz, max_det=p.max_det
     )
     return Detections([d.shifted(r.dx, r.dy) for d in dets])
+
+
+class SamRefineParams(StepParams):
+    source: StepRef = Field(description="Detections to refine (e.g. the gauge box found by YOLO)")
+    model: ModelName = Field(description="A SAM model (task: sam), e.g. SAM 2 tiny / base")
+    margin: float = Field(
+        0.1, ge=0, le=2,
+        description="The box given to SAM is the detection box made larger by this part of its width / "
+        "height on every side (a YOLO box may cut the ends off)",
+    )  # fmt: skip
+    margin_px: int = Field(8, ge=0, le=500, description="… plus this many pixels on every side")
+    context: float = Field(
+        0.25, ge=0, le=4,
+        description="SAM looks at a crop around the enlarged box, this part of its size larger on every "
+        "side: the object fills most of SAM's 1024 px input, so its outline keeps the image's own resolution",
+    )  # fmt: skip
+    measure: Literal["rotated", "box"] = Field(
+        "rotated",
+        description="rotated = length / width of the smallest rotated rectangle around the mask (a slightly "
+        "tilted gauge keeps its true length); box = the mask's upright bounding box",
+    )
+    max_change: float = Field(
+        0.3,
+        gt=0,
+        le=5,
+        description="A mask whose length differs from the detection box by more than this part of it is not "
+        "used (SAM outlined something else): that detection is dropped, never measured from the YOLO box",
+    )
+
+
+@register(
+    "sam_refine", SamRefineParams, "inference",
+    "Exact outline of each detection with SAM (box prompt): YOLO finds it, SAM measures it",
+)  # fmt: skip
+def sam_refine(ctx: RunContext, p: SamRefineParams) -> Detections:
+    """Two-step detection: each detection box (enlarged by ``margin``) is the prompt of a SAM model that runs
+    on a crop around it; the box is replaced by the extent of the largest piece of the mask (``measure``). The
+    result is a box with the same class / confidence, so ``span`` / ``count_check`` work on it unchanged. A
+    detection without a usable mask is dropped (an ``empty(...)`` verdict rule reports it)."""
+    model = ctx.model(p.model)
+    if model.task != "sam":
+        raise StepError(f"model '{p.model}' is a {model.task} model, not a SAM model (task: sam)")
+    dets = _detections(ctx, p.source)
+    H, W = ctx.image.shape[:2]
+    out: list[Detection] = []
+    for d in dets:
+        mx, my = d.w * p.margin + p.margin_px, d.h * p.margin + p.margin_px
+        bx1, by1 = max(0.0, d.x1 - mx), max(0.0, d.y1 - my)
+        bx2, by2 = min(float(W), d.x2 + mx), min(float(H), d.y2 + my)
+        cx_, cy_ = (bx2 - bx1) * p.context, (by2 - by1) * p.context
+        x0, y0 = max(0, int(bx1 - cx_)), max(0, int(by1 - cy_))
+        x1, y1 = min(W, math.ceil(bx2 + cx_)), min(H, math.ceil(by2 + cy_))
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            continue
+        crop = ctx.image[y0:y1, x0:x1]
+        masks = ctx.need_backend().segment_boxes(model, crop, [(bx1 - x0, by1 - y0, bx2 - x0, by2 - y0)])
+        r = _mask_extent(masks[0] if masks else None, p.measure)
+        if r is None:
+            continue
+        cx, cy, length, width = r
+        if abs(length - max(d.w, d.h)) > p.max_change * max(d.w, d.h):
+            continue
+        cx, cy = cx + x0, cy + y0
+        if d.h > d.w:  # an upright object: the long side is its height
+            length, width = width, length
+        out.append(
+            Detection(
+                cx - length / 2,
+                cy - width / 2,
+                cx + length / 2,
+                cy + width / 2,
+                d.cls,
+                d.name,
+                d.conf,
+                cx,
+                cy,
+            )
+        )
+    return Detections(out)
+
+
+def _mask_extent(mask: np.ndarray | None, measure: str) -> tuple[float, float, float, float] | None:
+    """Centre, long side and short side (px, pixel edges) of the largest connected piece of a bool mask."""
+    if mask is None or not mask.any():
+        return None
+    m = mask.astype(np.uint8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    if n < 2:
+        return None
+    k = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    if measure == "box":
+        x, y, w, h = (int(stats[k, i]) for i in (0, 1, 2, 3))
+        long, short = (w, h) if w >= h else (h, w)
+        return x + w / 2, y + h / 2, float(long), float(short)
+    ys, xs = np.nonzero(labels == k)
+    (cx, cy), (rw, rh), _ = cv2.minAreaRect(np.column_stack([xs, ys]).astype(np.float32))
+    # minAreaRect works on pixel centres (pixel i at i); boxes use pixel edges (pixel i spans i .. i+1): one
+    # pixel more is edge to edge, as in the box mode, and the centre moves by half a pixel
+    long, short = max(rw, rh) + 1.0, min(rw, rh) + 1.0
+    return float(cx) + 0.5, float(cy) + 0.5, long, short
 
 
 class KeypointPointParams(StepParams):

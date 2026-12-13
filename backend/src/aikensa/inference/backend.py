@@ -79,6 +79,10 @@ class InferenceBackend(Protocol):
         self, model: ModelHandle, images: list[np.ndarray], *, imgsz: int | None
     ) -> list[ClassProbs]: ...
 
+    def segment_boxes(
+        self, model: ModelHandle, image: np.ndarray, boxes: list[tuple[float, float, float, float]]
+    ) -> list[np.ndarray | None]: ...  # SAM: one bool mask (image size) per box prompt (x1, y1, x2, y2)
+
 
 class BackendUnavailable(RuntimeError):
     """The ML stack is not installed / usable on this PC."""
@@ -99,6 +103,7 @@ class FakeBackend:
     poses: dict[str, Any] = field(default_factory=dict)
     segments: dict[str, Any] = field(default_factory=dict)
     classes: dict[str, Any] = field(default_factory=dict)
+    masks: dict[str, Any] = field(default_factory=dict)  # SAM: f(image, boxes=…) -> one mask per box
     calls: list[dict[str, Any]] = field(default_factory=list)
     name: str = "fake"
 
@@ -125,3 +130,6 @@ class FakeBackend:
     def classify(self, model, images, *, imgsz):  # type: ignore[no-untyped-def]
         out = self._get(self.classes, "classify", model, images, imgsz=imgsz)
         return [out] * len(images) if isinstance(out, ClassProbs) else list(out)
+
+    def segment_boxes(self, model, image, boxes):  # type: ignore[no-untyped-def]
+        return list(self._get(self.masks, "segment_boxes", model, image, boxes=list(boxes)))

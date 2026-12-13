@@ -1,4 +1,5 @@
-"""Settings page: machine-local settings (camera roles and controls, PLC input timing, MySQL connection)."""
+"""Settings page: machine-local settings (camera roles and controls, PLC input timing, MySQL connection,
+SAM 2 model)."""
 
 from __future__ import annotations
 
@@ -29,8 +30,13 @@ from aikensa.api.schemas import (
     MySqlCheckOut,
     MySqlSettingsIn,
     MySqlSettingsOut,
+    SamApplyIn,
+    SamPartStepOut,
+    SamSettingsIn,
+    SamSettingsOut,
 )
 from aikensa.domain.station import IC4CameraConfig, device_id
+from aikensa.engine.inference_settings import inference_steps
 from aikensa.hardware.cameras.base import CameraError
 from aikensa.runtime.local_settings import load_camera_assignment, settings_dir
 from aikensa.runtime.pc_station import base_station
@@ -286,3 +292,103 @@ async def check_mysql(
     Writes nothing."""
     values = body.model_dump(exclude_none=True) if body else None
     return MySqlCheckOut.model_validate(await run_in_threadpool(state.runtime.check_mysql, values))
+
+
+# -- SAM 2 (parts that outline with SAM, e.g. the 日常点検 gauge) -------------------------------------------
+def _sam_parts(state: AppState) -> list[SamPartStepOut]:
+    """Every sam_refine step of this PC's parts with its box expansion: one row per part file and step, and
+    one more for a variant that has its own values."""
+    insp = state.runtime.inspector
+    rows: list[SamPartStepOut] = []
+    seen: set[tuple[str, str, str | None]] = set()
+    for pf in insp.library.files().values():
+        raw_variants = pf.raw.get("variants") or {}
+        for rid in pf.recipe_ids():
+            variant = rid.partition("/")[2] or None
+            try:
+                c = insp.compiled(rid)
+            except Exception:  # an invalid part is reported on its own page
+                continue
+            for s in inference_steps(c):
+                if not s["expand_keys"]:
+                    continue
+                patch = ((raw_variants.get(variant) or {}).get("steps") or {}).get(s["step"]) or {}
+                own = variant if any(k in patch for k in s["expand_keys"]) else None
+                key = (pf.file_id, s["step"], own)
+                if key in seen:
+                    continue
+                seen.add(key)
+                # the file's own name for a value of every variant, the variant's name for its own value
+                base = pf.raw.get("name") if isinstance(pf.raw.get("name"), dict) else {}
+                name = (
+                    {"ja": c.recipe.name.ja, "en": c.recipe.name.en}
+                    if own
+                    else {"ja": base.get("ja") or c.recipe.name.ja, "en": base.get("en") or c.recipe.name.en}
+                )
+                rows.append(
+                    SamPartStepOut(
+                        recipe_id=rid,
+                        file_id=pf.file_id,
+                        variant=own,
+                        name=name,
+                        step=s["step"],
+                        enabled=s["enabled"],
+                        margin_px=s["margin_px"],
+                        margin=s["margin"],
+                    )
+                )
+    return rows
+
+
+def _sam_out(state: AppState) -> SamSettingsOut:
+    return SamSettingsOut.model_validate({**state.runtime.sam.state(), "parts": _sam_parts(state)})
+
+
+@router.get("/api/settings/sam", response_model=SamSettingsOut)
+async def get_sam_settings(state: AppState = Depends(get_state)) -> SamSettingsOut:
+    """The SAM 2 model this PC uses (downloaded by the program), the parts' SAM slots, the download in
+    progress and every part's box expansion before SAM."""
+    try:
+        return await run_in_threadpool(_sam_out, state)
+    except (FileNotFoundError, ValueError) as exc:  # config/models/sam2.yaml missing / invalid
+        raise HTTPException(500, str(exc)) from None
+
+
+@router.put("/api/settings/sam", response_model=SamSettingsOut)
+async def put_sam_settings(body: SamSettingsIn, state: AppState = Depends(get_state)) -> SamSettingsOut:
+    """Save the choice on this PC (data/settings/sam.yaml). Nothing is downloaded or linked: that is
+    ``POST /api/settings/sam/apply``."""
+
+    def work() -> SamSettingsOut:
+        try:
+            state.runtime.sam.save_settings(body.model, body.auto_download)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return _sam_out(state)
+
+    return await run_in_threadpool(work)
+
+
+@router.post("/api/settings/sam/apply", response_model=SamSettingsOut)
+async def apply_sam(body: SamApplyIn | None = None, state: AppState = Depends(get_state)) -> SamSettingsOut:
+    """Download the model (unless this PC has it) in the background, then link it to every SAM slot of the
+    parts. Follow ``job`` (GET): an error names every source that failed; nothing is linked then.
+    409 while a download is running."""
+
+    def work() -> SamSettingsOut:
+        try:
+            state.runtime.sam.apply(body.model if body else None)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return _sam_out(state)
+
+    return await run_in_threadpool(work)
+
+
+@router.post("/api/settings/sam/cancel", response_model=SamSettingsOut)
+async def cancel_sam(state: AppState = Depends(get_state)) -> SamSettingsOut:
+    """Stop the running download (nothing is linked)."""
+    state.runtime.sam.cancel()
+    return await run_in_threadpool(_sam_out, state)

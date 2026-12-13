@@ -1,0 +1,393 @@
+# AIKENSA user manual — for workers
+
+## Introduction {#intro}
+
+AIKENSA (AI inspection) checks the clips of weatherstrips with cameras and AI. You place the part on the jig and press the inspect button: two cameras take a picture of the part, and the software judges the number of clips, their types and the pitch (distance between clips) by itself.
+
+This manual is for the workers who inspect parts on the line. A normal day goes like this:
+
+1. Start AIKENSA ([Start and quit](#start))
+2. Check that everything at the top of the screen is green ([The screen](#screen))
+3. Do the daily check ([Daily check](#daily-check))
+4. Choose the part to inspect ([Select part](#select-part))
+5. Inspect ([Inspection](#inspection))
+6. Look at the results when needed ([Results](#results), [Dashboard](#dashboard))
+7. Quit AIKENSA at the end of the work
+
+> [!IMPORTANT] Do not use the Engineering menu
+> The "Engineering" part of the left menu (Setup, Parts & recipes, Calibration, Settings and so on) is for engineers. Workers only use the five "Production" screens. If something is unclear, call an engineer.
+
+## Start and quit {#start}
+
+### Start
+
+1. Switch the PC on.
+2. Double-click the **AIKENSA** icon on the Desktop (not needed on a PC where AIKENSA starts by itself).
+3. A small, minimised black window (the server) and the full-screen AIKENSA window open.
+
+> [!WARNING] Do not close the black window
+> The minimised black window is AIKENSA itself. Closing it stops AIKENSA.
+
+- The part, the employee number and the PPMS chosen last time are still there.
+- Right after the start, the first inspection may wait a little while the AI models get ready. After that, one inspection takes about one second.
+
+### Quit
+
+![The quit dialog](img/w-quit.jpg "small")
+
+1. Press the red **Quit** button at the top right.
+2. When "Quit AIKENSA?" appears, press **Quit**.
+3. "AIKENSA has stopped" appears and the window closes.
+
+- Counters and results are saved: they are not lost when you quit.
+- You cannot quit during an inspection. If you see "An inspection is running. Press again when it has finished.", wait a moment and press again.
+- To start again, double-click the AIKENSA icon on the Desktop.
+
+## The screen {#screen}
+
+![The AIKENSA screen](img/w-screen.jpg)
+
+The screen has three parts:
+
+1. **Header** (top): connection states, the manual, the language switch and the Quit button
+2. **Menu** (left): switches between screens
+3. **Work area** (right): the screen you chose
+
+### Header
+
+![Header](img/w-header.jpg)
+
+1. **Inspection Software**: move the mouse over it to see this PC's station name.
+2. **Server**: the link to AIKENSA itself. "Connected" (green) is normal.
+3. **I/O**: the link to the PLC (inspect button). "Connected" (green) is normal.
+4. **cam1 / cam2**: the two cameras. "Running" (green) is normal.
+5. **Manual**: opens this manual, at the part about the screen you are on.
+6. **日本語 / EN**: switches the language of the screen.
+7. **Quit**: quits AIKENSA.
+
+> [!TIP] Before you start work
+> Check that Server, I/O, cam1 and cam2 in the header are all **green**. If one is red or grey, see [Troubleshooting](#trouble).
+
+Camera states:
+
+| Shown | Colour | Meaning |
+|---|---|---|
+| Running | green | The camera takes pictures normally |
+| Opening | yellow | The camera is being opened. Wait a moment |
+| Error | red | The camera has a problem |
+| Stopped | grey | The camera is stopped |
+| Camera not supported | red | This camera model cannot be used (call an engineer) |
+
+### Menu
+
+![The "Production" menu](img/w-menu.jpg "small")
+
+Workers use the five "Production" screens. They are listed in the order of the work:
+
+1. **Dashboard**: today's production numbers on one screen
+2. **Daily check**: every day before production, check the measurement with the 100 mm gauge
+3. **Select part**: choose the part to inspect
+4. **Inspection**: inspect parts (the screen you use most)
+5. **Results**: look at earlier inspections
+
+## Daily check {#daily-check}
+
+Every day before production, measure the **100 mm gauge** at three places to make sure the cameras measure correctly. When a camera moves a little, or the seam between the two cameras shifts, the gauge no longer measures 100 mm.
+
+The three places:
+
+| No. | Place |
+|---|---|
+| 1 | Centre of the left camera |
+| 2 | Boundary between the cameras (where the two images meet) |
+| 3 | Centre of the right camera |
+
+The gauge passes when it measures **100 mm ± tolerance** (normally ±1.0 mm).
+
+![The daily check screen](img/w-daily.jpg)
+
+1. **Employee no. / PPMS**: the employee number is required. PPMS may stay empty.
+2. **Progress**: the result of each position 1, 2, 3 (the OK value, NG or Not yet). Click one to choose the position to measure.
+3. **Crop image**: the cameras' current image. Frames 1, 2, 3 are where the gauge goes. Each frame has a **Measure** button under it.
+4. **Zoom (live)**: a close-up of the current position. The yellow ruler shows 100 mm; the green box at its right end is where the gauge's right end must be.
+5. **Result**: the measured length, OK / NG and the result image.
+
+### Steps
+
+1. Enter your employee number if the field is empty.
+2. The screen marks the first position that is not OK yet today (normally 1) with a **blue frame**.
+3. Place the gauge inside the blue frame, with its right end inside the green box.
+4. Press the **Measure** button under the frame (or the PLC inspect button).
+5. Read the result.
+   - **OK**: the length is shown in green (e.g. 100.05 mm). The screen moves on to the next position by itself.
+   - **NG**: shown in red. See "When it is NG" below.
+6. Measure positions 2 and 3 the same way.
+7. When all three are OK, a green card shows "**Today's daily check done**". Press **Go to inspection** to open the inspection screen.
+
+Frame colours:
+
+| Colour | Meaning |
+|---|---|
+| Blue | The position to measure now |
+| Green | OK today |
+| Red | NG today |
+| Yellow (dashed) | Not measured yet |
+
+> [!NOTE] How the daily check works
+> - A daily-check measurement is recorded like a normal inspection (it needs the employee number), but it is never counted as production.
+> - You may measure a position again as often as you like. The last result of the day counts.
+> - While the daily check screen is open, the inspect button measures the gauge too. When you leave the screen, the previous part is selected again.
+
+### When it is NG
+
+In the picture above, no gauge was placed at position 1, so it is NG with "**Gauge not found**". Do this for each reason:
+
+| NG reason | Cause | What to do |
+|---|---|---|
+| Gauge not found | No gauge was found | Check that the whole gauge is inside the frame, and measure again |
+| Gauge found more than once | Two or more gauges were found | Check that nothing else (hand, tool, part) is in the frame |
+| Gauge length out of tolerance | The length is outside the tolerance | Place the gauge again and measure again |
+
+> [!WARNING] If it stays NG
+> If it stays NG with the gauge placed correctly, a camera may have moved or the calibration may be wrong. Do not start production: call an engineer.
+
+> [!NOTE]
+> At the moment, inspection is possible without the daily check, but the dashboard shows "Daily check not done" in red. Do it every day.
+
+## Select part {#select-part}
+
+Choose the part to inspect. Pressing a card selects the part and opens the inspection screen.
+
+![The select part screen](img/w-parts.jpg)
+
+1. **Selected**: the part chosen now has a green "Selected" mark and a thick frame.
+2. **Side (LH / RH)**: left parts are **LH left** (cyan), right parts are **RH right** (orange). A part with both sides shows LH and RH side by side in one box.
+
+### Steps
+
+1. Find the part under its "customer / vehicle" heading (e.g. MMC / 5A45).
+2. Check that the **part number** and the **side (LH / RH)** match the part you will inspect.
+3. Press the card. The inspection screen opens.
+
+What a card shows:
+
+- **Part number** (large) and **part name**
+- **LH left / RH right**: the side. The line on the left of the card has the same colour.
+- **Grey badge** (e.g. 090P): the variant of the part.
+- **AI model not ready** (orange): the AI models of this part are not ready. You can select it, but it will not be inspected correctly. Call an engineer.
+- **Recipe error** (red text, the card is faded): the part has a setting error and cannot be selected. Call an engineer.
+
+> [!IMPORTANT] LH and RH are different parts
+> LH and RH are counted separately. Always check the colour and the text of the side badge so you do not mix up the sides.
+
+> [!NOTE]
+> Cards cannot be selected during an inspection. Wait until it has finished.
+
+## Inspection {#inspection}
+
+The screen for inspecting parts. You spend most of the working time on it.
+
+![The inspection screen](img/w-inspection.jpg)
+
+1. **Part**: the part number, vehicle, name and side (LH / RH) being inspected. Always check that it matches the part.
+2. **Change part**: opens the select part screen.
+3. **Image**: "Result" shows the result image, "Live (part area)" shows the cameras now.
+4. **Pitch table**: the spec, tolerance and measured value of each pitch (distance between clips).
+5. **Verdict**: OK / NG / RECHECK in large letters, with the reason. The **Inspect** button below also starts an inspection.
+6. **Current count**: the OK and NG counts of the current lot.
+7. **Employee no. / PPMS**: the inspector's employee number (required) and the PPMS (optional).
+
+> [!NOTE] The "Edit recipe" button
+> "Edit recipe", right of the part, is for engineers. Do not press it.
+
+### How to inspect
+
+1. Check that the **part number and side** at the top match the part.
+2. Check that the **employee number** is filled in.
+3. Place the part on the jig.
+4. Press the **PLC inspect button** (or the **Inspect** button on the screen).
+5. Wait until "Inspecting…" disappears. Do not move the part.
+6. Read the verdict.
+   - **OK** (green): good part. Go on with the next part.
+   - **NG** (red): bad part. Put it aside. The reason is shown under the verdict. Red cells in the pitch table are the pitches out of tolerance.
+   - **RECHECK** (orange): the AI was not sure. Place the part again and inspect it again.
+7. When a bundle or pack prompt appears, do the work, then press **OK** (see "Bundle and pack prompts" below).
+
+> [!TIP] How long the result stays
+> After an inspection, the image shows the "Result" for a few seconds, then goes back to "Live" by itself. The verdict and the pitch values stay until the next inspection. You can switch "Result / Live" by hand at any time.
+
+### Verdicts
+
+| Verdict | Colour | Meaning | What to do |
+|---|---|---|---|
+| OK | green | Good part | Next part |
+| NG | red | Bad part | Put the part aside; read the reason |
+| RECHECK | orange | The AI could not decide | Place the part again and inspect again |
+
+- **RECHECK** is counted neither as NG nor as OK, but on its own (some screens call it "Recheck").
+- In the result image, things the AI was not sure about have orange dashed frames.
+
+### Main NG reasons
+
+| Shown | Meaning |
+|---|---|
+| Part not found | No part was found (check how it is placed) |
+| No clips detected | Not a single clip was found |
+| Wrong number of clips | The number of clips is wrong |
+| Wrong clip colour / order | A clip has the wrong colour, type or order |
+| Wrong marking colour | The marking has the wrong colour |
+| Air hole facing the wrong way | The air hole faces the wrong way |
+| Clip pitch out of tolerance | A distance between clips is out of tolerance |
+| Clip half inserted | A clip is not pushed in fully |
+| Katabu marking not found | The katabu marking was not found |
+| Katabu clip flipped | The katabu clip faces the wrong way |
+| Inspection step failed | The software had a problem (call an engineer if it repeats) |
+
+### The pitch table
+
+- **Spec (mm)**: the drawing value.
+- **Tolerance (±mm)**: the allowed difference.
+- **Measured (mm)**: the value measured now. Green inside the tolerance, a **red cell** outside it. "—" before the first inspection.
+
+### Counters, employee number and PPMS
+
+![Counters and employee number](img/w-inspection-bottom.jpg)
+
+1. **Inspect** button: the same as the PLC inspect button.
+2. **+1 / +10 / −1 / −10**: correct the current count by hand. Only use them to fix a counting mistake.
+3. **Reset count**: sets the current count to 0 (when you start a new lot or box).
+4. **Employee no. / PPMS**: saved when you press Enter or click elsewhere.
+
+- **Current count** is the count of the current lot. It stays, even over a day change or a restart of AIKENSA, until you reset it.
+- **Today** at the top right is today's total.
+- Counts changed by hand are recorded as manual changes, never as inspections.
+- The employee number and PPMS are shared by the inspection and daily check screens, and stay after a restart.
+
+### Reset the current count
+
+![The reset dialog](img/w-reset.jpg "small")
+
+1. Press **Reset count**.
+2. When "Reset the current count to 0? (Today's count is kept.)" appears, press **Reset count**.
+
+### When the employee number is empty
+
+![Employee number not entered](img/w-no-inspector.jpg)
+
+If you press the inspect button while the employee number is empty, nothing is inspected and a yellow notice (1) appears. The employee number field (2) gets a red frame. Enter your employee number and press the inspect button again.
+
+### When the inspect button is refused
+
+When a press is refused, the reason is shown at the top of the screen. The press is not remembered: fix the cause and press again.
+
+| Shown | What to do |
+|---|---|
+| Inspection running. Press again when it has finished. | Wait for the previous inspection |
+| Select a part first | Choose a part on Select part |
+| Employee no. is not entered. … | Enter the employee number |
+| Could not inspect: … (red) | A camera or similar problem. Nothing is recorded and the counts do not change. Call an engineer if it repeats |
+
+### Bundle and pack prompts
+
+After a set number of OK parts, a prompt appears in the middle of the screen with a sound.
+
+- **Bundle** (blue): "n parts: bundle them." → bundle the parts.
+- **Pack** (red): "n parts: put them in the box." → put the parts in the box.
+
+Press **OK** when the work is done. Prompts only count OK parts. For some parts the current count goes back to 0 by itself after packing.
+
+## Results {#results}
+
+The inspections stored on this PC, newest first. The list refreshes every 10 seconds.
+
+![The results screen](img/w-results.jpg)
+
+1. **Filters**: period (From, To, Today, Yesterday, 7 days, All), part, verdict (All / OK / NG / Recheck) and search (part number, inspector, PPMS).
+2. **Download CSV**: saves a CSV file of the current filter, which opens in Excel.
+3. **List**: time, part, verdict, reason, inspector, PPMS, pitches and AI time. NG pitches are red and bold.
+
+- **Show more** at the bottom shows 100 older results at a time.
+- The "NG" number above the list includes RECHECK results.
+
+### Result details
+
+Press a row to open its details.
+
+![Result details](img/w-results-detail.jpg)
+
+- Verdict, reason, time, inspector and PPMS
+- **Result image** (press it to enlarge)
+- **Open the raw image (nama)**: the camera image before judging
+- **Pitch table**: position, spec and measured value (OK green, NG red)
+
+> [!NOTE] When an image is missing
+> Images are deleted automatically after a set number of days (normally 30). Then "Image deleted" is shown. The results themselves (verdicts and measurements) are never deleted.
+
+## Dashboard {#dashboard}
+
+Today's production numbers on one screen. It only shows information: nothing changes when you use it.
+
+![The dashboard](img/w-dashboard.jpg)
+
+1. **Part being inspected**: the current part, its state (Running / Stopped), the time since the last inspection, inspector / PPMS, and the lot's OK, NG and RECHECK counts.
+2. **Inspections**: today's total, split into OK / NG / RECHECK.
+3. **Defect rate**: NG ÷ inspections (%). RECHECK is not counted as NG. The day before is shown too.
+4. **Output**: inspections per hour (pcs/h) and the count of the last hour. Left of it is the **Running time**, right of it the **Cycle time** (time per part).
+5. **Inspections per hour**: bars of OK (green), NG (red) and RECHECK (orange) per hour. An hour without a bar was a stop.
+6. **NG reasons**: the most frequent NG reasons today, with their counts.
+
+- **<** and **>** at the top right show earlier days. **Today** goes back to today.
+- **Running time** leaves out every gap of 10 minutes or more (a setting) between two inspections: such a gap counts as stopped.
+
+![The lower part of the dashboard](img/w-dashboard-health.jpg)
+
+1. **By part**: OK, NG, RECHECK, yield, running time, output, cycle time and time span per part.
+2. **Recent events**: a log of what the software did (for engineers).
+
+The bottom line shows the health of the PC:
+
+| Shown | Meaning |
+|---|---|
+| Daily check done / Daily check not done | Whether today's daily check was done ("not done" is red) |
+| Cameras 2/2 running | How many cameras run |
+| PLC connected / PLC not connected | The link to the inspect button (PLC) |
+| MySQL unsent n | Results not sent to the central server yet |
+| n pcs to the next pack | Parts until the next pack prompt |
+
+## Troubleshooting {#trouble}
+
+### A red "Camera problem — inspection is not possible" appears
+
+When a camera has a problem, a red notice appears at the top of every screen. It says what kind of problem it is and what to do, step by step.
+
+- **Disconnected**: it usually reconnects by itself. Wait a few seconds. If not, unplug the camera's USB cable, plug it in again and wait about 10 seconds.
+- **Not found / no camera detected**: check the USB cable (blue USB3 port) and the light on the camera, and plug it in again.
+- The notice disappears by itself when the problem is fixed. No inspection is possible until the camera is back.
+- If it does not go away, tell an engineer what the notice says (including the small line at the bottom).
+
+### "I/O: Disconnected" in the header / the inspect button does nothing
+
+- Try the **Inspect** button on the screen.
+- Check the power and the LAN cable of the PLC unit (SiO). AIKENSA reconnects by itself (at least every 30 seconds).
+- If it does not come back, call an engineer.
+
+### "Server: Disconnected" in the header
+
+- AIKENSA itself may have stopped. Check that the black window was not closed.
+- Double-click the AIKENSA icon on the Desktop again.
+- If it does not come back, call an engineer.
+
+### "This screen hit an error"
+
+Press **Reload**. If it keeps happening, take a photo of the text and send it to an engineer.
+
+### Yellow "This PC has no parts" or "Give this PC a station name"
+
+An engineer has to do this. Call an engineer.
+
+### NG keeps coming
+
+- Check how the part is placed (correctly and fully on the jig).
+- Check that the part number and the side (LH / RH) match the part.
+- Check that nothing (hand, tool) is on the jig or in front of the cameras.
+- If the same NG keeps coming, call an engineer.

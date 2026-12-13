@@ -65,6 +65,7 @@ from aikensa.runtime.local_settings import (
 )
 from aikensa.runtime.pc_station import base_station
 from aikensa.runtime.production import ProductionController
+from aikensa.runtime.sam_models import SamModels
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +98,8 @@ class StationRuntime:
         self.image_retention = ImageRetention(
             paths, config.id, config.storage.keep_images_days, self.images_root, bus
         )
+        # SAM 2 for parts that outline with SAM: chosen on 設定 → SAM 2, downloaded by the program
+        self.sam = SamModels(paths, self.inspector.library, self.inspector.registry, bus)
         self._env_mysql = mysql or MySqlCredentials(None, None, None)
         creds = self._apply_mysql_local()
         self.mysql = MySqlWriter(self.results, self.config.mysql, creds, machine_no=self._machine_no)
@@ -119,6 +122,7 @@ class StationRuntime:
             self.cameras, self.io, self._started = cams, io, True
         self.mysql.start()
         self.image_retention.start()
+        self.sam.start()
         if self.production.part:  # the part remembered from the last run
             self.production.warm_up(self.production.part)
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
@@ -136,6 +140,7 @@ class StationRuntime:
         self.acquisition.close()
         self.mysql.stop()
         self.image_retention.stop()
+        self.sam.stop()
         log.info("station '%s' stopped", self.config.id)
         self.bus.publish("station.stopped", station=self.config.id)
 

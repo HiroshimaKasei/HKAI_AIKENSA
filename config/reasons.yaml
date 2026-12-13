@@ -21,5 +21,6 @@ reasons:
   GAUGE_NOT_FOUND:     { ja: 校正ゲージ認識不良,     en: Gauge not found,               mysql: GAUGE NOT FOUND }
   GAUGE_COUNT_MISMATCH: { ja: 校正ゲージ検出数不良,   en: Gauge found more than once,    mysql: GAUGE COUNT MISMATCH }
   GAUGE_LENGTH_NG:     { ja: 校正不良,               en: Gauge length out of tolerance, mysql: GAUGE LENGTH NG }
+  GAUGE_OUTLINE_NG:    { ja: 校正ゲージ輪郭不良,     en: Gauge outline not found,       mysql: GAUGE OUTLINE NG }
   # set by the engine itself (never written in a recipe)
   STEP_ERROR:          { ja: 検査処理エラー,         en: Inspection step failed,        mysql: INSPECTION ERROR, builtin: true }

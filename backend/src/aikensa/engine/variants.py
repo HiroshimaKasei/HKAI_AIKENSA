@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -187,14 +188,15 @@ def edit(
     text = edit_text(pf, text, vid, values, variant_only=True)
     cur = pf.resolve(vid).side
     own = "side" in ((pf.raw.get("variants") or {}).get(vid) or {})
-    if side != cur or (side is None and own):
+    if side != cur:
         pf2 = PartFile(raw=yaml.safe_load(text), file_id=pf.file_id, path=pf.path)
-        if side is None:
+        if side is None:  # only the variant's own side can go; the base's side would come back
             text = _remove_override(text, vid, ["side"]) if own else text
-            if pf2.resolve(vid).side is not None and not own:
-                raise PartEditError("the side comes from the base: set LH or RH instead of empty")
         else:
             text = edit_text(pf2, text, vid, {("side",): side}, variant_only=True)
+        got = PartFile(raw=yaml.safe_load(text), file_id=pf.file_id, path=pf.path).resolve(vid).side
+        if got != side:
+            raise PartEditError("the side comes from the base: set LH or RH instead of empty")
     if new_id != vid:
         _, lines, entries, _ = _block(text)
         line = next(s for k, s, _ in entries if k == vid)
@@ -321,12 +323,80 @@ def save(pf: PartFile, text: str, reasons: Any, paths: AppPaths, others: dict[st
     return _replace(paths, pf, text)
 
 
-def rename_picture(pf: PartFile, old: str, new: str) -> None:
-    """A variant's own picture (``<file>.<variant>.jpg``) follows its new id."""
+# ------------------------------------------------------------------------------------------------
+# A variant's own picture (``<file>.<variant>.jpg``) follows the variant
+# ------------------------------------------------------------------------------------------------
+def _stamp() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+
+
+def pictures_dir(paths: AppPaths, file_id: str) -> Path:
+    """Pictures of variants that were removed / renamed (元に戻す puts them back)."""
+    return history_dir(paths, file_id) / "pictures"
+
+
+def _keep(paths: AppPaths, file_id: str, picture: Path, *, copy: bool = False) -> None:
+    d = pictures_dir(paths, file_id)
+    d.mkdir(parents=True, exist_ok=True)
+    dest = d / f"{_stamp()}-{picture.name}"
+    if copy:
+        shutil.copy2(picture, dest)
+    else:
+        os.replace(picture, dest)
+
+
+def _own_pictures(pf: PartFile) -> dict[str, list[Path]]:
+    """Pictures named for one variant (``<file>.<variant>.<ext>``) next to the part file, by variant id. A
+    picture the part file names itself (``thumbnail:``) is not one of them."""
+    if pf.path is None:
+        return {}
+    named = {thumbnails.declared(pf, None)} | {thumbnails.declared(pf, v) for v in pf.variants}
+    out: dict[str, list[Path]] = {}
+    head = f"{pf.file_id}."
+    for p in pf.path.parent.iterdir():
+        if not p.is_file() or p.suffix.lower() not in thumbnails.EXTS or p.name in named:
+            continue
+        if p.name.startswith(head) and "." not in (vid := p.name[len(head) : -len(p.suffix)]) and vid:
+            out.setdefault(vid, []).append(p)
+    return out
+
+
+def rename_picture(pf: PartFile, old: str, new: str, paths: AppPaths) -> None:
+    """The variant's own picture follows its new id (a copy stays in the history for 元に戻す; a stale
+    picture already under the new id goes to the history)."""
     if pf.path is None:
         return
+    for p in thumbnails.conventional(pf, new):
+        _keep(paths, pf.file_id, p)
     for p in thumbnails.conventional(pf, old):
-        p.rename(p.with_name(f"{pf.file_id}.{new}{p.suffix}"))
+        _keep(paths, pf.file_id, p, copy=True)
+        os.replace(p, p.with_name(f"{pf.file_id}.{new}{p.suffix}"))
+
+
+def tidy_pictures(pf: PartFile, paths: AppPaths, since: str | None = None) -> None:
+    """After the variants changed (removed, undone): a picture of a variant that no longer exists goes to the
+    history, so a later variant with the same id does not show it. ``since`` (元に戻す: the time stamp of the
+    version put back): a variant without a picture gets back the one kept from then on, if any."""
+    if pf.path is None:
+        return
+    own = _own_pictures(pf)
+    for vid, pics in own.items():
+        if vid not in pf.variants:
+            for p in pics:
+                _keep(paths, pf.file_id, p)
+    d = pictures_dir(paths, pf.file_id)
+    if since is None or not d.is_dir():
+        return
+    for vid in pf.variants:
+        if own.get(vid):
+            continue
+        stem = f"{pf.file_id}.{vid}"
+        kept = sorted(
+            (p for p in d.iterdir() if p.name[:22] >= since and p.name[23:].rsplit(".", 1)[0] == stem),
+            reverse=True,
+        )
+        if kept:
+            os.replace(kept[0], pf.path.with_name(kept[0].name[23:]))
 
 
 def split(

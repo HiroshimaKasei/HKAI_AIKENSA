@@ -1,0 +1,350 @@
+// Pictures and PDFs of the user manual (frontend/src/help/*.md), made with headless Chrome / Edge (no packages:
+// Node's own WebSocket talks the DevTools protocol).
+//
+//   node scripts/manual.mjs --base http://127.0.0.1:8015 [--lang ja|en] [--only name1,name2] [--no-shots] [--no-pdf]
+//
+// --base is a running AIKENSA, best a scratch one (AIKENSA_HOME = a copy, simulated cameras): the shots click
+// through its screens (they never press 検査 on real hardware: use a simulated station). Pictures go to
+// frontend/public/manual/<lang>/<name>.jpg (shot list: scripts/manual-shots.mjs), the PDFs to
+// frontend/public/manual/aikensa-manual-<worker|engineer>-<lang>.pdf, printed from /manual-print, so build the UI
+// first (npm run build) and make sure the server serves that build.
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { SHOTS } from "./manual-shots.mjs";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const OUT = join(ROOT, "frontend", "public", "manual");
+const WIDTH = 1440;
+const HEIGHT = 900;
+
+const args = Object.fromEntries(
+  process.argv.slice(2).map((a, i, all) => (a.startsWith("--") ? [a.slice(2), all[i + 1]?.startsWith("--") ? true : (all[i + 1] ?? true)] : [])).filter((x) => x.length),
+);
+const BASE = String(args.base ?? "http://127.0.0.1:8015").replace(/\/$/, "");
+// --mask "<from>=<to>": replace a folder path shown on the pages (e.g. a scratch data folder) before each shot
+const MASK = typeof args.mask === "string" ? args.mask.split("=") : null;
+const LANGS = args.lang ? [String(args.lang)] : ["ja", "en"];
+const ONLY = args.only ? new Set(String(args.only).split(",")) : null;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function findBrowser() {
+  const c = [
+    process.env.CHROME_PATH,
+    "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+    "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
+  ].filter(Boolean);
+  const hit = c.find((p) => existsSync(p));
+  if (!hit) throw new Error("no Chrome / Edge found (set CHROME_PATH)");
+  return hit;
+}
+
+async function launch() {
+  const port = 9300 + Math.floor(Math.random() * 400);
+  const profile = mkdtempSync(join(tmpdir(), "aikensa-manual-"));
+  const proc = spawn(
+    findBrowser(),
+    [
+      "--headless=new",
+      `--remote-debugging-port=${port}`,
+      `--user-data-dir=${profile}`,
+      `--window-size=${WIDTH},${HEIGHT}`,
+      "--hide-scrollbars",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--force-device-scale-factor=1",
+      "about:blank",
+    ],
+    { stdio: "ignore" },
+  );
+  let targets = null;
+  for (let i = 0; i < 50 && !targets; i++) {
+    await sleep(200);
+    try {
+      targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    } catch {
+      /* not up yet */
+    }
+  }
+  const page = targets?.find((t) => t.type === "page");
+  if (!page) throw new Error("the browser did not start");
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((r, j) => {
+    ws.onopen = r;
+    ws.onerror = j;
+  });
+  let id = 0;
+  const pending = new Map();
+  const listeners = new Set();
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && pending.has(msg.id)) {
+      const { ok, fail } = pending.get(msg.id);
+      pending.delete(msg.id);
+      msg.error ? fail(new Error(`${msg.error.message} ${msg.error.data ?? ""}`)) : ok(msg.result);
+    } else if (msg.method) for (const l of listeners) l(msg);
+  };
+  const send = (method, params = {}) =>
+    new Promise((ok, fail) => {
+      const n = ++id;
+      pending.set(n, { ok, fail });
+      ws.send(JSON.stringify({ id: n, method, params }));
+    });
+  const close = () => {
+    try {
+      ws.close();
+    } catch {
+      /* closed */
+    }
+    proc.kill();
+    setTimeout(() => rmSync(profile, { recursive: true, force: true }), 1500);
+  };
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
+  return { send, close, listeners };
+}
+
+/** Run JS in the page; returns its value (promises awaited). */
+async function js(b, expr) {
+  const r = await b.send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(`page: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+  return r.result.value;
+}
+
+async function navigate(b, url) {
+  await b.send("Page.navigate", { url });
+  for (let i = 0; i < 100; i++) {
+    await sleep(100);
+    if ((await js(b, "document.readyState")) === "complete") break;
+  }
+}
+
+// --- helpers that run inside the page ------------------------------------------------------------------------
+// find(spec): an element by CSS selector ({css}) or by its visible text ({text}: the smallest visible element whose
+// own text is or starts with it; {within} narrows to a container's text).
+const PAGE_HELPERS = String.raw`
+window.__man = {
+  visible(el) {
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none";
+  },
+  find(spec) {
+    if (spec.css) {
+      const all = [...document.querySelectorAll(spec.css)].filter((e) => this.visible(e));
+      return all[spec.nth ?? 0] ?? null;
+    }
+    const want = spec.text.trim().toLowerCase();
+    let scope = document.body;
+    if (spec.within) scope = this.find(spec.within) ?? document.body;
+    const all = [...scope.querySelectorAll("*")].filter((e) => this.visible(e));
+    const norm = (s) => (s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    let hits = all.filter((e) => norm(e.innerText) === want);
+    if (!hits.length) hits = all.filter((e) => norm(e.innerText).startsWith(want));
+    if (!hits.length) hits = all.filter((e) => (e.getAttribute("placeholder") ?? e.getAttribute("aria-label") ?? "").toLowerCase() === want);
+    if (!hits.length && spec.contains) hits = all.filter((e) => norm(e.innerText).includes(want));
+    // the innermost hit, then climb to a clickable / framed parent when asked
+    hits = hits.filter((e) => !hits.some((o) => o !== e && e.contains(o)));
+    let el = hits[spec.nth ?? 0] ?? null;
+    if (el && spec.up) for (let i = 0; i < spec.up && el.parentElement; i++) el = el.parentElement;
+    if (el && spec.closest) el = el.closest(spec.closest) ?? el;
+    return el;
+  },
+  rect(spec) {
+    const el = this.find(spec);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  },
+  click(spec) {
+    const el = this.find(spec);
+    if (!el) return false;
+    el.scrollIntoView({ block: "center" });
+    (el.closest("button,a,[role=button],[role=tab],[role=option],label,input") ?? el).click();
+    return true;
+  },
+  mark(marks) {
+    document.querySelectorAll(".__man-mark").forEach((e) => e.remove());
+    const missing = [];
+    for (const m of marks) {
+      const el = this.find(m);
+      if (!el) { missing.push(m.text ?? m.css); continue; }
+      const r = el.getBoundingClientRect();
+      const pad = m.pad ?? 4;
+      const box = document.createElement("div");
+      box.className = "__man-mark";
+      Object.assign(box.style, {
+        position: "fixed", left: (r.left - pad) + "px", top: (r.top - pad) + "px",
+        width: (r.width + 2 * pad) + "px", height: (r.height + 2 * pad) + "px",
+        border: "3px solid #ff2d55", borderRadius: "8px", zIndex: 2147483646, pointerEvents: "none",
+        boxShadow: "0 0 0 2px rgba(255,255,255,0.85), 0 0 14px rgba(255,45,85,0.6)",
+      });
+      document.body.appendChild(box);
+      if (m.n !== undefined) {
+        const b = document.createElement("div");
+        b.className = "__man-mark";
+        b.textContent = String(m.n);
+        const size = 30;
+        const pos = m.at ?? "tl";
+        let x = r.left - pad - size / 2, y = r.top - pad - size / 2;
+        if (pos.includes("r")) x = r.right + pad - size / 2;
+        if (pos.includes("b")) y = r.bottom + pad - size / 2;
+        if (pos === "l") { x = r.left - pad - size - 6; y = r.top + r.height / 2 - size / 2; }
+        if (pos === "r") { x = r.right + pad + 6; y = r.top + r.height / 2 - size / 2; }
+        x = Math.max(2, Math.min(innerWidth - size - 2, x));
+        y = Math.max(2, Math.min(innerHeight - size - 2, y));
+        Object.assign(b.style, {
+          position: "fixed", left: x + "px", top: y + "px", width: size + "px", height: size + "px",
+          borderRadius: "50%", background: "#ff2d55", color: "#fff", font: "700 17px 'Segoe UI', sans-serif",
+          display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2147483647,
+          border: "2px solid #fff", boxShadow: "0 2px 6px rgba(0,0,0,0.5)", pointerEvents: "none",
+        });
+        document.body.appendChild(b);
+      }
+    }
+    return missing;
+  },
+  async waitText(spec, ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (this.find(spec)) return true;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    return false;
+  },
+};
+`;
+
+const pick = (v, lang) => (v && typeof v === "object" && !Array.isArray(v) && (v.ja !== undefined || v.en !== undefined) ? v[lang] : v);
+/** a spec with {ja, en} text alternatives resolved for the language */
+function spec(s, lang) {
+  if (typeof s === "string") return { text: s };
+  if (s.ja !== undefined || s.en !== undefined) return { text: s[lang] };
+  const out = { ...s };
+  if (s.text !== undefined) out.text = pick(s.text, lang);
+  if (s.within) out.within = spec(s.within, lang);
+  return out;
+}
+
+async function shoot(b, shot, lang) {
+  await navigate(b, BASE + shot.url);
+  await js(b, PAGE_HELPERS);
+  await sleep(shot.settle ?? 1500);
+  for (const step of shot.steps ?? []) {
+    await js(b, PAGE_HELPERS);
+    if (step.click) {
+      const s = spec(step.click, lang);
+      await js(b, `window.__man.waitText(${JSON.stringify(s)}, 6000)`);
+      const ok = await js(b, `window.__man.click(${JSON.stringify(s)})`);
+      if (!ok) throw new Error(`${shot.name}: nothing to click for ${JSON.stringify(s)}`);
+    }
+    if (step.type) {
+      await b.send("Input.insertText", { text: String(pick(step.type, lang)) });
+    }
+    if (step.key) {
+      for (const type of ["keyDown", "keyUp"])
+        await b.send("Input.dispatchKeyEvent", { type, key: step.key, code: step.key, windowsVirtualKeyCode: step.key === "Enter" ? 13 : step.key === "ArrowDown" ? 40 : step.key === "Escape" ? 27 : 0 });
+    }
+    if (step.js) await js(b, step.js);
+    if (step.api) await fetch(BASE + step.api.path, { method: step.api.method ?? "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(step.api.body ?? {}) });
+    if (step.scroll) {
+      const s = spec(step.scroll, lang);
+      await js(b, `window.__man.find(${JSON.stringify(s)})?.scrollIntoView({block: ${JSON.stringify(step.block ?? "start")}})`);
+      if (step.by) await js(b, `window.scrollBy(0, ${step.by})`);
+    }
+    if (step.wait) {
+      const s = spec(step.wait, lang);
+      if (!(await js(b, `window.__man.waitText(${JSON.stringify(s)}, 8000)`))) throw new Error(`${shot.name}: never saw ${JSON.stringify(s)}`);
+    }
+    await sleep(step.sleep ?? 500);
+  }
+  await js(b, PAGE_HELPERS);
+  if (MASK) await js(b, `(() => {
+    const [from, to] = ${JSON.stringify(MASK)};
+    // any case, \ or \\ or / between the folder names
+    const re = new RegExp(from.split(/[\\\\/]+/).map((p) => p.replace(/[.*+?^\${}()|[\\]]/g, "\\\\$&")).join("[\\\\\\\\/]+"), "gi");
+    const fix = (t) => t.replace(re, to);
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) if (re.test(n.nodeValue)) { re.lastIndex = 0; n.nodeValue = fix(n.nodeValue); }
+    document.querySelectorAll("input, textarea").forEach((e) => { re.lastIndex = 0; if (re.test(e.value)) { re.lastIndex = 0; e.value = fix(e.value); } re.lastIndex = 0; if (re.test(e.placeholder)) { re.lastIndex = 0; e.placeholder = fix(e.placeholder); } });
+  })()`);
+  const missing = await js(b, `window.__man.mark(${JSON.stringify((shot.marks ?? []).map((m) => spec(m, lang)))})`);
+  if (missing.length) console.warn(`  ! ${shot.name} (${lang}): no mark for ${missing.join(", ")}`);
+  await sleep(250);
+  let clip;
+  if (shot.clip) {
+    const r = await js(b, `window.__man.rect(${JSON.stringify(spec(shot.clip, lang))})`);
+    if (!r) throw new Error(`${shot.name}: clip element not found`);
+    const pad = shot.clipPad ?? 16;
+    const x = Math.max(0, r.x - pad);
+    const y = Math.max(0, r.y - pad);
+    clip = { x, y, width: Math.min(WIDTH - x, r.w + 2 * pad), height: Math.min(HEIGHT - y, r.h + 2 * pad, shot.clipMaxH ?? 1e9), scale: 1 };
+  }
+  const shotRes = await b.send("Page.captureScreenshot", { format: "jpeg", quality: 82, ...(clip ? { clip } : {}) });
+  const dir = join(OUT, lang);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${shot.name}.jpg`), Buffer.from(shotRes.data, "base64"));
+  for (const step of shot.after ?? []) {
+    if (step.js) await js(b, step.js);
+    if (step.api) await fetch(BASE + step.api.path, { method: step.api.method ?? "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(step.api.body ?? {}) });
+  }
+}
+
+async function pdf(b, doc, lang) {
+  await navigate(b, `${BASE}/manual-print?doc=${doc}&lang=${lang}`);
+  for (let i = 0; i < 300; i++) {
+    if (await js(b, "window.__manualReady === true")) break;
+    await sleep(200);
+  }
+  await sleep(500);
+  const label = lang === "ja" ? "AIKENSA 取扱説明書" : "AIKENSA user manual";
+  const r = await b.send("Page.printToPDF", {
+    printBackground: true,
+    preferCSSPageSize: true,
+    displayHeaderFooter: true,
+    headerTemplate: "<span></span>",
+    footerTemplate: `<div style="font-size:8px;width:100%;padding:0 14mm;display:flex;justify-content:space-between;color:#777;font-family:'Segoe UI','Yu Gothic UI',sans-serif"><span>${label}</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`,
+  });
+  mkdirSync(OUT, { recursive: true });
+  const file = join(OUT, `aikensa-manual-${doc}-${lang}.pdf`);
+  writeFileSync(file, Buffer.from(r.data, "base64"));
+  console.log(`pdf ${file}`);
+}
+
+async function setLang(b, lang) {
+  await navigate(b, `${BASE}/help`);
+  await js(b, `localStorage.setItem("aikensa.lang", ${JSON.stringify(lang)}); true`);
+}
+
+const b = await launch();
+let failed = 0;
+try {
+  for (const lang of LANGS) {
+    await setLang(b, lang);
+    if (args.shots !== undefined || !args["no-shots"]) {
+      for (const shot of SHOTS) {
+        if (ONLY && !ONLY.has(shot.name)) continue;
+        try {
+          await shoot(b, shot, lang);
+          console.log(`shot ${lang}/${shot.name}`);
+        } catch (e) {
+          failed++;
+          console.error(`FAILED ${lang}/${shot.name}: ${e.message}`);
+        }
+      }
+    }
+    if (!args["no-pdf"] && !ONLY) for (const doc of ["worker", "engineer"]) await pdf(b, doc, lang);
+  }
+} finally {
+  b.close();
+}
+if (failed) {
+  console.error(`${failed} shot(s) failed`);
+  process.exit(1);
+}

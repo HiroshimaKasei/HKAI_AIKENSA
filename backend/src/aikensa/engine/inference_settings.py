@@ -1,9 +1,11 @@
 """Inference settings of a part's AI steps: model input size and confidence threshold.
 
-Every step that runs a model has its own values in the part file (``imgsz`` / ``image_size`` for SAHI, and
-``conf`` / ``min_confidence`` for a classifier). They belong to the model + part, not to a PC, so they live in
-the part file (every station that uses it). The 検出ビューア tries values without saving (``apply_values``),
-then ``part_edit.set_step_values`` writes them (backup + undo like the nominal values).
+Every step that runs a model has its own values in the part file (``imgsz`` / ``image_size`` for SAHI,
+``conf`` / ``min_confidence`` for a classifier; a ``sam_refine`` step: how much larger the detection box
+is before it goes to SAM, ``margin_px`` + ``margin`` = part of the box size). They belong to the model +
+part, not to a PC, so they live in the part file (every station that uses it). The 検出ビューア tries values
+without saving (``apply_values``), then ``part_edit.set_step_values`` writes them (backup + undo like the
+nominal values).
 """
 
 from __future__ import annotations
@@ -17,6 +19,8 @@ from aikensa.engine.runner import CompiledRecipe
 CONF_KEYS = ("conf", "min_confidence")
 SIZE_KEYS = ("imgsz", "image_size")
 MIN_SIZE, MAX_SIZE, SIZE_STEP = 32, 4096, 32
+EXPAND_KEYS = ("margin_px", "margin")  # sam_refine: the detection box is made larger by these
+MAX_MARGIN_PX, MAX_MARGIN = 500, 2.0  # = SamRefineParams limits
 
 
 def keys_of(step_type: str) -> tuple[str | None, str | None]:
@@ -29,12 +33,25 @@ def keys_of(step_type: str) -> tuple[str | None, str | None]:
     return conf, next((k for k in SIZE_KEYS if k in fields), None)
 
 
+def expand_keys(step_type: str) -> tuple[str, ...]:
+    """The box expansion keys a model step has (a sam_refine step: margin_px, margin)."""
+    st = STEPS.get(step_type)
+    if st is None or "model" not in st.params.model_fields:
+        return ()
+    return tuple(k for k in EXPAND_KEYS if k in st.params.model_fields)
+
+
+def has_values(step_type: str) -> bool:
+    return keys_of(step_type) != (None, None) or bool(expand_keys(step_type))
+
+
 def inference_steps(c: CompiledRecipe) -> list[dict[str, Any]]:
     """The model steps of a compiled recipe with their current values."""
     out = []
     for s in c.steps:
         ck, sk = keys_of(s.type.name)
-        if ck is None and sk is None:
+        ek = expand_keys(s.type.name)
+        if ck is None and sk is None and not ek:
             continue
         p = s.params
         out.append(
@@ -51,14 +68,18 @@ def inference_steps(c: CompiledRecipe) -> list[dict[str, Any]]:
                 "size_key": sk,
                 "imgsz": getattr(p, sk) if sk else None,
                 "slice": list(p.slice) if hasattr(p, "slice") else None,  # SAHI tile [h, w]
+                "expand_keys": list(ek),
+                "margin_px": getattr(p, "margin_px", None) if "margin_px" in ek else None,
+                "margin": getattr(p, "margin", None) if "margin" in ek else None,
             }
         )
     return out
 
 
 def check_values(step_type: str, values: dict[str, Any]) -> dict[str, Any]:
-    """Only this step type's confidence / size keys, with valid values. Raises ValueError."""
+    """Only this step type's confidence / size / box expansion keys, with valid values. Raises ValueError."""
     ck, sk = keys_of(step_type)
+    ek = expand_keys(step_type)
     out: dict[str, Any] = {}
     for k, v in values.items():
         if k in ("conf", "confidence") and ck:
@@ -71,6 +92,14 @@ def check_values(step_type: str, values: dict[str, Any]) -> dict[str, Any]:
                 if not MIN_SIZE <= v <= MAX_SIZE:  # ultralytics rounds up to a multiple of 32 itself
                     raise ValueError(f"image size: from {MIN_SIZE} to {MAX_SIZE} px")
             out[sk] = v
+        elif k == "margin_px" and k in ek:
+            if v is None or not 0 <= float(v) <= MAX_MARGIN_PX or float(v) != int(float(v)):
+                raise ValueError(f"box expansion: a whole number of pixels from 0 to {MAX_MARGIN_PX}")
+            out[k] = int(float(v))
+        elif k == "margin" and k in ek:
+            if v is None or not 0 <= float(v) <= MAX_MARGIN:
+                raise ValueError(f"box expansion: from 0 to {MAX_MARGIN:g} (part of the box size)")
+            out[k] = round(float(v), 4)
         else:
             raise ValueError(f"'{k}' cannot be set on a {step_type} step")
     return out

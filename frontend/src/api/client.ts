@@ -42,7 +42,9 @@ export type InspectionTest = Schemas["InspectionOut"];
 export type InferenceSettings = Schemas["InferenceSettingsOut"];
 export type InferenceStep = Schemas["InferenceStepOut"];
 /** Trial values per step id (not saved): confidence 0-1, model input size (null = the trained size). */
-export type InferenceValues = Record<string, { conf?: number; imgsz?: number | null }>;
+/** Per step: conf / imgsz of a model step, margin_px / margin (box expansion) of a sam_refine step. */
+export type StepValues = { conf?: number; imgsz?: number | null; margin_px?: number; margin?: number };
+export type InferenceValues = Record<string, StepValues>;
 /** Where the detection viewer takes its image from. */
 export type TestSource =
   | { kind: "canvas" }
@@ -70,6 +72,8 @@ export type IoTiming = Schemas["IoTimingOut"];
 export type MetricsSettings = Schemas["MetricsSettingsOut"];
 export type DisplaySettings = Schemas["DisplaySettingsOut"];
 export type ImageSettings = Schemas["ImageSettingsOut"];
+export type SamSettings = Schemas["SamSettingsOut"];
+export type SamPartStep = Schemas["SamPartStepOut"];
 export type ProductionSummary = Schemas["ProductionSummaryOut"];
 export type PartRate = Schemas["PartRateOut"];
 export type IoTimingIn = Schemas["IoTimingIn"];
@@ -367,6 +371,20 @@ export const api = {
         body: JSON.stringify(body),
       },
     ),
+  /** SAM 2 of this PC: chosen model, parts' SAM slots, download in progress, every part's box expansion. */
+  samSettings: () => request<SamSettings>("/api/settings/sam"),
+  setSamSettings: (model: string | null, auto_download: boolean) =>
+    request<SamSettings>("/api/settings/sam", {
+      method: "PUT",
+      body: JSON.stringify({ model, auto_download }),
+    }),
+  /** Download (unless this PC has it) in the background, then link to every SAM slot. */
+  applySam: (model?: string) =>
+    request<SamSettings>("/api/settings/sam/apply", {
+      method: "POST",
+      body: JSON.stringify({ model: model ?? null }),
+    }),
+  cancelSam: () => request<SamSettings>("/api/settings/sam/cancel", { method: "POST" }),
   imageSettings: () => request<ImageSettings>("/api/settings/images"),
   setImageSettings: (keep_images_days: number | null) =>
     request<ImageSettings>("/api/settings/images", {
@@ -446,7 +464,7 @@ export const api = {
   setPartInference: (
     recipeId: string,
     step: string,
-    values: { conf?: number; imgsz?: number | null },
+    values: StepValues,
     note?: string,
   ) =>
     request<InferenceSettings>(`/api/parts/${partPath(recipeId)}/inference/${enc(step)}`, {
@@ -484,6 +502,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ file_id: newFileId }),
     }),
+  /** 元に戻す on the variants card: the part file's last change; the inspected part follows. */
+  undoPartFile: (fileId: string) =>
+    request<PartVariants>(`/api/part-files/${enc(fileId)}/undo`, { method: "POST" }),
   undoPartNominal: (recipeId: string) =>
     request<PartPitch>(`/api/parts/${partPath(recipeId)}/nominal/undo`, {
       method: "POST",

@@ -904,8 +904,9 @@ export interface paths {
         get?: never;
         /**
          * Set Part Inference
-         * @description Write a step's confidence / image size **into the part file** (every station that uses it). Only those
-         *     values change in the file; the previous file is kept for undo (``POST …/nominal/undo``).
+         * @description Write a step's confidence / image size / box expansion (sam_refine) **into the part file** (every
+         *     station that uses it). Only those values change in the file; the previous file is kept for undo
+         *     (``POST …/nominal/undo``).
          */
         put: operations["set_part_inference_api_parts__recipe_id__inference__step_id__put"];
         post?: never;
@@ -926,7 +927,9 @@ export interface paths {
         put?: never;
         /**
          * Undo Part Nominal
-         * @description Put the previous version of the part file back (its last change, whichever variant it was).
+         * @description Put the previous version of the part file back (its last change, whichever variant it was). The answer
+         *     is the pitch table of ``recipe_id``, or of the file's first part when the undo took that variant away (a
+         *     rename / an added variant undone).
          */
         post: operations["undo_part_nominal_api_parts__recipe_id__nominal_undo_post"];
         delete?: never;
@@ -1503,6 +1506,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/sam": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Sam Settings
+         * @description The SAM 2 model this PC uses (downloaded by the program), the parts' SAM slots, the download in
+         *     progress and every part's box expansion before SAM.
+         */
+        get: operations["get_sam_settings_api_settings_sam_get"];
+        /**
+         * Put Sam Settings
+         * @description Save the choice on this PC (data/settings/sam.yaml). Nothing is downloaded or linked: that is
+         *     ``POST /api/settings/sam/apply``.
+         */
+        put: operations["put_sam_settings_api_settings_sam_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/sam/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Sam
+         * @description Download the model (unless this PC has it) in the background, then link it to every SAM slot of the
+         *     parts. Follow ``job`` (GET): an error names every source that failed; nothing is linked then.
+         *     409 while a download is running.
+         */
+        post: operations["apply_sam_api_settings_sam_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/sam/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Sam
+         * @description Stop the running download (nothing is linked).
+         */
+        post: operations["cancel_sam_api_settings_sam_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sounds": {
         parameters: {
             query?: never;
@@ -1686,6 +1757,27 @@ export interface paths {
          * @description 削除 (元に戻す brings it back).
          */
         delete: operations["remove_variant_api_part_files__file_id__variants__vid__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-files/{file_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Part File
+         * @description 元に戻す: the previous version of the part file (its last change, whichever it was). The part being
+         *     inspected follows (same part number) or is unselected; removed variants get their picture back.
+         */
+        post: operations["undo_part_file_api_part_files__file_id__undo_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3979,7 +4071,7 @@ export interface components {
         InferenceStepIn: {
             /**
              * Values
-             * @description conf (0-1) and / or imgsz (multiple of 32, null = the trained size)
+             * @description conf (0-1), imgsz (multiple of 32, null = the trained size); sam_refine: margin_px (0-500) and margin (0-2, part of the box size)
              * @default {}
              */
             values: {
@@ -4053,6 +4145,22 @@ export interface components {
              * @description SAHI tile [height, width] px
              */
             slice?: number[] | null;
+            /**
+             * Expand Keys
+             * @description sam_refine: margin_px / margin = how much larger the box is before it goes to SAM
+             * @default []
+             */
+            expand_keys: string[];
+            /**
+             * Margin Px
+             * @description Box expansion in pixels on every side (sam_refine)
+             */
+            margin_px?: number | null;
+            /**
+             * Margin
+             * @description Box expansion, part of the box size on every side (sam_refine)
+             */
+            margin?: number | null;
             /**
              * Scope
              * @description all: the step's value (every variant listed); variant: this variant overrides it
@@ -6233,6 +6341,160 @@ export interface components {
             image_raw: string | null;
             /** Image Result */
             image_result: string | null;
+        };
+        /** SamApplyIn */
+        SamApplyIn: {
+            /**
+             * Model
+             * @description None = the chosen model
+             */
+            model?: string | null;
+        };
+        /** SamJobOut */
+        SamJobOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running" | "done" | "error" | "cancelled";
+            /** Model */
+            model?: string | null;
+            /**
+             * Bytes
+             * @default 0
+             */
+            bytes: number;
+            /** Total */
+            total?: number | null;
+            /**
+             * Url
+             * @description The source being downloaded
+             */
+            url?: string | null;
+            /** Error */
+            error?: string | null;
+            /**
+             * Linked
+             * @description Aliases linked to the model
+             * @default []
+             */
+            linked: string[];
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+        };
+        /** SamModelOut */
+        SamModelOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: {
+                [key: string]: string;
+            };
+            /**
+             * File
+             * @description sam2_t.pt …
+             */
+            file: string;
+            /** Size Mb */
+            size_mb: number;
+            /**
+             * Sources
+             * @description Tried in this order
+             */
+            sources: string[];
+            /**
+             * Downloaded
+             * @description In this PC's model registry
+             */
+            downloaded: boolean;
+        };
+        /**
+         * SamPartStepOut
+         * @description A sam_refine step of a part: how much larger the detection box is before it goes to SAM.
+         */
+        SamPartStepOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /** File Id */
+            file_id: string;
+            /**
+             * Variant
+             * @description Set when this variant has its own values
+             */
+            variant?: string | null;
+            /** Name */
+            name: {
+                [key: string]: string | null;
+            };
+            /** Step */
+            step: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Margin Px */
+            margin_px: number | null;
+            /** Margin */
+            margin: number | null;
+        };
+        /** SamSettingsIn */
+        SamSettingsIn: {
+            /**
+             * Model
+             * @description Catalogue id; None = the catalogue's default
+             */
+            model?: string | null;
+            /**
+             * Auto Download
+             * @default true
+             */
+            auto_download: boolean;
+        };
+        /** SamSettingsOut */
+        SamSettingsOut: {
+            /**
+             * Model
+             * @description The chosen SAM 2 model (catalogue id)
+             */
+            model: string;
+            /** Default */
+            default: string;
+            /**
+             * Auto Download
+             * @description At the start, give SAM slots without a model the chosen model
+             */
+            auto_download: boolean;
+            /** Models */
+            models: components["schemas"]["SamModelOut"][];
+            /** Slots */
+            slots: components["schemas"]["SamSlotOut"][];
+            job: components["schemas"]["SamJobOut"];
+            /** Parts */
+            parts: components["schemas"]["SamPartStepOut"][];
+        };
+        /**
+         * SamSlotOut
+         * @description A SAM model slot of this PC's parts (one per alias).
+         */
+        SamSlotOut: {
+            /** Alias */
+            alias: string;
+            /** Slot */
+            slot: string;
+            /** Recipes */
+            recipes: string[];
+            /**
+             * Sha256
+             * @description The model linked now; None = no model yet
+             */
+            sha256?: string | null;
+            /** File */
+            file?: string | null;
+            /**
+             * Model
+             * @description Catalogue id when it is a model this program downloaded
+             */
+            model?: string | null;
         };
         /** SelectPartIn */
         SelectPartIn: {
@@ -9626,6 +9888,112 @@ export interface operations {
             };
         };
     };
+    get_sam_settings_api_settings_sam_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SamSettingsOut"];
+                };
+            };
+        };
+    };
+    put_sam_settings_api_settings_sam_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SamSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SamSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_sam_api_settings_sam_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SamApplyIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SamSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_sam_api_settings_sam_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SamSettingsOut"];
+                };
+            };
+        };
+    };
     list_sounds_api_sounds_get: {
         parameters: {
             query?: never;
@@ -9987,6 +10355,37 @@ export interface operations {
             path: {
                 file_id: string;
                 vid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VariantsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_part_file_api_part_files__file_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
             };
             cookie?: never;
         };

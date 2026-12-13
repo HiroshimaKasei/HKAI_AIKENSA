@@ -25,6 +25,8 @@ import { SettingsPage } from "@/pages/SettingsPage";
 import { PartsEditorPage } from "@/pages/PartsEditorPage";
 import { ModelsPage } from "@/pages/ModelsPage";
 import { SystemPage } from "@/pages/SystemPage";
+import { HelpPage } from "@/pages/HelpPage";
+import { ManualPrintPage } from "@/pages/ManualPrintPage";
 
 // HIROSHIMA KASEI brand blue is the primary colour (src/brand.ts); OK / NG keep green / red.
 const theme = createTheme({
@@ -51,7 +53,9 @@ createRoot(document.getElementById("root")!).render(
           <ErrorBoundary>
             <BrowserRouter>
               <Routes>
+                <Route path="/manual-print" element={<ManualPrintPage />} />
                 <Route element={<AppLayout />}>
+                  <Route path="/help" element={<HelpPage />} />
                   <Route index element={<DashboardPage />} />
                   <Route path="/parts" element={<PartSelectPage />} />
                   <Route path="/inspection" element={<InspectionPage />} />

@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse
 
 from aikensa.api.deps import AppState, get_state
 from aikensa.api.routes.uploads import take_upload
+from aikensa.api.routes.variants import undo_file
 from aikensa.api.schemas import (
     AliasDetailOut,
     AssignIn,
@@ -69,7 +70,7 @@ from aikensa.calibration.service import CalibrationError
 from aikensa.domain.recipe import PartFile, prompt_every
 from aikensa.engine import clip_chain, thumbnails, window_checks
 from aikensa.engine.annotate import annotate
-from aikensa.engine.inference_settings import apply_values, check_values, inference_steps, keys_of
+from aikensa.engine.inference_settings import apply_values, check_values, has_values, inference_steps
 from aikensa.engine.library import Inspector
 from aikensa.engine.model_assign import check_assignment
 from aikensa.engine.model_check import part_model_report
@@ -79,7 +80,6 @@ from aikensa.engine.part_edit import (
     set_nominal,
     set_step_values,
     set_values,
-    undo_last,
     where_written,
 )
 from aikensa.engine.part_edit import backups as part_backups
@@ -773,7 +773,7 @@ def _inference(state: AppState, recipe_id: str) -> InferenceSettingsOut:
         trained = (rep.info or {}).get("imgsz") if rep else None
         if isinstance(trained, list):
             trained = max(trained) if trained else None
-        own = [k for k in (s["conf_key"], s["size_key"]) if k]
+        own = [k for k in (s["conf_key"], s["size_key"], *s["expand_keys"]) if k]
 
         def overrides(v: str, sid: str = s["step"], keys: list[str] = own) -> bool:
             p = ((raw_variants.get(v) or {}).get("steps") or {}).get(sid) or {}
@@ -808,8 +808,9 @@ async def get_part_inference(recipe_id: str, state: AppState = Depends(get_state
 async def set_part_inference(
     recipe_id: str, step_id: str, body: InferenceStepIn, state: AppState = Depends(get_state)
 ) -> InferenceSettingsOut:
-    """Write a step's confidence / image size **into the part file** (every station that uses it). Only those
-    values change in the file; the previous file is kept for undo (``POST …/nominal/undo``)."""
+    """Write a step's confidence / image size / box expansion (sam_refine) **into the part file** (every
+    station that uses it). Only those values change in the file; the previous file is kept for undo
+    (``POST …/nominal/undo``)."""
     insp = _insp(state)
 
     def work() -> InferenceSettingsOut:
@@ -817,7 +818,7 @@ async def set_part_inference(
         step = next((s for s in pf.resolve(variant).pipeline if s.id == step_id), None)
         if step is None:
             raise KeyError(f"step '{step_id}' not found")
-        if keys_of(step.step) == (None, None):
+        if not has_values(step.step):
             raise HTTPException(422, f"step '{step_id}' runs no model")
         try:
             vals = check_values(step.step, body.values)
@@ -838,18 +839,19 @@ async def set_part_inference(
 
 @router.post("/api/parts/{recipe_id:path}/nominal/undo", response_model=PartPitchOut)
 async def undo_part_nominal(recipe_id: str, state: AppState = Depends(get_state)) -> PartPitchOut:
-    """Put the previous version of the part file back (its last change, whichever variant it was)."""
-    insp = _insp(state)
+    """Put the previous version of the part file back (its last change, whichever variant it was). The answer
+    is the pitch table of ``recipe_id``, or of the file's first part when the undo took that variant away (a
+    rename / an added variant undone)."""
 
     def work() -> PartPitchOut:
         pf, _ = _part_file(state, recipe_id)
         try:
-            undo_last(pf, insp.library.reasons, insp.paths)
+            undo_file(state, pf)
         except PartEditError as exc:
             raise HTTPException(409, str(exc)) from None
-        log.info("part file %s: last change undone", pf.path)
-        state.runtime.bus.publish("production.settings", part=recipe_id)
-        return _pitch(state, recipe_id)
+        now = _insp(state).library.files().get(pf.file_id)
+        ids = ([f"{pf.file_id}/{v}" for v in now.variants] or [pf.file_id]) if now else [recipe_id]
+        return _pitch(state, recipe_id if recipe_id in ids else ids[0])
 
     return await _call(work)
 

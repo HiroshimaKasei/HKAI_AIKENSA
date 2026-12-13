@@ -1,6 +1,6 @@
 """バリエーション of a part file: list, add, edit (id, part number, name, side), remove, reorder,
 基本に戻す, 分ける (docs/WORKFLOW_DESIGN.md §3.4.1). Every change is written into the part file with a backup;
-元に戻す is the part's usual undo (``POST /api/parts/<recipe>/nominal/undo``)."""
+元に戻す: ``POST /api/part-files/<file>/undo`` (the same history as the part's other edits)."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from aikensa.api.deps import AppState, get_state
-from aikensa.domain.recipe import PartFile
+from aikensa.domain.recipe import PartFile, load_part_file
 from aikensa.engine import variants as V
-from aikensa.engine.part_edit import PartEditError
+from aikensa.engine.part_edit import PartEditError, undo_last
 from aikensa.engine.part_edit import backups as part_backups
 from aikensa.engine.runner import RecipeError
 
@@ -138,6 +138,60 @@ def _follow(state: AppState, old: str, new: str) -> None:
         log.info("part being inspected %s is now %s", old, new)
 
 
+def selection(state: AppState, file_id: str) -> tuple[str, str] | None:
+    """The part being inspected, if it is one of this part file: (recipe id, part number)."""
+    part = state.runtime.production.part
+    if not part or part.split("/")[0] != file_id:
+        return None
+    try:
+        return part, state.runtime.inspector.recipe(part).part_number
+    except Exception:
+        return None
+
+
+def keep_selection(state: AppState, file_id: str, before: tuple[str, str] | None) -> None:
+    """After 元に戻す (or a change the recipe ids did not follow): the part being inspected must still exist.
+    Gone → the recipe of this file with the same part number is selected (a variant renamed back, the first
+    variant undone: ``TP1/RH`` ↔ ``TP1``); none → no part is selected (the operator chooses again), never a
+    recipe id that does not exist."""
+    prod = state.runtime.production
+    if before is None or prod.part != before[0]:
+        return
+    pf = _files(state).get(file_id)
+    ids = ([f"{file_id}/{v}" for v in pf.variants] or [file_id]) if pf else []
+    if before[0] in ids:
+        return
+    same = []
+    for rid in ids:
+        try:
+            if state.runtime.inspector.recipe(rid).part_number == before[1]:
+                same.append(rid)
+        except Exception:
+            continue
+    new = same[0] if len(same) == 1 else None
+    try:
+        prod.select_part(new)
+    except Exception as exc:  # e.g. the recipe no longer compiles
+        log.warning("part being inspected %s is gone, %s not selectable (%s)", before[0], new, exc)
+        prod.select_part(None)
+        new = None
+    log.info("part being inspected %s is gone: now %s", before[0], new or "no part")
+
+
+def undo_file(state: AppState, pf: PartFile) -> None:
+    """元に戻す: the previous version of the part file comes back (whatever the last change was). The part
+    being inspected and the variants' pictures follow."""
+    _guard(state, pf, None)
+    insp = state.runtime.inspector
+    before = selection(state, pf.file_id)
+    restored = undo_last(pf, insp.library.reasons, insp.paths)
+    log.info("part file %s: last change undone", pf.path)
+    assert pf.path is not None
+    V.tidy_pictures(load_part_file(pf.path, pf.file_id), insp.paths, since=restored.stem)
+    keep_selection(state, pf.file_id, before)
+    state.runtime.bus.publish("production.settings", part=pf.file_id)
+
+
 def _write(state: AppState, pf: PartFile, text: str, what: str) -> None:
     insp = state.runtime.inspector
     V.save(pf, text, insp.library.reasons, insp.paths, _files(state))
@@ -209,7 +263,7 @@ async def edit_variant(
             return _out(state, file_id)
         _write(state, pf, text, f"{vid} edited" + (f" (now {body.id})" if body.id != vid else ""))
         if body.id != vid:
-            V.rename_picture(pf, vid, body.id)
+            V.rename_picture(pf, vid, body.id, state.runtime.inspector.paths)
             _follow(state, f"{pf.file_id}/{vid}", f"{pf.file_id}/{body.id}")
         return _out(state, file_id)
 
@@ -225,6 +279,20 @@ async def remove_variant(file_id: str, vid: str, state: AppState = Depends(get_s
         assert pf.path is not None
         _guard(state, pf, vid)
         _write(state, pf, V.remove(pf, pf.path.read_text(encoding="utf-8"), vid), f"-{vid}")
+        # its own picture goes to the history (a later variant with the same id must not show it)
+        V.tidy_pictures(load_part_file(pf.path, pf.file_id), state.runtime.inspector.paths)
+        return _out(state, file_id)
+
+    return await _call(work)
+
+
+@router.post("/api/part-files/{file_id}/undo", response_model=VariantsOut)
+async def undo_part_file(file_id: str, state: AppState = Depends(get_state)) -> VariantsOut:
+    """元に戻す: the previous version of the part file (its last change, whichever it was). The part being
+    inspected follows (same part number) or is unselected; removed variants get their picture back."""
+
+    def work() -> VariantsOut:
+        undo_file(state, _file(state, file_id))
         return _out(state, file_id)
 
     return await _call(work)

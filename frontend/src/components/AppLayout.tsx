@@ -2,6 +2,7 @@ import {
   ActionIcon,
   AppShell,
   Badge,
+  Button,
   Group,
   NavLink,
   ScrollArea,
@@ -12,6 +13,7 @@ import {
 } from "@mantine/core";
 import {
   IconAdjustments,
+  IconBook2,
   IconBox,
   IconChecklist,
   IconCpu,
@@ -30,7 +32,7 @@ import {
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { NavLink as RouterLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink as RouterLink, Outlet, useLocation } from "react-router-dom";
 import { StateBadge } from "./StateBadge";
 import { AikensaLogo, CompanyLogo } from "@/components/Brand";
 import { QuitButton } from "@/components/QuitButton";
@@ -41,6 +43,42 @@ import { NoPartsBanner } from "@/components/NoPartsBanner";
 import { useEvents } from "@/hooks/useEvents";
 import { useStatus } from "@/hooks/useStatus";
 import { setLanguage } from "@/i18n";
+
+/** The manual's section about a screen (header button 説明書; section ids are in src/help/*.md). */
+const HELP: [string, string][] = [
+  ["/daily-check", "worker#daily-check"],
+  ["/parts", "worker#select-part"],
+  ["/inspection", "worker#inspection"],
+  ["/results", "worker#results"],
+  ["/engineering/setup", "engineer#setup"],
+  ["/engineering/parts", "engineer#parts"],
+  ["/engineering/models", "engineer#models"],
+  ["/engineering/detection", "engineer#detection"],
+  ["/engineering/acquisition", "engineer#acquisition"],
+  ["/engineering/calibration", "engineer#calibration"],
+  ["/cameras", "engineer#cameras"],
+  ["/io", "engineer#io"],
+  ["/settings", "engineer#settings"],
+  ["/system", "engineer#system"],
+];
+/** Tabs with a section of their own: settings tabs keep their name, part sections are parts-<ptab>. */
+const SETTINGS_TABS = ["pc", "cameras", "image", "plc", "display", "metrics", "storage", "mysql", "sam"];
+const PART_TABS = ["basic", "area", "clips", "detect"];
+function helpLink(pathname: string, search: string): string {
+  if (pathname.startsWith("/help")) return "/help";
+  const hit = HELP.find(([p]) => pathname === p || pathname.startsWith(p + "/"));
+  const [doc, base] = (hit?.[1] ?? (pathname === "/" ? "worker#dashboard" : "worker")).split("#");
+  let section = base;
+  const q = new URLSearchParams(search);
+  const tab = q.get("tab") ?? "";
+  const ptab = q.get("ptab") ?? "";
+  if (pathname === "/settings" && SETTINGS_TABS.includes(tab)) section = tab;
+  if (pathname === "/engineering/parts") {
+    if (tab === "transfer") section = "transfer";
+    else if (PART_TABS.includes(ptab)) section = `parts-${ptab}`;
+  }
+  return `/help?doc=${doc}${section ? `#${section}` : ""}`;
+}
 
 interface NavItem {
   to: string;
@@ -135,7 +173,7 @@ export function AppLayout() {
   const { t, i18n } = useTranslation();
   const { state: wsState } = useEvents();
   const { data: status } = useStatus();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
 
   return (
@@ -171,6 +209,16 @@ export function AppLayout() {
                 label={`${c.camera_id}: ${t(`state.${c.state}`)}`}
               />
             ))}
+            <Button
+              component={Link}
+              to={helpLink(pathname, search)}
+              size="xs"
+              variant="light"
+              leftSection={<IconBook2 size={16} />}
+              title={t("help.thisScreen")}
+            >
+              {t("help.open")}
+            </Button>
             <SegmentedControl
               size="xs"
               value={i18n.language}

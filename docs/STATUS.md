@@ -197,6 +197,28 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
   request body kills the WebView2 page; nothing in the server log). Packages and checkpoints now go to `/api/uploads`
   in 8 MB pieces with a progress line. Reproduced and checked in a pywebview window here (1 GB, ~25 s); not yet
   re-run on the client.
+- **In-app manual (2026-12-11):** 説明書 button in the header opens `/help` (worker / engineer, ja / en) at the
+  section of the open screen; PDFs and pictures in `frontend/public/manual/` (made by `scripts/manual.mjs` from a
+  simulated server; pictures with the data folder masked).
+- **Variants: delete / rename / undo (2026-12-11):** 元に戻す is one route per part file
+  (`POST /api/part-files/<file>/undo`); the part being inspected follows an undo (same part number) or is unselected,
+  never left on a recipe id that no longer exists; a removed / renamed variant's picture goes to
+  `data/part_history/<file>/pictures` and comes back with its undo; side "empty" cannot silently take the base's.
+- **Gauge: YOLO + SAM 2 (2026-12-11):** step `sam_refine` (model task `sam`): each YOLO box, enlarged by `margin`
+  (0.1 + 8 px), is the prompt of SAM 2 on a crop around it; the box becomes the mask's rotated extent, so `span`
+  measures the outline. No usable mask = `GAUGE_OUTLINE_NG` (never the YOLO box). Tested with a fake SAM and with
+  ultralytics SAM 2 tiny (random weights) on this RTX 5060 (~6 s load, 0.08 s per gauge). **Not yet:** real SAM 2
+  weights on real gauge images. This PC's GAUGE_100MM part file uses it since 2026-12-14 (backup in
+  data/part_history/GAUGE_100MM): NG until a SAM 2 model is linked; mm/px (0.1594, tuned on YOLO widths) to re-check.
+- **SAM 2 download + settings (2026-12-14):** 設定 → SAM 2: choose the model (SAM 2 / 2.1 tiny … large,
+  config/models/sam2.yaml); the program downloads it (Hugging Face → Meta's server → ultralytics; a source counts
+  only when the file is whole and ultralytics loads it strictly as that model; all failing = error with every
+  source's reason, nothing linked) and links it to every part's `sam` slot; at the start (auto_download, on) only
+  slots without a model. `aikensa models sam-download`. Box expansion (sam_refine margin % + px) per part on the
+  same tab, in the part page's AI settings and as a trial value in the 検出ビューア. Tested with file:// sources
+  (tests never download: AIKENSA_NO_DOWNLOAD=1). Real download on this PC (2026-12-14): sam2_t from Hugging Face
+  (Meta's sam2_hiera_tiny.pt, 156 MB) loaded strictly by ultralytics and linked to DAILY_CHECK/sam@current; SAM ran
+  on the GPU. **Not yet:** an image with the gauge on it (the stored 2026-12-10 daily-check images show no gauge).
 - `.\scripts\check.ps1`: **all checks passed** on 2026-12-09 (night).
 
 ## Next steps, in order

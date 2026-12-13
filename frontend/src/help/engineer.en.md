@@ -1,0 +1,648 @@
+# AIKENSA user manual — for engineers
+
+## Introduction {#intro}
+
+This manual is for the engineers who install, set up and maintain AIKENSA: the PC, cameras, calibration, PLC, parts (recipes), AI models, data collection and maintenance. For the workers' screens (daily check, select part, inspection, results) see "For workers".
+
+### How it works
+
+1. Two cameras (DFK 33UX178, 3072×2048) take a picture of the part.
+2. Each image is corrected for lens distortion, then merged by a homography onto one **canvas** (6751×3638 px, in the template board's coordinates).
+3. The part image is cut from the canvas with the part's **crop area**.
+4. The part's **recipe** (steps such as detection, classification and pitch measurement) runs on the part image and gives OK / NG / RECHECK.
+5. The result is stored in this PC's database and image folder, and sent to MySQL (the central server).
+
+### Where settings are stored
+
+Settings live in two places: the part file and this PC. Always be aware which one you are changing.
+
+| Stored in | What | To other PCs |
+|---|---|---|
+| Part file (`data/parts/<customer>/<vehicle>/<part>.yaml`) | Recipe, variants, crop area, windows, mm/px, nominals, tolerances, bundle / pack intervals, result display time, AI settings | Moved with a part package (.zip) |
+| This PC (`data/settings/<station id>/`) | Camera roles, image settings, PLC address and timing, display, running time, image retention, MySQL | Set on each PC |
+| Calibration (`data/calibration/<station id>/`) | Lens calibration, homographies, manual adjustment | Set on each PC (cannot be moved) |
+
+> [!IMPORTANT] Saving to the part file changes every station
+> Values saved on the part screens go into the part file and reach every station that uses that part file (when moved with a package). Every save keeps the previous version in the history, and **Undo (n)** brings it back.
+
+> [!NOTE] About Undo (n)
+> **Undo (n)** on any card of the part screens undoes **the part file's last change**, whatever it was, not only that card's change.
+
+### Menu
+
+| Menu | What it is for |
+|---|---|
+| Setup | Checklist for preparing a new PC |
+| Parts & recipes | Every setting of a part; export and import of part packages |
+| Models | AI model status, import, linking and history |
+| Detection viewer | Run a recipe on one image without inspecting |
+| Data acquisition | Save images for training |
+| Calibration | Lens calibration, homography, merged canvas |
+| I/O (PLC) | Input / output states and events |
+| Settings | This PC's settings (cameras, image, PLC, MySQL and more) |
+| System | Version, folders, station file |
+
+> [!WARNING] There is no screen lock yet
+> At the moment the engineering screens have no PIN or lock. Tell the workers not to use them.
+
+## Install and start {#install}
+
+### Prerequisites
+
+- Windows 11, NVIDIA GPU (RTX 50xx needs driver 570.65 or newer)
+- Git, Node.js LTS, Python 3.11 (64-bit, only to install uv)
+- The Imaging Source "IC4 GenTL Driver for USB3Vision Devices"
+- WebView2 (part of Windows 11)
+
+### Install
+
+1. Clone the repository **outside Documents and Desktop** (e.g. `C:\AIKENSA`). Use a clone, not a copy of the folder: the automatic update needs it.
+2. Double-click `bat\setup.bat`. On a PC without an NVIDIA GPU use `setup.bat -Torch cpu`.
+3. It is done when the window ends with "SETUP OK".
+4. Double-click `bat\create-desktop-shortcut.bat` to put the AIKENSA icon on the Desktop.
+
+> [!WARNING]
+> - Do not install inside Documents or Desktop: Windows "Controlled folder access" stops folders being created there and the install fails (uv reports os error 2).
+> - Never run `uv sync` by itself: it removes the GPU build of PyTorch. To repair dependencies, run `bat\setup.bat` again.
+> - Do not use the PC's `python` command; use `backend\.venv\Scripts\python.exe -m aikensa …`.
+
+### Start
+
+- Double-click **AIKENSA** on the Desktop. A minimised console (the server) and the full-screen window (http://127.0.0.1:8000) open. Closing the console stops AIKENSA.
+- `bat\AIKENSA-browser.bat` opens it in a browser instead.
+- Only one AIKENSA runs per PC: a second server refuses to start, a second window brings the open one to the front.
+
+### Start at logon (optional)
+
+1. In PowerShell run `.\scripts\install-autostart.ps1` (`-WhatIf` to preview, `-Uninstall` to remove). No administrator rights are needed.
+2. Set up Windows automatic sign-in yourself (netplwiz).
+3. At logon it updates, starts the server (restarted automatically if it stops) and opens the full-screen window.
+
+### Automatic update
+
+At every start, `scripts\update.ps1` does a git fast-forward update, and re-syncs the backend or rebuilds the UI when needed. With local changes or when offline it does not update and starts the current version. The log is `data\logs\update.log`. To turn it off, put `AIKENSA_AUTO_UPDATE=0` in `.env`.
+
+### Quit and restart
+
+- **Quit** in the header → **Quit** stops AIKENSA (the logon supervisor stops too). Double-click the icon to start it again.
+- The Quit button is only shown on the station PC itself (not from other PCs on the LAN). It is refused during an inspection.
+- If the server crashes, the logon supervisor restarts it within seconds.
+
+## Setup {#setup}
+
+The checklist for bringing a new PC into service. Work from top to bottom. The state of each step is read from the PC; press **Check again** after a change.
+
+![Setup](img/e-setup.jpg)
+
+| # | Step | Done when | Where |
+|---|---|---|---|
+| 1 | This PC (station name) | The station has a name | [Settings → This PC](#settings) |
+| 2 | Install | AIKENSA runs (without a GPU, slowly on the CPU) | [System](#system) |
+| 3 | Cameras | Both cameras run | [Settings → Cameras](#cameras) |
+| 4 | Lens calibration | Each camera is calibrated | [Calibration](#calibration) |
+| 5 | Merging the two cameras (homography) | The homographies are valid | [Calibration](#calibration) |
+| 6 | Parts, AI models and crops | Parts exist and their models are ready | [Parts & recipes](#parts), [Models](#models) |
+
+- Each step has a badge: Done (green), Check (yellow), To do (red). The buttons on the right open the screen where the step is done.
+- When everything is done: "Every step is done. Inspection can start."
+
+### Bringing a new PC into service
+
+1. Install and start AIKENSA. The first start creates this PC's station file (`data\station\station.yaml`) from the "Production line (2 IC4 cameras + SiO)" template.
+2. When "Give this PC a station name" appears, enter the name on Setup → 1. This PC.
+3. Assign the cameras ([Cameras](#cameras)).
+4. Do the lens calibration and the homography ([Calibration](#calibration)).
+5. Export a part package on the source PC and import it on this PC ([Export / import](#transfer)).
+6. On [Models](#models), check that every part is "Ready".
+7. On [Parts & recipes → Area & windows](#parts-area), check the crops with this PC's images.
+8. Try a few parts on the [Detection viewer](#detection) and press **Check again** on Setup.
+9. Set up the PLC and MySQL ([PLC input](#plc), [MySQL](#mysql)).
+
+## Settings {#settings}
+
+Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, MySQL, SAM 2.
+
+Common behaviour of most cards:
+
+- **Save** records the value on this PC (`data/settings/<station id>/`).
+- **Back to the station file** removes this PC's change and uses the station file's value again.
+- A value changed on this PC has an orange "Changed on this PC" badge.
+
+### This PC {#pc}
+
+![Settings → This PC](img/e-settings-pc.jpg)
+
+1. **Station name** (required, up to 40 characters): shown in the header and on exports. It can be changed at any time (e.g. Line 2, Line 3 JC2D).
+
+- **Machine number**: the value of MySQL's machineNo column (empty = none).
+- **ID**: made from the Windows computer name; it never changes. It names the data folders (`data\settings\<ID>`, `data\calibration\<ID>`).
+- **Kind of machine**: the station template (e.g. Production line (2 IC4 cameras + SiO)). Change it with **Change kind of machine…** → **Change and restart** (not during an inspection).
+
+> [!NOTE]
+> The pictures in this manual were taken on a simulated development station. That is why they say "running on a development station" and do not show the kind of machine or the SiO settings. A real station shows them.
+
+### Cameras {#cameras}
+
+![Settings → Cameras](img/e-settings-cameras.jpg)
+
+**Camera roles (cam1 = left / cam2 = right)**: choose by serial number which physical camera is cam1 and which is cam2.
+
+1. Check that "Connected cameras" lists two DFK 33UX178 marked as supported.
+2. For cam1 (left) and cam2 (right), choose the **Camera (serial number)**. Check left and right on the live images; if they are the wrong way round, press **Swap cam1 and cam2**.
+3. **Turn image 180°**: set it to match the mounting (template default ON).
+4. **Requested fps (capture limit)**: the station default is 15 fps. Higher values load the CPU and USB more.
+5. **Move calibration with the camera** (default ON): when cameras are swapped, the lens calibration, homographies and manual adjustments follow the physical camera (serial).
+6. Press **Save roles**. The changed cameras restart and the header shows "Running".
+
+> [!TIP]
+> - Changing the 180° rotation converts the calibration exactly: no recalibration is needed.
+> - After **replacing** a camera, assign the new serial and redo the lens calibration and the homography.
+> - Only the DFK 33UX178 (3072×2048) can be used. Other models are shown as not supported.
+
+### Image {#image}
+
+![Settings → Image](img/e-settings-image.jpg)
+
+Adjust exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction. Changes reach the camera at once (check them on the live view). **Save (this station)** records them; they are applied at every start.
+
+> [!TIP] Recommendation
+> Once the lighting is final, turn auto exposure and auto white balance off and save fixed values. The images stay stable, and so do the AI results.
+
+### PLC input {#plc}
+
+![Settings → PLC input](img/e-settings-plc.jpg)
+
+**SiO unit (PLC I/O) address** (shown on real stations only):
+
+1. Put this PC's network adapter in the SiO unit's network (e.g. 192.168.0.x / 255.255.255.0).
+2. Enter the **IP address** (default 192.168.0.100) and the **port** (default 40001).
+3. Press **Test connection**. "The unit answers. Inputs 0–15: …" means OK. The test only reads the inputs once; it never writes outputs.
+4. Press **Save and connect**. It reconnects at once and shows "Connected" (not during an inspection).
+
+**PLC inspect button timing**: the inspect button is input 0. A press is recognised when it lasts at least "poll interval + debounce".
+
+| Field | Default | Adjust |
+|---|---|---|
+| Poll interval (ms) | 50 | Lower if short presses are missed |
+| Debounce (ms) | 40 | Higher if noise starts inspections |
+
+With the defaults, the shortest recognised press is 90 ms.
+
+### Inspection screen {#display}
+
+![Settings → Inspection screen](img/e-settings-display.jpg)
+
+- **Display time**: seconds the result image stays on screen after an inspection (default 3 s, 0 = until switched by hand). A part's own value wins.
+- **Result image line width**: thickness of measurement lines and frames (default ×0.6). Applies from the next inspection.
+
+### Running time {#metrics}
+
+**Gap that counts as stopped** (default 10 min): a gap between two inspections longer than this is left out of the running time. Output (pcs/h) = inspections ÷ running time.
+
+### Image storage {#storage}
+
+![Settings → Image storage](img/e-settings-storage.jpg)
+
+Each inspection saves two images: the raw image (nama) and the result image (kekka). Days older than **Keep for** (default 30 days, 0 = never delete) are deleted automatically (about 30 s after the start, every 6 hours and right after a save). The results data (database, MySQL) is never deleted.
+
+> [!WARNING]
+> Saving a shorter period deletes the older images at once. This cannot be undone.
+
+### MySQL {#mysql}
+
+![Settings → MySQL](img/e-settings-mysql.jpg)
+
+Sends the results to the central MySQL server (`AIKENSAresults.inspection_results`).
+
+1. Enter the **Server**, **Port** (3306), **User ID** and **Password**. The password is stored encrypted for this PC's Windows user.
+2. Enter the **Machine number (this PC)** (MySQL's machineNo column).
+3. Set **Send to MySQL** to ON (or follow the station file).
+4. Press **Save**.
+5. Press **Test connection (read-only)** and check that "Connected · … : N rows" appears.
+6. After the next inspection, check that it shows "connected · 0 unsent".
+
+- When the network is down, results wait on this PC and are sent in order when it is back (every 5 s; after an error the wait doubles up to 300 s).
+- One unsent row right after a result is normal. If "oldest unsent" stays at an old time, sending has stopped: read the red error and test the connection.
+- On test stations every row is sent with the part name (partName) "AIKENSA_TEST".
+
+> [!IMPORTANT]
+> Do not copy the login from the legacy `mysql/id.yaml`. The person in charge types the login on this screen.
+
+### SAM 2 {#sam}
+
+![Settings → SAM 2](img/e-settings-sam.jpg)
+
+The SAM 2 model used by parts that outline with SAM (e.g. the daily-check gauge, [two-step detection](#gauge-sam)), and the box expansion before SAM.
+
+**SAM 2 model** (one setting for this whole PC):
+
+1. Choose the **Model**. Try tiny first (about 156 MB, fast); use base+ (about 324 MB) if the outline is not stable. SAM 2.1 is the improved version of SAM 2.
+2. Press **Download and link to every part**. A model this PC does not have is downloaded by the program: it tries Hugging Face (Meta's official repositories), then Meta's official server, then ultralytics, and uses a file only when it arrived whole and loads as that SAM 2 model.
+3. The progress is shown. When it is done you see "… linked to …", and the **Linked model** of **Parts that use SAM** turns green.
+
+- When every source fails, a red error gives each source's reason. Nothing is linked, so the part stays NG (no model). Check the internet connection / proxy, then press the button again.
+- With **Download automatically at the start** on (default), 20 s after the start the SAM slots without a model get the chosen model (downloaded and linked). A model linked by hand is never changed. A failure shows on this screen and in the log.
+- The previous model stays in the model history (roll back on the Models page).
+- On a PC without internet, bring the model from another PC in a part package (.zip), or import the weights file on **Models → Import & link**.
+
+**Box expansion for SAM (per part)**: the YOLO box is made larger on every side by "% of the box size + px" before it goes to SAM. Enter it per part and press **Save to the part file** (saved in the part file: every station that uses the part). The same values are in the part page's **AI model settings**, and you can try them without saving in the **Detection viewer**.
+
+## Calibration {#calibration}
+
+Calibration turns the two camera images into one undistorted canvas. Do it in this order: **lens → homography → check**.
+
+| Board | Size | Used for |
+|---|---|---|
+| Small ChArUco board | 24×16 squares, DICT_4X4_250, A3 | Lens calibration (per camera) |
+| Large template board | 30×20 squares, DICT_APRILTAG_36H10, about A1 | Homography (on the jig) |
+
+Make a printable image with `backend\.venv\Scripts\python.exe -m aikensa calib board out.png --board template`.
+
+### 1. Lens (per camera)
+
+![Lens calibration](img/e-calib-lens.jpg)
+
+1. Choose the camera (cam1 / cam2).
+2. Hold the small board in front of the camera and press **Test board detection** to check that its corners are found.
+3. Press **Add view**. Move and tilt the board between views (a view at the same place is refused).
+4. Cover the centre, the edges and especially the **four corners**. Continue until the coverage grid has no red (empty) cell.
+5. With 8 views or more (more is better), press **Calibrate**.
+6. Check that the **reprojection error is below 1.0 px** (no "poor accuracy" badge) and press **Save**.
+7. Do the same for the other camera.
+
+![Lens calibration coverage](img/e-calib-lens-quality.jpg)
+
+After saving, a map shows which parts of the image are well calibrated. Aim for a "sufficient area" of 85 % or more and "The whole image is calibrated with enough views." Where it says data is missing, add views there and calibrate again.
+
+Main reasons a view is refused:
+
+| Message | Meaning |
+|---|---|
+| only N corners (need 12) | Too few corners (show the whole board) |
+| corners lie on one line | Corners on a line (board tilted too far) |
+| board has not moved since the last view | Same position as the previous view |
+
+### 2. Homography (template)
+
+![Homography](img/e-calib-homography.jpg)
+
+1. Lay the large template board flat on the jig, with no creases and no lifted corners.
+2. Put the **red square (origin, column 1 / row 1)** at the top left, as in the placement guide. A board turned 180° swaps left and right in the merged image.
+3. In each camera's live view, line the board's outer edge up with the yellow dashed outline. The middle columns must be seen by both cameras.
+4. Press **Test board detection** for each camera and check "Board orientation OK."
+5. Without moving the board, press **Compute & save** for cam1 and for cam2.
+6. Check that the state is OK and the reprojection error (RMS) is 1.5 px or less.
+
+### 3. Merged canvas & crop
+
+![Merged canvas](img/e-calib-merge.jpg)
+
+1. The live merged image of both cameras is shown. Dashed frames are each camera's area; the yellow frame is the crop check area.
+2. Put the yellow frame on the seam between the cameras and use **Show crop (full resolution)** to check that lines meet at the seam.
+3. If they do not, use **Manual adjustment** to shift, scale and rotate each camera a little, then **Save adjustment**. A per-part adjustment (for parts at another distance to the cameras) is possible too.
+4. **Save full-resolution canvas** saves a merged image that can be used to set part crops (without cameras or parts).
+
+### When to redo it
+
+| Change | What to do |
+|---|---|
+| Lens or focus changed | Lens calibration (the homographies are recomputed automatically) |
+| Camera moved / replaced | Template (homography); for a new camera also the lens |
+| 180° rotation changed | Nothing (converted automatically) |
+
+> [!NOTE]
+> - Saving a new homography resets that camera's profile-wide manual adjustment.
+> - Every replaced calibration file is kept in `data\calibration\<station id>\history\`.
+> - A homography that no longer matches is shown as "Stale" and is left out of the merge.
+
+## I/O (PLC) {#io}
+
+![I/O (PLC)](img/e-io.jpg)
+
+- **Inputs** (IN0–IN15): green = on; blue outline = the inspection trigger (IN0).
+- **Outputs** (OUT0–): written only when output bits are set in the station file (none by default).
+- **I/O events**: a live log of I/O events and inspection triggers. Press the PLC button and check that IN0 turns green and an event appears.
+- With simulated I/O, clicking an input toggles it, and **Press inspect button** sends a 200 ms pulse.
+
+> [!WARNING] The software trigger is a real inspection
+> **Software trigger** works like the PLC button: it runs a real inspection (counts, saved results, MySQL). Be careful when trying it.
+
+## Parts & recipes {#parts}
+
+Every setting of a part, in the order you set them up. The tabs at the top switch between "Part settings" and "Export / import".
+
+![Parts & recipes — Basics](img/e-parts-basic.jpg)
+
+- **Part**: choose the part file.
+- **Variant**: choose the part number inside the part file (e.g. LH / RH, 090P / 080P). The settings below are for the variant chosen now; values shared by both sides apply to both.
+- **Sections**: 1. Basics, 2. Area & windows, 3. Clips & pitch, 4. Detection settings.
+
+> [!NOTE] New parts
+> There is no "New" button. Parts arrive by package import, as a new variant, or by "Split off". A completely new part file is written by hand in `data/parts/<customer>/<vehicle>/<part>.yaml` and checked with `aikensa parts check`.
+
+### 1. Basics (variants, picture, prompts) {#parts-basic}
+
+**Variants** are part numbers inspected the same way, kept in one part file. They are not recognised automatically: the worker chooses one on Select part. Each variant holds only what differs from the base (its own values).
+
+| Column | What |
+|---|---|
+| Order | ↑ ↓ reorder (the order on Select part) |
+| ID / Part number / Name / Side | The variant |
+| Own values | How many values differ from the base (hover the badge for the list) |
+| Actions | Edit (pencil), Split off (scissors), Remove (bin) |
+
+![Add a variant](img/e-variant-add.jpg)
+
+**Add a variant**:
+
+1. Press **Add**.
+2. The first time, the current part number also gets an ID (e.g. RH).
+3. Enter the **ID** (letters, digits, _ and -, e.g. LH), **Part number**, **Name (Japanese / English)** and **Side**.
+4. **Start from**: the base (no own values) or a variant to copy.
+5. Press **Add**.
+
+- **Fill in from another part**: choosing a part of another part file **moves** that part into this file. If the old file held nothing else, it goes to `data/part_history/<file>/moved`. Earlier results stay, but the counts restart at 0 under the new ID.
+- **Split off**: makes the variant a part file of its own (for a part that needs other steps).
+- **Remove**: removes the variant. Inspection results stay. Its picture goes to the history, so a variant added later with the same ID does not show the old picture. **Undo** brings both back.
+- When **Undo** changes the ID of the part being inspected (a rename or the first added variant undone), inspection goes on under the ID with the same part number. If that part number is gone, no part is selected: choose it again on Part selection.
+- The part being inspected ("In inspection" badge) cannot be split off or removed: select another part first.
+- A part number can belong to only one part on the PC.
+
+**Picture on part selection**: upload the picture shown on the Select part card (png / jpeg / webp / bmp, saved as a JPEG of at most 640 px), for one variant or for every variant.
+
+**Bundle / pack prompts**: when the lot's OK count reaches a multiple of N, the inspection screen shows a prompt with a sound (0 = none). Shared by every variant.
+
+- **Bundle every**, **Pack every**, **Reset the lot count after packing**
+- **Result display time**: this part's own display time (0 = stays until switched). **Use each PC's default** follows the PC setting.
+
+### 2. Area & windows {#parts-area}
+
+Set them in this order: ① the part's area on the canvas → ② check and test the windows inside the part image → ③ add a window check if needed.
+
+**Image used for cropping**: live (the cameras now) or a saved merged image. With a saved merged image you can work without parts or cameras.
+
+![Part area on the canvas](img/e-parts-area.jpg)
+
+**Part area on the canvas**:
+
+- **Rectangle**: click the canvas to move the area's centre there. x, y (top-left corner), w, h (width, height) and rotation (−45 to +45°, + = clockwise) can also be typed. Blue = current area, yellow = unsaved, grey dashed = the part file's value.
+- **4 corners** (parts whose file uses 4 corners): **Move together** (a click moves all four corners) or **Corner by corner** (drag a corner, or type TL / TR / BR / BL x, y).
+- **Save** writes it to the part file. "Cut result" shows the part image of the saved area.
+- **Copy to other parts**: copies the crop area and mm/px to other parts.
+
+> [!WARNING]
+> It cannot be saved when a window would fall outside the new area. Move the window or make it smaller first.
+
+![Windows](img/e-parts-windows.jpg)
+
+**Windows (steps that look at part of the part image)**: the area of the part image a step looks at (e.g. the katabu detector only sees a 480×240 px window).
+
+1. Click a step in the list or its frame on the image.
+2. Click the image, or type x, y, w, h, to move the window.
+3. **Test this window (unsaved)** runs the detection in that window (nothing is saved, judged or sent to the PLC).
+4. If it is right, press **Save in the part file**.
+
+**Window checks (extra detection / classification)**: add a detection (count check) or classification (OK / NG classes) inside a window.
+
+1. Press **Add check** and choose "Detect and count" or "Cut out and classify".
+2. Draw the window on the part image, and set the name (a-z, 0-9, _), the NG reason and the model slot.
+3. For detection, set the count rule (at least / exactly / at most) and the classes; for classification, the OK and NG classes.
+4. Press **Add to the part file**. Without a model the check is saved switched off: link a model, then switch **On**.
+
+### 3. Clips & pitch {#parts-clips}
+
+![Clips & pitch](img/e-parts-clips.jpg)
+
+**Scale (mm/px)**: kept per part, because each part sits at a different distance to the cameras. If measurements are off by a constant proportion, enter "AI measurement" and "real measurement" in **Compute from a real measurement** to get the new value.
+
+**Clip chain**: edit the number of clips, their types, the pitch nominals and the checks per clip.
+
+- **+** adds a clip, **×** removes one. Removing a clip joins the two segments next to it (nominal = sum, tolerance = the larger). Yellow values must be checked.
+- The type dropdown chooses the clip type (a class of the detection model).
+- Type the nominal (mm) in each segment cell. **Don't measure** takes that segment out of the pitch table.
+- The rows below are the checks per clip (e.g. half-inserted). Click a check's name to open its settings: model, clips it looks at, NG reason and more.
+- Every edit is a draft. **Try** runs it on an image; check with **Diff**, then **Save in the part file**.
+- **Teach from image**: puts the count, types and measured values found on the tried image into the draft as nominals.
+
+![Pitch spec and tolerance](img/e-parts-pitch.jpg)
+
+**Pitch spec and tolerance**:
+
+- **Nominal (mm)**: the drawing value. Save with **Save nominal to the part file**.
+- **Judging ±**: the tolerance that decides OK / NG.
+- **Displayed ±**: only shown on the inspection screen and the result image.
+- **Set − and + separately (asymmetric tolerance)**: OK range = nominal − (− side) to nominal + (+ side).
+- Save with **Save tolerances in the part file**.
+
+> [!WARNING]
+> If the judging tolerance is larger than the displayed one, parts pass over a wider range than shown. Check the yellow warning when it appears. Saving nominals or tolerances changes the verdict on every station that uses this part file.
+
+### 4. Detection settings {#parts-detect}
+
+![Detection settings](img/e-parts-detect.jpg)
+
+Set the **image size** and **confidence** of each step that uses AI.
+
+| Field | What |
+|---|---|
+| Image size (px) | Size of the image given to the model (a multiple of 32; empty = the training size) |
+| Confidence | Detectors: lower = fewer misses, more false detections. Classifiers: below it the result is "unsure" (NG / recheck / next classifier) |
+| Applies to | Every variant, or this variant only |
+| Note | A memo (e.g. retrained 2026-12) |
+
+**Try in the detection viewer** tests the values before saving. If they are right, press **Save to the part file**.
+
+### Export / import {#transfer}
+
+![Export / import](img/e-transfer.jpg)
+
+Make part packages (.zip) to move parts to other PCs, and import them. Parts are not installed with AIKENSA: a new PC gets them from a package.
+
+**Export**:
+
+1. Tick the part files (**Select all** / **Select none**).
+2. Choose **Include AI models** (normally on) and **Include this PC's part settings**.
+3. Press **Export (.zip)** (it can take some tens of seconds).
+
+Calibration is not included (each PC needs its own). "Warnings" lists missing models, sounds and similar.
+
+**Import**:
+
+1. Press **Choose .zip** and pick the package. It is checked first and the changes are listed; nothing changes yet.
+2. Check the states: new / same / changed / different. Rows with missing models cannot be ticked.
+3. If needed, turn on **Replace parts marked "changed"**. Turn on **Also import PC settings** only for the same jig and calibration.
+4. Press **Import n**. The backup folder of replaced files is shown.
+
+## Models {#models}
+
+Check AI models (.pt) and link them to a part's model slots. Recipes refer to models by an alias (e.g. `828XXW0X0P/clip@current`), so updating a model never edits a recipe.
+
+### Status per part
+
+![Models — Status per part](img/e-models-status.jpg)
+
+- For each part: AI models, classes, crop and state (Ready / Not ready / Recipe error).
+- A part that is not Ready gives NG when inspected.
+- **Details** opens the model and class check of that part.
+
+### Import & link
+
+![Models — Import & link](img/e-models-import.jpg)
+
+1. **1. Import a model**: press **Choose a model file (.pt)**, or pick an imported model.
+2. **2. Link to**: choose the part (recipe) and the model slot.
+3. Read the check. A wrong task (detect / classify …) cannot be linked. Class warnings can be accepted with the confirm tick box.
+4. Enter a **Note** and press **Link**. The model is used from the next inspection.
+5. **3. History**: **Restore this version** brings back an earlier model.
+
+> [!TIP]
+> Models of clip checks and window checks can also be linked from that check's settings ("Link model"), together with the OK / NG classes.
+
+### Daily-check gauge: YOLO + SAM 2 (two-step detection) {#gauge-sam}
+
+The ends of a YOLO box can be a few pixels off, so the gauge length (100 mm ≈ 627 px, 1 px ≈ 0.16 mm) may not be stable. With two-step detection **YOLO finds the gauge**, **SAM 2 cuts out its exact outline**, and the length is measured on the outline.
+
+- The YOLO box is made a little larger (default: 10 % + 8 px on every side) before it goes to SAM 2, so the outline covers the whole gauge even when YOLO cut off its ends.
+- SAM 2 looks only at a crop around the box: the gauge fills SAM's 1024 px input, so the outline keeps the image's own resolution.
+- The length is the long side of the smallest rotated rectangle around the outline (a slightly tilted gauge keeps its true length).
+- No outline, or an outline whose length differs from the YOLO box by more than 30 % (SAM outlined something else), is NG **Gauge outline not found** (GAUGE_OUTLINE_NG). The YOLO box is never measured instead.
+
+How to use it:
+
+1. Add the model slot `sam` and the step `refine` to the gauge's part file (`data/parts/DAILY_CHECK/GAUGE/GAUGE_100MM.yaml`), as in the example below.
+2. On **Settings → [SAM 2](#sam)**, choose a model (e.g. SAM 2 tiny) and press **Download and link to every part**. The program downloads it and links it to the slot **sam**.
+3. Change the box expansion on **Settings → SAM 2** ("Box expansion for SAM", or the part page's AI model settings). Try values without saving in the **Detection viewer**.
+4. Run a daily check and look in the **Detection viewer** whether the box in the result image sits on both ends of the gauge.
+
+```yaml
+models:
+  gauge: { alias: DAILY_CHECK/gauge@current, task: detect }
+  sam:   { alias: DAILY_CHECK/sam@current, task: sam }        # SAM 2 tiny / base
+pipeline:
+  # … detect and gauge stay as they are …
+  - { id: count, step: count_check, source: gauge, expect: 1 }
+  - id: refine                  # YOLO box → SAM 2 outline
+    step: sam_refine
+    source: gauge
+    model: sam
+    margin: 0.1
+    margin_px: 8
+    context: 0.25
+    measure: rotated
+  - { id: length, step: span, source: refine, mode: box_width, column: "100mm" }
+  - { id: length_ok, step: tolerance_check, source: length, spec: length, tol: tolerance }
+verdict:
+  - { when: empty(gauge), reason: GAUGE_NOT_FOUND }
+  - { when: fail(count), reason: GAUGE_COUNT_MISMATCH }
+  - { when: empty(refine), reason: GAUGE_OUTLINE_NG }
+  - { when: fail(length_ok), reason: GAUGE_LENGTH_NG }
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| margin / margin_px | 0.1 / 8 | How much larger, on every side, the YOLO box is when it goes to SAM (% and px on screen). Larger when YOLO cuts off the ends; smaller when something else lies next to the gauge. |
+| context | 0.25 | Extra room of the crop SAM looks at (part of the box size). |
+| measure | rotated | rotated = long side of the rotated rectangle (recommended); box = width of the outline's upright box. |
+| max_change | 0.3 | An outline whose length differs from the YOLO box by more than this is not used. |
+
+> [!TIP] Tiny or base
+> On the GPU (RTX 5060) SAM 2 tiny takes about 6 s to load the first time, then less than 0.1 s per position: only the first daily check is a little slower. Try tiny first; use base+ if the outline is not stable (switch on Settings → SAM 2).
+
+> [!IMPORTANT]
+> The gauge's scale (mm/px) was set with the width of the YOLO box. The SAM 2 outline is more exact than the YOLO box, so check the scale (does it read 100 mm?) after switching.
+
+## Detection viewer {#detection}
+
+Runs a part's recipe on one image. It is not an inspection: nothing goes to the results, counters, PLC or MySQL.
+
+![Detection viewer](img/e-detection.jpg)
+
+1. Choose the **Part** (the daily-check gauge is in the list too).
+2. Choose the **Image**: Live (camera), Saved canvas, or File (a part image / a whole canvas).
+3. Press **Detect**.
+4. Read the verdict, reason, result image, the result of each step and the detection / classification tables (class, confidence, position, size).
+
+Change values in the AI model settings card and press **Detect** to try them without saving (orange rows = unsaved). If the result is good, press **Save to the part file**; otherwise **Discard changes**.
+
+## Data acquisition {#acquisition}
+
+Saves images only, without inspecting (no verdict, counters or MySQL). Use it to collect training images for a new part or model.
+
+![Data acquisition](img/e-acquisition.jpg)
+
+1. Choose **Image to save**: Part region (to retrain an existing part's model), Merged, or Raw cameras.
+2. For a part region, choose the **Part**. Use **PNG (lossless, recommended)**.
+3. **Destination**: base folder (empty = the default place; USB or network folders work too), folder (e.g. `<part>/OK`) and file name prefix (OK_ / NG_).
+4. Capture:
+   - **Capture**: one image
+   - **Series**: automatic captures with an interval (s) and a count
+   - **Inspect button captures**: while on, the PLC inspect button captures instead of inspecting. About 20 s after the page is closed it goes back to inspecting by itself.
+5. Check the saved images and counts under "Recent images".
+
+Train outside AIKENSA (Ultralytics), then link the new .pt on [Models](#models).
+
+## System {#system}
+
+![System](img/e-system.jpg)
+
+Shows the version, the station (name and ID), Python, OS, the folders, and the station configuration in use (JSON, read-only).
+
+Logs are in `data\logs\`:
+
+| File | What |
+|---|---|
+| aikensa.log | The server log (10 MB × 10) |
+| fault.log | Crashes |
+| supervisor.log | The logon supervisor |
+| update.log | Automatic updates |
+
+## Maintenance and troubleshooting {#trouble}
+
+### Daily checks
+
+- All header badges are green (Server Connected, I/O Connected, cam1 / cam2 Running).
+- The bottom line of the dashboard shows "Cameras 2/2 running", "PLC connected", "MySQL unsent 0".
+- The workers do the daily check.
+- Check the amount of stored images on Settings → Image storage.
+
+### A camera drops out
+
+- The red notice says what to do. It usually reconnects by itself. Replug the USB3 cable and wait about 10 s.
+- Close other software that uses the camera (e.g. IC Capture). Check Windows USB power saving.
+- If it keeps dropping, replace the cable or hub.
+- After replacing a camera, assign the new serial on Settings → Cameras, then redo the lens calibration and the homography.
+
+### The I/O (PLC) drops out
+
+- The header shows "I/O: Disconnected", the dashboard "PLC not connected". It reconnects by itself (at least every 30 s).
+- Check the LAN cable, the SiO power and the PC adapter's address and subnet, then **Test connection** and **Save and connect** on Settings → PLC input.
+
+### The server does not answer
+
+- The header shows "Server: Disconnected / Connecting".
+- With autostart, the supervisor restarts the server within seconds.
+- Read `data\logs\aikensa.log`, `fault.log` and `supervisor.log`. Check http://127.0.0.1:8000/api/health.
+- When started from the icon, check that the console was not closed, and double-click the icon again.
+
+### Results do not reach MySQL
+
+- On Settings → MySQL, look at "n unsent" and "oldest unsent". Read the red error and press **Test connection**.
+- Results wait on this PC and are sent in order when the server is back.
+
+### Wrong verdicts
+
+1. On the [Detection viewer](#detection), run the part on the live image and see which step gives NG.
+2. Check the crop area and windows ([Area & windows](#parts-area)).
+3. If the daily-check gauge length is off, check the calibration.
+4. Try other confidence and image size values on the detection viewer ([Detection settings](#parts-detect)).
+5. If needed, collect images with [Data acquisition](#acquisition) and retrain the model.
+
+### Commands (PowerShell, in the repository folder)
+
+| Command | What |
+|---|---|
+| `backend\.venv\Scripts\python.exe -m aikensa ml check` | Check PyTorch and the GPU |
+| `backend\.venv\Scripts\python.exe -m aikensa parts check` | Check every part file |
+| `backend\.venv\Scripts\python.exe -m aikensa models sam-download sam2_t` | Download a SAM 2 model and link it to the parts that use SAM (as Settings → SAM 2) |
+| `backend\.venv\Scripts\python.exe -m aikensa mysql check` | Check MySQL (read-only) |
+| `.\scripts\update.ps1 -DryRun` | Check for updates (changes nothing) |
