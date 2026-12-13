@@ -143,7 +143,7 @@ backend\.venv\Scripts\python.exe -m aikensa calib board out.png --board template
 backend\.venv\Scripts\python.exe -m aikensa calib import-legacy <legacy param\camera dir> -s 7go
 backend\.venv\Scripts\python.exe -m aikensa ml check                    # torch build + does the GPU really run?
 backend\.venv\Scripts\python.exe -m aikensa models import-legacy ..\AIKENSA23_GO   # checkpoints -> data/models
-backend\.venv\Scripts\python.exe -m aikensa models sam-download sam2_t           # SAM 2 -> every part's sam slot
+backend\.venv\Scripts\python.exe -m aikensa models sam-download sam2_t           # SAM 2 -> parts with a sam slot (gauge)
 backend\.venv\Scripts\python.exe -m aikensa parts check                 # validate every recipe
 backend\.venv\Scripts\python.exe -m aikensa mysql check -s lab          # read-only MySQL test (Settings login)
 backend\.venv\Scripts\python.exe -m aikensa mysql add-columns -s lab    # add machineNo (dry run; --apply)

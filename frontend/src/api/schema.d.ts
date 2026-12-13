@@ -1543,9 +1543,10 @@ export interface paths {
         put?: never;
         /**
          * Apply Sam
-         * @description Download the model (unless this PC has it) in the background, then link it to every SAM slot of the
-         *     parts. Follow ``job`` (GET): an error names every source that failed; nothing is linked then.
-         *     409 while a download is running.
+         * @description Download the model (unless this PC has it) in the background, then link it to the SAM slots of the
+         *     parts that use SAM (sam_refine: the daily-check gauge; other parts are never touched). Follow ``job``
+         *     (GET): an error names every source that failed; nothing is linked then. 409 while a download is
+         *     running.
          */
         post: operations["apply_sam_api_settings_sam_apply_post"];
         delete?: never;

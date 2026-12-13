@@ -445,8 +445,8 @@ def models_sam_download(
         typer.Argument(help="sam2_t, sam2_b, sam2.1_t … (config/models/sam2.yaml); default: the chosen one"),
     ] = None,
 ) -> None:
-    """Download a SAM 2 model (unless this PC has it) and link it to every SAM slot of the parts, as
-    設定 → SAM 2 → 適用 does. Exit 1 when every source failed."""
+    """Download a SAM 2 model (unless this PC has it) and link it to the parts that use SAM (only parts
+    with a sam_refine step: the daily-check gauge), as 設定 → SAM 2 does. Exit 1 when every source failed."""
     from aikensa.engine.library import PartLibrary
     from aikensa.inference.registry import ModelRegistry
     from aikensa.runtime.sam_models import SamModels

@@ -228,17 +228,17 @@ Sends the results to the central MySQL server (`AIKENSAresults.inspection_result
 > [!IMPORTANT]
 > Do not copy the login from the legacy `mysql/id.yaml`. The person in charge types the login on this screen.
 
-### SAM 2 {#sam}
+### SAM 2 (daily check) {#sam}
 
 ![Settings → SAM 2](img/e-settings-sam.jpg)
 
-The SAM 2 model used by parts that outline with SAM (e.g. the daily-check gauge, [two-step detection](#gauge-sam)), and the box expansion before SAM.
+The SAM 2 model that outlines the daily-check gauge ([two-step detection](#gauge-sam)), and the box expansion before SAM. Only parts with a sam_refine step use SAM: today only the daily-check gauge. Production parts are not affected.
 
 **SAM 2 model** (one setting for this whole PC):
 
 1. Choose the **Model**. Try tiny first (about 156 MB, fast); use base+ (about 324 MB) if the outline is not stable. SAM 2.1 is the improved version of SAM 2.
-2. Press **Download and link to every part**. A model this PC does not have is downloaded by the program: it tries Hugging Face (Meta's official repositories), then Meta's official server, then ultralytics, and uses a file only when it arrived whole and loads as that SAM 2 model.
-3. The progress is shown. When it is done you see "… linked to …", and the **Linked model** of **Parts that use SAM** turns green.
+2. Press **Download and link to the parts that use SAM**. A model this PC does not have is downloaded by the program: it tries Hugging Face (Meta's official repositories), then Meta's official server, then ultralytics, and uses a file only when it arrived whole and loads as that SAM 2 model.
+3. The progress is shown. When it is done you see "… linked to …", and the **Linked model** of **Parts that use SAM** (the daily-check gauge) turns green. No other part is linked.
 
 - When every source fails, a red error gives each source's reason. Nothing is linked, so the part stays NG (no model). Check the internet connection / proxy, then press the button again.
 - With **Download automatically at the start** on (default), 20 s after the start the SAM slots without a model get the chosen model (downloaded and linked). A model linked by hand is never changed. A failure shows on this screen and in the log.
@@ -510,7 +510,7 @@ The ends of a YOLO box can be a few pixels off, so the gauge length (100 mm ≈ 
 How to use it:
 
 1. Add the model slot `sam` and the step `refine` to the gauge's part file (`data/parts/DAILY_CHECK/GAUGE/GAUGE_100MM.yaml`), as in the example below.
-2. On **Settings → [SAM 2](#sam)**, choose a model (e.g. SAM 2 tiny) and press **Download and link to every part**. The program downloads it and links it to the slot **sam**.
+2. On **Settings → [SAM 2](#sam)**, choose a model (e.g. SAM 2 tiny) and press **Download and link to the parts that use SAM**. The program downloads it and links it to the slot **sam**.
 3. Change the box expansion on **Settings → SAM 2** ("Box expansion for SAM", or the part page's AI model settings). Try values without saving in the **Detection viewer**.
 4. Run a daily check and look in the **Detection viewer** whether the box in the result image sits on both ends of the gauge.
 

@@ -371,9 +371,10 @@ async def put_sam_settings(body: SamSettingsIn, state: AppState = Depends(get_st
 
 @router.post("/api/settings/sam/apply", response_model=SamSettingsOut)
 async def apply_sam(body: SamApplyIn | None = None, state: AppState = Depends(get_state)) -> SamSettingsOut:
-    """Download the model (unless this PC has it) in the background, then link it to every SAM slot of the
-    parts. Follow ``job`` (GET): an error names every source that failed; nothing is linked then.
-    409 while a download is running."""
+    """Download the model (unless this PC has it) in the background, then link it to the SAM slots of the
+    parts that use SAM (sam_refine: the daily-check gauge; other parts are never touched). Follow ``job``
+    (GET): an error names every source that failed; nothing is linked then. 409 while a download is
+    running."""
 
     def work() -> SamSettingsOut:
         try:
