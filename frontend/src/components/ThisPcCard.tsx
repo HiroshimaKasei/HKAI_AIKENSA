@@ -85,7 +85,7 @@ export function ThisPcForm({ compact = false }: { compact?: boolean }) {
   const label = (key: string | null | undefined) => {
     const tpl = d.templates.find((x) => x.key === key);
     return tpl
-      ? lang === "en"
+      ? lang !== "ja"
         ? tpl.label_en
         : tpl.label_ja
       : (key ?? t("thisPc.handWritten"));
@@ -188,7 +188,7 @@ export function ThisPcForm({ compact = false }: { compact?: boolean }) {
                   label={
                     <Group gap={6}>
                       <Text size="sm">
-                        {lang === "en" ? x.label_en : x.label_ja}
+                        {lang === "ja" ? x.label_ja : x.label_en}
                       </Text>
                       {x.key === d.template && (
                         <Badge size="xs" variant="light">

@@ -31,6 +31,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { localText, type Lang, uiLang } from "@/i18n";
 import { Link } from "react-router-dom";
 import { api, lastResultUrl, type AikensaEvent, type LastResult, type PitchSpec, type Production } from "@/api/client";
 import { CameraAdjustModal } from "@/components/CameraAdjustModal";
@@ -45,7 +46,6 @@ import { useStatus } from "@/hooks/useStatus";
 import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
 import { partNumber, usePartInfo } from "@/partLabel";
 
-type Lang = "ja" | "en";
 const VERDICT_COLOR: Record<string, string> = {
   OK: "green",
   NG: "red",
@@ -63,7 +63,7 @@ interface PitchTable {
 
 export function InspectionPage() {
   const { t, i18n } = useTranslation();
-  const lang: Lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang: Lang = uiLang(i18n.language);
   // wide enough for the three columns under the image: the page fits the window, the image takes the free height
   const fit = useFitScreen("75em");
   const { data: prod } = useProduction();
@@ -144,7 +144,7 @@ export function InspectionPage() {
               {partInfo(prod.part.id)?.vehicle_code}
             </Badge>
           )}
-          <Text size="xl">{prod.part.name[lang] ?? prod.part.name.ja}</Text>
+          <Text size="xl">{localText(prod.part.name, lang)}</Text>
           <SideBadges partId={prod.part.id} side={prod.part.side} />
         </Group>
         <Group gap="xs" wrap="nowrap">
@@ -276,8 +276,7 @@ export function InspectionPage() {
               {t(prompt.kind === "pack" ? "prod.packTitle" : "prod.bundleTitle")}
             </Badge>
             <Text fz={36} fw={800} ta="center">
-              {prompt.text?.[lang] ??
-                prompt.text?.ja ??
+              {localText(prompt.text, lang) ??
                 t(prompt.kind === "pack" ? "prod.packDefault" : "prod.bundleDefault", { n: prompt.every })}
             </Text>
             <Button size="xl" onClick={() => setPrompt(null)} data-autofocus>
@@ -402,7 +401,7 @@ function Verdict({ last, lang }: { last: LastResult | null | undefined; lang: La
         {last ? t(`prod.status.${last.status}`) : "—"}
       </Text>
       <Text fz="xl" fw={700} c={last ? "white" : "dimmed"} mt={4} mih={30}>
-        {last ? (last.message[lang] ?? last.message.ja ?? last.reason ?? "") : t("prod.waiting")}
+        {last ? (localText(last.message, lang) ?? last.reason ?? "") : t("prod.waiting")}
       </Text>
     </Card>
   );

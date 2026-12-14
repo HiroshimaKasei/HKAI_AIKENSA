@@ -235,6 +235,10 @@ Last updated **2026-12-14**. Read this first when you pick the work up again, th
   request body kills the WebView2 page; nothing in the server log). Packages and checkpoints now go to `/api/uploads`
   in 8 MB pieces with a progress line. Reproduced and checked in a pywebview window here (1 GB, ~25 s); not yet
   re-run on the client.
+- **Indonesian (2026-12-14):** third UI language (header 日本語 / EN / ID; `frontend/src/i18n/id.ts`) and the manual
+  in Indonesian (`help/*.id.md`, pictures `public/manual/id/`). Texts that come with data fall back to English when they
+  have no `id` (part names, templates; `config/reasons.yaml` has `id` for every code). The loading page of the station
+  window and the text drawn on result images stay ja / en. Translation not yet reviewed by an Indonesian speaker.
 - **In-app manual (2026-12-11):** 説明書 button in the header opens `/help` (worker / engineer, ja / en) at the
   section of the open screen; PDFs and pictures in `frontend/public/manual/` (made by `scripts/manual.mjs` from a
   simulated server; pictures with the data folder masked).

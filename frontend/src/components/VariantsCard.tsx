@@ -31,6 +31,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { uiLang } from "@/i18n";
 import { api, type PartVariant, type PartVariants, type RecipeInfo } from "@/api/client";
 import { partOptions } from "@/partLabel";
 import { SIDE_COLOR } from "@/parts";
@@ -533,7 +534,7 @@ function VariantForm({
             searchable
             clearable
             leftSection={<IconCopy size={14} />}
-            data={partOptions(others, undefined, i18n.language?.startsWith("en") ? "en" : "ja")}
+            data={partOptions(others, undefined, uiLang(i18n.language))}
             value={picked}
             onChange={(v) => {
               setPicked(v);

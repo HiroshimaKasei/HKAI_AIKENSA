@@ -37,6 +37,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { localText, type Lang, uiLang } from "@/i18n";
 import { Link } from "react-router-dom";
 import {
   api,
@@ -52,7 +53,6 @@ import { WindowsFittedNote } from "@/components/WindowsFittedNote";
 import { useLiveJpeg } from "@/components/PartLiveView";
 import { playSound, useNewEvents, useProduction } from "@/hooks/useProduction";
 
-type Lang = "ja" | "en";
 const STATUS_COLOR: Record<string, string> = {
   OK: "green",
   NG: "red",
@@ -62,7 +62,7 @@ const LIVE_WIDTH = 900;
 
 export function DailyCheckPage() {
   const { t, i18n } = useTranslation();
-  const lang: Lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang: Lang = uiLang(i18n.language);
   // the page fits the window: the shared crop and the zoom / result share the free height
   const fit = useFitScreen();
   const qc = useQueryClient();
@@ -204,7 +204,7 @@ export function DailyCheckPage() {
                 <Text>
                   {t("daily.allDoneDetail", {
                     list: positions
-                      .map((p) => `${p.name[lang] ?? p.name.ja} ${p.today?.value_mm?.toFixed(2) ?? "—"} mm`)
+                      .map((p) => `${localText(p.name, lang)} ${p.today?.value_mm?.toFixed(2) ?? "—"} mm`)
                       .join(" / "),
                   })}
                 </Text>
@@ -229,7 +229,7 @@ export function DailyCheckPage() {
           {positions.map((p) => (
             <Stepper.Step
               key={p.recipe_id}
-              label={p.name[lang] ?? p.name.ja}
+              label={localText(p.name, lang)}
               description={p.today ? `${p.today.status} ${p.today.value_mm?.toFixed(2) ?? "—"} mm` : t("daily.notYet")}
               color={p.today?.status === "OK" ? "green" : p.today ? "red" : undefined}
               completedIcon={p.today?.status === "OK" ? <IconCheck size={18} /> : undefined}
@@ -271,7 +271,7 @@ export function DailyCheckPage() {
           >
             <Stack gap={6} style={fit ? { flex: 1, minHeight: 0 } : undefined}>
               <Group justify="space-between">
-                <Text fw={700}>{t("daily.zoom", { name: cur.name[lang] ?? cur.name.ja })}</Text>
+                <Text fw={700}>{t("daily.zoom", { name: localText(cur.name, lang) })}</Text>
                 <Group gap={4}>
                   <IconRuler2 size={16} />
                   <Text size="xs" c="dimmed">
@@ -485,7 +485,7 @@ function ResultCard(props: { p: DailyPosition; lang: Lang; busy: boolean; fresh:
       <Stack gap={6} style={fit ? { flex: 1, minHeight: 0 } : undefined}>
         <Group justify="space-between" wrap="nowrap" align="center">
           <Group gap="md" wrap="nowrap" align="baseline">
-            <Text fw={700}>{t("daily.resultOf", { name: p.name[lang] ?? p.name.ja })}</Text>
+            <Text fw={700}>{t("daily.resultOf", { name: localText(p.name, lang) })}</Text>
             <Badge size="xl" color={color} variant={last ? "filled" : "light"} style={{ alignSelf: "center" }}>
               {busy ? t("daily.measuring") : last ? last.status : t("daily.notYet")}
             </Badge>

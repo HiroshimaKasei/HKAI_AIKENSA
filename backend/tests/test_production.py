@@ -670,6 +670,16 @@ def test_results_history_filters_paging_csv(prod_home: Path) -> None:
         assert lines[0].startswith("id,time,station,recipe,part_number,status") and len(lines) == 3
         assert ",NG," in lines[1] and "LOT_3" in lines[1]
         assert "aikensa_prod_2026-12-08.csv" in r.headers["content-disposition"]
+        # the reason text in the language asked for (Indonesian from config/reasons.yaml)
+        st.add_inspection(replace(row(datetime(2026, 12, 10, 9), "NG", "TP1"), reason="CLIP_PITCH_NG"))
+        day10 = {"day_from": "2026-12-10", "day_to": "2026-12-10"}
+        csv = {
+            lang: client.get("/api/results.csv", params={**day10, "lang": lang}).content.decode("utf-8-sig")
+            for lang in ("ja", "en", "id")
+        }
+        assert "クリップピッチ不良" in csv["ja"] and "Clip pitch out of tolerance" in csv["en"]
+        assert "Pitch klip di luar toleransi" in csv["id"]
+        assert client.get("/api/results.csv", params={"lang": "fr"}).status_code == 422
 
 
 def test_result_hold_time_pc_and_part(prod_home: Path) -> None:

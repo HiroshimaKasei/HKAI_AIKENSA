@@ -57,6 +57,7 @@ import {
 } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { localText, uiLang } from "@/i18n";
 import { Link } from "react-router-dom";
 import {
   api,
@@ -143,7 +144,7 @@ type AddInit = { parent?: string; outcome?: "ok" | "ng" };
 
 export function ClipChainCard({ recipeId }: { recipeId: string }) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("ja") ? "ja" : "en";
+  const lang = uiLang(i18n.language);
   const qc = useQueryClient();
   const base = useQuery({
     queryKey: ["clip-chain", recipeId],
@@ -152,7 +153,7 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
   const reasons = useQuery({ queryKey: ["reasons"], queryFn: api.reasons });
   const reasonText = (code: string) => {
     const r = reasons.data?.[code];
-    return (r?.[lang] ?? r?.ja ?? "") || code;
+    return (localText(r, lang) ?? "") || code;
   };
   const [ops, setOps] = useState<ClipOp[]>([]);
   const [variantOnly, setVariantOnly] = useState(false);
@@ -1893,7 +1894,7 @@ function AddCheckModal({
     /^[a-z][a-z0-9_]*$/.test(model) &&
     !!reason &&
     classNames.length > 0;
-  const lang = i18n.language.startsWith("ja") ? "ja" : "en";
+  const lang = uiLang(i18n.language);
   const parents = chain.checks.filter((c) => c.after !== "uncertain");
 
   return (
@@ -2011,7 +2012,7 @@ function AddCheckModal({
           onChange={setReason}
           data={Object.entries(reasons.data ?? {}).map(([code, txt]) => ({
             value: code,
-            label: `${code} — ${txt[lang] ?? txt.ja ?? ""}`,
+            label: `${code} — ${localText(txt, lang) ?? ""}`,
           }))}
         />
         <Group align="flex-end">
@@ -2093,7 +2094,7 @@ function TestPanel({
   onTeach: (op: ClipOp) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("ja") ? "ja" : "en";
+  const lang = uiLang(i18n.language);
   const [kind, setKind] = useState<Kind>("sample");
   const [sample, setSample] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -2250,7 +2251,7 @@ function TestPanel({
               </Badge>
               {test.inspection.reason && (
                 <Text size="sm">
-                  {test.inspection.message[lang] ?? test.inspection.reason}
+                  {localText(test.inspection.message, lang) ?? test.inspection.reason}
                 </Text>
               )}
               <Text size="xs" c="dimmed">

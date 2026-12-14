@@ -62,7 +62,7 @@ The screen has three parts:
 3. **I/O**: the link to the PLC (inspect button). "Connected" (green) is normal.
 4. **cam1 / cam2**: the two cameras. "Running" (green) is normal.
 5. **Manual**: opens this manual, at the part about the screen you are on.
-6. **日本語 / EN**: switches the language of the screen.
+6. **日本語 / EN / ID**: switches the language of the screen (Japanese, English, Indonesian).
 7. **Quit**: quits AIKENSA.
 
 > [!TIP] Before you start work

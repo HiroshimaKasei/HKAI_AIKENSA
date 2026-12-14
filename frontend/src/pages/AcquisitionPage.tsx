@@ -36,6 +36,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "@mantine/hooks";
 import { useTranslation } from "react-i18next";
+import { uiLang } from "@/i18n";
 import {
   acquisitionImageUrl,
   api,
@@ -56,7 +57,7 @@ const PREFIXES = ["OK_", "NG_"];
 
 export function AcquisitionPage() {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["acquisition"],

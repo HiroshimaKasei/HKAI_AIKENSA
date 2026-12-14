@@ -17,6 +17,7 @@ class ReasonDef(BaseModel):
 
     ja: str
     en: str
+    id: str | None = Field(None, description="Indonesian text (None: the UI shows the English one)")
     mysql: str | None = Field(
         None,
         description="NGreason text in the central MySQL table: English upper case, the same on every part "
@@ -56,7 +57,7 @@ class ReasonCatalog(BaseModel):
 
     def text(self, code: str) -> dict[str, str | None]:
         d = self.reasons.get(code)
-        return {"ja": d.ja, "en": d.en} if d else {"ja": None, "en": None}
+        return {"ja": d.ja, "en": d.en, "id": d.id} if d else {"ja": None, "en": None, "id": None}
 
 
 def load_reasons(path: Path) -> ReasonCatalog:

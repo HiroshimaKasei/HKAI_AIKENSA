@@ -52,8 +52,11 @@ class _Strict(BaseModel):
 class LocalizedText(_Strict):
     ja: str
     en: str | None = None
+    id: str | None = Field(None, description="Indonesian (None: English, then Japanese)")
 
     def get(self, lang: str) -> str:
+        if lang == "id":
+            return self.id or self.en or self.ja
         return (self.en if lang == "en" else None) or self.ja
 
 

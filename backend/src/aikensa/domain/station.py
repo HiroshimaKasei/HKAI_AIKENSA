@@ -246,7 +246,7 @@ class CameraRequirements(_Strict):
 
 
 class UiConfig(_Strict):
-    language: Literal["ja", "en"] = "ja"
+    language: Literal["ja", "en", "id"] = "ja"
     preview_max_width: int = Field(1280, ge=320, le=4096)
     preview_jpeg_quality: int = Field(80, ge=30, le=95)
     result_hold_s: float = Field(

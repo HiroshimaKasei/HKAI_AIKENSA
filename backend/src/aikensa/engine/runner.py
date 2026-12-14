@@ -133,7 +133,7 @@ def compile_recipe(
                 )
             message = reasons.text(r.reason)
         elif r.msg is not None:
-            message = {"ja": r.msg.ja, "en": r.msg.en}
+            message = {"ja": r.msg.ja, "en": r.msg.en, "id": r.msg.id}
         else:
             message = {"ja": r.reason, "en": r.reason}
         rules.append(CompiledRule(r, terms, message))
@@ -437,7 +437,11 @@ def run(
     message: dict[str, str | None] = {"ja": None, "en": None}
     if error_step is not None:
         status, reason = "NG", STEP_ERROR
-        message = {"ja": f"検査処理エラー ({error_step})", "en": f"Inspection step failed ({error_step})"}
+        message = {
+            "ja": f"検査処理エラー ({error_step})",
+            "en": f"Inspection step failed ({error_step})",
+            "id": f"Langkah inspeksi gagal ({error_step})",
+        }
     elif until is None:
         for r in c.rules:
             hit = any(all(neg != _term(f, sid, ctx.outputs, enabled) for neg, f, sid in g) for g in r.terms)

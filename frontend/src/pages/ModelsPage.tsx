@@ -25,6 +25,7 @@ import { IconAlertTriangle, IconCheck, IconRefresh } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { localText, uiLang } from "@/i18n";
 import { useSearchParams } from "react-router-dom";
 import { api, type ModelInfo, type PartStatus } from "@/api/client";
 import { ModelImportPanel } from "@/components/ModelImportPanel";
@@ -188,7 +189,7 @@ function RegisteredModels() {
 /** Every part: does it have working AI models (file, task, class ids) and its crop on this PC? */
 function PartStatusTable({ onOpen }: { onOpen: (id: string) => void }) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   const q = useQuery({ queryKey: ["part-status"], queryFn: api.partStatus, staleTime: 30_000 });
   const [all, setAll] = useState(false);
   const rows = (q.data ?? []).filter((r) => all || r.enabled);
@@ -249,7 +250,7 @@ function PartStatusTable({ onOpen }: { onOpen: (id: string) => void }) {
                     {r.recipe_id}
                   </Text>
                   <Text fz="xs" c="dimmed">
-                    {r.name[lang] ?? r.name.ja}
+                    {localText(r.name, lang)}
                     {!r.enabled && ` · ${t("models.notOnStation")}`}
                   </Text>
                   {r.error && (

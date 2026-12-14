@@ -20,7 +20,7 @@ import yaml
 
 from aikensa.core.paths import AppPaths
 from aikensa.domain.reasons import load_reasons
-from aikensa.domain.recipe import PartFile, Recipe, load_part_file
+from aikensa.domain.recipe import LocalizedText, PartFile, Recipe, load_part_file
 from aikensa.engine.annotate import annotate
 from aikensa.engine.library import Inspector, PartLibrary
 from aikensa.engine.regions import Region, cut, square_crop
@@ -600,7 +600,16 @@ def test_reason_catalogue_keeps_names_identical() -> None:
         return Recipe.model_validate(raw)
 
     ok = compile_recipe(recipe([{"when": "empty(d)", "reason": "PART_NOT_FOUND"}]), cat)
-    assert ok.rules[0].message == {"ja": "製品認識不良", "en": "Part not found"}
+    assert ok.rules[0].message == {
+        "ja": "製品認識不良",
+        "en": "Part not found",
+        "id": "Part tidak terdeteksi",
+    }
+    assert cat.text("STEP_ERROR")["id"] == "Langkah inspeksi gagal"
+    # Indonesian falls back to English, then Japanese (part names, prompts without an id text)
+    assert LocalizedText(ja="名前", en="Name").get("id") == "Name"
+    assert LocalizedText(ja="名前").get("id") == "名前"
+    assert LocalizedText(ja="名前", en="Name", id="Nama").get("id") == "Nama"
     cases = {
         "KATABU_CLIP_FLIP_NG": "did you mean KATABU_CLIP_FLIPPED",  # the old YA6A spelling
         "STEP_ERROR": "set by the engine",

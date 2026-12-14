@@ -181,7 +181,8 @@ class PartLibrary:
                     r = pf.resolve(rid.partition("/")[2] or None)
                     c = compile_recipe(r, self.reasons)
                     out.append(RecipeInfo(
-                        rid, rel, r.part_number, {"ja": r.name.ja, "en": r.name.en}, r.customer, r.vehicle,
+                        rid, rel, r.part_number, {"ja": r.name.ja, "en": r.name.en, "id": r.name.id},
+                        r.customer, r.vehicle,
                         True, None, c.model_names, r.image.calibration_profile, **pic_info, side=r.side,
                         kind=r.kind, image_size=part_image_size(r), status=r.status,
                     ))  # fmt: skip

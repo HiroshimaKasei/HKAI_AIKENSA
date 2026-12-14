@@ -42,7 +42,7 @@ import { NoNameBanner } from "@/components/NoNameBanner";
 import { NoPartsBanner } from "@/components/NoPartsBanner";
 import { useEvents } from "@/hooks/useEvents";
 import { useStatus } from "@/hooks/useStatus";
-import { setLanguage } from "@/i18n";
+import { LANGS, setLanguage, type Lang } from "@/i18n";
 
 /** The manual's section about a screen (header button 説明書; section ids are in src/help/*.md). */
 const HELP: [string, string][] = [
@@ -222,11 +222,8 @@ export function AppLayout() {
             <SegmentedControl
               size="xs"
               value={i18n.language}
-              onChange={(v) => setLanguage(v as "ja" | "en")}
-              data={[
-                { label: "日本語", value: "ja" },
-                { label: "EN", value: "en" },
-              ]}
+              onChange={(v) => setLanguage(v as Lang)}
+              data={LANGS}
             />
             <ActionIcon
               variant="default"

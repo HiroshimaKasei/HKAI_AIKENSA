@@ -18,6 +18,7 @@ import { IconFilePlus } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { localText } from "@/i18n";
 import { api, type RecipeInfo } from "@/api/client";
 import { partLabel, uiLang } from "@/partLabel";
 
@@ -185,9 +186,9 @@ export function NewPartModal({
             onChange={setTemplate}
             data={(templates.data ?? []).map((x) => ({
               value: x.id,
-              label: (lang === "en" ? x.label.en : x.label.ja) ?? x.label.ja ?? x.id,
+              label: localText(x.label, lang) ?? x.id,
             }))}
-            description={tpl?.help ? ((lang === "en" ? tpl.help.en : tpl.help.ja) ?? tpl.help.ja) : t("newPart.templateHelp")}
+            description={tpl?.help ? localText(tpl.help, lang) : t("newPart.templateHelp")}
           />
         )}
         <SimpleGrid cols={2}>

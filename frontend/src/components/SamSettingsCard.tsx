@@ -30,6 +30,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { localText, type Lang, uiLang } from "@/i18n";
 import { Link } from "react-router-dom";
 import { api, type InspectionTest, type SamPartStep, type SamSettings } from "@/api/client";
 
@@ -54,7 +55,7 @@ export function SamSettingsPanel() {
 function SamModelCard({ data }: { data: SamSettings }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   const [model, setModel] = useState(data.model);
   const [auto, setAuto] = useState(data.auto_download);
   useEffect(() => setModel(data.model), [data.model]);
@@ -74,11 +75,11 @@ function SamModelCard({ data }: { data: SamSettings }) {
   const dirty = model !== data.model || auto !== data.auto_download;
   const label = (id: string | null | undefined) => {
     const m = data.models.find((x) => x.id === id);
-    return m ? (m.label[lang] ?? m.id) : (id ?? "");
+    return m ? (localText(m.label, lang) ?? m.id) : (id ?? "");
   };
   const options = data.models.map((m) => ({
     value: m.id,
-    label: `${m.label[lang] ?? m.id} — ${t("sam.size", { n: m.size_mb })} · ${t(
+    label: `${localText(m.label, lang) ?? m.id} — ${t("sam.size", { n: m.size_mb })} · ${t(
       m.downloaded ? "sam.downloaded" : "sam.notDownloaded",
     )}`,
   }));
@@ -236,7 +237,7 @@ function SamModelCard({ data }: { data: SamSettings }) {
 
 function SamExpansionCard({ parts }: { parts: SamPartStep[] }) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   return (
     <Card withBorder>
       <Stack gap="sm">
@@ -270,7 +271,7 @@ function SamExpansionCard({ parts }: { parts: SamPartStep[] }) {
   );
 }
 
-function ExpansionRow({ p, lang }: { p: SamPartStep; lang: "ja" | "en" }) {
+function ExpansionRow({ p, lang }: { p: SamPartStep; lang: Lang }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   // the positions (variants) this value applies to: the preview runs one of them
@@ -318,7 +319,7 @@ function ExpansionRow({ p, lang }: { p: SamPartStep; lang: "ja" | "en" }) {
             {p.file_id}
           </Text>
           <Text size="xs" c="dimmed">
-            {p.name[lang] ?? p.name.ja}
+            {localText(p.name, lang)}
             {p.variant ? ` · ${t("sam.ownVariant", { v: p.variant })}` : ""}
           </Text>
           {p.builtin && (
@@ -460,7 +461,7 @@ function ExpansionRow({ p, lang }: { p: SamPartStep; lang: "ja" | "en" }) {
 /** The result image, tall enough to see the border, scrolled to the gauge (the shared crop is very wide). */
 function SamPreview({ res, step }: { res: InspectionTest; step: string }) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   const box = useRef<HTMLDivElement>(null);
   const out = res.trace.find((s) => s.id === step)?.output as
     | { sam?: { prompt: number[]; used: boolean }[] }
@@ -479,7 +480,7 @@ function SamPreview({ res, step }: { res: InspectionTest; step: string }) {
     <Stack gap={4}>
       <Group gap="sm">
         <Badge color={res.status === "OK" ? "green" : res.status === "NG" ? "red" : "orange"}>{res.status}</Badge>
-        {res.reason && <Text size="sm">{res.message[lang] ?? res.reason}</Text>}
+        {res.reason && <Text size="sm">{localText(res.message, lang) ?? res.reason}</Text>}
         {values.length > 0 && <Text size="sm">{values.map((v) => `${v} mm`).join(" · ")}</Text>}
         {border && !border.used && (
           <Badge color="orange" variant="light">

@@ -24,6 +24,7 @@ import { IconArrowBackUp, IconCopy, IconDeviceFloppy, IconRefresh } from "@table
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { localText, uiLang } from "@/i18n";
 
 import {
   api,
@@ -55,7 +56,7 @@ export function PartAreaCard({
   hidePicker?: boolean;
 }) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   const qc = useQueryClient();
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts });
   const valid = (parts.data ?? []).filter((p) => p.valid);
@@ -252,7 +253,7 @@ export function PartAreaCard({
   const sizeChanged =
     newSize != null && g?.part_image_size != null && newSize.join(",") !== g.part_image_size.join(",");
   const fileQuad = (g?.file_warp_quad ?? null) as Quad | null;
-  const label = (p: (typeof valid)[number]) => p.name[lang] ?? p.name.ja ?? p.id;
+  const label = (p: (typeof valid)[number]) => localText(p.name, lang) ?? p.id;
   const fileRect = (g?.file_image_rect ?? null) as Rect4 | null;
   // a part: saved in its part file — RH / LH sharing, undo, values left on this PC from before
   const fileBar = g && fileMode && part && (
@@ -754,7 +755,7 @@ function CopyAreaModal({
   parts: RecipeInfo[];
 }) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   const qc = useQueryClient();
   const [targets, setTargets] = useState<string[]>([]);
   const [withRect, setWithRect] = useState(true);

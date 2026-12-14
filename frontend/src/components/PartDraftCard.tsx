@@ -13,6 +13,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { localText, uiLang } from "@/i18n";
 import { Link } from "react-router-dom";
 import { api, type PartDraft, type PartDraftItem } from "@/api/client";
 
@@ -42,14 +43,14 @@ export function PartDraftCard({
   onPublished: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("ja") ? "ja" : "en";
+  const lang = uiLang(i18n.language);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["part-draft", fileId], queryFn: () => api.partDraft(fileId) });
   const reasons = useQuery({ queryKey: ["reasons"], queryFn: api.reasons });
   const reasonText = (code: string | null | undefined) => {
     if (!code) return "";
     const r = reasons.data?.[code];
-    return String((r?.[lang] ?? r?.ja ?? "") || code);
+    return String((localText(r, lang) ?? "") || code);
   };
   const [confirm, setConfirm] = useState<"publish" | "remove" | null>(null);
   const done = (d: PartDraft) => {

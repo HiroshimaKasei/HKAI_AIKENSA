@@ -168,7 +168,7 @@ async def list_steps() -> list[StepTypeOut]:
 async def list_reasons(state: AppState = Depends(get_state)) -> dict[str, dict[str, str | bool]]:
     """NG / RECHECK reason catalogue (config/reasons.yaml): code -> texts."""
     cat = _insp(state).library.reasons
-    return {k: v.model_dump() for k, v in cat.reasons.items()} if cat else {}
+    return {k: v.model_dump(exclude_none=True) for k, v in cat.reasons.items()} if cat else {}
 
 
 @router.get("/api/models", response_model=list[ModelAliasOut])

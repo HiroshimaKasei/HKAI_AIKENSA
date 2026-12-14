@@ -23,6 +23,7 @@ import { IconFocus2, IconPhoto } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { localText, uiLang } from "@/i18n";
 import { useSearchParams } from "react-router-dom";
 import { api, type InferenceValues, type InspectionTest, type TestSource } from "@/api/client";
 import { InferenceSettingsCard } from "@/components/InferenceSettingsCard";
@@ -198,7 +199,7 @@ export function DetectionPage() {
 
 function TestResult({ r }: { r: InspectionTest }) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   return (
     <Stack>
       <Card withBorder>
@@ -208,7 +209,7 @@ function TestResult({ r }: { r: InspectionTest }) {
           </Badge>
           {r.reason && (
             <Text fw={600}>
-              {r.message[lang] ?? r.message.ja ?? r.reason}{" "}
+              {localText(r.message, lang) ?? r.reason}{" "}
               <Text span c="dimmed" ff="monospace" size="sm">
                 ({r.reason})
               </Text>

@@ -27,6 +27,7 @@ import { IconPlus, IconTrash, IconViewfinder } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { localText, uiLang } from "@/i18n";
 import { Link } from "react-router-dom";
 
 import { api, partImageUrl, type Rect4, type WindowCheck, type WindowChecks } from "@/api/client";
@@ -48,12 +49,12 @@ export function WindowChecksCard({
   onShowWindow?: (step: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   const qc = useQueryClient();
   const refresh = usePartRefresh();
   const q = useQuery({ queryKey: ["window-checks", recipeId], queryFn: () => api.windowChecks(recipeId) });
   const reasons = useQuery({ queryKey: ["reasons"], queryFn: api.reasons, staleTime: 60_000 });
-  const reasonText = (code: string) => reasons.data?.[code]?.[lang] ?? reasons.data?.[code]?.ja ?? code;
+  const reasonText = (code: string) => localText(reasons.data?.[code], lang) ?? code;
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<WindowCheck | null>(null);
   const done = (d: WindowChecks) => {

@@ -112,8 +112,8 @@ backend/src/aikensa/
 backend/tests/      pytest (uses temp install roots; no hardware needed); fixtures/library = the part files as they
                     left git on 2026-12-11 (reference recipes for tests); fixtures/parts = retired recipes kept as
                     legacy-parity references (KENGEN)
-frontend/src/       api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en),
-                    help/ = the in-app manual 取扱説明書 (worker / engineer × ja / en Markdown, page /help, header
+frontend/src/       api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en, id),
+                    help/ = the in-app manual 取扱説明書 (worker / engineer × ja / en / id Markdown, page /help, header
                     button 説明書 opens the section of the open screen: HELP map in AppLayout.tsx; print page /manual-print)
 frontend/public/manual/  the manual's pictures (<lang>/<name>.jpg) and PDFs, made by scripts/manual.mjs
 config/station_templates/  kinds of machine a PC's own station is made from: ic4x2-sio (line PC), simulated
@@ -124,7 +124,7 @@ config/builtin_parts/   parts that come with the program (in git, updated with i
                     edited at run time (part_edit refuses); a PC's own values (crop, windows, mm/px, AI values such as
                     the SAM border) live in data/settings/<station>/parts/; an old copy in data/parts is moved to
                     data/part_history/<file>/replaced-by-program/ at the start; a package brings only its models
-config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en text (the only place reason texts live)
+config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en / id text (the only place reason texts live; id optional)
 config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy);
                     sam2.yaml: SAM 2 / 2.1 models the program downloads (Hugging Face → Meta → ultralytics)
 config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
@@ -165,7 +165,7 @@ backend\.venv\Scripts\python.exe -m aikensa parts replay 828XXW0X0P_CLIPSOUNYUUK
 backend\.venv\Scripts\python.exe -m aikensa parts export --out parts.zip -s lab      # parts + models + PC settings
 backend\.venv\Scripts\python.exe -m aikensa parts import parts.zip -s lab           # dry run; --apply [--overwrite]
 node scripts\manual.mjs --base http://127.0.0.1:8016 --mask "<data folder>=C:\AIKENSA"   # manual pictures + PDFs from a
-                                           # running simulated server (--lang ja|en, --only a,b, --no-shots, --no-pdf);
+                                           # running simulated server (--lang ja|en|id, --only a,b, --no-shots, --no-pdf);
                                            # then rebuild the UI so dist/ has them
 ```
 
@@ -209,7 +209,8 @@ After changing any API route or response model: `.\scripts\check.ps1` regenerate
 10. **New behaviour needs a test.** Ported inspection logic needs a parity test against legacy results
     (golden images + legacy verdicts) — see PROPOSAL.md §6.
 11. **UI text goes through i18n** (`frontend/src/i18n/ja.ts` first — Japanese is the primary language —
-    then `en.ts`; TypeScript enforces identical keys).
+    then `en.ts` and `id.ts` (Indonesian); TypeScript enforces identical keys). Texts that come with data ({ja, en, id?}:
+    part names, reasons, templates) go through `localText()` from `@/i18n`: Indonesian falls back to English.
 
 ## 6. How-to checklists
 
@@ -228,8 +229,8 @@ array per `read()`), add a `*CameraConfig` to the discriminated union in `domain
 `backend/tests/test_api.py`, run `check.ps1` to regenerate the TS types, use them via `api/client.ts`.
 
 **Add a UI page:** `frontend/src/pages/XPage.tsx`, route in `main.tsx`, nav entry in
-`components/AppLayout.tsx`, strings in `i18n/ja.ts` + `en.ts`, a section in the manual (`frontend/src/help/*.md`,
-ja + en, `{#id}` + the `HELP` map in AppLayout.tsx) and its pictures (`scripts/manual-shots.mjs`). A changed screen
+`components/AppLayout.tsx`, strings in `i18n/ja.ts` + `en.ts` + `id.ts`, a section in the manual (`frontend/src/help/*.md`,
+ja + en + id, `{#id}` + the `HELP` map in AppLayout.tsx) and its pictures (`scripts/manual-shots.mjs`). A changed screen
 changes its manual section too.
 
 **Calibration rules:** two different boards — intrinsic (lens, per camera) and template (homography to the

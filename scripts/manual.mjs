@@ -1,7 +1,7 @@
 // Pictures and PDFs of the user manual (frontend/src/help/*.md), made with headless Chrome / Edge (no packages:
 // Node's own WebSocket talks the DevTools protocol).
 //
-//   node scripts/manual.mjs --base http://127.0.0.1:8015 [--lang ja|en] [--only name1,name2] [--no-shots] [--no-pdf]
+//   node scripts/manual.mjs --base http://127.0.0.1:8015 [--lang ja|en|id] [--only name1,name2] [--no-shots] [--no-pdf]
 //
 // --base is a running AIKENSA, best a scratch one (AIKENSA_HOME = a copy, simulated cameras): the shots click
 // through its screens (they never press 検査 on real hardware: use a simulated station). Pictures go to
@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { SHOTS } from "./manual-shots.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -26,7 +26,7 @@ const args = Object.fromEntries(
 const BASE = String(args.base ?? "http://127.0.0.1:8015").replace(/\/$/, "");
 // --mask "<from>=<to>": replace a folder path shown on the pages (e.g. a scratch data folder) before each shot
 const MASK = typeof args.mask === "string" ? args.mask.split("=") : null;
-const LANGS = args.lang ? [String(args.lang)] : ["ja", "en"];
+const LANGS = args.lang ? [String(args.lang)] : ["ja", "en", "id"];
 const ONLY = args.only ? new Set(String(args.only).split(",")) : null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -221,11 +221,34 @@ window.__man = {
 };
 `;
 
-const pick = (v, lang) => (v && typeof v === "object" && !Array.isArray(v) && (v.ja !== undefined || v.en !== undefined) ? v[lang] : v);
-/** a spec with {ja, en} text alternatives resolved for the language */
+// Indonesian (id): the shot list gives ja / en texts; the id text is looked up in the UI translations (the en.ts
+// string whose key has that text in id.ts; Node strips the types), or given as a third value T(ja, en, id) where a
+// text is not one UI string. Texts joined from UI strings ("Server: Connected") are looked up piece by piece.
+const loadUi = async (f) => (await import(pathToFileURL(join(ROOT, "frontend", "src", "i18n", f)).href)).default;
+const flat = (o, p = "", out = {}) => {
+  for (const [k, v] of Object.entries(o)) typeof v === "string" ? (out[p + k] = v) : flat(v, `${p}${k}.`, out);
+  return out;
+};
+const EN_ID = new Map();
+if (LANGS.includes("id")) {
+  const [en, id] = [flat(await loadUi("en.ts")), flat(await loadUi("id.ts"))];
+  for (const [k, v] of Object.entries(en)) if (id[k] && !EN_ID.has(v.toLowerCase())) EN_ID.set(v.toLowerCase(), id[k]);
+}
+const toId = (en) => {
+  if (typeof en !== "string") return en;
+  const one = (s) => EN_ID.get(s.trim().toLowerCase());
+  if (one(en)) return one(en);
+  const parts = en.split(/( — | · | → |: )/);
+  const any = parts.some((p, i) => i % 2 === 0 && one(p));
+  return any ? parts.map((p, i) => (i % 2 === 0 ? (one(p) ?? p) : p)).join("") : en;
+};
+const isT = (v) => v && typeof v === "object" && !Array.isArray(v) && (v.ja !== undefined || v.en !== undefined);
+const textIn = (v, lang) => (lang === "id" ? (v.id ?? toId(v.en)) : v[lang]);
+const pick = (v, lang) => (isT(v) ? textIn(v, lang) : v);
+/** a spec with {ja, en, id?} text alternatives resolved for the language */
 function spec(s, lang) {
   if (typeof s === "string") return { text: s };
-  if (s.ja !== undefined || s.en !== undefined) return { text: s[lang] };
+  if (isT(s)) return { text: textIn(s, lang) };
   const out = { ...s };
   if (s.text !== undefined) out.text = pick(s.text, lang);
   if (s.within) out.within = spec(s.within, lang);
@@ -307,7 +330,7 @@ async function pdf(b, doc, lang) {
     await sleep(200);
   }
   await sleep(500);
-  const label = lang === "ja" ? "AIKENSA 取扱説明書" : "AIKENSA user manual";
+  const label = { ja: "AIKENSA 取扱説明書", id: "AIKENSA buku panduan" }[lang] ?? "AIKENSA user manual";
   const r = await b.send("Page.printToPDF", {
     printBackground: true,
     preferCSSPageSize: true,

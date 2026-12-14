@@ -24,6 +24,7 @@ import { IconAlertTriangle, IconCheck, IconPlayerPlay, IconScan } from "@tabler/
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { localText, type Lang, uiLang } from "@/i18n";
 import { Link, useNavigate } from "react-router-dom";
 import { api, partPictureUrl, type PartStatus, type RecipeInfo } from "@/api/client";
 import { useProduction } from "@/hooks/useProduction";
@@ -88,7 +89,7 @@ export function PartSelectPage() {
       navigate("/inspection");
     },
   });
-  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   const activeId = prod?.part?.id ?? null;
   const active = (parts.data ?? []).find((p) => p.id === activeId);
   // scroll to the selected part once, when the list is there
@@ -131,7 +132,7 @@ export function PartSelectPage() {
                 {partNumber(active)}
               </Text>
               <Text size="lg" truncate>
-                {active.name[lang] ?? active.name.ja}
+                {localText(active.name, lang)}
               </Text>
             </Group>
             <Group gap="xs" wrap="nowrap">
@@ -192,7 +193,7 @@ const PICTURE = 112;
 interface CardProps {
   p: RecipeInfo;
   status?: PartStatus;
-  lang: "ja" | "en";
+  lang: Lang;
   active: boolean;
   disabled: boolean;
   pending: boolean;
@@ -243,7 +244,7 @@ function PartCard({ p, status, lang, active, disabled, pending, onSelect }: Card
               {partNumber(p)}
             </Text>
             <Text size="md" lineClamp={2}>
-              {p.name[lang] ?? p.name.ja}
+              {localText(p.name, lang)}
             </Text>
             <Group gap={6} mt={4}>
               {side && (

@@ -231,7 +231,7 @@ async def results(
 async def results_csv(
     state: AppState = Depends(get_state),
     f: _ResultQuery = Depends(),
-    lang: str = Query("ja", pattern="^(ja|en)$"),
+    lang: str = Query("ja", pattern="^(ja|en|id)$"),
 ) -> Response:
     """The filtered inspections as CSV (UTF-8 with BOM so Excel reads Japanese), at most 100 000 rows."""
     import csv
@@ -248,7 +248,8 @@ async def results_csv(
             text = ""
             if r["reason"] and reasons is not None:
                 try:
-                    text = reasons.text(r["reason"]).get(lang) or ""
+                    rt = reasons.text(r["reason"])
+                    text = rt.get(lang) or rt.get("en") or rt.get("ja") or ""
                 except Exception:
                     text = ""
             w.writerow([

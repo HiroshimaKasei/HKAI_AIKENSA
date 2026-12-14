@@ -1,12 +1,13 @@
 // The manual's pictures (scripts/manual.mjs takes them). Each shot: a page, optional steps (click / type / scroll /
 // wait), red numbered marks on what the text explains, and optionally a clip to one element. Texts are given per
-// language ({ ja, en }); a mark or clip finds an element by its visible text (case ignored) or by CSS.
+// language ({ ja, en }; Indonesian is looked up from en in the UI translations, or given as T(ja, en, id) where the
+// text is not one UI string); a mark or clip finds an element by its visible text (case ignored) or by CSS.
 // `before` / `after`: API calls before the page opens / after the picture (e.g. make and remove a draft part).
 // `closest: CARD` climbs from the text to the card around it.
 //
 // The pictures in the text are referred to as img/<name>.jpg (frontend/src/help/*.md).
 
-const T = (ja, en) => ({ ja, en });
+const T = (ja, en, id) => (id === undefined ? { ja, en } : { ja, en, id });
 const CARD = ".mantine-Card-root, .mantine-Paper-root";
 const NAV = ".mantine-AppShell-navbar";
 const HEADER = ".mantine-AppShell-header";
@@ -98,7 +99,7 @@ export const SHOTS = [
       { css: ".mantine-Stepper-root", n: 2, at: "tl" },
       { css: "main img", n: 3, at: "tl" },
       { text: T("拡大 (ライブ)", "zoom (live)"), contains: true, closest: CARD, n: 4, at: "tl" },
-      { text: T("— 結果", "— result"), contains: true, closest: CARD, n: 5, at: "tl" },
+      { text: T("— 結果", "— result", "— hasil"), contains: true, closest: CARD, n: 5, at: "tl" },
     ],
     after: [{ api: { path: "/api/production/part", body: { recipe_id: PART } } }],
   },
@@ -128,7 +129,8 @@ export const SHOTS = [
       { text: T("品番変更", "Change part"), closest: "a,button", n: 2, at: "b" },
       { text: T("ライブ (部品の範囲)", "Live (part area)"), closest: CARD, n: 3, at: "tl" },
       { text: T("ピッチ", "Pitch"), closest: CARD, n: 4, at: "tl" },
-      { text: T("型部マーキング認識不良", "Katabu marking not found"), up: 2, n: 5, at: "tl" },
+      // the verdict card (OK / NG and the reason), whatever the reason is
+      { css: 'main .mantine-Card-root[style*="text-align: center"]', n: 5, at: "tl" },
       { text: T("現在数", "Current count"), closest: CARD, n: 6, at: "tl" },
       { text: T("社員番号", "Employee no."), closest: CARD, n: 7, at: "tl" },
     ],
@@ -157,7 +159,7 @@ export const SHOTS = [
       { js: "window.scrollTo(0, 0)", sleep: 600 },
     ],
     marks: [
-      { text: T("社員番号が未入力です。", "Employee no. is not entered."), closest: ".mantine-Alert-root", n: 1, at: "tl" },
+      { text: T("社員番号が未入力です。", "Employee no. is not entered.", "No. karyawan belum diisi."), closest: ".mantine-Alert-root", n: 1, at: "tl" },
       { text: T("社員番号", "Employee no."), closest: CARD, n: 2, at: "tl" },
     ],
     after: [{ api: { path: "/api/production/operator", body: { inspector_id: "1001", ppms: "P-24001" } } }],

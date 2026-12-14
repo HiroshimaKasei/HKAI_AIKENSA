@@ -15,7 +15,7 @@ declare global {
 
 /** The manual as white A4 pages: cover, contents, one chapter per page break. Opened from the help page
  * (印刷) and by scripts/manual.mjs, which saves it as public/manual/aikensa-manual-<doc>-<lang>.pdf.
- * `?doc=worker|engineer&lang=ja|en` (not under the app layout: no header or menu). */
+ * `?doc=worker|engineer&lang=ja|en|id` (not under the app layout: no header or menu). */
 export function ManualPrintPage() {
   const [params] = useSearchParams();
   const doc = asDoc(params.get("doc"));

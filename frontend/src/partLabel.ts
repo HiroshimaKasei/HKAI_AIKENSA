@@ -4,17 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { api, type RecipeInfo } from "@/api/client";
-import i18n from "@/i18n";
+import { type Lang, localText, uiLang } from "@/i18n";
 import { sideOf, variantOf } from "@/parts";
 
-type Lang = "ja" | "en";
-/** The UI language now (components re-render on a change through their useTranslation()). */
-export const uiLang = (): Lang =>
-  i18n.language?.startsWith("en") ? "en" : "ja";
-type Named = { name: { ja?: string | null; en?: string | null } };
+export { uiLang };
+type Named = { name: Partial<Record<Lang, string | null>> };
 
 export const partName = (p: Named, lang: Lang) =>
-  (lang === "en" ? p.name.en : null) ?? p.name.ja ?? p.name.en ?? "";
+  localText(p.name, lang) ?? "";
 
 export const partNumber = (p: {
   part_number: string;

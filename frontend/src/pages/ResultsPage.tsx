@@ -4,6 +4,7 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { localText } from "@/i18n";
 import {
   Alert,
   Anchor,
@@ -54,7 +55,7 @@ interface Pitch {
 
 export function ResultsPage() {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language?.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   const today = isoDay(new Date());
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
@@ -97,10 +98,10 @@ export function ResultsPage() {
   const nNg = rows.length - nOk;
 
   const reasonText = (code: string | null | undefined) =>
-    code ? (reasons.data?.[code]?.[lang] ?? reasons.data?.[code]?.ja ?? code) : "";
+    code ? (localText(reasons.data?.[code], lang) ?? code) : "";
   const partText = (r: ResultRow) => {
     const p = byId.get(r.recipe_id);
-    return p ? partLabel(p, uiLang()) : r.part_number;
+    return p ? partLabel(p, uiLang(i18n.language)) : r.part_number;
   };
   const setDays = (a: string, b: string) => {
     setFrom(a);

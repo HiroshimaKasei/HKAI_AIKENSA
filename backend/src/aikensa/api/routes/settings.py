@@ -326,9 +326,13 @@ def _sam_parts(state: AppState) -> list[SamPartStepOut]:
                 # the file's own name for a value of every variant, the variant's name for its own value
                 base = pf.raw.get("name") if isinstance(pf.raw.get("name"), dict) else {}
                 name = (
-                    {"ja": c.recipe.name.ja, "en": c.recipe.name.en}
+                    {"ja": c.recipe.name.ja, "en": c.recipe.name.en, "id": c.recipe.name.id}
                     if own
-                    else {"ja": base.get("ja") or c.recipe.name.ja, "en": base.get("en") or c.recipe.name.en}
+                    else {
+                        "ja": base.get("ja") or c.recipe.name.ja,
+                        "en": base.get("en") or c.recipe.name.en,
+                        "id": base.get("id") or c.recipe.name.id,
+                    }
                 )
                 rows.append(
                     SamPartStepOut(

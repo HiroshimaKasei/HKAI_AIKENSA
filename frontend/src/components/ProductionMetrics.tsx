@@ -21,11 +21,11 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { localText, type Lang } from "@/i18n";
 import type { PartRate, Production, ProductionSummary, Status } from "@/api/client";
 import { useNewEvents } from "@/hooks/useProduction";
 import { partNumber, usePartInfo } from "@/partLabel";
 
-type Lang = "ja" | "en";
 
 export const fmtHours = (s: number) => (s / 3600).toFixed(1);
 const fmtTime = (iso: string | null | undefined) => (iso ? iso.slice(11, 16) : "—");
@@ -148,7 +148,7 @@ export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefin
               )}
               {part && (
                 <Text span fz="md" fw={400} ff="inherit" ml="sm">
-                  {part.name[lang] ?? part.name.ja}
+                  {localText(part.name, lang)}
                 </Text>
               )}
             </Text>
@@ -326,7 +326,7 @@ export function ReasonsCard({ sum, lang }: { sum: ProductionSummary; lang: Lang 
           <Table.Tbody>
             {sum.reasons.slice(0, 8).map((r) => (
               <Table.Tr key={r.code}>
-                <Table.Td>{r.text[lang] ?? r.text.ja ?? r.code}</Table.Td>
+                <Table.Td>{localText(r.text, lang) ?? r.code}</Table.Td>
                 <Table.Td ta="right" fw={700}>
                   {r.count}
                 </Table.Td>
@@ -388,7 +388,7 @@ export function PartsTable({ sum, lang, fill = false }: { sum: ProductionSummary
                       </Badge>
                     )}{" "}
                     <Text size="xs" c="dimmed" span>
-                      {p.name[lang] ?? p.name.ja ?? ""}
+                      {localText(p.name, lang) ?? ""}
                     </Text>
                   </Table.Td>
                   <Table.Td ta="right">{p.ok}</Table.Td>

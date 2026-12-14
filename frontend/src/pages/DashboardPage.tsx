@@ -5,6 +5,7 @@ import { ActionIcon, Box, Button, Card, Group, Stack, Text, Title } from "@manti
 import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { uiLang } from "@/i18n";
 import { EventList } from "@/components/EventList";
 import { FitScreen, useFitScreen } from "@/components/FitScreen";
 import { IoBits } from "@/components/IoBits";
@@ -34,7 +35,7 @@ function shiftDay(day: string, n: number): string {
 
 export function DashboardPage() {
   const { t, i18n } = useTranslation();
-  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const lang = uiLang(i18n.language);
   const fit = useFitScreen();
   const { data: status } = useStatus();
   const { data: prod } = useProduction();
