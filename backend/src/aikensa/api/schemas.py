@@ -389,6 +389,9 @@ class RecipeInfoOut(BaseModel):
     side: Literal["LH", "RH"] | None = Field(None, description="Recipe side: (LH / RH), None = not set")
     kind: Literal["part", "daily_check"] = Field("part", description="part = product; daily_check = 日常点検")
     image_size: tuple[int, int] | None = Field(None, description="Part image [w, h] in the part file")
+    status: Literal["draft", "released"] = Field(
+        "released", description="draft = a new part being set up: not on 品番選択, cannot be inspected"
+    )
 
 
 class RecipeDetailOut(BaseModel):
@@ -472,6 +475,7 @@ class PartStatusOut(BaseModel):
     part_number: str
     name: dict[str, str | None]
     kind: str
+    draft: bool = Field(False, description="A new part being set up (not on 品番選択, not inspected yet)")
     enabled: bool = Field(description="Inspected on this station (station file parts.enabled)")
     valid: bool
     error: str | None

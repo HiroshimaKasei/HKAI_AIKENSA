@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -46,6 +47,19 @@ def sha256_file(path: Path) -> str:
     with _hash_lock:
         _hash_cache[key] = digest
     return digest
+
+
+def _replace(tmp: Path, dest: Path, tries: int = 50) -> None:
+    """``os.replace`` that waits for a reader: on Windows the rename is refused (access denied) while another
+    thread has ``dest`` open (e.g. the SAM 2 page polling while a download links a model)."""
+    for i in range(tries):
+        try:
+            os.replace(tmp, dest)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.02)
 
 
 @dataclass(frozen=True)
@@ -81,7 +95,7 @@ class ModelRegistry:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.file.with_suffix(".tmp")
         tmp.write_text(yaml.safe_dump(data, sort_keys=True, allow_unicode=True), encoding="utf-8")
-        os.replace(tmp, self.file)
+        _replace(tmp, self.file)
 
     # -- queries ---------------------------------------------------------------------------------
     def entries(self) -> list[ModelEntry]:
@@ -191,7 +205,7 @@ class ModelRegistry:
         cache.parent.mkdir(parents=True, exist_ok=True)
         tmp = cache.with_suffix(".tmp")
         tmp.write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, cache)
+        _replace(tmp, cache)
         return info
 
     def alias_of(self, sha: str) -> list[str]:

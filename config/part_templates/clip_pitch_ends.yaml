@@ -1,0 +1,35 @@
+# Template: clip pitch from both part ends (like NISSAN 828387YA6A_KATABU_NASHI). See templates.yaml.
+# Measurement vector: [end -> c0, c0 -> c1, ..., c(n-1) -> end, total]; here 3 placeholder clips.
+schema: 1
+image:
+  calibration_profile: default
+  rect: [100, 1600, 6500, 440]                     # placeholder: set it on 2. 領域・ウィンドウ
+mm_per_px: 0.16                                    # placeholder: set it on 3. クリップ・ピッチ
+models:
+  clip: { alias: __PART__/clip@current, task: detect }              # clip types = the model's classes
+  end_kp: { alias: __PART__/end-keypoint@current, task: pose }      # one keypoint at the part end
+spec:
+  pitch: [20, 100, 100, 20, 240]
+  tolerance: [3.0, 1.7, 1.7, 3.0, 10.0]
+  clip_ids: [0, 0, 0]
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [1280, 1280]
+    overlap: [0.0, 0.2]
+    conf: 0.5
+    image_size: 1980
+    match_threshold: 0.05
+    standard_pred: false
+  - { id: clips, step: filter_sort, source: clips_raw, sort: x }
+  - { id: end_l, step: keypoint_point, model: end_kp, roi: { strip: left, px: 1260 }, conf: 0.5, imgsz: 864 }
+  - { id: end_r, step: keypoint_point, model: end_kp, roi: { strip: right, px: 1260 }, conf: 0.5, imgsz: 864 }
+  - { id: count, step: class_sequence_check, source: clips, expect: clip_ids, mode: exact }
+  - { id: pitch, step: pitch_chain, chain: clips, start: end_l, end: end_r, total: true }
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  - { when: missing(end_l) or missing(end_r), reason: PART_NOT_FOUND }
+  - { when: empty(clips), reason: CLIP_NOT_FOUND }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }

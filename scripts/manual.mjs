@@ -160,7 +160,7 @@ window.__man = {
     const el = this.find(spec);
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    return { x: r.left, y: r.top, w: r.width, h: r.height };
+    return { x: r.left, y: r.top, w: r.width, h: r.height, sx: window.scrollX, sy: window.scrollY };
   },
   click(spec) {
     const el = this.find(spec);
@@ -233,6 +233,9 @@ function spec(s, lang) {
 }
 
 async function shoot(b, shot, lang) {
+  for (const step of shot.before ?? []) {
+    if (step.api) await fetch(BASE + step.api.path, { method: step.api.method ?? "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(step.api.body ?? {}) });
+  }
   await navigate(b, BASE + shot.url);
   await js(b, PAGE_HELPERS);
   await sleep(shot.settle ?? 1500);
@@ -284,7 +287,8 @@ async function shoot(b, shot, lang) {
     const pad = shot.clipPad ?? 16;
     const x = Math.max(0, r.x - pad);
     const y = Math.max(0, r.y - pad);
-    clip = { x, y, width: Math.min(WIDTH - x, r.w + 2 * pad), height: Math.min(HEIGHT - y, r.h + 2 * pad, shot.clipMaxH ?? 1e9), scale: 1 };
+    // the screenshot clip is in page coordinates: add the scroll
+    clip = { x: x + r.sx, y: y + r.sy, width: Math.min(WIDTH - x, r.w + 2 * pad), height: Math.min(HEIGHT - y, r.h + 2 * pad, shot.clipMaxH ?? 1e9), scale: 1 };
   }
   const shotRes = await b.send("Page.captureScreenshot", { format: "jpeg", quality: 82, ...(clip ? { clip } : {}) });
   const dir = join(OUT, lang);

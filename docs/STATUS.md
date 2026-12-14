@@ -5,6 +5,11 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
 
 ## Where the project stands
 
+- **新規 (new part) since 2026-12-14** (docs/WORKFLOW_DESIGN.md §3.4 "as built"): 品番・レシピ管理 → 新規 makes a part
+  file as a **下書き** from a copy of a part or a template (`config/part_templates/`), own or shared models. A draft is
+  not on 品番選択 and cannot be inspected; the 基本 tab shows a checklist (images from データ収集, crop / scale / clips
+  changed since creation, models, テスト on OK_ / NG_ images) and 公開 / 下書きを削除. Tested in API tests and in the
+  browser on a scratch server (copy → capture → test → publish → appears on 品番選択). Not yet used on a real part.
 - **One part page for everything of a part** since 2026-12-11 (docs/WORKFLOW_DESIGN.md §5.6): 品番・レシピ管理 → 品番の設定
   has the sections 基本 / 領域・ウィンドウ / クリップ・ピッチ / 検出設定. 領域・ウィンドウ = canvas crop (4-corner parts can
   now be dragged corner by corner; the part image size follows, mm/px stays), the windows with テスト, and

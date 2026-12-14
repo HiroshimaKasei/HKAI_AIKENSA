@@ -1,5 +1,5 @@
 // 品番・レシピ管理: everything about one part, in the order an engineer sets a part up (docs/WORKFLOW_DESIGN.md
-// §5.6): 基本 (variants, picture, prompts) → 領域・ウィンドウ (where the part sits on the canvas, its windows, extra
+// §5.6). 新規 makes a new part as a 下書き (draft, §3.4: checklist + 公開 on 基本). 基本 (variants, picture, prompts) → 領域・ウィンドウ (where the part sits on the canvas, its windows, extra
 // checks on a window) → クリップ・ピッチ (mm/px, clip chain, tolerances) → 検出設定. Values are saved in the part
 // file (data/parts, backup + undo). The other tab moves parts with their models to another machine.
 import {
@@ -18,11 +18,13 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { IconArrowBackUp, IconDeviceFloppy } from "@tabler/icons-react";
+import { IconArrowBackUp, IconDeviceFloppy, IconFilePlus, IconRocket } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { InferenceSettingsCard } from "@/components/InferenceSettingsCard";
+import { NewPartModal } from "@/components/NewPartModal";
+import { PartDraftCard } from "@/components/PartDraftCard";
 import { useSearchParams } from "react-router-dom";
 import { api, type PartOperator } from "@/api/client";
 import { CanvasSourcePicker } from "@/components/CanvasSourcePicker";
@@ -71,11 +73,22 @@ export function PartsEditorPage() {
   // (5902A509 = LH, 5902A510 = RH): the list names every one of them with its side.
   const files = useMemo(() => {
     const lang = uiLang();
-    const m = new Map<string, { id: string; part_number: string; label: string; variants: string[]; items: VariantItem[] }>();
+    const m = new Map<
+      string,
+      { id: string; part_number: string; label: string; variants: string[]; items: VariantItem[]; draft: boolean }
+    >();
     for (const p of parts.data ?? []) {
       if (!p.valid) continue;
       const [file = p.id, variant] = p.id.split("/");
-      const e = m.get(file) ?? { id: p.id, part_number: p.part_number, label: partLabel(p, lang), variants: [], items: [] };
+      const e = m.get(file) ?? {
+        id: p.id,
+        part_number: p.part_number,
+        label: partLabel(p, lang),
+        variants: [],
+        items: [],
+        draft: false,
+      };
+      if (p.status === "draft") e.draft = true;
       if (variant) {
         e.variants.push(variant);
         e.items.push({ variant, number: partNumber(p), side: (p.side as Side | null) ?? sideOf(variant), name: partName(p, lang) });
@@ -122,6 +135,8 @@ export function PartsEditorPage() {
       { replace: true },
     );
   const [sample, setSample] = useState<string | null>(null); // live cameras or a saved merged image
+  const [creating, setCreating] = useState(false); // the 新規 dialog
+  const [published, setPublished] = useState<string | null>(null); // file just published (message)
   const [focus, setFocus] = useState<string | null>(null); // the window shown in the windows editor
 
   return (
@@ -145,8 +160,11 @@ export function PartsEditorPage() {
                 w={620}
                 value={file}
                 onChange={setFile}
-                data={files.map((f) => ({ value: f.file, label: f.label }))}
+                data={files.map((f) => ({ value: f.file, label: f.draft ? `[${t("newPart.draft")}] ${f.label}` : f.label }))}
               />
+              <Button variant="light" leftSection={<IconFilePlus size={16} />} onClick={() => setCreating(true)}>
+                {t("newPart.newButton")}
+              </Button>
               {sel && sel.variants.length > 0 && (
                 <Stack gap={2}>
                   <Text size="sm" fw={500}>
@@ -188,6 +206,20 @@ export function PartsEditorPage() {
                 </Tabs.List>
                 <Tabs.Panel value="basic">
                   <Stack>
+                    {sel.draft && (
+                      <Tinted color="orange">
+                        <PartDraftCard
+                          fileId={sel.file}
+                          onRemoved={() => setFile(null)}
+                          onPublished={() => setPublished(sel.file)}
+                        />
+                      </Tinted>
+                    )}
+                    {!sel.draft && published === sel.file && (
+                      <Alert color="teal" icon={<IconRocket />} withCloseButton onClose={() => setPublished(null)}>
+                        {t("draft.published", { file: sel.file })}
+                      </Alert>
+                    )}
                     <Tinted color="cyan">
                       <VariantsCard fileId={sel.file} onChanged={(v) => v && setVariant(v)} />
                     </Tinted>
@@ -253,6 +285,14 @@ export function PartsEditorPage() {
           <PartTransferPanel />
         </Tabs.Panel>
       </Tabs>
+      <NewPartModal
+        opened={creating}
+        onClose={() => setCreating(false)}
+        onCreated={(f) => {
+          setFile(f);
+          setPtab("basic");
+        }}
+      />
     </Stack>
   );
 }

@@ -34,6 +34,7 @@ def part_status(rt: StationRuntime) -> list[dict[str, Any]]:
             "part_number": info.part_number,
             "name": info.name,
             "kind": info.kind,
+            "draft": info.status == "draft",
             "enabled": prod.enabled(info.id),
             "valid": info.valid,
             "error": info.error,
@@ -165,8 +166,9 @@ def setup_status(rt: StationRuntime) -> dict[str, Any]:
         )
     steps.append(_step("homography", _worst(homo), homo))
 
-    # 5 parts: imported (enabled here), models ready, no crop values left on this PC (part file only)
-    mine = [p for p in parts if p["enabled"]]
+    # 5 parts: imported (enabled here), models ready, no crop values left on this PC (part file only). A draft
+    # (new part being set up) is not counted: its own checklist is on the part page.
+    mine = [p for p in parts if p["enabled"] and not p["draft"]]
     items = []
     for p in mine:
         if not p["valid"]:

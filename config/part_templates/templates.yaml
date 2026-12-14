@@ -1,0 +1,25 @@
+# Templates a new part (品番・レシピ管理 → 新規) can start from, in this order (docs/WORKFLOW_DESIGN.md §3.4).
+# Each file is a part file without identity: the new part's part_number / name / side / customer / vehicle and
+# `status: draft` are put after `schema: 1`, and __PART__ becomes the new part file's name (model aliases).
+# The values are placeholders (3 clips, a crop in the middle of the canvas): the checklist on the part page asks
+# for the crop, the clip chain, the models and a test before the part is published.
+schema: 1
+templates:
+  clip_pitch_ends:
+    file: clip_pitch_ends.yaml
+    label: { ja: クリップピッチ (両端 + クリップ), en: Clip pitch (both ends + clips) }
+    help:
+      ja: 製品の両端 (キーポイントモデル) とクリップ (検出モデル) から、端→クリップ、クリップ→クリップ、クリップ→端、全長を測ります。クリップの種類と数も確認します。
+      en: "Measures end → clip, clip → clip, clip → end and the total length from both part ends (keypoint model) and the clips (detection model). Also checks the clip types and count."
+  clip_pitch_katabu:
+    file: clip_pitch_katabu.yaml
+    label: { ja: クリップピッチ + 型部, en: Clip pitch + katabu }
+    help:
+      ja: 左端とクリップのピッチに、型部マーキングまでの距離を加えます。型部クリップの向き (分類) とクリップの半入れ (分類) も確認します。
+      en: "Clip pitches from the left end plus the distance to the katabu marking. Also checks the katabu clip direction and half-inserted clips (classifiers)."
+  clip_to_clip:
+    file: clip_to_clip.yaml
+    label: { ja: クリップ挿入機 (クリップ→クリップ), en: Clip insertion machine (clip → clip) }
+    help:
+      ja: クリップ→クリップのピッチだけを測ります (製品の端は見ません)。クリップの種類と順番も確認します。検出モデル 1 つだけで動きます。
+      en: "Measures clip → clip pitches only (no part ends) and checks the clip types and order. Needs one detection model only."

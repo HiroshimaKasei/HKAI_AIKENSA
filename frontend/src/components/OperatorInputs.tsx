@@ -9,6 +9,7 @@ import { api, type Production } from "@/api/client";
 export function rejectedKey(reason: unknown): string {
   if (reason === "busy") return "prod.rejectedBusy";
   if (reason === "no_inspector") return "prod.rejectedNoInspector";
+  if (reason === "draft") return "prod.rejectedDraft";
   return "prod.rejectedNoPart";
 }
 

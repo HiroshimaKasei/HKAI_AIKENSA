@@ -337,8 +337,48 @@ Every setting of a part, in the order you set them up. The tabs at the top switc
 - **Variant**: choose the part number inside the part file (e.g. LH / RH, 090P / 080P). The settings below are for the variant chosen now; values shared by both sides apply to both.
 - **Sections**: 1. Basics, 2. Area & windows, 3. Clips & pitch, 4. Detection settings.
 
-> [!NOTE] New parts
-> There is no "New" button. Parts arrive by package import, as a new variant, or by "Split off". A completely new part file is written by hand in `data/parts/<customer>/<vehicle>/<part>.yaml` and checked with `aikensa parts check`.
+- **New**: makes a new part file as a draft ("New parts" below).
+
+### New parts {#parts-new}
+
+There are four ways to add a part.
+
+| Way | When |
+|---|---|
+| Variants → **Add** | A part inspected the same way (LH / RH, another length). The simplest. |
+| Export / import | A part another PC already has. |
+| **New** (this section) | A new part file with other steps or checks. |
+| Write the file by hand | A new kind of inspection. Check it with `aikensa parts check`. |
+
+![New — a new part](img/e-new-part.jpg)
+
+1. Press **New** right of the part.
+2. Choose how to **start**.
+   - **A copy of a part** (recommended): copies the steps, verdict rules, specs, crop, mm/px and detection settings. Not copied: the legacy information and the part picture.
+   - **A template**: only how the part is inspected (steps and verdict rules); every value is a placeholder.
+3. **AI models** (for a copy): **Own models** start with the source's models, and a model linked to this part later does not change the source. **Shared** means a model update changes both parts.
+4. Enter the part number, name, customer and vehicle, then press **Create draft**. The part file name is usually the part number.
+
+A **draft** is not on Select part and cannot be inspected (the PLC button gives no verdict and no result is stored). Data collection, the detection viewer and the test below work. The part list marks it "[Draft]".
+
+![The draft checklist](img/e-part-draft.jpg)
+
+The **checklist** is at the top of the Basics tab. "Set" opens the screen for that setting.
+
+| Item | What it checks |
+|---|---|
+| Part number & name | The part file has no error |
+| Images (Data collection) | How many part-region images of this part were saved on Data collection with file names starting `OK_` / `NG_` |
+| Part crop / Scale / Clip chain & specs | "Check it" while still as created (the source's values) |
+| AI models | Every model linked and loadable (needed to publish) |
+| Test | Runs the saved OK_ / NG_ images (newest first, up to 40) and compares the verdicts. RECHECK counts as NG. When the part file changes after a test, it asks to test again. |
+
+5. When done, press **Publish**. Items not checked yet are listed. Once published, the part is on Select part and can be inspected.
+6. To take back a publish, press **Undo** on the Variants card (it becomes a draft again).
+7. **Remove draft** moves the part file and its pictures to `data/part_history/<part file>/deleted/` (put back by hand).
+
+> [!NOTE] When Publish is refused
+> The AI models are not ready, or the part file has an error. Link the models on Models → Import & assign.
 
 ### 1. Basics (variants, picture, prompts) {#parts-basic}
 

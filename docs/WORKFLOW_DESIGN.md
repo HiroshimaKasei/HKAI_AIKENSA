@@ -182,6 +182,21 @@ Operations (each updates every array of the part file together, so they can neve
 The 概要 tab shows this list as a checklist (same style as the セットアップ page); steps can be done in any order.
 A model can be trained later: the draft just stays unpublished.
 
+**As built (2026-12-14)** — `engine/new_part.py`, `api/routes/new_part.py`, UI `NewPartModal` + `PartDraftCard`:
+- 新規 next to the part on 品番・レシピ管理. **Copy** of a part (a variant is merged into the base; not copied:
+  `legacy`, `thumbnail`, `status`) or a **template** (`config/part_templates/templates.yaml`: clip_pitch_ends,
+  clip_pitch_katabu, clip_to_clip; `__PART__` in an alias becomes the file id). The file gets `status: draft`.
+- Models of a copy: **own** (default) = new aliases `<file>/<role>@current` linked to the source's current model, or
+  **share** = the source's aliases. A template has its own aliases and no models.
+- The checklist is on the 基本 tab: identity, images (データ収集 `OK_` / `NG_` files of this part), crop / scale / clips
+  (compared with the copy made at creation, `part_history/<file>/created/`), models, test. Publish is refused while the
+  file is invalid or a model is not ready; the other items only warn. Test = up to 40 newest images, RECHECK = NG;
+  marked stale when the part file changed after it.
+- A draft is refused by 品番選択 / select (409) and by the trigger (reason `draft`), hidden from 品番選択 and from the
+  セットアップ parts step. Variants added to a draft are drafts too (status is file level).
+- 公開 = `set_values(status: None)` (undo returns to draft). 下書きを削除 moves the file + pictures to
+  `part_history/<file>/deleted/`. Not yet: stations per part, the 判定 step (9) as its own item.
+
 #### 3.4.1 Variants (バリエーション)
 
 **What a variant is:** variants are not detected. A part file is one **family** of part numbers that share one
@@ -770,7 +785,7 @@ inspection time (today it stores the id only).
 Operator:     Inspect (part select, counters, last result, live view) · Results · Daily check (日常点検)
 Engineering:  Setup (セットアップ: onboarding checklist of this PC, see below)
               Parts (list, new/clone, part page sections of §5.6: 基本 / 領域・ウィンドウ / クリップ・ピッチ /
-              検出設定; new part checklist §3.4)
+              検出設定; new part checklist on 基本, §3.4)
               Models (状態 per part, registry, compare, promote/rollback) · Datasets (crops, relabel)
               Detection viewer (one image: live / saved canvas / file → trace per step, nothing stored;
               AIモデルの設定: image size + confidence per AI step, try unsaved → save into the part file;

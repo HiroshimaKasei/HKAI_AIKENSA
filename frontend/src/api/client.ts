@@ -8,6 +8,11 @@ export type ThisPc = Schemas["ThisPcOut"];
 export type PartVariant = Schemas["VariantOut"];
 export type VariantAddIn = Schemas["VariantAddIn"];
 export type VariantIdentityIn = Schemas["VariantIdentityIn"];
+export type PartTemplate = Schemas["PartTemplateOut"];
+export type NewPartIn = Schemas["NewPartIn"];
+export type NewPartOut = Schemas["NewPartOut"];
+export type PartDraft = Schemas["DraftOut"];
+export type PartDraftItem = Schemas["DraftItemOut"];
 export type Status = Schemas["StatusOut"];
 export type CameraStatus = Schemas["CameraStatusOut"];
 export type IoStatus = Schemas["IoStatusOut"];
@@ -502,6 +507,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ file_id: newFileId }),
     }),
+  /** 新規: templates, a new part file (a draft), its checklist / test, 公開, removing a draft. */
+  partTemplates: () => request<PartTemplate[]>("/api/part-templates"),
+  createPart: (body: NewPartIn) =>
+    request<NewPartOut>("/api/part-files", { method: "POST", body: JSON.stringify(body) }),
+  partDraft: (fileId: string) => request<PartDraft>(`/api/part-files/${enc(fileId)}/draft`),
+  testPartDraft: (fileId: string) =>
+    request<PartDraft>(`/api/part-files/${enc(fileId)}/draft/test`, { method: "POST" }),
+  publishPart: (fileId: string) => request<PartDraft>(`/api/part-files/${enc(fileId)}/publish`, { method: "POST" }),
+  removeDraft: (fileId: string) =>
+    request<{ moved_to: string }>(`/api/part-files/${enc(fileId)}`, { method: "DELETE" }),
   /** 元に戻す on the variants card: the part file's last change; the inspected part follows. */
   undoPartFile: (fileId: string) =>
     request<PartVariants>(`/api/part-files/${enc(fileId)}/undo`, { method: "POST" }),

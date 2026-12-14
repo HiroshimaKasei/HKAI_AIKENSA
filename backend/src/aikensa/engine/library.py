@@ -70,6 +70,7 @@ class RecipeInfo:
     side: str | None = None  # LH / RH (recipe ``side:``)
     kind: str = "part"  # part / daily_check
     image_size: tuple[int, int] | None = None  # part image [w, h] (part file); copy a crop only to the same
+    status: str = "released"  # draft = a new part being set up (not on 品番選択, not inspected)
 
     def to_json(self) -> dict[str, Any]:
         out = self.__dict__.copy()
@@ -156,7 +157,7 @@ class PartLibrary:
                     out.append(RecipeInfo(
                         rid, rel, r.part_number, {"ja": r.name.ja, "en": r.name.en}, r.customer, r.vehicle,
                         True, None, c.model_names, r.image.calibration_profile, **pic_info, side=r.side,
-                        kind=r.kind, image_size=part_image_size(r),
+                        kind=r.kind, image_size=part_image_size(r), status=r.status,
                     ))  # fmt: skip
                 except Exception as exc:
                     raw = pf.raw
@@ -164,7 +165,7 @@ class PartLibrary:
                         rid, rel, str(raw.get("part_number", fid)), {"ja": fid, "en": None},
                         raw.get("customer"), raw.get("vehicle"), False, str(exc), [],
                         (raw.get("image") or {}).get("calibration_profile"), **pic_info,
-                        kind=str(raw.get("kind") or "part"),
+                        kind=str(raw.get("kind") or "part"), status=str(raw.get("status") or "released"),
                     ))  # fmt: skip
         return out
 

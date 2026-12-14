@@ -129,7 +129,16 @@ class ProductionController:
         if not self.enabled(recipe_id):
             raise ProductionError(f"part {recipe_id} is not enabled on station {self.rt.config.id}")
         self.rt.inspector.compiled(recipe_id)  # raises for an unknown / invalid recipe
-        return self.rt.inspector.recipe(recipe_id)
+        recipe = self.rt.inspector.recipe(recipe_id)
+        if recipe.status == "draft":  # a new part being set up: publish it first (品番・レシピ管理)
+            raise ProductionError(f"part {recipe_id} is a draft (下書き): publish it on the part page first")
+        return recipe
+
+    def _is_draft(self, recipe_id: str) -> bool:
+        try:
+            return self.rt.inspector.library.recipe(recipe_id).status == "draft"
+        except Exception:  # an unknown / broken part fails on its own in the cycle
+            return False
 
     def select_part(self, recipe_id: str | None) -> None:
         with self._lock:
@@ -158,6 +167,9 @@ class ProductionController:
                 why = "no_part" if self.part is None else self.state
                 self.rt.bus.publish("production.rejected", source=source, reason=why)
                 return False, why
+            if self._is_draft(self.part):  # put back to a draft (元に戻す) while selected: no results
+                self.rt.bus.publish("production.rejected", source=source, reason="draft")
+                return False, "draft"
             if not self.operator.inspector_id:  # every result must say who inspected it
                 self.rt.bus.publish("production.rejected", source=source, reason="no_inspector")
                 return False, "no_inspector"

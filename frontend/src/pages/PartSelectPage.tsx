@@ -70,7 +70,7 @@ export function PartSelectPage() {
   const parts = useQuery({
     queryKey: ["production-parts"],
     queryFn: api.productionParts,
-    select: (list) => list.filter((p) => p.kind !== "daily_check"), // 日常点検 has its own page
+    select: (list) => list.filter((p) => p.kind !== "daily_check" && p.status !== "draft"), // 日常点検: own page; draft: not yet
   });
   const { data: prod } = useProduction();
   const noPartsOnPc = useNoParts(); // the banner above says it: import a part package

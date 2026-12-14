@@ -1,0 +1,33 @@
+# Template: clip -> clip pitches only (like MMC 828XXW0X0P_CLIPSOUNYUUKI, clip insertion machine). See
+# templates.yaml. Measurement vector: [c0 -> c1, ..., c(n-2) -> c(n-1)]; 3 placeholder clips.
+schema: 1
+image:
+  calibration_profile: default
+  rect: [100, 1600, 6500, 440]                     # placeholder: set it on 2. 領域・ウィンドウ
+mm_per_px: 0.16                                    # placeholder: set it on 3. クリップ・ピッチ
+models:
+  clip: { alias: __PART__/clip@current, task: detect }              # clip types = the model's classes
+spec:
+  pitch: [100, 100]
+  tolerance: [1.8, 1.8]
+  clip_ids: [0, 0, 0]
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [1920, 1920]
+    overlap: [0.0, 0.2]
+    conf: 0.5
+    postprocess: GREEDYNMM
+    match_metric: IOS
+    match_threshold: 0.2
+    class_agnostic: true
+    standard_pred: false
+  - { id: clips, step: filter_sort, source: clips_raw, sort: x }
+  - { id: colors, step: class_sequence_check, source: clips, expect: clip_ids, mode: exact }
+  - { id: pitch, step: pitch_chain, chain: clips }
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  - { when: empty(clips), reason: PART_NOT_FOUND }
+  - { when: fail(colors), reason: CLIP_COLOR_MISMATCH }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }

@@ -1,0 +1,60 @@
+# Template: clip pitch from the left end + katabu marking distance (like NISSAN 828387YA6A). See templates.yaml.
+# Measurement vector: [end -> c0, c0 -> c1, ..., (last clip -> clip left out), katabu, total]; 3 placeholder clips.
+# The last clip is the katabu clip: its direction is classified (katabu_flip), the others for half insertion.
+schema: 1
+image:
+  calibration_profile: default
+  rect: [100, 1600, 6500, 440]                     # placeholder: set it on 2. 領域・ウィンドウ
+mm_per_px: 0.16                                    # placeholder: set it on 3. クリップ・ピッチ
+models:
+  clip: { alias: __PART__/clip@current, task: detect }              # clip types = the model's classes
+  end_kp: { alias: __PART__/end-keypoint@current, task: pose }      # one keypoint at the part end
+  katabu: { alias: __PART__/katabu@current, task: detect }          # classes CLIP, MARKING
+  katabu_flip: { alias: __PART__/katabu-flip@current, task: classify }   # classes OK, NG
+  hanire: { alias: __PART__/hanire@current, task: classify }             # classes OK, NG
+spec:
+  pitch: [15, 100, 15, 130]
+  tolerance: [3.0, 1.7, 3.0, 20.0]
+  clip_ids: [0, 0, 0]
+pipeline:
+  - id: clips_raw
+    step: detect_sahi
+    model: clip
+    slice: [1280, 1280]
+    overlap: [0.0, 0.2]
+    conf: 0.5
+    image_size: 1980
+    match_threshold: 0.05
+    standard_pred: false
+  - { id: clips, step: filter_sort, source: clips_raw, sort: x }
+  - { id: end, step: keypoint_point, model: end_kp, roi: { strip: left, px: 1260 }, conf: 0.5, imgsz: 864 }
+  # the window the katabu detector sees (placeholder: move it on 2. 領域・ウィンドウ)
+  - { id: katabu_det, step: detect_yolo, model: katabu, roi: { rect: [5350, 70, 480, 240] }, conf: 0.3, iou: 0.5 }
+  - { id: katabu, step: marker_pitch, source: katabu_det, clip_class: CLIP, mark_class: MARKING, pick: rightmost }
+  - id: katabu_flip
+    step: crop_classify
+    source: clips
+    select: { which: last }
+    crop: { mode: fixed, size: 128, center: round, border: replicate }
+    model: katabu_flip
+    imgsz: 128
+    classes: { OK: OK, NG: NG }
+  - id: hanire
+    step: crop_classify
+    source: clips
+    select: { which: all_but_last }
+    crop: { mode: fixed, size: 128, center: round, border: replicate }
+    model: hanire
+    imgsz: 128
+    classes: { OK: OK, NG: NG }
+  - { id: count, step: class_sequence_check, source: clips, expect: clip_ids, mode: exact }
+  - { id: pitch, step: pitch_chain, chain: clips, start: end, exclude_inner: [-1], append: [katabu], total: true }
+  - { id: pitch_ok, step: tolerance_check, source: pitch, spec: pitch, tol: tolerance }
+verdict:
+  - { when: missing(end), reason: PART_NOT_FOUND }
+  - { when: empty(clips), reason: CLIP_NOT_FOUND }
+  - { when: missing(katabu), reason: KATABU_NOT_FOUND }
+  - { when: fail(count), reason: CLIP_COUNT_MISMATCH }
+  - { when: ng(katabu_flip), reason: KATABU_CLIP_FLIPPED }
+  - { when: ng(hanire), reason: CLIP_HALF_INSERTED }
+  - { when: fail(pitch_ok), reason: CLIP_PITCH_NG }

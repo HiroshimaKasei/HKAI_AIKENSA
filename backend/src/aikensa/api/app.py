@@ -19,6 +19,7 @@ from aikensa.api.routes import (
     cameras,
     daily_check,
     io,
+    new_part,
     parts,
     production,
     setup,
@@ -85,6 +86,7 @@ def create_app(
     app.include_router(sounds.router)
     app.include_router(transfer.router)
     app.include_router(variants.router)
+    app.include_router(new_part.router)
     app.include_router(production.router)
     app.include_router(daily_check.router)
     app.include_router(acquisition.router)

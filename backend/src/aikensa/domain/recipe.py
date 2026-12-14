@@ -241,6 +241,11 @@ class Recipe(_Strict):
         description="part = a product (品番選択); daily_check = a 日常点検 gauge position "
         "(日常点検 page only; the variants are the positions, measured in their order)",
     )
+    status: Literal["draft", "released"] = Field(
+        "released",
+        description="draft = a new part being set up (品番・レシピ管理 → 新規): not on 品番選択, cannot be "
+        "inspected, writes no results; 公開 (publish) removes it. File-level: written in the base only.",
+    )
     side: Literal["LH", "RH"] | None = Field(
         None,
         description="Left / right part. The part selection screen colours it and shows an LH and an RH "

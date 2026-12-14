@@ -1,6 +1,7 @@
 // The manual's pictures (scripts/manual.mjs takes them). Each shot: a page, optional steps (click / type / scroll /
 // wait), red numbered marks on what the text explains, and optionally a clip to one element. Texts are given per
 // language ({ ja, en }); a mark or clip finds an element by its visible text (case ignored) or by CSS.
+// `before` / `after`: API calls before the page opens / after the picture (e.g. make and remove a draft part).
 // `closest: CARD` climbs from the text to the card around it.
 //
 // The pictures in the text are referred to as img/<name>.jpg (frontend/src/help/*.md).
@@ -13,6 +14,19 @@ const MODAL = ".mantine-Modal-content";
 
 const PART = "828XXW0X0P/090P"; // a part with a clip chain, pitch table and a katabu window
 const PART_FILE = "828XXW0X0P";
+
+// 新規: a draft copied from PART, with one OK_ and one NG_ image from データ収集 (the draft is removed after the
+// picture; its images stay in the data folder, so each run uses a new file name)
+const DRAFT = `NEW_${Date.now().toString(36).toUpperCase()}`;
+const focusField = (n) => ({
+  js: `(() => { const i = [...document.querySelectorAll(".mantine-Modal-content input:not([type=hidden])")]
+    .filter((e) => e.offsetParent && e.type !== "radio")[${n}]; i.focus(); i.click(); })()`,
+  sleep: 300,
+});
+const capture = (prefix) => [
+  { api: { path: "/api/acquisition/settings", body: { source: "part", part: DRAFT, prefix } } },
+  { api: { path: "/api/acquisition/capture", method: "POST" } },
+];
 
 export const SHOTS = [
   // ---------------------------------------------------------------- worker
@@ -213,6 +227,56 @@ export const SHOTS = [
     steps: [{ click: { text: T("追加", "Add"), closest: "button" }, sleep: 1200 }],
     clip: { css: MODAL },
     clipPad: 16,
+  },
+  {
+    name: "e-new-part",
+    url: `/engineering/parts?part=${PART}&ptab=basic`,
+    settle: 3000,
+    steps: [
+      { click: { text: T("新規", "New"), closest: "button" }, sleep: 1200 },
+      focusField(0),
+      { type: PART_FILE },
+      { key: "ArrowDown", sleep: 200 },
+      { key: "Enter", sleep: 500 },
+      focusField(1),
+      { type: "828XXW0X0P-N" },
+      focusField(3),
+      { type: T("新しい部品 (例)", "New part (example)"), sleep: 800 },
+    ],
+    clip: { css: MODAL },
+    clipPad: 16,
+  },
+  {
+    name: "e-part-draft",
+    before: [
+      {
+        api: {
+          path: "/api/part-files",
+          method: "POST",
+          body: {
+            file_id: DRAFT,
+            part_number: "828XXW0X0P-N",
+            name_ja: "新しい部品 (例)",
+            name_en: "New part (example)",
+            customer: "MMC",
+            vehicle: "M_5A45",
+            source: PART,
+          },
+        },
+      },
+      ...capture("OK_"),
+      ...capture("NG_"),
+    ],
+    url: `/engineering/parts?part=${DRAFT}&ptab=basic`,
+    settle: 3000,
+    steps: [
+      { click: { text: T("テスト", "Test"), closest: "button" }, sleep: 12000 },
+      { scroll: T("下書き — 公開までのチェックリスト", "Draft — checklist before publishing"), block: "start", by: -90, sleep: 800 },
+    ],
+    marks: [{ text: T("公開", "Publish"), closest: "button", n: 1 }],
+    clip: { text: T("下書き — 公開までのチェックリスト", "Draft — checklist before publishing"), closest: CARD },
+    clipPad: 12,
+    after: [{ api: { path: `/api/part-files/${DRAFT}`, method: "DELETE" } }],
   },
   { name: "e-parts-area", url: `/engineering/parts?part=${PART}&ptab=area`, settle: 4500 },
   {

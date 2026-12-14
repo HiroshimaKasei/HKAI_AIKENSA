@@ -32,7 +32,7 @@ in docs/STATUS.md): real-camera inspection on `lab`, real MySQL check (user ente
 real-hardware run on a station, then Phase 1c (part editor). Done since: 検査結果 (results history + CSV) and
 part-image windows (§5.3), part values in the part file (§1.2), the クリップ構成 editor with checks per clip (§3.6),
 and one part page for everything of a part: 領域・ウィンドウ (canvas crop incl. 4 corners, windows, window checks =
-extra detection / classification on a window; §5.6), which replaced 設定 → 検査領域 and the 切り出しツール.**
+extra detection / classification on a window; §5.6), which replaced 設定 → 検査領域 and the 切り出しツール; 新規 (a new part as a 下書き with a checklist and 公開; §3.4).**
 
 ## 2. Glossary (Japanese terms used in code, UI and data)
 
@@ -59,6 +59,7 @@ backend/src/aikensa/
   cli.py            `aikensa serve | supervise | app | config check | openapi | version`
   api/              FastAPI app factory, routers (system, cameras, io, calibration, parts, settings, sounds,
                     production = operator screen + /api/results (+ .csv) + /ws/production/live, daily_check,
+                    new_part = 新規 / 下書き (/api/part-templates, /api/part-files …/draft, publish),
                     acquisition = データ収集, setup = セットアップ checklist + /api/part-status,
                     uploads = big files in 8 MB pieces: the station window (WebView2) dies on a 1 GB request body),
                     schemas, deps
@@ -94,7 +95,8 @@ backend/src/aikensa/
                     model_assign (link a model), thumbnails (part pictures), part_edit (line edits of a part
                     file: values, steps, verdict rules; backup + undo), clip_chain (クリップ構成: clip count / types /
                     pitch columns / checks per clip, edited as operations; docs/WORKFLOW_DESIGN.md §3.6),
-                    window_checks (ウィンドウ検査: a detector + count or a window classifier on one window; §5.6)
+                    window_checks (ウィンドウ検査: a detector + count or a window classifier on one window; §5.6),
+                    new_part (新規: a part file as a 下書き from a copy or a template, checklist, test, 公開; §3.4)
   transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings)
   results/          store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer
@@ -112,6 +114,7 @@ frontend/public/manual/  the manual's pictures (<lang>/<name>.jpg) and PDFs, mad
 config/station_templates/  kinds of machine a PC's own station is made from: ic4x2-sio (line PC), simulated
 config/stations/    development stations: dev.yaml (simulated), devcalib.yaml (simulated calibration boards); old
                     hand-written lab.yaml / 7go.yaml / 23go.yaml, taken over once by the PC started with that id
+config/part_templates/  templates for 新規 (part files without identity; `__PART__` = the new file id in aliases)
 config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en text (the only place reason texts live)
 config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy);
                     sam2.yaml: SAM 2 / 2.1 models the program downloads (Hugging Face → Meta → ultralytics)
@@ -224,7 +227,8 @@ canvas). Both legacy boards use OpenCV's *new* ChArUco layout (`legacy_pattern: 
 with a homography whose lens id / canvas no longer matches — the service recomputes from stored corners or
 reports it stale. Calibration files are per station and bound to the physical camera (`camera_key`).
 
-**Add a part:** a YAML file in `data/parts/<CUSTOMER>/<VEHICLE>/` of a PC (schema `domain/recipe.py`; examples:
+**Add a part:** 品番・レシピ管理 → 新規 (copy of a part or a template → 下書き → checklist → 公開; a part inspected the
+same way is a variant instead), or a YAML file in `data/parts/<CUSTOMER>/<VEHICLE>/` of a PC (schema `domain/recipe.py`; examples:
 `backend/tests/fixtures/library/`), then move it to other PCs with a part package (.zip). Never add part files to
 git: parts are per PC (`config/parts/` is gitignored). Variants (RH/LH, 080P/090P) go under `variants:`;
 `steps: {<id>: {...}}` patches single steps. Run

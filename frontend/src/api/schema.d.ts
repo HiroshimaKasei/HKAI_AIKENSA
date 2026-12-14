@@ -1844,6 +1844,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/part-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Part Templates
+         * @description Templates a new part can start from (config/part_templates/templates.yaml), in their order.
+         */
+        get: operations["part_templates_api_part_templates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Part
+         * @description 新規: a new part file as a draft (not on 品番選択, not inspected until 公開).
+         */
+        post: operations["create_part_api_part_files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-files/{file_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Draft Checklist
+         * @description The checklist of a part file (meant for a draft; a released part gets the same list).
+         */
+        get: operations["draft_checklist_api_part_files__file_id__draft_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-files/{file_id}/draft/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Test
+         * @description テスト: run the part on its images from データ収集 (OK_ must give OK, NG_ must give NG). No results
+         *     stored, no PLC output. Can take a minute (up to 40 images).
+         */
+        post: operations["draft_test_api_part_files__file_id__draft_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-files/{file_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish Part
+         * @description 公開: the draft appears on 品番選択 and can be inspected (元に戻す on the part page makes it a draft
+         *     again). Refused while its models are not ready.
+         */
+        post: operations["publish_part_api_part_files__file_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Draft
+         * @description 下書きを削除: only a draft (it was never inspected); the file goes to part_history/<file>/deleted/.
+         */
+        delete: operations["remove_draft_api_part_files__file_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/production": {
         parameters: {
             query?: never;
@@ -3709,6 +3831,100 @@ export interface components {
              */
             local: boolean;
         };
+        /** DraftImagesOut */
+        DraftImagesOut: {
+            /**
+             * Folder
+             * @description データ収集 base folder searched (every sub-folder)
+             */
+            folder: string;
+            /** Ok */
+            ok: number;
+            /** Ng */
+            ng: number;
+            /**
+             * Other
+             * @description Images of the part without OK_ / NG_ at the start of the name
+             */
+            other: number;
+        };
+        /** DraftItemOut */
+        DraftItemOut: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "identity" | "images" | "crop" | "scale" | "clips" | "models" | "test";
+            /**
+             * Status
+             * @description ok = done; warn = still as created / not done (publish allowed); todo = blocks 公開; info = nothing to compare with (draft not made with 新規)
+             * @enum {string}
+             */
+            status: "ok" | "warn" | "todo" | "info";
+            /** Detail */
+            detail?: string | null;
+        };
+        /** DraftOut */
+        DraftOut: {
+            /** File Id */
+            file_id: string;
+            /** Draft */
+            draft: boolean;
+            /**
+             * Created
+             * @description How 新規 made it (source / template, when)
+             */
+            created?: {
+                [key: string]: string | null;
+            } | null;
+            /** Items */
+            items: components["schemas"]["DraftItemOut"][];
+            images: components["schemas"]["DraftImagesOut"];
+            test: components["schemas"]["DraftTestOut"] | null;
+            /** Publishable */
+            publishable: boolean;
+            /** Blockers */
+            blockers: string[];
+        };
+        /** DraftTestOut */
+        DraftTestOut: {
+            /** At */
+            at: string;
+            /** Total */
+            total: number;
+            /** Passed */
+            passed: number;
+            /** Seconds */
+            seconds: number;
+            /**
+             * Stale
+             * @description The part file changed after this test
+             * @default false
+             */
+            stale: boolean;
+            /** Rows */
+            rows: components["schemas"]["DraftTestRowOut"][];
+        };
+        /** DraftTestRowOut */
+        DraftTestRowOut: {
+            /** File */
+            file: string;
+            /** Recipe Id */
+            recipe_id: string;
+            /**
+             * Expected
+             * @enum {string}
+             */
+            expected: "OK" | "NG";
+            /** Status */
+            status: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Error */
+            error: string | null;
+            /** Passed */
+            passed: boolean;
+        };
         /** EventOut */
         EventOut: {
             /** Type */
@@ -5107,6 +5323,66 @@ export interface components {
              */
             status: "new" | "same" | "different";
         };
+        /** NewPartIn */
+        NewPartIn: {
+            /**
+             * File Id
+             * @description Name of the new part file (without .yaml); usually the part number
+             */
+            file_id: string;
+            /** Part Number */
+            part_number: string;
+            /** Name Ja */
+            name_ja: string;
+            /**
+             * Name En
+             * @default
+             */
+            name_en: string;
+            /** Side */
+            side?: ("LH" | "RH") | null;
+            /**
+             * Customer
+             * @description Folder under data/parts (e.g. NISSAN)
+             */
+            customer: string;
+            /**
+             * Vehicle
+             * @description Folder under the customer (e.g. M_J42U)
+             */
+            vehicle: string;
+            /**
+             * Source
+             * @description Recipe id of the part to copy (or give template)
+             */
+            source?: string | null;
+            /**
+             * Template
+             * @description Template id (config/part_templates/templates.yaml)
+             */
+            template?: string | null;
+            /**
+             * Models
+             * @description Copy only: own = new aliases <file>/<role>@current starting at the same models; share = the source's aliases (one model update changes both parts)
+             * @default own
+             * @enum {string}
+             */
+            models: "own" | "share";
+        };
+        /** NewPartOut */
+        NewPartOut: {
+            /** File Id */
+            file_id: string;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Part File */
+            part_file: string;
+            /**
+             * Linked
+             * @description Model aliases linked for the new part (own copies)
+             */
+            linked: string[];
+        };
         /** OperatorIn */
         OperatorIn: {
             /** Inspector Id */
@@ -5633,6 +5909,12 @@ export interface components {
             /** Kind */
             kind: string;
             /**
+             * Draft
+             * @description A new part being set up (not on 品番選択, not inspected yet)
+             * @default false
+             */
+            draft: boolean;
+            /**
              * Enabled
              * @description Inspected on this station (station file parts.enabled)
              */
@@ -5660,6 +5942,19 @@ export interface components {
              * @description A part with crop / window values still on this PC (from before they moved into the part file): move them into the part file or drop them (設定 → 検査領域)
              */
             local_crop: boolean;
+        };
+        /** PartTemplateOut */
+        PartTemplateOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: {
+                [key: string]: string | null;
+            };
+            /** Help */
+            help?: {
+                [key: string]: string | null;
+            } | null;
         };
         /**
          * PitchSpecOut
@@ -6055,6 +6350,13 @@ export interface components {
                 number,
                 number
             ] | null;
+            /**
+             * Status
+             * @description draft = a new part being set up: not on 品番選択, cannot be inspected
+             * @default released
+             * @enum {string}
+             */
+            status: "draft" | "released";
         };
         /** RegionDetectionOut */
         RegionDetectionOut: {
@@ -10505,6 +10807,185 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VariantsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    part_templates_api_part_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartTemplateOut"][];
+                };
+            };
+        };
+    };
+    create_part_api_part_files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPartIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewPartOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_checklist_api_part_files__file_id__draft_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_test_api_part_files__file_id__draft_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_part_api_part_files__file_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_draft_api_part_files__file_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
             /** @description Validation Error */
