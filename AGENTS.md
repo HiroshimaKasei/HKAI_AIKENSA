@@ -112,7 +112,8 @@ backend/src/aikensa/
 backend/tests/      pytest (uses temp install roots; no hardware needed); fixtures/library = the part files as they
                     left git on 2026-12-11 (reference recipes for tests); fixtures/parts = retired recipes kept as
                     legacy-parity references (KENGEN)
-frontend/src/       api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en, id),
+frontend/src/       main.tsx (routes + Mantine theme: font sizes two steps over the default; badges in theme.css),
+                    api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en, id),
                     help/ = the in-app manual 取扱説明書 (worker / engineer × ja / en / id Markdown, page /help, header
                     button 説明書 opens the section of the open screen: HELP map in AppLayout.tsx; print page /manual-print)
 frontend/public/manual/  the manual's pictures (<lang>/<name>.jpg) and PDFs, made by scripts/manual.mjs

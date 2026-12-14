@@ -149,7 +149,7 @@ function CoverageGrid({ grid }: { grid: number[][] }) {
             aspectRatio: "3 / 2",
             borderRadius: 3,
             background: n === 0 ? "rgba(250,82,82,0.35)" : `rgba(64,192,87,${0.25 + (0.75 * n) / max})`,
-            fontSize: 11,
+            fontSize: 14,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

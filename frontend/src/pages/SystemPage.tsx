@@ -39,7 +39,7 @@ export function SystemPage() {
                     <Table.Td c="dimmed">
                       {t("system.paths")}: {k}
                     </Table.Td>
-                    <Table.Td ff="monospace" fz="xs">
+                    <Table.Td ff="monospace" fz="xs" style={{ wordBreak: "break-all" }}>
                       {v}
                     </Table.Td>
                   </Table.Tr>
@@ -52,7 +52,7 @@ export function SystemPage() {
           <Text fw={600} mb="xs">
             {t("system.stationConfig")}
           </Text>
-          <Code block style={{ fontSize: 12, maxHeight: 520, overflow: "auto" }}>
+          <Code block style={{ fontSize: 14, maxHeight: 520, overflow: "auto" }}>
             {station.data ? JSON.stringify(station.data, null, 2) : "…"}
           </Code>
         </Card>

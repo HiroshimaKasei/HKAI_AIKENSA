@@ -1,0 +1,20 @@
+/* Badges have their own size scale in Mantine (9–16 px), not theme.fontSizes: two steps bigger here too,
+   with heights that keep the text inside. Loaded after @mantine/core/styles.css, so these win. */
+.mantine-Badge-root {
+  --badge-height-xs: 1.25rem;
+  --badge-height-sm: 1.375rem;
+  --badge-height-md: 1.625rem;
+  --badge-height-lg: 2rem;
+  --badge-height-xl: 2.375rem;
+
+  --badge-fz-xs: 0.75rem;
+  --badge-fz-sm: 0.8125rem;
+  --badge-fz-md: 0.875rem;
+  --badge-fz-lg: 1.0625rem;
+  --badge-fz-xl: 1.25rem;
+}
+
+/* A badge is a short status word: never squeezed narrower than its text (a narrow table column grows instead). */
+.mantine-Badge-root {
+  min-width: max-content;
+}

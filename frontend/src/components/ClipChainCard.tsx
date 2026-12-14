@@ -762,7 +762,7 @@ function ChainGrid({
                     on: ev.currentTarget.checked,
                   })
                 }
-                styles={{ label: { fontSize: 11, paddingLeft: 4 } }}
+                styles={{ label: { fontSize: 14, paddingLeft: 4 } }}
               />
             </Tooltip>
           )}

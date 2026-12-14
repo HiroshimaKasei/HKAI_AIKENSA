@@ -204,7 +204,7 @@ export function AcquisitionPage() {
       <Box
         style={{
           display: "grid",
-          gridTemplateColumns: wide ? "minmax(0, 7fr) minmax(0, 5fr)" : "minmax(0, 1fr)",
+          gridTemplateColumns: wide ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)",
           gap: "var(--mantine-spacing-md)",
           ...(fit ? { flex: 1, minHeight: 0 } : {}),
         }}
@@ -292,7 +292,7 @@ export function AcquisitionPage() {
                 </Group>
               </Stack>
               <Stack gap="sm">
-                <Group align="flex-end" gap="xs" wrap="nowrap">
+                <Group align="flex-end" gap="xs">
                   <NumberInput
                     label={t("acq.every")}
                     min={0.5}
@@ -350,8 +350,10 @@ export function AcquisitionPage() {
             <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md" verticalSpacing="sm">
               <Stack gap="sm">
                 <Text fw={700}>{t("acq.what")}</Text>
+                {/* long labels (en / id) wrap onto two lines in the narrow column instead of being cut off */}
                 <SegmentedControl
                   fullWidth
+                  styles={{ label: { whiteSpace: "normal", wordBreak: "keep-all", overflowWrap: "anywhere" } }}
                   value={s.source ?? "part"}
                   onChange={(v) =>
                     set({ source: v as AcquisitionSettings["source"] })
@@ -411,6 +413,8 @@ export function AcquisitionPage() {
                   />
                 )}
                 <SegmentedControl
+                  fullWidth
+                  styles={{ label: { whiteSpace: "normal", wordBreak: "keep-all", overflowWrap: "anywhere" } }}
                   value={s.format ?? "png"}
                   onChange={(v) => set({ format: v as "png" | "jpg" })}
                   data={[
@@ -429,7 +433,7 @@ export function AcquisitionPage() {
                   value={s.root ?? ""}
                   onChange={(e) => set({ root: e.currentTarget.value || null })}
                   styles={{ input: { fontFamily: "monospace" } }}
-                  rightSectionWidth={96}
+                  rightSectionWidth={124}
                   rightSection={
                     <Button
                       size="compact-sm"

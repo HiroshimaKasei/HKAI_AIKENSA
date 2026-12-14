@@ -185,7 +185,7 @@ function CameraRoles({ data, fit = false }: { data: CameraSettings; fit?: boolea
                       description={t("settings.fpsStation", {
                         v: c.station_fps,
                       })}
-                      w={190}
+                      w={300}
                       min={0.5}
                       max={120}
                       step={1}
@@ -227,7 +227,7 @@ function CameraRoles({ data, fit = false }: { data: CameraSettings; fit?: boolea
                       <summary
                         style={{
                           cursor: "pointer",
-                          fontSize: 13,
+                          fontSize: "var(--mantine-font-size-sm)",
                           opacity: 0.8,
                         }}
                       >
@@ -240,7 +240,7 @@ function CameraRoles({ data, fit = false }: { data: CameraSettings; fit?: boolea
                         block
                         mt={4}
                         style={{
-                          fontSize: 11,
+                          fontSize: 14,
                           whiteSpace: "pre-wrap",
                           wordBreak: "break-all",
                         }}
@@ -330,7 +330,7 @@ export function DevicesCard({ data }: { data: CameraSettings }) {
         {data.devices.length === 0 ? (
           <Text c="dimmed">{t("camera.noneFound")}</Text>
         ) : (
-          <Table>
+          <Table horizontalSpacing={6}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t("camera.model")}</Table.Th>

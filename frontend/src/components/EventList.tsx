@@ -31,7 +31,7 @@ export function EventList({
             <Text size="xs" fw={600} style={{ whiteSpace: "nowrap" }}>
               {e.type}
             </Text>
-            <Code style={{ fontSize: 11, whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+            <Code style={{ fontSize: 14, whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
               {JSON.stringify(e.data)}
             </Code>
           </Group>

@@ -5,6 +5,11 @@ Last updated **2026-12-14**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-15, bigger text**: every font size is two steps over Mantine's default (xs 16 … xl 24 px, headings and
+  badges with it; `frontend/src/main.tsx` theme + `theme.css`), the sidebar is 280 px. Checked in a browser at
+  1920×1080 in ja / en / id on every page and tab with a script that finds cut-off or wrapped labels (simulated
+  station, default states; dialogs and every state of the part page not opened one by one). Manual pictures still
+  show the old size.
 - **2026-12-14, loading page at start-up** (docs/DECISIONS.md): the AIKENSA shortcut opens the station window first
   (~1.2 s on this PC), with a loading page that follows the update check, an update install and the server start
   (`data/logs/startup.json`); a second double-click only brings the window to the front. Tested: unit tests, the

@@ -1,7 +1,8 @@
 import "@mantine/core/styles.css";
+import "./theme.css";
 import "./i18n";
 
-import { MantineProvider, createTheme } from "@mantine/core";
+import { MantineProvider, createTheme, rem } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -35,6 +36,25 @@ const theme = createTheme({
   primaryShade: { light: 6, dark: 5 },
   fontFamily: "'Segoe UI', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif",
   defaultRadius: "md",
+  // Text is two steps bigger than Mantine's default (xs 12 → 16 px … xl 20 → 24 px) so it reads well on the
+  // line PCs; badges follow in theme.css. Controls keep Mantine's heights, which still fit the bigger text.
+  fontSizes: {
+    xs: rem(16),
+    sm: rem(18),
+    md: rem(20),
+    lg: rem(22),
+    xl: rem(24),
+  },
+  headings: {
+    sizes: {
+      h1: { fontSize: rem(40) },
+      h2: { fontSize: rem(32) },
+      h3: { fontSize: rem(27) },
+      h4: { fontSize: rem(23) },
+      h5: { fontSize: rem(21) },
+      h6: { fontSize: rem(19) },
+    },
+  },
 });
 
 const queryClient = new QueryClient({

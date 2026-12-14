@@ -179,15 +179,16 @@ export function AppLayout() {
   return (
     <AppShell
       header={{ height: 56 }}
-      navbar={{ width: 240, breakpoint: "sm" }}
+      navbar={{ width: 280, breakpoint: "sm" }}
       padding="md"
     >
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between" wrap="nowrap">
           <Group gap="sm" wrap="nowrap">
             <AikensaLogo size={30} />
-            {/* the program's name; this PC's station name (設定 → この PC) shows on hover */}
-            <Text fw={600} size="lg" title={status ? status.station.name || status.station.id : undefined}>
+            {/* the program's name; this PC's station name (設定 → この PC) shows on hover. Hidden on a window narrower
+                than 1408 px, where the status badges and buttons need the room */}
+            <Text fw={600} size="lg" visibleFrom="xl" title={status ? status.station.name || status.station.id : undefined}>
               {t("app.title")}
             </Text>
           </Group>
