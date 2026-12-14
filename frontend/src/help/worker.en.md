@@ -160,8 +160,9 @@ Choose the part to inspect. Pressing a card selects the part and opens the inspe
 
 ![The select part screen](img/w-parts.jpg)
 
-1. **Selected**: the part chosen now has a green "Selected" mark and a thick frame.
-2. **Side (LH / RH)**: left parts are **LH left** (cyan), right parts are **RH right** (orange). A part with both sides shows LH and RH side by side in one box.
+1. **Selected part**: the green bar at the top names the part chosen now. **Show it** moves to its card, **To inspection** goes back to the inspection screen.
+2. **Selected card**: the card of the part chosen now is green, with a thick green frame and a "Selected (being inspected)" band. The screen moves to this card when it opens.
+3. **Side (LH / RH)**: left parts are **LH left** (cyan), right parts are **RH right** (orange). A part with both sides shows LH and RH side by side in one box.
 
 ### Steps
 
@@ -197,8 +198,8 @@ The screen for inspecting parts. You spend most of the working time on it.
 6. **Current count**: the OK and NG counts of the current lot.
 7. **Employee no. / PPMS**: the inspector's employee number (required) and the PPMS (optional).
 
-> [!NOTE] The "Edit recipe" button
-> "Edit recipe", right of the part, is for engineers. Do not press it.
+> [!NOTE] The "Camera adjust" and "Edit recipe" buttons
+> "Camera adjust" (fixes an offset at the seam between the two cameras) and "Edit recipe", right of the part, are for engineers. Do not press them.
 
 ### How to inspect
 

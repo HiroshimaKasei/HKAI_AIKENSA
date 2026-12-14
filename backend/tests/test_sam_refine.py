@@ -107,6 +107,34 @@ def test_tilted_gauge_rotated_and_box() -> None:
     assert upright.measurements["values"][0] > rot.measurements["values"][0]  # the upright box is wider
 
 
+def test_border_outline_and_rectangle_are_kept_and_drawn() -> None:
+    """The result image shows what SAM was given (the border) and what was measured (outline, rectangle)."""
+    from aikensa.engine.annotate import annotate
+    from aikensa.engine.annotate_style import PALETTE
+
+    r = gauge_recipe(margin=0.1, margin_px=8)
+    n = round(100.0 / r.mm_per_px)
+    img, cx, cy = scene(r, n, angle=3.0)
+    box = yolo(cx, cy, n - 24, 120)
+    res = run_recipe(r, FakeBackend(detections={"gauge": [box]}, masks={"sam": fake_sam}), img)
+    (sh,) = res.outputs["refine"].sam
+    mx = (n - 24) * 0.1 + 8
+    assert sh.used  # the border = the YOLO box made larger by the margins
+    assert sh.prompt[0] == pytest.approx(box.x1 - mx) and sh.prompt[2] == pytest.approx(box.x2 + mx)
+    assert len(sh.rect) == 4 and len(sh.outline) >= 4
+    sides = [float(np.hypot(*np.subtract(sh.rect[i], sh.rect[i - 1]))) for i in range(4)]
+    measured_px = res.measurements["values"][0] / r.mm_per_px
+    assert max(sides) == pytest.approx(measured_px, abs=0.1)  # the drawn rectangle is what was measured
+    out = annotate(compile_recipe(r), res, img)
+    assert np.all(out == PALETTE.sam, axis=2).any()  # the border / outline colour is drawn
+
+    def everything(image: np.ndarray, boxes: list[Any]) -> list[np.ndarray]:
+        return [np.ones(image.shape[:2], bool) for _ in boxes]
+
+    bad = run_recipe(r, FakeBackend(detections={"gauge": [box]}, masks={"sam": everything}), img)
+    assert [s.used for s in bad.outputs["refine"].sam] == [False]  # drawn as "not used"
+
+
 def test_no_outline_is_ng_never_the_yolo_box() -> None:
     r = gauge_recipe()
     n = round(100.0 / r.mm_per_px)

@@ -38,6 +38,7 @@ from aikensa.engine.types import (
     Point,
     PointValue,
     Presence,
+    SamShape,
     Scalar,
     final_outcome,
 )
@@ -154,6 +155,7 @@ def sam_refine(ctx: RunContext, p: SamRefineParams) -> Detections:
     dets = _detections(ctx, p.source)
     H, W = ctx.image.shape[:2]
     out: list[Detection] = []
+    shapes: list[SamShape] = []
     for d in dets:
         mx, my = d.w * p.margin + p.margin_px, d.h * p.margin + p.margin_px
         bx1, by1 = max(0.0, d.x1 - mx), max(0.0, d.y1 - my)
@@ -166,11 +168,20 @@ def sam_refine(ctx: RunContext, p: SamRefineParams) -> Detections:
         crop = ctx.image[y0:y1, x0:x1]
         masks = ctx.need_backend().segment_boxes(model, crop, [(bx1 - x0, by1 - y0, bx2 - x0, by2 - y0)])
         r = _mask_extent(masks[0] if masks else None, p.measure)
+        prompt = (bx1, by1, bx2, by2)
         if r is None:
+            shapes.append(SamShape(prompt, used=False))
             continue
-        cx, cy, length, width = r
+        cx, cy, length, width, outline, corners = r
+        shape = SamShape(
+            prompt,
+            tuple((x + x0, y + y0) for x, y in outline),
+            tuple((x + x0, y + y0) for x, y in corners),
+        )
         if abs(length - max(d.w, d.h)) > p.max_change * max(d.w, d.h):
+            shapes.append(SamShape(shape.prompt, shape.outline, shape.rect, used=False))
             continue
+        shapes.append(shape)
         cx, cy = cx + x0, cy + y0
         if d.h > d.w:  # an upright object: the long side is its height
             length, width = width, length
@@ -187,11 +198,15 @@ def sam_refine(ctx: RunContext, p: SamRefineParams) -> Detections:
                 cy,
             )
         )
-    return Detections(out)
+    return Detections(out, sam=shapes)
 
 
-def _mask_extent(mask: np.ndarray | None, measure: str) -> tuple[float, float, float, float] | None:
-    """Centre, long side and short side (px, pixel edges) of the largest connected piece of a bool mask."""
+Pts = tuple[tuple[float, float], ...]
+
+
+def _mask_extent(mask: np.ndarray | None, measure: str) -> tuple[float, float, float, float, Pts, Pts] | None:
+    """Centre, long side and short side (px, pixel edges) of the largest connected piece of a bool mask, with
+    its outline and the rectangle measured (corners, pixel edges) for the result image."""
     if mask is None or not mask.any():
         return None
     m = mask.astype(np.uint8)
@@ -199,16 +214,25 @@ def _mask_extent(mask: np.ndarray | None, measure: str) -> tuple[float, float, f
     if n < 2:
         return None
     k = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    piece = (labels == k).astype(np.uint8)
+    contours, _ = cv2.findContours(piece, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    outline: Pts = ()
+    if contours:  # pixel centres + 0.5 = the middle of the outline pixels, in the boxes' pixel-edge system
+        c = max(contours, key=cv2.contourArea).reshape(-1, 2)
+        outline = tuple((float(x) + 0.5, float(y) + 0.5) for x, y in c)
     if measure == "box":
         x, y, w, h = (int(stats[k, i]) for i in (0, 1, 2, 3))
         long, short = (w, h) if w >= h else (h, w)
-        return x + w / 2, y + h / 2, float(long), float(short)
-    ys, xs = np.nonzero(labels == k)
-    (cx, cy), (rw, rh), _ = cv2.minAreaRect(np.column_stack([xs, ys]).astype(np.float32))
+        box: Pts = ((x, y), (x + w, y), (x + w, y + h), (x, y + h))
+        return x + w / 2, y + h / 2, float(long), float(short), outline, box
+    ys, xs = np.nonzero(piece)
+    (cx, cy), (rw, rh), ang = cv2.minAreaRect(np.column_stack([xs, ys]).astype(np.float32))
     # minAreaRect works on pixel centres (pixel i at i); boxes use pixel edges (pixel i spans i .. i+1): one
     # pixel more is edge to edge, as in the box mode, and the centre moves by half a pixel
     long, short = max(rw, rh) + 1.0, min(rw, rh) + 1.0
-    return float(cx) + 0.5, float(cy) + 0.5, long, short
+    corners = cv2.boxPoints(((float(cx) + 0.5, float(cy) + 0.5), (rw + 1.0, rh + 1.0), ang))
+    rect_pts: Pts = tuple((float(x), float(y)) for x, y in corners)
+    return float(cx) + 0.5, float(cy) + 0.5, long, short, outline, rect_pts
 
 
 class KeypointPointParams(StepParams):

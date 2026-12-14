@@ -12,6 +12,8 @@ role                  hex        BGR              used for
 ``detect``            #38BDF8    (248, 189, 56)   detected clips (neutral: detected, not judged)
 ``end``               #F8FAFC    (252, 250, 248)  part end points (crosshair)
 ``mark``              #C084FC    (252, 132, 192)  side marking (型部) boxes and measured points (diamonds)
+``sam``               #FACC15    (21, 204, 250)   SAM 2: the border (box given to SAM, dashed) and the mask
+                                                  outline; the measured rectangle is drawn in ``end``
 ``neutral``           #E5E7EB    (235, 231, 229)  unchecked measurement, leader lines
 ``halo``              #0B0F19    (25, 15, 11)     dark outline under every line (contrast on any background)
 ``panel``             #111827    (39, 24, 17)     label background (86 % opaque) and result banner
@@ -59,6 +61,7 @@ class Palette:
     detect: BGR = _bgr("#38BDF8")
     end: BGR = _bgr("#F8FAFC")
     mark: BGR = _bgr("#C084FC")
+    sam: BGR = _bgr("#FACC15")
     neutral: BGR = _bgr("#E5E7EB")
     halo: BGR = _bgr("#0B0F19")
     panel: BGR = _bgr("#111827")
@@ -253,6 +256,16 @@ def rect(
                 (round(a[0] + (b[0] - a[0]) * f1), round(a[1] + (b[1] - a[1]) * f1)),
                 colour, t, halo,
             )  # fmt: skip
+
+
+def polygon(img: np.ndarray, pts: list[tuple[int, int]], colour: BGR, t: int, halo: int) -> None:
+    """Closed anti-aliased outline on a dark outline."""
+    if len(pts) < 2:
+        return
+    a = np.array(pts, np.int32).reshape(-1, 1, 2)
+    if halo:
+        cv2.polylines(img, [a], True, PALETTE.halo, t + 2 * halo, cv2.LINE_AA)
+    cv2.polylines(img, [a], True, colour, t, cv2.LINE_AA)
 
 
 def crosshair(img: np.ndarray, c: tuple[int, int], r: int, colour: BGR, t: int, halo: int) -> None:

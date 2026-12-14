@@ -56,16 +56,36 @@ class Point:
         return {"x": round(self.x, 2), "y": round(self.y, 2), "conf": self.conf}
 
 
+@dataclass(frozen=True)
+class SamShape:
+    """What ``sam_refine`` did for one detection, for the result image: the enlarged box given to SAM (the
+    border), the outline of the mask piece it measured and the rectangle the length was taken from. ``used`` =
+    False: the mask was not used (no mask, or its length differs too much from the detection)."""
+
+    prompt: tuple[float, float, float, float]
+    outline: tuple[tuple[float, float], ...] = ()
+    rect: tuple[tuple[float, float], ...] = ()
+    used: bool = True
+
+
 @dataclass
 class Detections:
     items: list[Detection]
+    sam: list[SamShape] = field(default_factory=list)  # sam_refine only: drawn on the result image
 
     @property
     def missing(self) -> bool:
         return not self.items
 
     def to_json(self) -> dict[str, Any]:
-        return {"type": "detections", "count": len(self.items), "items": [d.to_json() for d in self.items]}
+        out: dict[str, Any] = {
+            "type": "detections",
+            "count": len(self.items),
+            "items": [d.to_json() for d in self.items],
+        }
+        if self.sam:  # the border given to SAM (part-image px) and whether its mask was used
+            out["sam"] = [{"prompt": [round(v, 1) for v in s.prompt], "used": s.used} for s in self.sam]
+        return out
 
 
 @dataclass

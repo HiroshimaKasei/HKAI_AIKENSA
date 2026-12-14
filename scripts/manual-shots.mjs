@@ -106,9 +106,11 @@ export const SHOTS = [
     name: "w-parts",
     url: "/parts",
     settle: 5000,
+    steps: [{ js: "window.scrollTo(0, 0)", sleep: 800 }], // the page scrolls to the selected card when it opens
     marks: [
-      { text: T("選択中", "Selected"), closest: CARD, n: 1, at: "tl" },
-      { text: T("LH 左", "LH left"), n: 2, at: "r" },
+      { text: T("選択中の品番", "Selected part"), closest: CARD, n: 1, at: "tl" },
+      { text: T("選択中 (検査中の品番)", "Selected (being inspected)"), closest: CARD, n: 2, at: "tl" },
+      { text: T("LH 左", "LH left"), n: 3, at: "r" },
     ],
     after: [{ api: { path: "/api/production/part", body: { recipe_id: PART } } }],
   },

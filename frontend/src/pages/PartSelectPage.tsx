@@ -1,10 +1,13 @@
 // 品番選択: the parts this station inspects, grouped by customer / vehicle. Selecting one opens the inspection screen.
 // A part file with an LH and an RH variant is shown as one pair, LH on the left and RH on the right, each side in
 // its own colour; a part can show a picture (part file `thumbnail:` or one uploaded on 品番・レシピ管理).
+// The part selected now is named in a green bar at the top (button: show it) and its card is filled green with a
+// thick border and a 選択中 ribbon; the page scrolls to it when it opens.
 import {
   Alert,
   Badge,
   Box,
+  Button,
   Card,
   Grid,
   Group,
@@ -17,10 +20,11 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
-import { IconAlertTriangle, IconCheck } from "@tabler/icons-react";
+import { IconAlertTriangle, IconCheck, IconPlayerPlay, IconScan } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, partPictureUrl, type PartStatus, type RecipeInfo } from "@/api/client";
 import { useProduction } from "@/hooks/useProduction";
 import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
@@ -85,6 +89,19 @@ export function PartSelectPage() {
     },
   });
   const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const activeId = prod?.part?.id ?? null;
+  const active = (parts.data ?? []).find((p) => p.id === activeId);
+  // scroll to the selected part once, when the list is there
+  const scrolled = useRef(false);
+  const showActive = (smooth = true) =>
+    document
+      .querySelector('[data-active-part="true"]')
+      ?.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
+  useEffect(() => {
+    if (scrolled.current || !active) return;
+    scrolled.current = true;
+    window.setTimeout(() => showActive(false), 50);
+  }, [active]);
   const card = (p: RecipeInfo) => (
     <PartCard
       key={p.id}
@@ -102,6 +119,38 @@ export function PartSelectPage() {
     <Stack>
       <Title order={2}>{t("prod.selectTitle")}</Title>
       <Text c="dimmed">{t("prod.selectHelp")}</Text>
+      {active && (
+        <Card padding="sm" radius="md" bg="var(--mantine-color-green-filled)" c="white">
+          <Group justify="space-between" wrap="nowrap">
+            <Group gap="md" wrap="nowrap" style={{ minWidth: 0 }}>
+              <IconCheck size={28} style={{ flexShrink: 0 }} />
+              <Text fw={700} size="lg" style={{ flexShrink: 0 }}>
+                {t("prod.currentPart")}
+              </Text>
+              <Text fw={800} size="xl" ff="monospace">
+                {partNumber(active)}
+              </Text>
+              <Text size="lg" truncate>
+                {active.name[lang] ?? active.name.ja}
+              </Text>
+            </Group>
+            <Group gap="xs" wrap="nowrap">
+              <Button variant="white" color="green" leftSection={<IconScan size={18} />} onClick={() => showActive()}>
+                {t("prod.showCurrent")}
+              </Button>
+              <Button
+                component={Link}
+                to="/inspection"
+                variant="white"
+                color="green"
+                leftSection={<IconPlayerPlay size={18} />}
+              >
+                {t("prod.backToInspection")}
+              </Button>
+            </Group>
+          </Group>
+        </Card>
+      )}
       {select.error && (
         <Alert color="red" icon={<IconAlertTriangle size={18} />}>
           {select.error.message}
@@ -156,19 +205,38 @@ function PartCard({ p, status, lang, active, disabled, pending, onSelect }: Card
   const side = sideOfPart(p);
   const sideColor = side ? `var(--mantine-color-${SIDE_COLOR[side]}-filled)` : undefined;
   return (
-    <UnstyledButton disabled={disabled} onClick={onSelect} h="100%" w="100%">
+    <UnstyledButton disabled={disabled} onClick={onSelect} h="100%" w="100%" data-active-part={active || undefined}>
       <Card
         withBorder
         padding="md"
+        pt={active ? 0 : "md"}
         h="100%"
+        bg={active ? "var(--mantine-color-green-light)" : undefined}
         style={{
-          borderColor: active ? "var(--mantine-primary-color-filled)" : undefined,
-          borderWidth: active ? 3 : undefined,
+          borderColor: active ? "var(--mantine-color-green-filled)" : undefined,
+          borderWidth: active ? 4 : undefined,
           borderLeft: sideColor ? `8px solid ${sideColor}` : undefined,
+          boxShadow: active ? "0 0 0 4px var(--mantine-color-green-light), 0 0 18px var(--mantine-color-green-filled)" : undefined,
           opacity: p.valid ? 1 : 0.6,
           minHeight: PICTURE + 34,
         }}
       >
+        {active && (
+          <Group
+            gap={6}
+            justify="center"
+            mx="calc(var(--mantine-spacing-md) * -1)"
+            mb="sm"
+            py={4}
+            bg="var(--mantine-color-green-filled)"
+            c="white"
+          >
+            <IconCheck size={18} />
+            <Text fw={800} size="md">
+              {t("prod.currentRibbon")}
+            </Text>
+          </Group>
+        )}
         <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
           <Stack gap={4} style={{ minWidth: 0 }}>
             <Text fw={800} size="xl" ff="monospace" style={{ wordBreak: "break-all" }}>
@@ -186,11 +254,6 @@ function PartCard({ p, status, lang, active, disabled, pending, onSelect }: Card
               {variant && sideOf(variant) !== side && (
                 <Badge size="xl" variant="light" color="gray">
                   {variant}
-                </Badge>
-              )}
-              {active && (
-                <Badge color="green" leftSection={<IconCheck size={12} />}>
-                  {t("prod.current")}
                 </Badge>
               )}
               {status && status.valid && !status.ready && (

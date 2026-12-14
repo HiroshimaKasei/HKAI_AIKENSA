@@ -5,6 +5,13 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
 
 ## Where the project stands
 
+- **2026-12-14, small features:** the SAM 2 border is drawn on result images (dashed yellow = box given to SAM,
+  yellow = mask outline, white = rotated rectangle measured; orange "not used" when the mask is rejected), with a
+  プレビュー on 設定 → SAM 2 (live cameras, unsaved values). 検査 has a カメラ補正 button (the calibration page's
+  手動補正 for the current part). 品番選択 shows the selected part in a green bar and a green card and scrolls to it.
+  Checked in tests and on a scratch server; real SAM 2 checked on a painted 100 mm bar (100.04 mm), not yet on a real
+  gauge. Inference precision was checked and left as it is (YOLO / SAHI / SAM 2 run FP32 weights; cuDNN may use
+  TF32, PyTorch's default; the user chose not to change it).
 - **新規 (new part) since 2026-12-14** (docs/WORKFLOW_DESIGN.md §3.4 "as built"): 品番・レシピ管理 → 新規 makes a part
   file as a **下書き** from a copy of a part or a template (`config/part_templates/`), own or shared models. A draft is
   not on 品番選択 and cannot be inspected; the 基本 tab shows a checklist (images from データ収集, crop / scale / clips

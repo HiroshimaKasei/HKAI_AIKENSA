@@ -247,6 +247,8 @@ The SAM 2 model that outlines the daily-check gauge ([two-step detection](#gauge
 
 **Box expansion for SAM (per part)**: the YOLO box is made larger on every side by "% of the box size + px" before it goes to SAM. Enter it per part and press **Save to the part file** (saved in the part file: every station that uses the part). The same values are in the part page's **AI model settings**, and you can try them without saving in the **Detection viewer**.
 
+**Preview**: with a gauge in place, it runs the daily check on the live cameras with the values as typed (not saved) and shows the result image at the gauge (nothing is recorded). Choose the position (1 2 3) under the table. How to read the image: "Reading the result image" in [two-step detection](#gauge-sam). Save once the border sits a little outside both ends of the gauge.
+
 ## Calibration {#calibration}
 
 Calibration turns the two camera images into one undistorted canvas. Do it in this order: **lens → homography → check**.
@@ -299,7 +301,7 @@ Main reasons a view is refused:
 
 1. The live merged image of both cameras is shown. Dashed frames are each camera's area; the yellow frame is the crop check area.
 2. Put the yellow frame on the seam between the cameras and use **Show crop (full resolution)** to check that lines meet at the seam.
-3. If they do not, use **Manual adjustment** to shift, scale and rotate each camera a little, then **Save adjustment**. A per-part adjustment (for parts at another distance to the cameras) is possible too.
+3. If they do not, use **Manual adjustment** to shift, scale and rotate each camera a little, then **Save adjustment**. A per-part adjustment (for parts at another distance to the cameras) is possible too. The same manual adjustment opens from the **Camera adjust** button on the **Inspection** screen (previewing that part's crop, with "Per part" chosen).
 4. **Save full-resolution canvas** saves a merged image that can be used to set part crops (without cameras or parts).
 
 ### When to redo it
@@ -544,7 +546,7 @@ The ends of a YOLO box can be a few pixels off, so the gauge length (100 mm ≈ 
 
 - The YOLO box is made a little larger (default: 10 % + 8 px on every side) before it goes to SAM 2, so the outline covers the whole gauge even when YOLO cut off its ends.
 - SAM 2 looks only at a crop around the box: the gauge fills SAM's 1024 px input, so the outline keeps the image's own resolution.
-- The length is the long side of the smallest rotated rectangle around the outline (a slightly tilted gauge keeps its true length).
+- The length is the long side of the smallest rotated rectangle around the outline (a slightly tilted gauge keeps its true length). The mask is not turned into an upright bounding box first (only `measure: box` measures the upright box).
 - No outline, or an outline whose length differs from the YOLO box by more than 30 % (SAM outlined something else), is NG **Gauge outline not found** (GAUGE_OUTLINE_NG). The YOLO box is never measured instead.
 
 How to use it:
@@ -552,7 +554,16 @@ How to use it:
 1. Add the model slot `sam` and the step `refine` to the gauge's part file (`data/parts/DAILY_CHECK/GAUGE/GAUGE_100MM.yaml`), as in the example below.
 2. On **Settings → [SAM 2](#sam)**, choose a model (e.g. SAM 2 tiny) and press **Download and link to the parts that use SAM**. The program downloads it and links it to the slot **sam**.
 3. Change the box expansion on **Settings → SAM 2** ("Box expansion for SAM", or the part page's AI model settings). Try values without saving in the **Detection viewer**.
-4. Run a daily check and look in the **Detection viewer** whether the box in the result image sits on both ends of the gauge.
+4. Run a daily check and look in the result image (or **Settings → SAM 2 → Preview**, the **Detection viewer**) whether the white rectangle sits on both ends of the gauge.
+
+**Reading the result image** (daily check, detection viewer, preview):
+
+| Shown | Meaning |
+|---|---|
+| Dashed yellow box "SAM border" | The box given to SAM (the YOLO box enlarged). Right when it is a little outside both ends of the gauge. |
+| Yellow line | The outline SAM returned (the largest piece of the mask) |
+| White rectangle | What the length is measured on (the smallest rotated rectangle around the outline); its long side is the value |
+| Dashed orange "SAM border (not used)" | No outline, or its length differed too much from the YOLO box, so it was not used (NG: gauge outline NG) |
 
 ```yaml
 models:

@@ -30,6 +30,7 @@ from aikensa.engine.annotate_style import (
     diamond,
     fill_rect,
     line,
+    polygon,
     rect,
     text_renderer,
 )
@@ -111,6 +112,7 @@ def annotate(
     outs = res.outputs
 
     _detections(x, body, outs)
+    sam_tags = _sam(x, body, outs)
     flags = _flags(x, outs)
     for f in flags:
         d, z = f.det, x.z
@@ -119,6 +121,7 @@ def annotate(
         p0, p1 = (a[0] - z.margin, a[1] - z.margin), (b[0] + z.margin, b[1] + z.margin)
         rect(body, p0, p1, colour, z.box_flag, z.halo, dashed=f.severity != "NG")
     labels, extras = _measurements(x, body, outs, cfg.labels)
+    labels.extend(sam_tags)
     _points(x, body, outs, labels)
     for f in flags:
         if f.tags:
@@ -152,6 +155,31 @@ def _detections(x: _Ctx, img: np.ndarray, outs: dict[str, Any]) -> None:
         if isinstance(o, Detections):
             for d in o.items:
                 rect(img, x.p(d.x1, d.y1), x.p(d.x2, d.y2), colour, z.box, z.halo)
+
+
+def _sam(x: _Ctx, img: np.ndarray, outs: dict[str, Any]) -> list[_Label]:
+    """SAM 2 (sam_refine): the border = the enlarged box given to SAM (dashed), the mask outline SAM
+    returned and the rectangle the length is measured on. A mask not used: its border in the recheck
+    colour."""
+    z, tags = x.z, []
+    for step in x.c.steps:
+        o = outs.get(step.cfg.id)
+        if step.cfg.step != "sam_refine" or not isinstance(o, Detections):
+            continue
+        for sh in o.sam:
+            colour = PALETTE.sam if sh.used else PALETTE.recheck
+            p0, p1 = x.p(sh.prompt[0], sh.prompt[1]), x.p(sh.prompt[2], sh.prompt[3])
+            rect(img, p0, p1, colour, z.box, z.halo, dashed=True)
+            if sh.outline:
+                polygon(img, [x.p(px, py) for px, py in sh.outline], PALETTE.sam, z.box, 0)
+            if sh.rect and sh.used:
+                polygon(img, [x.p(px, py) for px, py in sh.rect], PALETTE.end, z.box, z.halo)
+            text = "SAM 枠" if x.lang == "ja" else "SAM border"
+            if not sh.used:
+                text += " (未使用)" if x.lang == "ja" else " (not used)"
+            ax, ay = x.p(sh.prompt[0], sh.prompt[1])
+            tags.append(_Label(ax, ay, [(text, z.font_small)], colour, border=colour))
+    return tags
 
 
 def _flags(x: _Ctx, outs: dict[str, Any]) -> list[_Flag]:

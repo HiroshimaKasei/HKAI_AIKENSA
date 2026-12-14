@@ -21,12 +21,19 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { IconAdjustmentsHorizontal, IconAlertTriangle, IconListDetails, IconPlayerPlay } from "@tabler/icons-react";
+import {
+  IconAdjustmentsHorizontal,
+  IconAlertTriangle,
+  IconCamera,
+  IconListDetails,
+  IconPlayerPlay,
+} from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { api, lastResultUrl, type AikensaEvent, type LastResult, type PitchSpec, type Production } from "@/api/client";
+import { CameraAdjustModal } from "@/components/CameraAdjustModal";
 import { FitScreen, fillStyle, useFitScreen } from "@/components/FitScreen";
 import { spanText } from "@/components/pitchSpan";
 import { LivePreview } from "@/components/LivePreview";
@@ -79,6 +86,7 @@ export function InspectionPage() {
   const [areas, setAreas] = useState(() => localStorage.getItem(AREAS_KEY) !== "0");
   const [prompt, setPrompt] = useState<LastResult["prompt"]>(null);
   const [notice, setNotice] = useState<{ color: string; text: string } | null>(null);
+  const [adjusting, setAdjusting] = useState(false); // カメラ補正 window
   const qc = useQueryClient();
 
   useNewEvents((ev: AikensaEvent) => {
@@ -141,6 +149,12 @@ export function InspectionPage() {
         </Group>
         <Group gap="xs" wrap="nowrap">
           <MySqlBadge prod={prod} />
+          {/* カメラ補正: the calibration page's 手動補正 for this part, without leaving 検査 */}
+          {prod.part.profile && (
+            <Button variant="default" leftSection={<IconCamera size={18} />} onClick={() => setAdjusting(true)}>
+              {t("prod.cameraAdjust")}
+            </Button>
+          )}
           {/* shortcut to this part on 品番・レシピ管理 (crop, windows, pitches, detection settings) */}
           <Button
             component={Link}
@@ -272,6 +286,14 @@ export function InspectionPage() {
           </Stack>
         )}
       </Modal>
+      {prod.part.profile && (
+        <CameraAdjustModal
+          opened={adjusting}
+          onClose={() => setAdjusting(false)}
+          part={prod.part.id}
+          profile={prod.part.profile}
+        />
+      )}
     </FitScreen>
   );
 }

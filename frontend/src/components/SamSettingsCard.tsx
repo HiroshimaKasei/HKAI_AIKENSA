@@ -1,10 +1,13 @@
 // 設定 → SAM 2: the SAM 2 model of this PC (parts that outline with SAM, e.g. the 日常点検 gauge). The program
 // downloads the chosen model itself (config/models/sam2.yaml: Hugging Face → Meta → ultralytics) and links it
 // to every SAM slot; a failed download is shown with every source's reason and links nothing. Below: every
-// part's box expansion before SAM (margin % + px of its sam_refine step), saved into the part file.
+// part's box expansion before SAM (margin % + px of its sam_refine step), saved into the part file, with a
+// プレビュー: the part's recipe on the live cameras with the values as typed (not saved), the result image
+// showing the border given to SAM (dashed yellow), the mask outline and the rectangle measured (white).
 import {
   Alert,
   Badge,
+  Box,
   Button,
   Card,
   Group,
@@ -17,11 +20,12 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { IconCloudDownload, IconDeviceFloppy, IconPlayerStop } from "@tabler/icons-react";
+import { IconCloudDownload, IconDeviceFloppy, IconEye, IconPlayerStop } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type SamPartStep, type SamSettings } from "@/api/client";
+import { Link } from "react-router-dom";
+import { api, type InspectionTest, type SamPartStep, type SamSettings } from "@/api/client";
 
 const MB = 1024 * 1024;
 
@@ -263,6 +267,14 @@ function SamExpansionCard({ parts }: { parts: SamPartStep[] }) {
 function ExpansionRow({ p, lang }: { p: SamPartStep; lang: "ja" | "en" }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  // the positions (variants) this value applies to: the preview runs one of them
+  const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts, staleTime: 30000 });
+  const positions = p.variant
+    ? [p.recipe_id]
+    : (parts.data ?? [])
+        .filter((r) => r.valid && (r.id === p.file_id || r.id.startsWith(`${p.file_id}/`)))
+        .map((r) => r.id);
+  const [pos, setPos] = useState(p.recipe_id);
   const pct0 = p.margin != null ? Math.round(p.margin * 1000) / 10 : null;
   const [px, setPx] = useState<number | null>(p.margin_px ?? null);
   const [pct, setPct] = useState<number | null>(pct0);
@@ -280,69 +292,179 @@ function ExpansionRow({ p, lang }: { p: SamPartStep; lang: "ja" | "en" }) {
       void qc.invalidateQueries({ queryKey: ["part-inference"] });
     },
   });
+  // the values as typed, not saved: the result image shows the border they give
+  const preview = useMutation({
+    mutationFn: () =>
+      api.testPart(pos, { kind: "canvas" }, { [p.step]: { margin_px: px ?? 0, margin: (pct ?? 0) / 100 } }),
+  });
   return (
-    <Table.Tr style={dirty ? { background: "var(--mantine-color-orange-light)" } : undefined}>
-      <Table.Td>
-        <Text size="sm" fw={600}>
-          {p.file_id}
-        </Text>
-        <Text size="xs" c="dimmed">
-          {p.name[lang] ?? p.name.ja}
-          {p.variant ? ` · ${t("sam.ownVariant", { v: p.variant })}` : ""}
-        </Text>
-      </Table.Td>
-      <Table.Td ff="monospace">{p.step}</Table.Td>
-      <Table.Td>
-        <Group gap="xs" wrap="nowrap">
-          <NumberInput
-            size="xs"
-            w={90}
-            min={0}
-            max={200}
-            step={1}
-            decimalScale={1}
-            suffix=" %"
-            value={pct ?? ""}
-            onChange={(v) => setPct(v === "" ? null : Number(v))}
+    <Fragment>
+      <Table.Tr style={dirty ? { background: "var(--mantine-color-orange-light)" } : undefined}>
+        <Table.Td>
+          <Text size="sm" fw={600}>
+            {p.file_id}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {p.name[lang] ?? p.name.ja}
+            {p.variant ? ` · ${t("sam.ownVariant", { v: p.variant })}` : ""}
+          </Text>
+        </Table.Td>
+        <Table.Td ff="monospace">{p.step}</Table.Td>
+        <Table.Td>
+          <Group gap="xs" wrap="nowrap">
+            <NumberInput
+              size="xs"
+              w={90}
+              min={0}
+              max={200}
+              step={1}
+              decimalScale={1}
+              suffix=" %"
+              value={pct ?? ""}
+              onChange={(v) => setPct(v === "" ? null : Number(v))}
+            />
+            <Text size="sm">+</Text>
+            <NumberInput
+              size="xs"
+              w={90}
+              min={0}
+              max={500}
+              step={2}
+              allowDecimal={false}
+              suffix=" px"
+              value={px ?? ""}
+              onChange={(v) => setPx(v === "" ? null : Number(v))}
+            />
+          </Group>
+        </Table.Td>
+        <Table.Td>
+          <Group gap="xs">
+            <Button
+              size="xs"
+              color="orange"
+              leftSection={<IconDeviceFloppy size={14} />}
+              disabled={!dirty || px == null || pct == null}
+              loading={save.isPending}
+              onClick={() => save.mutate()}
+            >
+              {t("infer.save")}
+            </Button>
+            {save.isSuccess && !dirty && (
+              <Text size="xs" c="green">
+                {t("sam.saved")}
+              </Text>
+            )}
+            {save.error && (
+              <Text size="xs" c="red">
+                {save.error.message}
+              </Text>
+            )}
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconEye size={14} />}
+              disabled={px == null || pct == null}
+              loading={preview.isPending}
+              onClick={() => preview.mutate()}
+            >
+              {t("sam.preview")}
+            </Button>
+          </Group>
+        </Table.Td>
+      </Table.Tr>
+      {(preview.data || preview.error || preview.isPending) && (
+        <Table.Tr>
+          <Table.Td colSpan={4}>
+            <Stack gap={6}>
+              <Group gap="sm">
+                {positions.length > 1 && (
+                  <Select
+                    size="xs"
+                    w={260}
+                    data={positions.map((r) => ({ value: r, label: r }))}
+                    value={pos}
+                    onChange={(v) => {
+                      if (!v) return;
+                      setPos(v);
+                      preview.reset();
+                    }}
+                    allowDeselect={false}
+                  />
+                )}
+                <Text size="xs" c="dimmed">
+                  {t("sam.previewHelp")}
+                </Text>
+                <Button
+                  component={Link}
+                  to={`/engineering/detection?part=${encodeURIComponent(pos)}`}
+                  size="xs"
+                  variant="subtle"
+                >
+                  {t("sam.openViewer")}
+                </Button>
+              </Group>
+              {preview.error && (
+                <Text size="sm" c="red">
+                  {preview.error.message}
+                </Text>
+              )}
+              {preview.data && <SamPreview res={preview.data} step={p.step} />}
+            </Stack>
+          </Table.Td>
+        </Table.Tr>
+      )}
+    </Fragment>
+  );
+}
+
+/** The result image, tall enough to see the border, scrolled to the gauge (the shared crop is very wide). */
+function SamPreview({ res, step }: { res: InspectionTest; step: string }) {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language.startsWith("en") ? "en" : "ja";
+  const box = useRef<HTMLDivElement>(null);
+  const out = res.trace.find((s) => s.id === step)?.output as
+    | { sam?: { prompt: number[]; used: boolean }[] }
+    | null
+    | undefined;
+  const border = out?.sam?.[0];
+  const values = (res.measurements as { values?: number[] }).values ?? [];
+  const centre = () => {
+    const el = box.current;
+    const img = el?.querySelector("img");
+    if (!el || !img || !border || !res.image_size[0]) return;
+    const x = ((border.prompt[0]! + border.prompt[2]!) / 2) * (img.clientWidth / res.image_size[0]);
+    el.scrollLeft = x - el.clientWidth / 2;
+  };
+  return (
+    <Stack gap={4}>
+      <Group gap="sm">
+        <Badge color={res.status === "OK" ? "green" : res.status === "NG" ? "red" : "orange"}>{res.status}</Badge>
+        {res.reason && <Text size="sm">{res.message[lang] ?? res.reason}</Text>}
+        {values.length > 0 && <Text size="sm">{values.map((v) => `${v} mm`).join(" · ")}</Text>}
+        {border && !border.used && (
+          <Badge color="orange" variant="light">
+            {t("sam.maskNotUsed")}
+          </Badge>
+        )}
+        {!border && (
+          <Text size="sm" c="dimmed">
+            {t("sam.noBorder")}
+          </Text>
+        )}
+      </Group>
+      {res.image_jpeg_b64 && (
+        <Box ref={box} style={{ overflowX: "auto", background: "#111", borderRadius: 6 }}>
+          <img
+            src={`data:image/jpeg;base64,${res.image_jpeg_b64}`}
+            alt="preview"
+            onLoad={centre}
+            style={{ height: 420, width: "auto", maxWidth: "none", display: "block" }}
           />
-          <Text size="sm">+</Text>
-          <NumberInput
-            size="xs"
-            w={90}
-            min={0}
-            max={500}
-            step={2}
-            allowDecimal={false}
-            suffix=" px"
-            value={px ?? ""}
-            onChange={(v) => setPx(v === "" ? null : Number(v))}
-          />
-        </Group>
-      </Table.Td>
-      <Table.Td>
-        <Group gap="xs">
-          <Button
-            size="xs"
-            color="orange"
-            leftSection={<IconDeviceFloppy size={14} />}
-            disabled={!dirty || px == null || pct == null}
-            loading={save.isPending}
-            onClick={() => save.mutate()}
-          >
-            {t("infer.save")}
-          </Button>
-          {save.isSuccess && !dirty && (
-            <Text size="xs" c="green">
-              {t("sam.saved")}
-            </Text>
-          )}
-          {save.error && (
-            <Text size="xs" c="red">
-              {save.error.message}
-            </Text>
-          )}
-        </Group>
-      </Table.Td>
-    </Table.Tr>
+        </Box>
+      )}
+      <Text size="xs" c="dimmed">
+        {t("sam.legend")}
+      </Text>
+    </Stack>
   );
 }
