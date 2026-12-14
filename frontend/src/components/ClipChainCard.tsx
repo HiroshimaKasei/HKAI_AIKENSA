@@ -67,6 +67,7 @@ import {
   type ClipColumn,
   type ClipHeight,
   type ClipModel,
+  type ClipEnds,
   type ClipOp,
   type TestSource,
 } from "@/api/client";
@@ -94,7 +95,8 @@ function pushOp(ops: ClipOp[], op: ClipOp): ClipOp[] {
       (op.op === "nominal" && last.column === op.column) ||
       (op.op === "positions" && last.check === op.check) ||
       (op.op === "set_classes" && last.check === op.check) ||
-      (op.op === "set_type" && last.clip === op.clip)
+      (op.op === "set_type" && last.clip === op.clip) ||
+      op.op === "ends"
     )
       return [...ops.slice(0, -1), op];
     if (
@@ -234,6 +236,7 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
         {chain?.available && (
           <>
             <ChainInfo chain={chain} test={test} />
+            {chain.ends && <EndsControl ends={chain.ends} onOp={add} />}
             <ChainGrid
               chain={chain}
               flagged={flagged}
@@ -485,6 +488,73 @@ function ChainInfo({
           })}
         </Badge>
       )}
+    </Group>
+  );
+}
+
+/** 端の検出: how both part ends are found - the end keypoint model, or where the segmentation mask ends
+ * (scanning outward from the outermost clip, legacy 658217UA0A / UJ0A). */
+function EndsControl({
+  ends,
+  onOp,
+}: {
+  ends: ClipEnds;
+  onOp: (op: ClipOp) => void;
+}) {
+  const { t } = useTranslation();
+  const [yOff, setYOff] = useState<number | string>(ends.y_offset);
+  useEffect(() => setYOff(ends.y_offset), [ends.y_offset]);
+  const canKp = ends.keypoint !== null;
+  const canMask = ends.mask_steps.length > 0;
+  if (ends.method === "other" || (!canKp && !canMask)) return null;
+  const model = ends.method === "mask" ? ends.mask_model : ends.keypoint_model;
+  const steps =
+    ends.method === "mask" ? ends.edge : ends.keypoint;
+  return (
+    <Group gap="sm" align="center" wrap="wrap">
+      <Text size="sm" fw={600}>
+        {t("clipChain.endsTitle")}
+      </Text>
+      <SegmentedControl
+        size="xs"
+        value={ends.method}
+        onChange={(m) =>
+          onOp(
+            m === "mask"
+              ? { op: "ends", method: "mask", y_offset: Number(yOff) || 0 }
+              : { op: "ends", method: "keypoint" },
+          )
+        }
+        data={[
+          { value: "keypoint", label: t("clipChain.endsKeypoint"), disabled: !canKp },
+          { value: "mask", label: t("clipChain.endsMask"), disabled: !canMask },
+        ]}
+      />
+      {ends.method === "mask" && (
+        <NumberInput
+          size="xs"
+          w={150}
+          label={t("clipChain.endsYOffset")}
+          description={t("clipChain.endsYOffsetHelp")}
+          value={yOff}
+          min={-2000}
+          max={2000}
+          step={10}
+          allowDecimal={false}
+          onChange={setYOff}
+          onBlur={() => {
+            const v = Number(yOff) || 0;
+            if (v !== ends.y_offset) onOp({ op: "ends", method: "mask", y_offset: v });
+          }}
+        />
+      )}
+      <Text size="xs" c="dimmed" style={{ flex: 1, minWidth: 260 }}>
+        {t(ends.method === "mask" ? "clipChain.endsMaskHelp" : "clipChain.endsKeypointHelp", {
+          masks: ends.mask_steps.join(", "),
+        })}
+        {steps && ` (${steps.join(" / ")})`}
+        {model && model.status !== "ok" && ` — ${t("clipChain.endsNoModel", { m: model.name })}`}
+      </Text>
     </Group>
   );
 }

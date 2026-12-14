@@ -13,7 +13,14 @@ import cv2
 import numpy as np
 
 from aikensa.engine.types import Detection
-from aikensa.inference.backend import BackendUnavailable, ClassProbs, ModelHandle, PoseInstance, SliceParams
+from aikensa.inference.backend import (
+    BackendUnavailable,
+    ClassProbs,
+    MaskInstance,
+    ModelHandle,
+    PoseInstance,
+    SliceParams,
+)
 from aikensa.inference.checkpoint import TRAINING_ONLY, compat_copy
 from aikensa.inference.environment import prepare_ultralytics
 
@@ -197,14 +204,20 @@ class UltralyticsBackend:
             if i < len(xy) and xy.shape[1] > 0
         ]
 
-    def segment(self, model, image, *, conf, imgsz, retina_masks):  # type: ignore[no-untyped-def]
+    def segment_masks(self, model, image, *, conf, imgsz, retina_masks):  # type: ignore[no-untyped-def]
         with self._lock:
             res = self._predict(
                 model, _bgr_for_model(image, model), conf=conf, imgsz=imgsz, retina_masks=retina_masks
             )
         if not res or res[0].masks is None:
-            return 0
-        return len(res[0].masks)
+            return []
+        r = res[0]
+        confs = r.boxes.conf.cpu().numpy() if r.boxes is not None else np.ones(len(r.masks))
+        out = []
+        for i, poly in enumerate(r.masks.xy):
+            c = float(confs[i]) if i < len(confs) else 1.0
+            out.append(MaskInstance(np.asarray(poly, np.float64).reshape(-1, 2), c))
+        return out
 
     def classify(self, model, images, *, imgsz):  # type: ignore[no-untyped-def]
         if not images:

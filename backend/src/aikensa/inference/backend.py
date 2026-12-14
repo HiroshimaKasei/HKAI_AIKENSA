@@ -33,6 +33,12 @@ class PoseInstance:
 
 
 @dataclass(frozen=True)
+class MaskInstance:
+    polygon: np.ndarray  # (N, 2) float: the mask outline in px of the image given to the model
+    conf: float
+
+
+@dataclass(frozen=True)
 class ClassProbs:
     names: list[str]
     probs: list[float]
@@ -71,9 +77,9 @@ class InferenceBackend(Protocol):
         self, model: ModelHandle, image: np.ndarray, *, conf: float, iou: float | None, imgsz: int | None
     ) -> list[PoseInstance]: ...
 
-    def segment(
+    def segment_masks(
         self, model: ModelHandle, image: np.ndarray, *, conf: float, imgsz: int | None, retina_masks: bool
-    ) -> int: ...
+    ) -> list[MaskInstance]: ...  # one outline per instance found (ultralytics masks.xy)
 
     def classify(
         self, model: ModelHandle, images: list[np.ndarray], *, imgsz: int | None
@@ -101,7 +107,7 @@ class FakeBackend:
 
     detections: dict[str, Any] = field(default_factory=dict)
     poses: dict[str, Any] = field(default_factory=dict)
-    segments: dict[str, Any] = field(default_factory=dict)
+    segments: dict[str, Any] = field(default_factory=dict)  # a count or a list of MaskInstance
     classes: dict[str, Any] = field(default_factory=dict)
     masks: dict[str, Any] = field(default_factory=dict)  # SAM: f(image, boxes=…) -> one mask per box
     calls: list[dict[str, Any]] = field(default_factory=list)
@@ -124,8 +130,11 @@ class FakeBackend:
     def pose(self, model, image, *, conf, iou, imgsz):  # type: ignore[no-untyped-def]
         return list(self._get(self.poses, "pose", model, image, conf=conf, imgsz=imgsz))
 
-    def segment(self, model, image, *, conf, imgsz, retina_masks):  # type: ignore[no-untyped-def]
-        return int(self._get(self.segments, "segment", model, image, conf=conf, imgsz=imgsz))
+    def segment_masks(self, model, image, *, conf, imgsz, retina_masks):  # type: ignore[no-untyped-def]
+        out = self._get(self.segments, "segment", model, image, conf=conf, imgsz=imgsz)
+        if isinstance(out, int):
+            return [MaskInstance(np.zeros((0, 2)), 1.0) for _ in range(out)]
+        return [m for m in out if m.conf >= conf]
 
     def classify(self, model, images, *, imgsz):  # type: ignore[no-untyped-def]
         out = self._get(self.classes, "classify", model, images, imgsz=imgsz)

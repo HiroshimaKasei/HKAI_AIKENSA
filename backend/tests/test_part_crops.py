@@ -289,3 +289,57 @@ def test_crop_tool_runs_one_window(tmp_path: Path) -> None:
         fake.detections.pop("mark")
         r = c.post("/api/parts/TP1/RH/regions/mark_det/test", params={"sample": "s.png"}, json={}).json()
         assert r["detections"] == [] and "mark_det" in r["error"]
+
+
+def test_keypoint_window_shows_finds_under_the_confidence_and_padding(tmp_path: Path) -> None:
+    """A keypoint window that finds nothing at its confidence still shows what the model sees (grey, with
+    its confidence); the padding is tried without saving, then saved into the part file."""
+    from aikensa.inference.backend import Detection, FakeBackend, MaskInstance, PoseInstance
+
+    part = copy.deepcopy(PART)
+    part["models"]["tip"] = {"alias": "TP1/clip@current", "task": "pose"}
+    part["models"]["seg"] = {"alias": "TP1/clip@current", "task": "segment"}
+    part["pipeline"][:0] = [
+        {"id": "tip", "step": "keypoint_point", "model": "tip", "conf": 0.6, "roi": {"rect": [0, 0, 60, 40]}},
+        {
+            "id": "seg",
+            "step": "segment_presence",
+            "model": "seg",
+            "conf": 0.5,
+            "roi": {"rect": [0, 0, 60, 40]},
+        },
+    ]
+    home = make_home(tmp_path, part=part)
+    with app_client(home) as c:
+        cw, ch = c.get("/api/parts/TP1/RH/geometry").json()["canvas_size"]
+        imwrite(home / "data" / "samples" / "merged" / "default" / "s.png", np.zeros((ch, cw, 3), np.uint8))
+        weak = PoseInstance(Detection(10, 10, 30, 30, 0, "TIP", 0.3, 20, 20), np.array([[22.0, 18.0, 0.9]]))
+        poly = np.array([[5.0, 5.0], [40.0, 5.0], [40.0, 30.0], [5.0, 30.0]])
+        fake = FakeBackend(poses={"tip": [weak]}, segments={"seg": [MaskInstance(poly, 0.2)]},
+                           detections={"clip": []})  # fmt: skip
+        c.app.state.aikensa.runtime.inspector._backend = fake  # type: ignore[attr-defined]
+
+        t = c.post("/api/parts/TP1/RH/regions/tip/test", params={"sample": "s.png"}, json={}).json()
+        (d,) = t["detections"]
+        assert d["below"] and d["conf"] == 0.3 and d["point"] == [22.0, 18.0]
+        s = c.post("/api/parts/TP1/RH/regions/seg/test", params={"sample": "s.png"}, json={}).json()
+        (m,) = s["detections"]
+        assert m["below"] and m["polygon"][1] == [40.0, 5.0] and m["box"] == [5.0, 5.0, 40.0, 30.0]
+
+        fake.calls.clear()  # padding tried, not saved
+        c.post("/api/parts/TP1/RH/regions/seg/test", params={"sample": "s.png"}, json={"pad": 16})
+        assert {x["shape"] for x in fake.calls if x["model"] == "seg"} == {(72, 92, 3)}
+        w = {x["step"]: x for x in c.get("/api/parts/TP1/RH/regions").json()["windows"]}
+        assert (w["seg"]["pad"], w["seg"]["pad_value"]) == (0, 255)
+
+        r = c.put("/api/parts/TP1/RH/regions/seg/padding", json={"pad": 16, "pad_value": 0})
+        assert r.status_code == 200, r.text
+        w = {x["step"]: x for x in r.json()["windows"]}
+        assert (w["seg"]["pad"], w["seg"]["pad_value"]) == (16, 0)
+        saved = yaml.safe_load(next((home / "data" / "parts").rglob("*.yaml")).read_text("utf-8"))
+        seg = next(s for s in saved["pipeline"] if s["id"] == "seg")
+        assert seg["roi"]["pad"] == 16 and seg["roi"]["pad_value"] == 0
+        r = c.put("/api/parts/TP1/RH/regions/seg/padding", json={"pad": 0, "pad_value": 255})
+        saved = yaml.safe_load(next((home / "data" / "parts").rglob("*.yaml")).read_text("utf-8"))
+        assert "pad" not in next(s for s in saved["pipeline"] if s["id"] == "seg")["roi"]
+        assert c.put("/api/parts/TP1/RH/regions/nope/padding", json={"pad": 4}).status_code == 404

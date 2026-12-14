@@ -93,6 +93,19 @@ HEIGHT_KEYS = ("pad", "reference", "ref_keypoint", "keypoint", "conf", "imgsz")
 
 
 @dataclass
+class EndsRow:
+    """How the part ends (the end segments of the pitch table) are found."""
+
+    method: (
+        str  # keypoint (a pose model on each end window) / mask (where the segmentation mask ends) / other
+    )
+    keypoint: tuple[str, str] | None  # the left / right keypoint_point steps (in use or switched off)
+    edge: tuple[str, str] | None  # the left / right mask_edge_point steps
+    mask_steps: list[str]  # segment_presence steps whose masks the edge scan uses
+    y_offset: int = 0  # mask: scan row = clip centre y + this
+
+
+@dataclass
 class Chain:
     chain: str  # the sorted clip detections
     raw: str  # the detection step the chain is filtered from
@@ -113,6 +126,7 @@ class Chain:
     checks: list[CheckRow] = field(default_factory=list)
     height: HeightRow | None = None  # clip heights measured as a per-clip table of the pitch table
     total_of: str = "all"
+    ends: EndsRow | None = None  # both ends measured: how they are found
 
     @property
     def columns(self) -> list[str]:
@@ -166,6 +180,8 @@ def describe(rec: Recipe, names: dict[int, str] | None = None) -> Chain | None:
         detector=detector, total_of=getattr(p, "total_of", "all"),
     )  # fmt: skip
     ch.checks = _checks(rec, c, ch, names)
+    if p.start is not None and p.end is not None:
+        ch.ends = _ends(rec, p.start, p.end)
     for tid in p.append_tables:
         hs = steps.get(tid)
         if hs is not None and hs.cfg.step == "clip_keypoint_offset" and hs.params.source == chain_id:  # type: ignore[attr-defined]
@@ -176,6 +192,54 @@ def describe(rec: Recipe, names: dict[int, str] | None = None) -> Chain | None:
             )  # fmt: skip
             break
     return ch
+
+
+def _side(rec: Recipe, params: dict[str, Any]) -> str | None:
+    """left / right: which end a window step looks at (its strip, or which half its window is in)."""
+    roi = params.get("roi")
+    if not isinstance(roi, dict):
+        return None
+    if roi.get("strip") in ("left", "right"):
+        return str(roi["strip"])
+    rect = roi.get("rect")
+    width = rec.image.size[0] if rec.image.size else None
+    if rect is None or not width:
+        return None
+    return "left" if rect[0] + rect[2] / 2 < width / 2 else "right"
+
+
+def _pair(rec: Recipe, step_type: str, start: str, end: str) -> tuple[str, str] | None:
+    """The left / right steps of one type: the pitch ends if they are of that type, else the only two."""
+    by_id = {s.id: s for s in rec.pipeline}
+    if by_id[start].step == step_type and by_id[end].step == step_type:
+        return start, end
+    found: dict[str, list[str]] = {"left": [], "right": []}
+    for s in rec.pipeline:
+        if s.step == step_type:
+            side = s.params.get("side") if step_type == "mask_edge_point" else _side(rec, s.params)
+            if side in found:
+                found[str(side)].append(s.id)
+    if len(found["left"]) == 1 and len(found["right"]) == 1:
+        return found["left"][0], found["right"][0]
+    return None
+
+
+def _ends(rec: Recipe, start: str, end: str) -> EndsRow:
+    by_id = {s.id: s for s in rec.pipeline}
+    kinds = {by_id[start].step, by_id[end].step}
+    method = (
+        {"keypoint_point": "keypoint", "mask_edge_point": "mask"}.get(kinds.pop(), "other")
+        if len(kinds) == 1
+        else "other"
+    )
+    edge = _pair(rec, "mask_edge_point", start, end)
+    return EndsRow(
+        method=method,
+        keypoint=_pair(rec, "keypoint_point", start, end),
+        edge=edge,
+        mask_steps=[s.id for s in rec.pipeline if s.step == "segment_presence"],
+        y_offset=int(by_id[edge[0]].params.get("y_offset", 0)) if edge else 0,
+    )
 
 
 def _root(steps: dict[str, Any], sid: str, depth: int = 0) -> str | None:
@@ -1217,6 +1281,97 @@ def _remove_height(d: Draft, every: list[str | None], chains: dict[str | None, C
     d.touched.add(hid)
 
 
+def op_ends(d: Draft, op: dict[str, Any]) -> None:
+    """How the part ends are found, for every variant (the pitch step is shared): ``method`` keypoint (the
+    end keypoint steps) or mask (where the segmentation mask ends, scanning outward from the outermost clip:
+    legacy 658217UA0A / UJ0A; ``y_offset`` = scan row below (+) / above (-) the clip centre, written for the
+    variants of the edit's scope only: UA0A 0, UJ0A -80). The steps of the other method stay in the file,
+    switched off, so switching back keeps their settings."""
+    method = op.get("method")
+    if method not in ("keypoint", "mask"):
+        raise ChainError("method: keypoint or mask")
+    y_off = op.get("y_offset")
+    if y_off is not None and (
+        not isinstance(y_off, int) or isinstance(y_off, bool) or not -2000 <= y_off <= 2000
+    ):
+        raise ChainError("y_offset: a whole number of px from -2000 to 2000")
+    every: list[str | None] = list(d.pf.variants) or [None]
+    scope = list(d.scope)  # the scan row: these variants (sharing the pitch list, or this one only)
+    d.scope = every
+    rec = d.pf.resolve(scope[0])
+    ch = describe(rec, d.names)
+    if ch is None or ch.ends is None:
+        raise ChainError("the pitch table does not measure both part ends")
+    e = ch.ends
+    if method == "keypoint":
+        if e.keypoint is None:
+            raise ChainError("this part has no left / right end keypoint steps")
+        use, off = e.keypoint, e.edge
+    else:
+        if not e.mask_steps:
+            raise ChainError("this part has no segmentation step (segment_presence) to find the ends on")
+        if e.edge is None:
+            e.edge = _add_edges(d, ch, e)
+        if y_off is not None:
+            _write(
+                d, {v: {("steps", sid, "y_offset"): y_off or None for sid in e.edge} for v in scope}, scope
+            )
+            for v in scope:  # 0 = the default, but another value may show through from the base
+                steps = {s.id: s for s in d.pf.resolve(v).pipeline}
+                wrong = [sid for sid in e.edge if steps[sid].params.get("y_offset", 0) != y_off]
+                if wrong:
+                    _write(d, {v: {("steps", sid, "y_offset"): y_off for sid in wrong}}, scope)
+        use, off = e.edge, e.keypoint
+    pw: dict[tuple[str, ...], Any] = {
+        ("steps", ch.pitch, "start"): use[0],
+        ("steps", ch.pitch, "end"): use[1],
+    }
+    for sid in use:
+        pw[("steps", sid, "enabled")] = None  # on = the default
+    for sid in off or ():
+        pw[("steps", sid, "enabled")] = False
+    _write(d, {v: pw for v in every}, every)
+    for v in every:  # a value that shows through from a variant patch: write it explicitly
+        r = d.pf.resolve(v)
+        steps = {s.id: s for s in r.pipeline}
+        fix: dict[tuple[str, ...], Any] = {}
+        for sid in use:
+            if not steps[sid].enabled:
+                fix[("steps", sid, "enabled")] = True
+        for sid in off or ():
+            if steps[sid].enabled:
+                fix[("steps", sid, "enabled")] = False
+        if fix:
+            _write(d, {v: fix}, every)
+
+
+def _add_edges(d: Draft, ch: Chain, e: EndsRow) -> tuple[str, str]:
+    ids = [s.get("id") for s in d.pf.raw.get("pipeline") or []]
+    if ch.pitch not in ids:
+        raise ChainError("the pitch step is not in the base pipeline: change the ends in the file")
+    pitch = next(
+        s for s in d.pf.resolve(None if not d.pf.variants else d.pf.variants[0]).pipeline if s.id == ch.pitch
+    )
+    out = []
+    anchor = ids[ids.index(ch.pitch) - 1]
+    for side, base in (("left", "l_edge"), ("right", "r_edge")):
+        sid, n = base, 2
+        while sid in ids:
+            sid, n = f"{base}{n}", n + 1
+        step: dict[str, Any] = {"id": sid, "step": "mask_edge_point", "masks": list(e.mask_steps),
+                                "chain": ch.chain, "side": side}  # fmt: skip
+        center = pitch.params.get("end_center", "trunc")
+        if center != "float":
+            step["center"] = center  # the scan starts at the same clip centre the end segment uses
+        d.text = pe.insert_step(d.text, anchor, step)
+        d.pf = pf_parse(d.original, d.text)
+        ids.insert(ids.index(anchor) + 1, sid)
+        anchor = sid
+        out.append(sid)
+        d.touched.add(sid)
+    return out[0], out[1]
+
+
 _OPS: dict[str, Callable[[Draft, dict[str, Any]], None]] = {
     "add_clip": op_add_clip,
     "remove_clip": op_remove_clip,
@@ -1228,6 +1383,7 @@ _OPS: dict[str, Callable[[Draft, dict[str, Any]], None]] = {
     "add_check": op_add_check,
     "remove_check": op_remove_check,
     "enable_check": op_enable_check,
+    "ends": op_ends,
     "set_classes": op_set_classes,
     "height": op_height,
 }

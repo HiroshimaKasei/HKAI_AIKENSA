@@ -559,6 +559,8 @@ class WindowStepOut(BaseModel):
     strip: Literal["left", "right"] | None = None
     px: int | None = None
     source: str | None = Field(None, description="around: the step whose detections are cropped")
+    pad: int = Field(0, description="px of constant border added around the window before the model sees it")
+    pad_value: int = Field(255, description="border colour (255 = white, legacy segmentation strips)")
 
 
 class PartRegionsOut(BaseModel):
@@ -755,6 +757,21 @@ class ClipHeightOut(BaseModel):
     enabled: bool
 
 
+class ClipEndsOut(BaseModel):
+    """How the part ends of the pitch table are found (端の検出)."""
+
+    method: Literal["keypoint", "mask", "other"] = Field(
+        description="keypoint: an end keypoint model on each end window; mask: where the segmentation mask "
+        "ends, scanning outward from the outermost clip (legacy 658217UA0A / UJ0A)"
+    )
+    keypoint: tuple[str, str] | None = Field(description="left / right keypoint steps (null = none)")
+    edge: tuple[str, str] | None = Field(description="left / right mask-edge steps (null = not added yet)")
+    mask_steps: list[str] = Field(description="segmentation steps whose masks the scan uses")
+    y_offset: int = Field(description="mask: scan row below (+) / above (-) the clip centre, px")
+    keypoint_model: ClipModelOut | None = None
+    mask_model: ClipModelOut | None = None
+
+
 class ClipCheckOut(BaseModel):
     """A check on the clips (crop_classify): which clips it looks at and what it runs after."""
 
@@ -803,6 +820,7 @@ class ClipChainOut(BaseModel):
     checks: list[ClipCheckOut] = []
     classifiers: list[ClipModelOut] = Field([], description="Classifier model slots of the part")
     height: ClipHeightOut | None = Field(None, description="Clip heights (None = not measured)")
+    ends: ClipEndsOut | None = Field(None, description="How both part ends are found (None = no ends)")
     total_of: str = Field("all", description="What TOTAL sums: all / chain / no_tables (heights left out)")
     applies_to: list[str] = Field([], description="Variants a chain edit changes ('' = no variants)")
     variants: list[str] = []
@@ -1045,6 +1063,13 @@ class RegionTestIn(BaseModel):
     rect: tuple[int, int, int, int] | None = Field(
         None, description="Try this window [x, y, w, h] (not saved); null = the one in use"
     )
+    pad: int | None = Field(None, ge=0, le=2048, description="Try this padding (not saved); null = in use")
+    pad_value: int | None = Field(None, ge=0, le=255)
+
+
+class RegionPadIn(BaseModel):
+    pad: int = Field(ge=0, le=2048, description="px of border added around the window (0 = none)")
+    pad_value: int = Field(255, ge=0, le=255, description="border colour: 255 white, 0 black")
 
 
 class RegionDetectionOut(BaseModel):
@@ -1053,6 +1078,8 @@ class RegionDetectionOut(BaseModel):
     box: tuple[float, float, float, float] | None = Field(None, description="x1, y1, x2, y2 in the window")
     point: tuple[float, float] | None = Field(None, description="keypoint in the window")
     label: str | None = Field(None, description="classifier result (crop_classify)")
+    below: bool = Field(False, description="found, but under the step's confidence: not used")
+    polygon: list[tuple[float, float]] | None = Field(None, description="segmentation outline in the window")
 
 
 class RegionTestOut(BaseModel):

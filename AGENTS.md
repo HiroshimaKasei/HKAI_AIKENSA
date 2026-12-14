@@ -97,8 +97,8 @@ backend/src/aikensa/
                     part_settings (local crops / tolerances), model_check (class ids / keypoints vs models),
                     model_assign (link a model), thumbnails (part pictures), part_edit (line edits of a part
                     file: values, steps, verdict rules; backup + undo), clip_chain (クリップ構成: clip count / types /
-                    pitch columns / checks per clip / clip heights, edited as operations; WORKFLOW_DESIGN.md
-                    §3.6, §3.7),
+                    pitch columns / checks per clip / clip heights / part ends by keypoint or segmentation mask,
+                    edited as operations; WORKFLOW_DESIGN.md §3.6–§3.8),
                     window_checks (ウィンドウ検査: a detector + count or a window classifier on one window; §5.6),
                     new_part (新規: a part file as a 下書き from a copy or a template, checklist, test, 公開; §3.4)
   transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings)

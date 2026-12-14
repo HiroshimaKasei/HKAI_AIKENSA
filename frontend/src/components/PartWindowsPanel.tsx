@@ -17,6 +17,7 @@ import {
   Image,
   Loader,
   NumberInput,
+  SegmentedControl,
   SimpleGrid,
   Stack,
   Table,
@@ -87,10 +88,25 @@ export function PartWindowsPanel({
   const [imgError, setImgError] = useState(false);
   useEffect(() => setImgError(false), [imgUrl]);
 
+  // padding: a border around the window before the model sees it (legacy segmentation strips: 512 px white)
+  const [padDraft, setPadDraft] = useState<{ pad: number; pad_value: number } | null>(null);
+  useEffect(() => setPadDraft(null), [part, stepId, sel?.pad, sel?.pad_value]);
+  const pad = padDraft ?? { pad: sel?.pad ?? 0, pad_value: sel?.pad_value ?? 255 };
+  const padDirty = padDraft != null && (padDraft.pad !== (sel?.pad ?? 0) || padDraft.pad_value !== (sel?.pad_value ?? 255));
+  const savePad = useMutation({
+    mutationFn: () => api.setRegionPadding(part ?? "", stepId ?? "", pad.pad, pad.pad_value),
+    onSuccess: (d) => {
+      qc.setQueryData(["part-regions", part], d);
+      refresh();
+      setPadDraft(null);
+    },
+  });
+
   const [result, setResult] = useState<RegionTest | null>(null);
   useEffect(() => setResult(null), [part, stepId, sample]);
   const test = useMutation({
-    mutationFn: () => api.testRegion(part ?? "", stepId ?? "", dirty ? rect : null, sample),
+    mutationFn: () =>
+      api.testRegion(part ?? "", stepId ?? "", dirty ? rect : null, sample, padDirty ? pad : null),
     onSuccess: setResult,
   });
   const save = useMutation({
@@ -441,6 +457,55 @@ export function PartWindowsPanel({
                     ))}
                   </>
                 )}
+                {sel && fileMode && (sel.kind === "rect" || sel.kind === "strip") && (
+                  <Stack gap={4} mt="xs">
+                    <Text size="sm" fw={500}>
+                      {t("crop.padTitle")}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {t("crop.padHelp")}
+                    </Text>
+                    <Group gap="xs" align="flex-end">
+                      <NumberInput
+                        w={140}
+                        label={t("crop.pad")}
+                        value={pad.pad}
+                        min={0}
+                        max={2048}
+                        step={64}
+                        allowDecimal={false}
+                        onChange={(v) => setPadDraft({ ...pad, pad: Math.max(0, Math.min(2048, Number(v) || 0)) })}
+                      />
+                      <SegmentedControl
+                        disabled={pad.pad === 0}
+                        value={pad.pad_value === 0 ? "black" : pad.pad_value === 255 ? "white" : "other"}
+                        onChange={(v) => setPadDraft({ ...pad, pad_value: v === "black" ? 0 : 255 })}
+                        data={[
+                          { value: "white", label: t("crop.padWhite") },
+                          { value: "black", label: t("crop.padBlack") },
+                          ...(pad.pad_value !== 0 && pad.pad_value !== 255
+                            ? [{ value: "other", label: String(pad.pad_value) }]
+                            : []),
+                        ]}
+                      />
+                      <Button
+                        variant="light"
+                        leftSection={<IconDeviceFloppy size={16} />}
+                        disabled={!padDirty}
+                        loading={savePad.isPending}
+                        onClick={() => savePad.mutate()}
+                      >
+                        {t("crop.saveFile")}
+                      </Button>
+                      {padDirty && (
+                        <Button variant="default" onClick={() => setPadDraft(null)}>
+                          {t("parts.discard")}
+                        </Button>
+                      )}
+                    </Group>
+                    {savePad.error && <Alert color="red">{errText(savePad.error)}</Alert>}
+                  </Stack>
+                )}
                 {sel && sel.kind !== "rect" && (
                   <Text size="sm" c="dimmed">
                     {sel.kind === "strip"
@@ -463,7 +528,7 @@ export function PartWindowsPanel({
                     disabled={!sel}
                     onClick={() => test.mutate()}
                   >
-                    {dirty ? t("crop.testDraft") : t("crop.test")}
+                    {dirty || padDirty ? t("crop.testDraft") : t("crop.test")}
                   </Button>
                 </Group>
                 <Text size="xs" c="dimmed">
@@ -493,7 +558,14 @@ export function PartWindowsPanel({
                         r: result.region.join(", "),
                         ms: Math.round(result.ms),
                       })}
+                      {result.image_size.join("x") !== `${result.region[2]}x${result.region[3]}` &&
+                        ` · ${t("crop.testPadded", { w: result.image_size[0], h: result.image_size[1] })}`}
                     </Text>
+                    {result.detections.some((d) => d.below) && (
+                      <Text size="xs" c="dimmed">
+                        {t("crop.belowHelp")}
+                      </Text>
+                    )}
                     {result.detections.length === 0 ? (
                       <Text size="sm">{t("crop.nothing")}</Text>
                     ) : (
@@ -507,14 +579,17 @@ export function PartWindowsPanel({
                         </Table.Thead>
                         <Table.Tbody>
                           {result.detections.map((d, i) => (
-                            <Table.Tr key={i}>
-                              <Table.Td>{d.label ? `${d.label} (${d.name})` : d.name}</Table.Td>
+                            <Table.Tr key={i} style={d.below ? { opacity: 0.55 } : undefined}>
+                              <Table.Td>
+                                {d.label ? `${d.label} (${d.name})` : d.name}
+                                {d.below && ` (${t("crop.below")})`}
+                              </Table.Td>
                               <Table.Td>{d.conf == null ? "—" : d.conf.toFixed(2)}</Table.Td>
                               <Table.Td>
-                                {d.box
-                                  ? `[${d.box.map((v) => Math.round(v)).join(", ")}]`
-                                  : d.point
-                                    ? `(${d.point.map((v) => Math.round(v)).join(", ")})`
+                                {d.point
+                                  ? `(${d.point.map((v) => Math.round(v)).join(", ")})`
+                                  : d.box
+                                    ? `[${d.box.map((v) => Math.round(v)).join(", ")}]`
                                     : "—"}
                               </Table.Td>
                             </Table.Tr>

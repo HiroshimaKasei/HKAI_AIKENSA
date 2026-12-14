@@ -111,6 +111,7 @@ export type ClipModel = Schemas["ClipModelOut"];
 export type ClipChainPreview = Schemas["ClipChainPreviewOut"];
 export type ClipChainTest = Schemas["ClipChainTestOut"];
 export type ClipHeight = Schemas["ClipHeightOut"];
+export type ClipEnds = Schemas["ClipEndsOut"];
 export type LinkCheckModelIn = Schemas["LinkCheckModelIn"];
 export type LinkCheckModel = Schemas["LinkCheckModelOut"];
 /** One edit of the clip chain (engine/clip_chain.py): ``op`` + its fields. */
@@ -329,15 +330,22 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ rect }),
     }),
+  /** Padding of one window (border before the model sees it); saved in the part file. */
+  setRegionPadding: (id: string, step: string, pad: number, padValue: number) =>
+    request<PartRegions>(`/api/parts/${partPath(id)}/regions/${enc(step)}/padding`, {
+      method: "PUT",
+      body: JSON.stringify({ pad, pad_value: padValue }),
+    }),
   testRegion: (
     id: string,
     step: string,
     rect: Rect4 | null,
     sample?: string | null,
+    pad?: { pad: number; pad_value: number } | null,
   ) =>
     request<RegionTest>(
       `/api/parts/${partPath(id)}/regions/${enc(step)}/test${sample ? `?sample=${enc(sample)}` : ""}`,
-      { method: "POST", body: JSON.stringify({ rect }) },
+      { method: "POST", body: JSON.stringify({ rect, ...(pad ?? {}) }) },
     ),
   models: () => request<ModelAlias[]>("/api/models"),
   modelDetail: (alias: string) =>

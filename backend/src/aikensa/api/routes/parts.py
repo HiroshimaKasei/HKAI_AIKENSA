@@ -29,6 +29,7 @@ from aikensa.api.schemas import (
     ClipChainTestOut,
     ClipCheckOut,
     ClipColumnOut,
+    ClipEndsOut,
     ClipHeightOut,
     ClipHeightTestOut,
     ClipModelOut,
@@ -58,6 +59,7 @@ from aikensa.api.schemas import (
     RecipeDetailOut,
     RecipeInfoOut,
     RegionIn,
+    RegionPadIn,
     RegionTestIn,
     RegionTestOut,
     ResultHoldIn,
@@ -431,6 +433,33 @@ async def set_part_region(
     return await _call(work)
 
 
+@router.put("/api/parts/{recipe_id:path}/regions/{step_id}/padding", response_model=PartRegionsOut)
+async def set_region_padding(
+    recipe_id: str, step_id: str, body: RegionPadIn, state: AppState = Depends(get_state)
+) -> PartRegionsOut:
+    """Padding of one window: a border of ``pad`` px (colour ``pad_value``) around the window before the
+    model sees it (legacy segmentation strips: 512 px white). Saved in the part file (backup + undo)."""
+    insp = _insp(state)
+
+    def work() -> PartRegionsOut:
+        base = insp.recipe(recipe_id)
+        if base.kind == "daily_check":
+            raise ValueError("the 日常点検 gauge windows have no padding setting")
+        step = next((s for s in base.pipeline if s.id == step_id), None)
+        if step is None or not isinstance(step.params.get("roi"), dict):
+            raise KeyError(f"step '{step_id}' has no window in {recipe_id}")
+        pf, v = _part_file(state, recipe_id)
+        values: dict[tuple[str, ...], Any] = {
+            ("steps", step_id, "roi", "pad"): body.pad or None,  # 0 / 255 are the defaults: no key
+            ("steps", step_id, "roi", "pad_value"): None if body.pad_value == 255 else body.pad_value,
+        }
+        set_values(pf, v, values, insp.library.reasons, insp.paths)
+        state.runtime.bus.publish("production.settings", part=recipe_id)
+        return _regions(state, recipe_id)
+
+    return await _call(work)
+
+
 def _operator(state: AppState, recipe_id: str) -> PartOperatorOut:
     insp = _insp(state)
     station = state.runtime.config.id
@@ -476,6 +505,67 @@ def _part_source_image(state: AppState, recipe: Any, recipe_id: str, sample: str
     return make_part_image(canvas, recipe.image)
 
 
+def _with_padding(recipe: Any, step_id: str, pad: int | None, pad_value: int | None) -> Any:
+    """The recipe with another padding on one window (a test, not saved)."""
+    steps = []
+    for s in recipe.pipeline:
+        roi = s.params.get("roi")
+        if s.id == step_id and isinstance(roi, dict):
+            new = dict(roi)
+            if pad is not None:
+                new["pad"] = pad
+            if pad_value is not None:
+                new["pad_value"] = pad_value
+            steps.append(type(s).model_validate({**s.model_dump(), "roi": new}))
+        else:
+            steps.append(s)
+    return recipe.model_copy(update={"pipeline": steps})
+
+
+# what the window test also shows: every instance the model finds down to this confidence
+_CANDIDATE_CONF = 0.05
+
+
+def _candidates(insp: Any, recipe: Any, step: Any, window: np.ndarray) -> list[dict[str, Any]] | None:
+    """Keypoint / segmentation windows: every instance the model finds in the (padded) window, also those
+    under the step's confidence (``below``), so a test that finds "nothing" shows why. None = not such a
+    step, or its model is not usable here (the step's own error is shown)."""
+    if step.step not in ("keypoint_point", "segment_presence"):
+        return None
+    sp = step.params
+    name = sp.get("model")
+    try:
+        handle = insp.registry.handle(name, recipe.models[name])
+        backend = insp.backend
+    except Exception:  # not linked / no ML stack: the trial reports it
+        return None
+    conf = float(sp.get("conf", 0.5))
+    low = min(_CANDIDATE_CONF, conf)
+    out: list[dict[str, Any]] = []
+    if step.step == "keypoint_point":
+        k = int(sp.get("keypoint", 0))
+        found = backend.pose(handle, window, conf=low, iou=sp.get("iou"), imgsz=sp.get("imgsz"))
+        for inst in found:
+            b = inst.box
+            point = None
+            if inst.keypoints.shape[0] > k:
+                point = (float(inst.keypoints[k][0]), float(inst.keypoints[k][1]))
+            box = (b.x1, b.y1, b.x2, b.y2)
+            out.append({"name": b.name or name, "conf": b.conf, "box": box, "point": point, "label": None,
+                        "below": b.conf < conf})  # fmt: skip
+    else:
+        for m in backend.segment_masks(
+            handle, window, conf=low, imgsz=sp.get("imgsz"), retina_masks=bool(sp.get("retina_masks"))
+        ):
+            poly = [(float(x), float(y)) for x, y in m.polygon]
+            if len(poly) < 3:
+                continue
+            xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+            out.append({"name": name, "conf": m.conf, "box": (min(xs), min(ys), max(xs), max(ys)),
+                        "polygon": poly, "label": None, "below": m.conf < conf})  # fmt: skip
+    return out
+
+
 _DRAW_COLORS = [(0, 200, 255), (80, 220, 80), (255, 140, 60), (220, 80, 220), (60, 60, 255), (255, 255, 0)]
 
 
@@ -498,6 +588,8 @@ async def test_region(
         if body.rect is not None:
             check_rect(recipe, step_id, body.rect)
             recipe = apply_regions(recipe, {step_id: body.rect})
+        if body.pad is not None or body.pad_value is not None:
+            recipe = _with_padding(recipe, step_id, body.pad, body.pad_value)
         step = next((s for s in recipe.pipeline if s.id == step_id), None)
         if step is None:
             raise KeyError(f"step '{step_id}' is not in {recipe_id}")
@@ -522,20 +614,33 @@ async def test_region(
         if pt is not None:
             dets.append({"name": step.params.get("model") or step_id, "conf": pt.conf,
                          "point": (pt.x - x0, pt.y - y0)})  # fmt: skip
+        cands = _candidates(insp, recipe, step, win.image)
+        if cands is not None:  # every instance the model finds, also under the step's confidence
+            dets = cands
         # draw: boxes / points with class name and confidence (line width follows the window size)
         lw = max(1, round(max(crop.shape[:2]) / 400))
         names = sorted({d["name"] for d in dets})
         for d in dets:
             col = _DRAW_COLORS[names.index(d["name"]) % len(_DRAW_COLORS)]
-            text = f"{d['label'] or d['name']} {d['conf']:.2f}" if d["conf"] is not None else d["name"]
-            if d.get("box"):
-                bx1, by1, bx2, by2 = (round(v) for v in d["box"])
-                cv2.rectangle(crop, (bx1, by1), (bx2, by2), col, lw)
-                anchor_pt = (bx1, max(12 * lw, by1 - 4))
-            else:
+            text = f"{d.get('label') or d['name']} {d['conf']:.2f}" if d["conf"] is not None else d["name"]
+            if d.get("below"):
+                col = (150, 150, 150)
+                text += f" < {step.params.get('conf')}"
+            if d.get("polygon"):
+                pts = np.array([[round(x), round(y)] for x, y in d["polygon"]], np.int32)
+                cv2.polylines(crop, [pts], True, col, lw)
+                anchor_pt = (int(pts[:, 0].min()), max(12 * lw, int(pts[:, 1].min()) - 4))
+            elif d.get("point"):
                 px, py = (round(v) for v in d["point"])
                 cv2.drawMarker(crop, (px, py), col, cv2.MARKER_CROSS, 24 * lw, 2 * lw)
                 anchor_pt = (px + 6 * lw, max(12 * lw, py - 6 * lw))
+                if d.get("box"):
+                    bx1, by1, bx2, by2 = (round(v) for v in d["box"])
+                    cv2.rectangle(crop, (bx1, by1), (bx2, by2), col, max(1, lw // 2))
+            elif d.get("box"):
+                bx1, by1, bx2, by2 = (round(v) for v in d["box"])
+                cv2.rectangle(crop, (bx1, by1), (bx2, by2), col, lw)
+                anchor_pt = (bx1, max(12 * lw, by1 - 4))
             cv2.putText(crop, text, anchor_pt, cv2.FONT_HERSHEY_SIMPLEX, 0.45 * lw, (0, 0, 0), 3 * lw)
             cv2.putText(crop, text, anchor_pt, cv2.FONT_HERSHEY_SIMPLEX, 0.45 * lw, col, lw)
         if crop.shape[1] > 2400:
@@ -1056,11 +1161,25 @@ def _chain_view(
             id=h.id, model=_model_slot(insp, rec, h.model), pad=h.pad, reference=h.reference,  # type: ignore[arg-type]
             keypoint=h.keypoint, ref_keypoint=h.ref_keypoint, conf=h.conf, imgsz=h.imgsz, enabled=h.enabled,
         )  # fmt: skip
+    ends = None
+    if ch.ends is not None:
+        e = ch.ends
+        steps = {s.id: s for s in rec.pipeline}
+
+        def slot_of(sid: str | None) -> ClipModelOut | None:
+            m = steps[sid].params.get("model") if sid in steps else None
+            return _model_slot(insp, rec, m) if m in rec.models else None
+
+        ends = ClipEndsOut(
+            method=e.method, keypoint=e.keypoint, edge=e.edge, mask_steps=e.mask_steps,  # type: ignore[arg-type]
+            y_offset=e.y_offset, keypoint_model=slot_of(e.keypoint[0] if e.keypoint else None),
+            mask_model=slot_of(e.mask_steps[0] if e.mask_steps else None),
+        )  # fmt: skip
     return ClipChainOut(
         **base, available=True, clips=ch.clips, columns=cols, exclude=[i + 1 for i in ch.exclude],
         has_start=ch.has_start, has_end=ch.has_end, types=ch.types, type_by=ch.type_by,  # type: ignore[arg-type]
         keep=ch.keep, detector=det, checks=checks, classifiers=list(slots.values()),
-        applies_to=[v or "" for v in scope], height=height, total_of=ch.total_of,
+        applies_to=[v or "" for v in scope], height=height, total_of=ch.total_of, ends=ends,
     )  # fmt: skip
 
 

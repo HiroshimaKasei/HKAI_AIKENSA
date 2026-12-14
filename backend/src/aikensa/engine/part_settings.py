@@ -225,6 +225,8 @@ def window_steps(recipe: Recipe) -> list[dict[str, Any]]:
         item: dict[str, Any] = {"step": s.id, "step_type": s.step, "model": model, "enabled": s.enabled,
                                 "kind": "full", "rect": None, "strip": None, "px": None,
                                 "source": None}  # fmt: skip
+        if isinstance(roi, dict):
+            item.update(pad=int(roi.get("pad") or 0), pad_value=int(roi.get("pad_value", 255)))
         if isinstance(roi, dict) and roi.get("rect") is not None:
             item.update(kind="rect", rect=tuple(int(v) for v in roi["rect"]))
         elif isinstance(roi, dict) and roi.get("strip") is not None:

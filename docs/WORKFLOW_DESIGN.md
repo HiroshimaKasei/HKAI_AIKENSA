@@ -304,6 +304,34 @@ around each detected clip finds one point, and its distance (mm, vertical) from 
 * **Not built (yet):** 測定しない per clip for heights (every clip is measured), a reason of its own for a height NG.
   Never run on real images (no 658207LE0A images exist).
 
+### 3.8 Part ends: keypoint or segmentation (built 2026-12-14)
+
+A pitch table that measures both part ends (`pitch_chain` with `start` / `end`) can find them two ways, chosen in
+クリップ構成 → 「端の検出」:
+
+* **キーポイント** — `keypoint_point` steps (a pose model on each end window, e.g. `l_end` / `r_end`).
+* **セグメンテーション** — `mask_edge_point` steps (`l_edge` / `r_edge`): the masks of the part's
+  `segment_presence` steps (left + right joined) are rasterised on the part image (polygon corners `int()` on the
+  padded window, padding cut off: legacy `create_masks` + `combined_mask`); from the outermost clip centre the scan
+  steps 1 px outward on row `int(cy + y_offset)` until the mask is 0 there; that x is the end, y = the clip
+  centre's; a mask that never ends gives the image border. This is legacy 658217UA0A / UJ0A
+  `find_edge_point_mask` (UA0A `y_offset` 0, UJ0A -80); a parity test copies the legacy function
+  (`tests/test_part_ends.py`).
+* **Op `ends {method, y_offset}`:** the method applies to every variant (the pitch step is shared): the pitch's
+  start / end point at the chosen steps, the other method's steps stay in the file switched off (so switching back
+  keeps their settings; switched-off steps need no model and their verdict terms never fire). The first switch to
+  segmentation adds the two `mask_edge_point` steps before the pitch step. `y_offset` (走査する行) is written for the
+  edit's variants only (those sharing the pitch list, or この品番だけ), like a nominal value.
+* **Padding (領域・ウィンドウ):** every window step shows 「余白 (パディング)」 = `roi.pad` px of constant border
+  (`roi.pad_value`: white 255 / black 0) added around the window before the model sees it (legacy segmentation
+  strips: 512 px white). テスト tries a changed value without saving; 品番ファイルに保存 writes the part file
+  (`PUT …/regions/{step}/padding`; 0 / white = the keys removed).
+* **Window test for keypoint / segmentation windows:** besides the step's own result, the model runs once more on
+  the (padded) window down to confidence 0.05 and lists every instance; those under the step's confidence are grey
+  「信頼度の下限未満: 使われません」, segmentation outlines are drawn, a keypoint shows its point. So a test that
+  finds "nothing" shows whether the model sees the end at all.
+* **Not verified on real images** (no 658217UA0A / UJ0A image with linked models on this PC).
+
 ## 4. Workflow B — pitch specs
 
 The pitch of a part is a chain of points: `[left end, clip 1, clip 2, …, clip n, right end]`

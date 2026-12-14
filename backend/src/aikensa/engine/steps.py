@@ -16,7 +16,7 @@ import numpy as np
 from pydantic import Field, model_validator
 
 from aikensa.domain.recipe import Recipe
-from aikensa.engine.regions import Region, cut, square_crop
+from aikensa.engine.regions import Region, RegionImage, cut, square_crop
 from aikensa.engine.registry import (
     ClassKey,
     ModelName,
@@ -290,10 +290,68 @@ class SegmentPresenceParams(StepParams):
 @register("segment_presence", SegmentPresenceParams, "inference", "Is the part there? (segmentation masks)")
 def segment_presence(ctx: RunContext, p: SegmentPresenceParams) -> Presence:
     r = cut(ctx.image, p.roi)
-    n = ctx.need_backend().segment(
+    found = ctx.need_backend().segment_masks(
         ctx.model(p.model), r.image, conf=p.conf, imgsz=p.imgsz, retina_masks=p.retina_masks
     )
-    return Presence(n >= p.min_instances, {"instances": n})
+    n = len(found)
+    mask = window_mask(ctx.image.shape[:2], r, p.roi.pad if p.roi else 0, [m.polygon for m in found])
+    return Presence(n >= p.min_instances, {"instances": n}, mask if n else None)
+
+
+def window_mask(size: tuple[int, int], r: RegionImage, pad: int, polygons: list[np.ndarray]) -> np.ndarray:
+    """Masks found in a (padded) window, on a part-image sized mask: each outline filled with int()
+    corners on the padded window, the padding cut off, the window put at its place (legacy 658217UA0A
+    create_masks + combined_mask). Nothing outside the window."""
+    full = np.zeros(size, np.uint8)
+    ch, cw = r.image.shape[:2]
+    canvas = np.zeros((ch, cw), np.uint8)
+    for poly in polygons:
+        if len(poly) >= 3:
+            cv2.fillPoly(canvas, [np.asarray(poly, np.float64).astype(np.int32)], 255)
+    x0, y0 = round(r.dx) + pad, round(r.dy) + pad  # the window's corner in the part image
+    win = canvas[pad : ch - pad, pad : cw - pad]
+    h, w = size
+    sx0, sy0 = max(0, -x0), max(0, -y0)
+    x1, y1 = min(w, x0 + win.shape[1]), min(h, y0 + win.shape[0])
+    if x1 > max(x0, 0) and y1 > max(y0, 0):
+        full[max(y0, 0) : y1, max(x0, 0) : x1] = win[sy0 : sy0 + y1 - max(y0, 0), sx0 : sx0 + x1 - max(x0, 0)]
+    return full
+
+
+class MaskEdgePointParams(StepParams):
+    masks: list[StepRef] = Field(description="segment_presence steps whose masks are joined (left + right)")
+    chain: StepRef = Field(description="Sorted clip detections: the scan starts at the outermost clip")
+    side: Literal["left", "right"]
+    y_offset: int = Field(0, ge=-2000, le=2000, description="Scan row = clip centre y + this (- = up)")
+    center: Literal["float", "trunc"] = Field("float", description="Clip centre the scan starts from")
+
+
+@register(
+    "mask_edge_point", MaskEdgePointParams, "measure",
+    "Part end where the segmentation mask ends, scanning outward from the outermost clip",
+)  # fmt: skip
+def mask_edge_point(ctx: RunContext, p: MaskEdgePointParams) -> PointValue:
+    """Legacy find_edge_point_mask (658217UA0A / UJ0A): from the outermost clip centre, step 1 px outward
+    on row int(cy + y_offset) until the joined mask is 0 there; that x is the end (y = the clip centre's).
+    The mask never ends: the image border (0 / width - 1)."""
+    chain = _detections(ctx, p.chain)
+    outs = [ctx.output(s) for s in p.masks]
+    masks = [o.mask for o in outs if isinstance(o, Presence) and o.mask is not None]
+    if not chain or not masks:
+        return PointValue(None)
+    mask = masks[0] if len(masks) == 1 else np.bitwise_or.reduce(np.stack(masks), axis=0)
+    h, w = mask.shape
+    x, y = _center(chain[0] if p.side == "left" else chain[-1], p.center)
+    row = int(y + p.y_offset)
+    if not 0 <= row < h:
+        raise StepError(f"scan row {row} is outside the {h} px high part image (y offset {p.y_offset})")
+    line = mask[row]
+    step = -1 if p.side == "left" else 1
+    while 0 <= x < w:
+        if line[int(x)] == 0:
+            return PointValue(Point(x, y))
+        x += step
+    return PointValue(Point(0.0 if p.side == "left" else float(w - 1), y))
 
 
 # ================================================================================================

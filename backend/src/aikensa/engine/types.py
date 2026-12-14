@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+import numpy as np
+
 Outcome = Literal["OK", "NG", "uncertain", "recheck"]
 
 
@@ -104,6 +106,9 @@ class PointValue:
 class Presence:
     present: bool
     detail: dict[str, Any] = field(default_factory=dict)
+    # segmentation: the masks found, rasterised on the part image (uint8 0 / 255; only inside the window, the
+    # padding is not part of it) - the ends are found on it (mask_edge_point). Not in the result JSON.
+    mask: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     @property
     def missing(self) -> bool:

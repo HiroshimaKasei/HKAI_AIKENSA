@@ -785,6 +785,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/regions/{step_id}/padding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Region Padding
+         * @description Padding of one window: a border of ``pad`` px (colour ``pad_value``) around the window before the
+         *     model sees it (legacy segmentation strips: 512 px white). Saved in the part file (backup + undo).
+         */
+        put: operations["set_region_padding_api_parts__recipe_id__regions__step_id__padding_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/regions/{step_id}/test": {
         parameters: {
             query?: never;
@@ -3319,6 +3340,8 @@ export interface components {
             classifiers: components["schemas"]["ClipModelOut"][];
             /** @description Clip heights (None = not measured) */
             height?: components["schemas"]["ClipHeightOut"] | null;
+            /** @description How both part ends are found (None = no ends) */
+            ends?: components["schemas"]["ClipEndsOut"] | null;
             /**
              * Total Of
              * @description What TOTAL sums: all / chain / no_tables (heights left out)
@@ -3506,6 +3529,46 @@ export interface components {
             kind: "end" | "inner" | "total" | "table" | "other";
             /** Nominal */
             nominal: number;
+        };
+        /**
+         * ClipEndsOut
+         * @description How the part ends of the pitch table are found (端の検出).
+         */
+        ClipEndsOut: {
+            /**
+             * Method
+             * @description keypoint: an end keypoint model on each end window; mask: where the segmentation mask ends, scanning outward from the outermost clip (legacy 658217UA0A / UJ0A)
+             * @enum {string}
+             */
+            method: "keypoint" | "mask" | "other";
+            /**
+             * Keypoint
+             * @description left / right keypoint steps (null = none)
+             */
+            keypoint: [
+                string,
+                string
+            ] | null;
+            /**
+             * Edge
+             * @description left / right mask-edge steps (null = not added yet)
+             */
+            edge: [
+                string,
+                string
+            ] | null;
+            /**
+             * Mask Steps
+             * @description segmentation steps whose masks the scan uses
+             */
+            mask_steps: string[];
+            /**
+             * Y Offset
+             * @description mask: scan row below (+) / above (-) the clip centre, px
+             */
+            y_offset: number;
+            keypoint_model?: components["schemas"]["ClipModelOut"] | null;
+            mask_model?: components["schemas"]["ClipModelOut"] | null;
         };
         /**
          * ClipHeightOut
@@ -6513,6 +6576,20 @@ export interface components {
              * @description classifier result (crop_classify)
              */
             label?: string | null;
+            /**
+             * Below
+             * @description found, but under the step's confidence: not used
+             * @default false
+             */
+            below: boolean;
+            /**
+             * Polygon
+             * @description segmentation outline in the window
+             */
+            polygon?: [
+                number,
+                number
+            ][] | null;
         };
         /** RegionIn */
         RegionIn: {
@@ -6526,6 +6603,20 @@ export interface components {
                 number,
                 number
             ] | null;
+        };
+        /** RegionPadIn */
+        RegionPadIn: {
+            /**
+             * Pad
+             * @description px of border added around the window (0 = none)
+             */
+            pad: number;
+            /**
+             * Pad Value
+             * @description border colour: 255 white, 0 black
+             * @default 255
+             */
+            pad_value: number;
         };
         /** RegionSiblingOut */
         RegionSiblingOut: {
@@ -6595,6 +6686,13 @@ export interface components {
                 number,
                 number
             ] | null;
+            /**
+             * Pad
+             * @description Try this padding (not saved); null = in use
+             */
+            pad?: number | null;
+            /** Pad Value */
+            pad_value?: number | null;
         };
         /** RegionTestOut */
         RegionTestOut: {
@@ -7610,6 +7708,18 @@ export interface components {
              * @description around: the step whose detections are cropped
              */
             source?: string | null;
+            /**
+             * Pad
+             * @description px of constant border added around the window before the model sees it
+             * @default 0
+             */
+            pad: number;
+            /**
+             * Pad Value
+             * @description border colour (255 = white, legacy segmentation strips)
+             * @default 255
+             */
+            pad_value: number;
         };
     };
     responses: never;
@@ -8843,6 +8953,42 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartRegionsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_region_padding_api_parts__recipe_id__regions__step_id__padding_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+                step_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegionPadIn"];
             };
         };
         responses: {

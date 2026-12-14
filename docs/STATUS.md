@@ -11,6 +11,10 @@ Last updated **2026-12-14**. Read this first when you pick the work up again, th
   page in a browser (running / failed / ready), the real window against a scratch server, update.ps1 writing its
   steps, the launcher lock in PowerShell 5.1. **Not yet seen** on a line PC or during a real update with a UI rebuild.
   Manual not yet updated.
+- **2026-12-14, part ends by keypoint or segmentation** (docs/WORKFLOW_DESIGN.md §3.8): クリップ構成 → 端の検出
+  (キーポイント / セグメンテーション = the legacy 658217UA0A / UJ0A mask scan, 走査する行 per variant); 領域・ウィンドウ
+  shows and saves each window's padding; the window test lists keypoint / segmentation finds under the confidence.
+  Tested with a fake backend and a legacy-parity test only: not yet on real images with linked models.
 - **2026-12-14, 終了 in ~1 s** (was 15 s: uvicorn waited for `/ws/events`, which only noticed a closed socket at its
   next 15 s ping). Measured on a scratch server: 15.3 s → 0.9 s. A start right after 終了 now waits for the old
   launcher / server / window to end instead of doing nothing. run.ps1's waiting paths were not run end to end here
