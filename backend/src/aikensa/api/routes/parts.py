@@ -70,7 +70,13 @@ from aikensa.calibration.service import CalibrationError
 from aikensa.domain.recipe import PartFile, prompt_every
 from aikensa.engine import clip_chain, thumbnails, window_checks
 from aikensa.engine.annotate import annotate
-from aikensa.engine.inference_settings import apply_values, check_values, has_values, inference_steps
+from aikensa.engine.inference_settings import (
+    apply_values,
+    check_values,
+    has_values,
+    inference_steps,
+    step_values,
+)
 from aikensa.engine.library import Inspector
 from aikensa.engine.model_assign import check_assignment
 from aikensa.engine.model_check import part_model_report
@@ -764,6 +770,8 @@ def _inference(state: AppState, recipe_id: str) -> InferenceSettingsOut:
     insp = _insp(state)
     pf, variant = _part_file(state, recipe_id)
     c = insp.compiled(recipe_id)
+    mine = load_regions(insp.paths, state.runtime.config.id, pf.file_id).steps if pf.builtin else {}
+    program_recipe = pf.resolve(variant) if pf.builtin else None
     reports, _ = part_model_report(insp.registry, c)
     by_name = {r.name: r for r in reports}
     raw_variants = pf.raw.get("variants") or {}
@@ -780,6 +788,8 @@ def _inference(state: AppState, recipe_id: str) -> InferenceSettingsOut:
             return any(k in p for k in keys)
 
         scope = "variant" if variant is not None and overrides(variant) else "all"
+        if pf.builtin:
+            scope = "all"  # this PC's values apply to every position
         steps.append(
             InferenceStepOut(
                 **s,
@@ -788,14 +798,39 @@ def _inference(state: AppState, recipe_id: str) -> InferenceSettingsOut:
                 trained_imgsz=int(trained) if isinstance(trained, (int, float)) else None,
                 scope=scope,  # type: ignore[arg-type]
                 variants=[] if scope == "variant" else [v for v in pf.variants if not overrides(v)],
+                local_keys=[k for k in own if k in (mine.get(s["step"]) or {})],
+                program=step_values(program_recipe, s["step"]) if program_recipe else {},
             )
         )
     return InferenceSettingsOut(
         recipe_id=recipe_id,
         part_file=_part_file_rel(insp, pf.file_id),
         steps=steps,
-        backups=len(part_backups(insp.paths, pf.file_id)),
+        backups=0 if pf.builtin else len(part_backups(insp.paths, pf.file_id)),
+        builtin=pf.builtin,
     )
+
+
+def _save_local_values(state: AppState, pf: PartFile, step_id: str, vals: dict[str, Any] | None) -> None:
+    """A built-in part: this PC's values of a step (None = back to the program's). A value equal to the
+    program's is not kept, so a later program update of it applies here too."""
+    insp = _insp(state)
+    station = state.runtime.config.id
+    data = load_regions(insp.paths, station, pf.file_id)
+    steps = {k: dict(v) for k, v in data.steps.items()}
+    if vals is None:
+        steps.pop(step_id, None)
+    else:
+        program = step_values(pf.resolve(pf.variants[0] if pf.variants else None), step_id)
+        mine = steps.setdefault(step_id, {})
+        for k, v in vals.items():
+            if program.get(k) == v:
+                mine.pop(k, None)
+            else:
+                mine[k] = v
+        if not mine:
+            steps.pop(step_id)
+    save_regions(insp.paths, station, pf.file_id, data.model_copy(update={"steps": steps}))
 
 
 @router.get("/api/parts/{recipe_id:path}/inference", response_model=InferenceSettingsOut)
@@ -822,7 +857,12 @@ async def set_part_inference(
             raise HTTPException(422, f"step '{step_id}' runs no model")
         try:
             vals = check_values(step.step, body.values)
-            if vals:
+            if pf.builtin:
+                if "note" in body.model_fields_set:
+                    raise PartEditError(f"{pf.file_id} comes with the program: notes are written there")
+                if vals:
+                    _save_local_values(state, pf, step_id, vals)
+            elif vals:
                 set_step_values(pf, variant, step_id, vals, insp.library.reasons, insp.paths)
             if "note" in body.model_fields_set:
                 note = " ".join((body.note or "").split()) or None  # one line, no blank note
@@ -831,6 +871,24 @@ async def set_part_inference(
         except (PartEditError, ValueError) as exc:
             raise HTTPException(422, str(exc)) from None
         log.info("inference values of %s step %s set to %s in %s", recipe_id, step_id, vals, pf.path)
+        state.runtime.bus.publish("production.settings", part=recipe_id)
+        return _inference(state, recipe_id)
+
+    return await _call(work)
+
+
+@router.delete("/api/parts/{recipe_id:path}/inference/{step_id}/local", response_model=InferenceSettingsOut)
+async def reset_part_inference(
+    recipe_id: str, step_id: str, state: AppState = Depends(get_state)
+) -> InferenceSettingsOut:
+    """A part that comes with the program: drop this PC's values of a step (the program's apply again)."""
+
+    def work() -> InferenceSettingsOut:
+        pf, _ = _part_file(state, recipe_id)
+        if not pf.builtin:
+            raise HTTPException(422, f"{pf.file_id}: its values are in its part file (use undo)")
+        _save_local_values(state, pf, step_id, None)
+        log.info("inference values of %s step %s: back to the program's", recipe_id, step_id)
         state.runtime.bus.publish("production.settings", part=recipe_id)
         return _inference(state, recipe_id)
 

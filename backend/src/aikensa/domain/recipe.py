@@ -82,7 +82,12 @@ class ModelRef(_Strict):
 class ImageSource(_Strict):
     """How the part image is made from the merged canvas of a calibration profile."""
 
-    calibration_profile: str = "default"
+    calibration_profile: Literal["default"] = Field(
+        "default",
+        description="Always the one merged canvas (the default homography) since 2026-12-14; a part at "
+        "another distance to the cameras gets its own offset (手動補正, 品番毎). An older value (legacy "
+        "'high') is read as 'default'.",
+    )
     rect: tuple[int, int, int, int] | None = Field(None, description="Canvas crop [x, y, w, h]")
     warp: list[list[float]] | None = Field(None, description="3x3 canvas -> part image (legacy planarize)")
     size: tuple[int, int] | None = Field(None, description="Part image size [w, h] for warp")
@@ -93,6 +98,11 @@ class ImageSource(_Strict):
         description="Degrees (+ = clockwise on screen) the crop frame is turned around its centre: a "
         "template board that is not perfectly level. Size and mm per px stay.",
     )
+
+    @field_validator("calibration_profile", mode="before")
+    @classmethod
+    def _one_canvas(cls, v: Any) -> str:
+        return "default"  # part files from before 2026-12-14 may name 'high': every part uses one canvas
 
     @model_validator(mode="after")
     def _one_mode(self) -> ImageSource:
@@ -297,6 +307,9 @@ class PartFile(_Strict):
     raw: dict[str, Any]
     file_id: str
     path: Path | None = None
+    builtin: bool = (
+        False  # comes with the program (config/builtin_parts): never edited, PC values in settings
+    )
 
     @property
     def variants(self) -> list[str]:

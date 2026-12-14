@@ -29,6 +29,7 @@ from aikensa.engine.part_edit import (
     _remove_map_entry,
     _replace,
     _yaml,
+    check_writable,
     edit_text,
     history_dir,
     key_text,
@@ -364,7 +365,7 @@ def _own_pictures(pf: PartFile) -> dict[str, list[Path]]:
 def rename_picture(pf: PartFile, old: str, new: str, paths: AppPaths) -> None:
     """The variant's own picture follows its new id (a copy stays in the history for 元に戻す; a stale
     picture already under the new id goes to the history)."""
-    if pf.path is None:
+    if pf.path is None or pf.builtin:
         return
     for p in thumbnails.conventional(pf, new):
         _keep(paths, pf.file_id, p)
@@ -377,7 +378,7 @@ def tidy_pictures(pf: PartFile, paths: AppPaths, since: str | None = None) -> No
     """After the variants changed (removed, undone): a picture of a variant that no longer exists goes to the
     history, so a later variant with the same id does not show it. ``since`` (元に戻す: the time stamp of the
     version put back): a variant without a picture gets back the one kept from then on, if any."""
-    if pf.path is None:
+    if pf.path is None or pf.builtin:
         return
     own = _own_pictures(pf)
     for vid, pics in own.items():
@@ -404,6 +405,7 @@ def split(
 ) -> Path:
     """分ける: write the variant as a part file of its own next to this one, then remove it here.
     Returns the new file. The new file has no comments (it is written from the merged values)."""
+    check_writable(pf)
     if pf.path is None:
         raise PartEditError(f"{pf.file_id}: no file to edit")
     if not FILE_ID.match(new_file_id):
@@ -448,6 +450,8 @@ def move_in(
     hand). Its own picture comes along. Returns what happened to the other file (for the log)."""
     if src.path is None or pf.path is None:
         raise PartEditError("no file to edit")
+    check_writable(pf)
+    check_writable(src)
     if src.file_id == pf.file_id:
         raise PartEditError("the part is already in this part file")
     whole = not src.variants or (len(src.variants) == 1 and src_vid in src.variants)

@@ -21,6 +21,9 @@ has for a part from before ("leftovers": they apply until moved into the part fi
                                                  # corners TL, TR, BR, BL of a warp-cut part (warp only)
       rotation: { RH: 0.4 }                      # variant -> degrees (+ = clockwise on screen): the crop
                                                  # frame turns around its centre (a tilted template board)
+      steps:                                     # a part that comes with the program (日常点検 gauge):
+        refine: { margin: 0.12, margin_px: 10 }  # step -> AI values of this PC, all variants (missing =
+                                                 # the program's value; conf / imgsz / margin / margin_px)
 
 Crops depend on where the part sits on this station's canvas, so they are local like the calibration (and
 a ``git pull`` of the part library never conflicts with them). Every save keeps the previous file in
@@ -94,6 +97,9 @@ class PartRegions(BaseModel):
     image_rect: dict[str, Rect] = {}
     image_quad: dict[str, Quad] = {}
     rotation: dict[str, Annotated[float, Field(ge=-MAX_ROTATION, le=MAX_ROTATION)]] = {}
+    steps: dict[str, dict[str, float | int | None]] = Field(
+        {}, description="Built-in part: step id -> this PC's AI values (missing = the program's)"
+    )
 
 
 def regions_path(paths: AppPaths, station: str, file_id: str) -> Path:

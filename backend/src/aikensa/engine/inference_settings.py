@@ -10,12 +10,14 @@ nominal values).
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from aikensa.domain.recipe import Recipe
 from aikensa.engine.registry import STEPS
 from aikensa.engine.runner import CompiledRecipe
 
+log = logging.getLogger(__name__)
 CONF_KEYS = ("conf", "min_confidence")
 SIZE_KEYS = ("imgsz", "image_size")
 MIN_SIZE, MAX_SIZE, SIZE_STEP = 32, 4096, 32
@@ -121,4 +123,39 @@ def apply_values(recipe: Recipe, values: dict[str, dict[str, Any]]) -> Recipe:
             steps.append(type(s).model_validate(data))
         else:
             steps.append(s)
+    return recipe.model_copy(update={"pipeline": steps})
+
+
+def own_keys(step_type: str) -> tuple[str, ...]:
+    """The step's own parameter names these settings change (e.g. conf, imgsz, margin_px, margin)."""
+    ck, sk = keys_of(step_type)
+    return tuple(k for k in (ck, sk) if k) + expand_keys(step_type)
+
+
+def step_values(recipe: Recipe, step_id: str) -> dict[str, Any]:
+    """The values (``own_keys``) a step runs with, defaults included (e.g. the program's values of a part that
+    comes with the program, before this PC's own)."""
+    s = next(s for s in recipe.pipeline if s.id == step_id)
+    st = STEPS.get(s.step)
+    if st is None:
+        return {}
+    p = st.params.model_validate(s.params)
+    return {k: getattr(p, k) for k in own_keys(s.step)}
+
+
+def apply_local(recipe: Recipe, values: dict[str, dict[str, Any]]) -> Recipe:
+    """The recipe with a PC's saved values (``{step: {param: value}}``, parameter names as in the part file:
+    a part that comes with the program keeps them in the PC's settings). Steps that are gone, keys that are
+    not inference values and values the step refuses are left out (logged), never a failed inspection."""
+    steps = []
+    for s in recipe.pipeline:
+        own = {k: v for k, v in (values.get(s.id) or {}).items() if k in own_keys(s.step)}
+        if own:
+            data = s.model_dump()
+            data.update(own)
+            try:
+                s = type(s).model_validate(data)
+            except ValueError as exc:
+                log.warning("%s step %s: this PC's values %s not used: %s", recipe.id, s.id, own, exc)
+        steps.append(s)
     return recipe.model_copy(update={"pipeline": steps})

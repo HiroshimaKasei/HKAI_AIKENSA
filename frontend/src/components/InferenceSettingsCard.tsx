@@ -71,7 +71,11 @@ export function InferenceSettingsCard({
     onSettled: refresh,
   });
   const undo = useMutation({
-    mutationFn: () => api.undoPartNominal(recipeId),
+    mutationFn: async () => {
+      if (!q.data?.builtin) return void (await api.undoPartNominal(recipeId));
+      // a part that comes with the program: this PC's values go, the program's apply again
+      for (const s of q.data.steps) if (s.local_keys.length) await api.resetPartInference(recipeId, s.step);
+    },
     onSuccess: () => (setDraft({}), setNotes({}), refresh()),
   });
 
@@ -92,8 +96,13 @@ export function InferenceSettingsCard({
     setDraft(all);
   };
 
+  const builtin = !!data?.builtin;
   const scopeText = (s: InferenceStep) =>
-    s.scope === "variant"
+    builtin
+      ? s.local_keys.length
+        ? t("infer.scopeLocal")
+        : t("infer.scopeProgram")
+      : s.scope === "variant"
       ? t("infer.scopeVariant")
       : s.variants.length > 1
         ? t("infer.scopeAll", { list: s.variants.join(", ") })
@@ -291,7 +300,8 @@ export function InferenceSettingsCard({
                         size="xs"
                         maxLength={500}
                         value={notes[s.step] ?? s.note ?? ""}
-                        placeholder={t("infer.notePlaceholder")}
+                        placeholder={builtin ? t("infer.noteProgram") : t("infer.notePlaceholder")}
+                        disabled={builtin}
                         onChange={(e) => {
                           const v = e.currentTarget.value;
                           setNotes((n) => ({ ...n, [s.step]: v }));
@@ -313,18 +323,18 @@ export function InferenceSettingsCard({
       {steps.length > 0 && (
         <Group justify="space-between" mt="sm">
           <Text size="xs" c="dimmed">
-            {t("infer.saveTo", { file: data?.part_file ?? "?" })}
+            {builtin ? t("infer.saveToPc") : t("infer.saveTo", { file: data?.part_file ?? "?" })}
           </Text>
           <Group gap="xs">
             <Button
               size="xs"
               variant="default"
               leftSection={<IconArrowBackUp size={16} />}
-              disabled={!data?.backups || dirty}
+              disabled={(builtin ? !steps.some((s) => s.local_keys.length) : !data?.backups) || dirty}
               loading={undo.isPending}
               onClick={() => undo.mutate()}
             >
-              {t("infer.undo", { n: data?.backups ?? 0 })}
+              {builtin ? t("infer.toProgram") : t("infer.undo", { n: data?.backups ?? 0 })}
             </Button>
             <Button
               size="xs"
@@ -343,7 +353,7 @@ export function InferenceSettingsCard({
               loading={save.isPending}
               onClick={() => save.mutate()}
             >
-              {t("infer.save")}
+              {builtin ? t("infer.savePc") : t("infer.save")}
             </Button>
           </Group>
         </Group>

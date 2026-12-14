@@ -233,7 +233,8 @@ def test_settings_api_choose_apply_and_expand(tmp_path: Path) -> None:
         assert s["model"] == "sam2_t" and s["job"]["state"] == "idle"
         assert s["parts"] == [
             {"recipe_id": "GAUGE_100MM/1_LEFT", "file_id": "GAUGE_100MM", "variant": None,
-             "name": s["parts"][0]["name"], "step": "refine", "enabled": True, "margin_px": 8, "margin": 0.1}
+             "name": s["parts"][0]["name"], "step": "refine", "enabled": True, "margin_px": 8, "margin": 0.1,
+             "builtin": False, "local": False, "program_margin_px": None, "program_margin": None}
         ]  # fmt: skip
         assert c.put("/api/settings/sam", json={"model": "sam9_x"}).status_code == 422
         s = c.put("/api/settings/sam", json={"model": "sam2_b", "auto_download": False}).json()

@@ -453,7 +453,9 @@ def models_sam_download(
 
     paths = _settings().paths
     sam = SamModels(
-        paths, PartLibrary(paths.parts_dir, reasons_file=paths.reasons_file), ModelRegistry(paths.models_dir)
+        paths,
+        PartLibrary(paths.parts_dir, reasons_file=paths.reasons_file, builtin=paths.builtin_parts_dir),
+        ModelRegistry(paths.models_dir),
     )
     try:
         out = sam.apply(model, wait=True)
@@ -513,7 +515,7 @@ def parts_check() -> None:
     bad = 0
     reasons = load_reasons(paths.reasons_file)
     sounds = load_sound_library(paths.sounds_dir)
-    lib = PartLibrary(paths.parts_dir, reasons)
+    lib = PartLibrary.of(paths, reasons)
     for info in lib.infos():
         error = info.error
         if info.valid:

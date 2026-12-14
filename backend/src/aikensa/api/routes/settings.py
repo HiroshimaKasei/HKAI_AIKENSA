@@ -3,6 +3,8 @@ SAM 2 model)."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
@@ -35,8 +37,11 @@ from aikensa.api.schemas import (
     SamSettingsIn,
     SamSettingsOut,
 )
+from aikensa.domain.recipe import PartFile
 from aikensa.domain.station import IC4CameraConfig, device_id
-from aikensa.engine.inference_settings import inference_steps
+from aikensa.engine.inference_settings import inference_steps, step_values
+from aikensa.engine.library import Inspector
+from aikensa.engine.part_settings import load_regions
 from aikensa.hardware.cameras.base import CameraError
 from aikensa.runtime.local_settings import load_camera_assignment, settings_dir
 from aikensa.runtime.pc_station import base_station
@@ -335,9 +340,24 @@ def _sam_parts(state: AppState) -> list[SamPartStepOut]:
                         enabled=s["enabled"],
                         margin_px=s["margin_px"],
                         margin=s["margin"],
+                        **_program_values(insp, state.runtime.config.id, pf, s["step"]),
                     )
                 )
     return rows
+
+
+def _program_values(insp: Inspector, station: str, pf: PartFile, step: str) -> dict[str, Any]:
+    """A built-in part: the program's box expansion and whether this PC has its own."""
+    if not pf.builtin:
+        return {}
+    program = step_values(pf.resolve(pf.variants[0] if pf.variants else None), step)
+    mine = load_regions(insp.paths, station, pf.file_id).steps.get(step) or {}
+    return {
+        "builtin": True,
+        "local": any(k in mine for k in ("margin_px", "margin")),
+        "program_margin_px": program.get("margin_px"),
+        "program_margin": program.get("margin"),
+    }
 
 
 def _sam_out(state: AppState) -> SamSettingsOut:

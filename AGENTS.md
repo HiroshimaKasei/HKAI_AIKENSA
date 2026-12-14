@@ -115,6 +115,10 @@ config/station_templates/  kinds of machine a PC's own station is made from: ic4
 config/stations/    development stations: dev.yaml (simulated), devcalib.yaml (simulated calibration boards); old
                     hand-written lab.yaml / 7go.yaml / 23go.yaml, taken over once by the PC started with that id
 config/part_templates/  templates for 新規 (part files without identity; `__PART__` = the new file id in aliases)
+config/builtin_parts/   parts that come with the program (in git, updated with it): the 日常点検 gauge GAUGE_100MM. Never
+                    edited at run time (part_edit refuses); a PC's own values (crop, windows, mm/px, AI values such as
+                    the SAM border) live in data/settings/<station>/parts/; an old copy in data/parts is moved to
+                    data/part_history/<file>/replaced-by-program/ at the start; a package brings only its models
 config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en text (the only place reason texts live)
 config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy);
                     sam2.yaml: SAM 2 / 2.1 models the program downloads (Hugging Face → Meta → ultralytics)
@@ -127,8 +131,9 @@ assets/             aikensa-logo.svg (the AIKENSA mark, master) + aikensa.ico (s
                     frontend/public/favicon.svg / aikensa-logo.svg (browser tab icon, header)
 data/               runtime output, gitignored (db, images, models, calibration, samples, logs) and this PC's parts:
                     data/parts/<CUSTOMER>/<VEHICLE>/<PART>.yaml recipes (variants inside one file) + pictures.
-                    Parts are NOT installed with the program: a new PC starts empty (banner on every screen) and
-                    gets them from a part package (.zip). Files left in config/parts (old layout) are copied once.
+                    Parts are NOT installed with the program (except config/builtin_parts: the 日常点検 gauge): a new
+                    PC starts empty (banner on every screen) and gets them from a part package (.zip). Files left in
+                    config/parts (old layout) are copied once.
 ```
 
 ## 4. Commands (Windows PowerShell, from the repo root)
@@ -231,7 +236,9 @@ reports it stale. Calibration files are per station and bound to the physical ca
 same way is a variant instead), or a YAML file in `data/parts/<CUSTOMER>/<VEHICLE>/` of a PC (schema `domain/recipe.py`; examples:
 `backend/tests/fixtures/library/`), then move it to other PCs with a part package (.zip). Never add part files to
 git: parts are per PC (`config/parts/` is gitignored). Variants (RH/LH, 080P/090P) go under `variants:`;
-`steps: {<id>: {...}}` patches single steps. Run
+`steps: {<id>: {...}}` patches single steps. Every part is cut from the one merged canvas (the default homography;
+`calibration_profile` is read as `default`): a part at another distance to the cameras gets its own offset
+(手動補正, 品番毎), not its own homography. Run
 `aikensa parts check`, then `parts run` / `parts replay` on stored images. Record legacy deviations in `legacy.notes`.
 Verdict rules name a reason **code** from `config/reasons.yaml` (no `msg:` text in recipes).
 

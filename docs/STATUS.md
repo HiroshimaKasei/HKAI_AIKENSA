@@ -5,6 +5,12 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
 
 ## Where the project stands
 
+- **2026-12-14, the 日常点検 gauge comes with the program** (`config/builtin_parts`, docs/DECISIONS.md): every PC gets
+  gauge changes (SAM 2) with a program update; its own crop / windows / mm/px and changed AI values stay in its
+  settings. The program also reads every part on the one merged canvas (no `high` homography: per-part offsets).
+  Tested; not yet seen on the client PC. **Per PC to do:** 808387UA1A / 828447UA0A were on `high`: check their
+  crop and set a per-part offset (検査 → カメラ補正) if lines do not meet. The gauge YOLO model still comes by
+  package / Models page. Manual not yet updated (waits for the user's approval).
 - **2026-12-14, small features:** the SAM 2 border is drawn on result images (dashed yellow = box given to SAM,
   yellow = mask outline, white = rotated rectangle measured; orange "not used" when the mask is rejected), with a
   プレビュー on 設定 → SAM 2 (live cameras, unsaved values). 検査 has a カメラ補正 button (the calibration page's

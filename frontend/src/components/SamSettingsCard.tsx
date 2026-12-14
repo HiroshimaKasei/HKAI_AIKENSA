@@ -20,7 +20,13 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { IconCloudDownload, IconDeviceFloppy, IconEye, IconPlayerStop } from "@tabler/icons-react";
+import {
+  IconArrowBackUp,
+  IconCloudDownload,
+  IconDeviceFloppy,
+  IconEye,
+  IconPlayerStop,
+} from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -292,6 +298,13 @@ function ExpansionRow({ p, lang }: { p: SamPartStep; lang: "ja" | "en" }) {
       void qc.invalidateQueries({ queryKey: ["part-inference"] });
     },
   });
+  const reset = useMutation({
+    mutationFn: () => api.resetPartInference(p.recipe_id, p.step),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["samSettings"] });
+      void qc.invalidateQueries({ queryKey: ["part-inference"] });
+    },
+  });
   // the values as typed, not saved: the result image shows the border they give
   const preview = useMutation({
     mutationFn: () =>
@@ -308,6 +321,21 @@ function ExpansionRow({ p, lang }: { p: SamPartStep; lang: "ja" | "en" }) {
             {p.name[lang] ?? p.name.ja}
             {p.variant ? ` · ${t("sam.ownVariant", { v: p.variant })}` : ""}
           </Text>
+          {p.builtin && (
+            <Group gap={6} mt={2}>
+              <Badge size="xs" variant={p.local ? "filled" : "light"} color={p.local ? "orange" : "gray"}>
+                {p.local ? t("sam.local") : t("sam.program")}
+              </Badge>
+              {p.local && (
+                <Text size="xs" c="dimmed">
+                  {t("sam.programValue", {
+                    pct: p.program_margin != null ? Math.round(p.program_margin * 1000) / 10 : "—",
+                    px: p.program_margin_px ?? "—",
+                  })}
+                </Text>
+              )}
+            </Group>
+          )}
         </Table.Td>
         <Table.Td ff="monospace">{p.step}</Table.Td>
         <Table.Td>
@@ -347,16 +375,28 @@ function ExpansionRow({ p, lang }: { p: SamPartStep; lang: "ja" | "en" }) {
               loading={save.isPending}
               onClick={() => save.mutate()}
             >
-              {t("infer.save")}
+              {p.builtin ? t("infer.savePc") : t("infer.save")}
             </Button>
+            {p.builtin && p.local && (
+              <Button
+                size="xs"
+                variant="default"
+                leftSection={<IconArrowBackUp size={14} />}
+                disabled={dirty}
+                loading={reset.isPending}
+                onClick={() => reset.mutate()}
+              >
+                {t("infer.toProgram")}
+              </Button>
+            )}
             {save.isSuccess && !dirty && (
               <Text size="xs" c="green">
                 {t("sam.saved")}
               </Text>
             )}
-            {save.error && (
+            {(save.error ?? reset.error) && (
               <Text size="xs" c="red">
-                {save.error.message}
+                {(save.error ?? reset.error)?.message}
               </Text>
             )}
             <Button

@@ -916,6 +916,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/inference/{step_id}/local": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Reset Part Inference
+         * @description A part that comes with the program: drop this PC's values of a step (the program's apply again).
+         */
+        delete: operations["reset_part_inference_api_parts__recipe_id__inference__step_id__local_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/nominal/undo": {
         parameters: {
             query?: never;
@@ -4283,6 +4303,12 @@ export interface components {
              * @default 0
              */
             backups: number;
+            /**
+             * Builtin
+             * @description The part comes with the program: values are saved on this PC (its settings)
+             * @default false
+             */
+            builtin: boolean;
         };
         /** InferenceStepIn */
         InferenceStepIn: {
@@ -4391,6 +4417,20 @@ export interface components {
              * @default []
              */
             variants: string[];
+            /**
+             * Local Keys
+             * @description Built-in part: values this PC sets itself (the others are the program's)
+             * @default []
+             */
+            local_keys: string[];
+            /**
+             * Program
+             * @description Built-in part: the program's values of this step (for 'back to the program value')
+             * @default {}
+             */
+            program: {
+                [key: string]: number | null;
+            };
         };
         /** InputChange */
         InputChange: {
@@ -5793,6 +5833,12 @@ export interface components {
              * @default []
              */
             not_enabled: string[];
+            /**
+             * Builtin
+             * @description The part comes with the program: its file is never imported, only its models
+             * @default false
+             */
+            builtin: boolean;
         };
         /** PartRateOut */
         PartRateOut: {
@@ -6739,6 +6785,28 @@ export interface components {
             margin_px: number | null;
             /** Margin */
             margin: number | null;
+            /**
+             * Builtin
+             * @description The part comes with the program (日常点検): a change is saved on this PC only
+             * @default false
+             */
+            builtin: boolean;
+            /**
+             * Local
+             * @description Built-in part: this PC uses its own values, not the program's
+             * @default false
+             */
+            local: boolean;
+            /**
+             * Program Margin Px
+             * @description Built-in part: the program's value
+             */
+            program_margin_px?: number | null;
+            /**
+             * Program Margin
+             * @description Built-in part: the program's value
+             */
+            program_margin?: number | null;
         };
         /** SamSettingsIn */
         SamSettingsIn: {
@@ -8939,6 +9007,38 @@ export interface operations {
                 "application/json": components["schemas"]["InferenceStepIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InferenceSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_part_inference_api_parts__recipe_id__inference__step_id__local_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+                step_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

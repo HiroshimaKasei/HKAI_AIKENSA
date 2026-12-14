@@ -54,6 +54,13 @@ class AppPaths:
         return self.config_dir / "parts"
 
     @property
+    def builtin_parts_dir(self) -> Path:
+        """Part files that come with the program (in git, updated with it): the 日常点検 gauge. Same layout as
+        ``parts_dir``; a file here wins over one of the same name in ``parts_dir``. Never written at run time:
+        a PC's own values (crop, windows, mm/px, step values) go to its settings (``data/settings``)."""
+        return self.config_dir / "builtin_parts"
+
+    @property
     def reasons_file(self) -> Path:
         """NG reason catalogue shared by every part."""
         return self.config_dir / "reasons.yaml"

@@ -242,8 +242,18 @@ def _nominal(c: Any) -> list[float]:
     return [round(float(x), 4) for x in vals]
 
 
+def check_writable(pf: PartFile) -> None:
+    """A part that comes with the program (config/builtin_parts) is changed only by a program update."""
+    if pf.builtin:
+        raise PartEditError(
+            f"{pf.file_id} comes with the program and is updated with it: its file is not edited here "
+            "(this PC's values are saved in its settings)"
+        )
+
+
 def _replace(paths: AppPaths, pf: PartFile, text: str) -> Path:
     assert pf.path is not None
+    check_writable(pf)
     hist = history_dir(paths, pf.file_id)
     hist.mkdir(parents=True, exist_ok=True)
     backup = hist / f"{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.yaml"
@@ -267,6 +277,7 @@ def backups(paths: AppPaths, file_id: str) -> list[Path]:
 def undo_last(pf: PartFile, reasons: Any, paths: AppPaths) -> Path:
     """Put the newest backup back (the current file becomes a backup itself, then the used backup is removed,
     so repeated undo walks back through the history). Returns the restored backup's path."""
+    check_writable(pf)
     found = backups(paths, pf.file_id)
     if not found or pf.path is None:
         raise PartEditError(f"{pf.file_id}: no earlier version to go back to")
@@ -337,6 +348,7 @@ def set_step_values(
     """Write single values of one step (e.g. ``{"conf": 0.4, "imgsz": 1280}``) into the part file. A value the
     variant overrides is changed in the variant; otherwise in the step itself (every variant that does not
     override it). Only those values change in the text. Returns the backup, None when nothing changed."""
+    check_writable(pf)
     if pf.path is None:
         raise PartEditError(f"{pf.file_id}: no file to edit")
     current = pf.resolve(variant)
@@ -709,6 +721,7 @@ def set_values(
     variant's patch. ``None`` removes the value (single-line values only). Only those values change in the
     text; every variant is resolved again and compared before the file is replaced. Returns the backup,
     None when nothing changed."""
+    check_writable(pf)
     if pf.path is None:
         raise PartEditError(f"{pf.file_id}: no file to edit")
     changes = _changes(pf, variant, values)

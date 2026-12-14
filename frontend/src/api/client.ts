@@ -476,6 +476,11 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(note === undefined ? { values } : { values, note }),
     }),
+  /** A part that comes with the program: drop this PC's values of a step (the program's apply again). */
+  resetPartInference: (recipeId: string, step: string) =>
+    request<InferenceSettings>(`/api/parts/${partPath(recipeId)}/inference/${enc(step)}/local`, {
+      method: "DELETE",
+    }),
   /** A part's crop / scale / window values left on this PC: into the part file, or dropped. */
   partLocalSettings: (recipeId: string, action: "adopt" | "discard") =>
     request<PartGeometry>(`/api/parts/${partPath(recipeId)}/local-settings`, {

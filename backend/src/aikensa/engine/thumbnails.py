@@ -118,6 +118,8 @@ def save(pf: PartFile, variant: str | None, data: bytes) -> Path:
     """Store an uploaded picture for a variant (or, ``variant`` None, the whole part file)."""
     if pf.path is None:
         raise ValueError(f"{pf.file_id} has no file")
+    if pf.builtin:
+        raise ValueError(f"{pf.file_id} comes with the program: its pictures are not changed here")
     img = decode(data)
     stem = f"{pf.file_id}.{variant}" if variant else pf.file_id
     dest = pf.path.parent / f"{stem}.jpg"
@@ -132,6 +134,8 @@ def save(pf: PartFile, variant: str | None, data: bytes) -> Path:
 
 def delete(pf: PartFile, variant: str | None) -> bool:
     """Remove the uploaded picture of a scope; False when there was none."""
+    if pf.builtin:
+        raise ValueError(f"{pf.file_id} comes with the program: its pictures are not changed here")
     hits = conventional(pf, variant)
     for p in hits:
         p.unlink()

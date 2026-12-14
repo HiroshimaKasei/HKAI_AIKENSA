@@ -1077,6 +1077,12 @@ class InferenceStepOut(BaseModel):
         "all", description="all: the step's value (every variant listed); variant: this variant overrides it"
     )
     variants: list[str] = Field([], description="Variants the value applies to (scope all)")
+    local_keys: list[str] = Field(
+        [], description="Built-in part: values this PC sets itself (the others are the program's)"
+    )
+    program: dict[str, float | int | None] = Field(
+        {}, description="Built-in part: the program's values of this step (for 'back to the program value')"
+    )
 
 
 class InferenceSettingsOut(BaseModel):
@@ -1084,6 +1090,9 @@ class InferenceSettingsOut(BaseModel):
     part_file: str | None
     steps: list[InferenceStepOut]
     backups: int = Field(0, description="Earlier versions of the part file (undo)")
+    builtin: bool = Field(
+        False, description="The part comes with the program: values are saved on this PC (its settings)"
+    )
 
 
 class InferenceStepIn(BaseModel):
@@ -1446,6 +1455,12 @@ class SamPartStepOut(BaseModel):
     enabled: bool
     margin_px: int | None
     margin: float | None
+    builtin: bool = Field(
+        False, description="The part comes with the program (日常点検): a change is saved on this PC only"
+    )
+    local: bool = Field(False, description="Built-in part: this PC uses its own values, not the program's")
+    program_margin_px: int | None = Field(None, description="Built-in part: the program's value")
+    program_margin: float | None = Field(None, description="Built-in part: the program's value")
 
 
 class SamSettingsOut(BaseModel):

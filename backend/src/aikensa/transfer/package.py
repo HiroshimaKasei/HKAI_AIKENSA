@@ -149,7 +149,8 @@ def plan_export(
         catalog: ReasonCatalog | None = load_reasons(paths.reasons_file)
     except (FileNotFoundError, ValueError):
         catalog = None
-    files = PartLibrary(paths.parts_dir, catalog).files()
+    lib = PartLibrary.of(paths, catalog)
+    files = lib.files()
     wanted = file_ids if file_ids else list(files)
     unknown = [f for f in wanted if f not in files]
     if unknown:
@@ -167,7 +168,7 @@ def plan_export(
     for fid in wanted:
         pf = files[fid]
         assert pf.path is not None
-        rel = pf.path.relative_to(paths.parts_dir).as_posix()
+        rel = lib.rel(pf)
         part = ManifestPart(file_id=fid, path=f"parts/{rel}", recipes=pf.recipe_ids())
         plan.entries[part.path] = pf.path
         folder = PurePosixPath(part.path).parent
@@ -357,6 +358,9 @@ class PartPlan(_M):
     models_missing: list[str] = Field([], description="Aliases neither in the package nor on this machine")
     settings: Status | None = Field(None, description="Station settings in the package vs this station")
     not_enabled: list[str] = Field([], description="Recipes this station does not inspect (parts.enabled)")
+    builtin: bool = Field(
+        False, description="The part comes with the program: its file is never imported, only its models"
+    )
 
 
 class ModelPlan(_M):
@@ -398,6 +402,22 @@ def _status(new: bool, changed: bool) -> Status:
     return "new" if new else ("changed" if changed else "same")
 
 
+def _check_part(src: Path, p: ManifestPart, catalog: ReasonCatalog | None) -> str | None:
+    """Why the package's part file cannot be used (None = it can)."""
+    try:
+        pf = load_part_file(src, p.file_id)
+        if pf.recipe_ids() != p.recipes:
+            raise ValueError("recipes in the part file do not match the manifest")
+        recipes, problems = _recipes(pf)
+        if problems:
+            raise ValueError(problems[0])
+        for r in recipes:
+            compile_recipe(r, catalog)
+    except Exception as exc:
+        return str(exc)
+    return None
+
+
 def plan_import(
     paths: AppPaths, station: str | None, pkg: Package, enabled: Callable[[str], bool] | None = None
 ) -> ImportPlan:
@@ -406,7 +426,7 @@ def plan_import(
         catalog: ReasonCatalog | None = load_reasons(paths.reasons_file)
     except (FileNotFoundError, ValueError):
         catalog = None
-    lib = PartLibrary(paths.parts_dir, catalog)
+    lib = PartLibrary.of(paths, catalog)
     try:
         here = lib.files()
     except ValueError as exc:
@@ -423,32 +443,18 @@ def plan_import(
     for p in m.parts:
         src = pkg.path(p.path)
         cur = here.get(p.file_id)
-        target = (
-            cur.path.relative_to(paths.parts_dir).as_posix()
-            if cur is not None and cur.path is not None
-            else p.path.removeprefix("parts/")
-        )
+        builtin = cur is not None and cur.builtin  # the program's version is used; models / aliases come
+        target = lib.rel(cur) if cur is not None else p.path.removeprefix("parts/")
         target_dir = (paths.parts_dir / target).parent
         changed: list[str] = []
-        if cur is not None:
+        if cur is not None and not builtin:
             if not _same_file(src, paths.parts_dir / target):
                 changed.append(Path(target).name)
             for zp in p.pictures:
                 name = PurePosixPath(zp).name
                 if not _same_file(pkg.path(zp), target_dir / name):
                     changed.append(name)
-        error = None
-        try:
-            pf = load_part_file(src, p.file_id)
-            if pf.recipe_ids() != p.recipes:
-                raise ValueError("recipes in the part file do not match the manifest")
-            recipes, problems = _recipes(pf)
-            if problems:
-                raise ValueError(problems[0])
-            for r in recipes:
-                compile_recipe(r, check_catalog)
-        except Exception as exc:
-            error = str(exc)
+        error = None if builtin else _check_part(src, p, check_catalog)
         settings: Status | None = None
         if p.settings and station:
             dest = regions_path(paths, station, p.file_id)
@@ -458,6 +464,7 @@ def plan_import(
             )
         parts.append(PartPlan(
             file_id=p.file_id, target=target, recipes=p.recipes, status=_status(cur is None, bool(changed)),
+            builtin=builtin,
             changed_files=changed, valid=error is None, error=error,
             models_missing=[a for a in p.aliases if a not in m.aliases and a not in aliases_here],
             settings=settings, not_enabled=[r for r in p.recipes if enabled is not None and not enabled(r)],
@@ -591,7 +598,7 @@ def apply_import(
             continue
         if not pp.valid:
             res.skipped[pp.file_id] = f"invalid: {pp.error}"
-        elif pp.models_missing:
+        elif pp.models_missing and not pp.builtin:  # a built-in part: take the models there are
             res.skipped[pp.file_id] = f"models missing: {', '.join(pp.models_missing)}"
         elif pp.status == "changed" and not choice.overwrite:
             res.skipped[pp.file_id] = "differs from this machine's part (choose overwrite)"
