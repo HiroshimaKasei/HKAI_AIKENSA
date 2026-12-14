@@ -73,6 +73,9 @@ def serve(
         raise typer.Exit(si.ALREADY_RUNNING_EXIT)
     _export_env(station=station, host=host, port=port)
     settings = load_settings()
+    from aikensa.core import startup_status
+
+    startup_status.write(startup_status.status_file(settings.paths.logs_dir), "server", "running", "starting")
     if reload:  # development: uvicorn's reloader owns the process, the UI's 終了 button is not available
         uvicorn.run(
             "aikensa.api.app:create_app",
@@ -137,6 +140,9 @@ def supervise(
         if val is not None:
             cmd += [flag, str(val)]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    from aikensa.core import startup_status
+
+    status = startup_status.status_file(settings.paths.logs_dir)
     delay = 2.0
     while True:
         started = time.monotonic()
@@ -157,6 +163,8 @@ def supervise(
             delay = 2.0 if ran < 10 else 0.5
         if code == si.ALREADY_RUNNING_EXIT:  # a server started by hand: wait until it is closed
             delay = 30.0
+        if code != si.ALREADY_RUNNING_EXIT:  # the station window shows it while it waits
+            startup_status.write(status, "server", "running", "restarting", code=code, delay=round(delay))
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(
                 f"{time.strftime('%Y-%m-%d %H:%M:%S')} exited code={code} after {ran:.0f}s; "
@@ -170,9 +178,15 @@ def desktop_app(
     url: Annotated[str | None, typer.Option(help="UI address; default http://127.0.0.1:<port>/")] = None,
     port: Annotated[int | None, typer.Option(help="Backend port (default from settings)")] = None,
     windowed: Annotated[bool, typer.Option(help="Normal window instead of full screen")] = False,
-    wait: Annotated[float, typer.Option(help="Seconds to wait for the backend before giving up")] = 120.0,
+    wait: Annotated[
+        float,
+        typer.Option(
+            help="Seconds without start-up progress before the page says the server does not answer"
+        ),
+    ] = 120.0,
 ) -> None:
     """Open the web UI in a native full-screen window (station PC). Needs the 'desktop' extra.
+    Shows a loading page with the start-up steps (data/logs/startup.json) until the server answers.
     A second start brings the open window to the front instead of opening another one."""
     from aikensa.core import single_instance as si
     from aikensa.core.settings import load_settings
@@ -186,8 +200,11 @@ def desktop_app(
     settings = load_settings(port=port)
     host = "127.0.0.1" if settings.host in ("0.0.0.0", "::") else settings.host
     target = url or f"http://{host}:{settings.port}/"
+    paths = settings.paths
     raise typer.Exit(
-        run_desktop(target, fullscreen=not windowed, wait_s=wait, logo_file=settings.paths.logo_file)
+        run_desktop(
+            target, fullscreen=not windowed, wait_s=wait, logo_file=paths.logo_file, logs_dir=paths.logs_dir
+        )
     )
 
 

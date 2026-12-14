@@ -65,7 +65,9 @@ backend/src/aikensa/
                     schemas, deps
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
                     secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
-                    single_instance (one server / supervisor / station window per PC: named mutexes)
+                    single_instance (one server / supervisor / station window per PC: named mutexes),
+                    startup_status (start-up steps in data/logs/startup.json: update / install / server, written by
+                    run.ps1, update.ps1 and serve; shown by the station window's loading page)
   domain/           Pydantic schemas: station.py (station files), recipe.py (part files), calibration.py,
                     reasons.py (config/reasons.yaml), results.py (inspector / PPMS / input status)
   hardware/cameras/ base (driver + Frame), stream (capture thread), sim (file/synthetic), opencv_cam, ic4_cam
@@ -103,7 +105,8 @@ backend/src/aikensa/
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer
   inference/        backend interface + FakeBackend, ultralytics/SAHI backend, model registry, environment (GPU),
                     sam (SAM 2 architecture from name / weights), sam_download (sources tried in order, file verified)
-  desktop.py        full-screen station window (pywebview / WebView2)
+  desktop.py        full-screen station window (pywebview / WebView2): opens first with a loading page (the start-up
+                    steps), loads the UI as soon as the server answers
   imageio.py        unicode-safe imread/imwrite/encode_jpeg
 backend/tests/      pytest (uses temp install roots; no hardware needed); fixtures/library = the part files as they
                     left git on 2026-12-11 (reference recipes for tests); fixtures/parts = retired recipes kept as
@@ -275,9 +278,14 @@ sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be tra
   template board, 6751×3638 px) and each part is cropped from it. Details: `docs/LEGACY_NOTES.md` §3.
 - **One instance per PC:** a second `aikensa serve` exits with code 75 (the supervisor then waits 30 s), a second
   `aikensa app` focuses the open window. `AIKENSA_SINGLE_INSTANCE=0` disables it (development only).
+  `run.ps1` (the AIKENSA shortcut) holds `Local\AIKENSA-launcher` while it runs: a second double-click during the
+  start only brings the window to the front (never a second update check or server).
+- **Start-up order (shortcut):** `run.ps1 -App` opens the station window first (visible in ~1.5 s, loading page),
+  then runs `update.ps1` and starts the server; each step goes to `data/logs/startup.json` and the loading page
+  shows it (update check / install / server, elapsed time, an error panel when a step fails).
 - **Auto-start:** Task Scheduler at logon → `scripts\update.ps1` (git fast-forward, always exits 0), then
   `aikensa supervise` (restarts the server if it dies) and
-  `aikensa app` (WebView2 full-screen window that waits for the server).
+  `aikensa app` (WebView2 full-screen window: loading page with the steps until the server answers).
 - **Restart from the UI** (another kind of machine on この PC): the server exits with code 77; the supervisor and
   `run.ps1` start it again at once.
 - **Quit (終了 button, header):** `POST /api/system/quit` (`core/lifecycle.py`) stops the server cleanly and it

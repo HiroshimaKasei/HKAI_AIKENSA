@@ -31,6 +31,7 @@ from aikensa.api.routes import (
     variants,
 )
 from aikensa.api.routes import settings as settings_routes
+from aikensa.core import startup_status
 from aikensa.core.events import EventBus
 from aikensa.core.log_setup import setup_logging
 from aikensa.core.settings import Settings, load_settings
@@ -69,7 +70,10 @@ def create_app(
             paths.data_dir,
         )
         if start_runtime:
+            status = startup_status.status_file(paths.logs_dir)
+            startup_status.write(status, "server", "running", "runtime")
             runtime.start()
+            startup_status.write(status, "server", "done", "ready")
         try:
             yield
         finally:

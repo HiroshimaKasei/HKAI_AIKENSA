@@ -13,6 +13,7 @@
   extras + PyTorch build as installed, `uv sync --frozen`) and rebuilds the web UI when frontend\ changed.
   If that fails, the previous UI build is restored and a warning says to run scripts\setup.ps1.
   Always exits 0. Log: <data dir>\logs\update.log (AIKENSA_DATA_DIR is honoured).
+  Progress: <data dir>\logs\startup.json (steps update / install), shown by the station window's loading page.
 
   Disable with AIKENSA_AUTO_UPDATE=0 in .env (or as an environment variable), or run.ps1 -NoUpdate.
 
@@ -29,25 +30,18 @@ param(
 if ($WhatIfPreference) { $DryRun = $true }
 $WhatIfPreference = $false   # -WhatIf = -DryRun; the log file is still written
 
-# --- settings (.env, same precedence as the backend: environment variable first, then .env) ----------
-function Get-AikensaSetting([string]$Name) {
-    $v = [Environment]::GetEnvironmentVariable($Name)
-    if ($v) { return $v }
-    $file = Join-Path $Root '.env'
-    if (-not (Test-Path -LiteralPath $file)) { return $null }
-    $found = $null
-    foreach ($line in [IO.File]::ReadAllLines($file)) {
-        if ($line -match "^\s*(?:export\s+)?$Name\s*=\s*(.*)$") {
-            $val = $Matches[1].Trim()
-            if ($val -match '^"(.*)"$' -or $val -match "^'(.*)'$") { $val = $Matches[1] }
-            else { $val = ($val -replace '\s+#.*$', '').Trim() }
-            $found = $val
-        }
-    }
-    return $found
+$script:LogFile = $null
+$script:InstallWarn = $null   # set when the backend / UI update fails: the loading page shows a warning
+
+function Set-UpdateStatus([string]$Step, [string]$State, [string]$Code, [hashtable]$Values = @{}) {
+    if (-not $DryRun) { Set-StartupStatus -Step $Step -State $State -Code $Code -Values $Values }
 }
 
-$script:LogFile = $null
+function Skip-Update([string]$State, [string]$Code) {
+    # no update this time: the loading page shows why, and that nothing is installed
+    Set-UpdateStatus 'update' $State $Code
+    Set-UpdateStatus 'install' 'skipped' 'none'
+}
 function Write-UpdateLog([string]$Level, [string]$Message) {
     $line = '{0} {1,-5} {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Level, $Message
     $color = 'Gray'
@@ -60,10 +54,7 @@ function Write-UpdateLog([string]$Level, [string]$Message) {
 
 function Initialize-UpdateLog {
     try {
-        $dataDir = Get-AikensaSetting 'AIKENSA_DATA_DIR'
-        if (-not $dataDir) { $dataDir = Join-Path $Root 'data' }
-        elseif (-not [IO.Path]::IsPathRooted($dataDir)) { $dataDir = Join-Path $Root $dataDir }
-        $logs = Join-Path $dataDir 'logs'
+        $logs = Join-Path (Get-AikensaDataDir) 'logs'
         New-Item -ItemType Directory -Force $logs | Out-Null
         $script:LogFile = Join-Path $logs 'update.log'
         $item = Get-Item -LiteralPath $script:LogFile -ErrorAction SilentlyContinue
@@ -114,6 +105,7 @@ function Format-GitOut($r, [int]$Max = 5) { return (@($r.Out) | Select-Object -F
 
 # --- after an update ----------------------------------------------------------------------------------
 function Update-BackendEnvironment {
+    $script:InstallWarn = 'backend_failed'   # until it succeeds
     if (-not (Test-Path $VenvPy)) { Write-UpdateLog 'WARN' 'backend\.venv missing: run scripts\setup.ps1'; return }
     # Same extras + PyTorch build as installed now (setup.ps1 chose them); a bare `uv sync` would remove torch.
     $probe = "import importlib.metadata as m;d={(x.metadata['Name'] or '').lower().replace('_','-'):x.version for x in m.distributions()};" +
@@ -137,16 +129,23 @@ function Update-BackendEnvironment {
         }
     }
     Write-UpdateLog 'INFO' "backend dependencies changed: uv $($syncArgs -join ' ')"
+    Set-UpdateStatus 'install' 'running' 'backend'
     try {
         Invoke-Uv @syncArgs | ForEach-Object { Write-UpdateLog 'INFO' "  $_" }
         Write-UpdateLog 'OK' 'backend environment updated'
+        $script:InstallWarn = $null
     } catch {
         Write-UpdateLog 'WARN' "backend dependency update failed ($_): run scripts\setup.ps1"
     }
 }
 
 function Update-WebUi([bool]$NpmDeps) {
-    if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) { Write-UpdateLog 'WARN' 'web UI changed but npm is not installed: run scripts\setup.ps1'; return }
+    if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
+        Write-UpdateLog 'WARN' 'web UI changed but npm is not installed: run scripts\setup.ps1'
+        $script:InstallWarn = 'ui_failed'
+        return
+    }
+    Set-UpdateStatus 'install' 'running' 'ui'
     $dist = Join-Path $Frontend 'dist'
     $backup = Join-Path $Frontend 'dist.previous'
     try {
@@ -162,6 +161,7 @@ function Update-WebUi([bool]$NpmDeps) {
         Write-UpdateLog 'OK' 'web UI rebuilt'
     } catch {
         Write-UpdateLog 'WARN' "web UI build failed ($_): keeping the previous build; run scripts\setup.ps1"
+        $script:InstallWarn = 'ui_failed'
         try {
             if (Test-Path $backup) {
                 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
@@ -177,25 +177,32 @@ function Invoke-Update {
     $flag = Get-AikensaSetting 'AIKENSA_AUTO_UPDATE'
     if ($flag -and $flag.Trim() -match '^(0|false|no|off)$') {
         Write-UpdateLog 'INFO' "skipped: automatic update disabled (AIKENSA_AUTO_UPDATE=$flag)"
+        Skip-Update 'skipped' 'disabled'
         return
     }
 
     $git = Get-Command git.exe -ErrorAction SilentlyContinue
-    if (-not $git) { Write-UpdateLog 'INFO' 'skipped: git is not installed'; return }
+    if (-not $git) { Write-UpdateLog 'INFO' 'skipped: git is not installed'; Skip-Update 'skipped' 'not_git'; return }
     $script:GitExe = $git.Source
 
     $top = Invoke-Git @('rev-parse', '--show-toplevel')
-    if ($top.Code -ne 0) { Write-UpdateLog 'INFO' "skipped: $Root is not a git clone"; return }
+    if ($top.Code -ne 0) { Write-UpdateLog 'INFO' "skipped: $Root is not a git clone"; Skip-Update 'skipped' 'not_git'; return }
     $topPath = [IO.Path]::GetFullPath(("$($top.Out[0])" -replace '/', '\')).TrimEnd('\')
     if ($topPath -ne [IO.Path]::GetFullPath($Root).TrimEnd('\')) {
-        Write-UpdateLog 'INFO' "skipped: $Root is not the top of a git clone ($topPath is)"; return
+        Write-UpdateLog 'INFO' "skipped: $Root is not the top of a git clone ($topPath is)"; Skip-Update 'skipped' 'not_git'; return
     }
-    if ((Invoke-Git @('rev-parse', '--verify', '-q', 'HEAD')).Code -ne 0) { Write-UpdateLog 'INFO' 'skipped: the repository has no commits yet'; return }
+    if ((Invoke-Git @('rev-parse', '--verify', '-q', 'HEAD')).Code -ne 0) {
+        Write-UpdateLog 'INFO' 'skipped: the repository has no commits yet'; Skip-Update 'skipped' 'not_git'; return
+    }
     $br = Invoke-Git @('symbolic-ref', '-q', '--short', 'HEAD')
-    if ($br.Code -ne 0) { Write-UpdateLog 'WARN' 'skipped: detached HEAD (not on a branch)'; return }
+    if ($br.Code -ne 0) { Write-UpdateLog 'WARN' 'skipped: detached HEAD (not on a branch)'; Skip-Update 'warn' 'diverged'; return }
     $branch = "$($br.Out[0])".Trim()
     $up = Invoke-Git @('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}')
-    if ($up.Code -ne 0) { Write-UpdateLog 'INFO' "skipped: branch '$branch' has no upstream (git branch -u origin/$branch)"; return }
+    if ($up.Code -ne 0) {
+        Write-UpdateLog 'INFO' "skipped: branch '$branch' has no upstream (git branch -u origin/$branch)"
+        Skip-Update 'skipped' 'not_git'
+        return
+    }
     $upstream = "$($up.Out[0])".Trim()
     $remote = "$((Invoke-Git @('config', '--get', "branch.$branch.remote")).Out | Select-Object -First 1)".Trim()
     if (-not $remote) { $remote = 'origin' }
@@ -211,33 +218,39 @@ function Invoke-Update {
     }
     try {
         Write-UpdateLog 'INFO' "fetching $remote ($upstream)"
+        Set-UpdateStatus 'update' 'running' 'fetch'
         $fetch = Invoke-Git @('-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=15', 'fetch', '--quiet', $remote) $TimeoutSec
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
     }
     if ($fetch.Code -ne 0) {
         Write-UpdateLog 'WARN' "could not reach the update server (offline?): $(Format-GitOut $fetch 3). Starting the current version."
+        Skip-Update 'warn' 'offline'
         return
     }
 
     $counts = Invoke-Git @('rev-list', '--left-right', '--count', 'HEAD...@{u}')
-    if ($counts.Code -ne 0) { Write-UpdateLog 'WARN' "cannot compare with ${upstream}: $(Format-GitOut $counts)"; return }
+    if ($counts.Code -ne 0) { Write-UpdateLog 'WARN' "cannot compare with ${upstream}: $(Format-GitOut $counts)"; Skip-Update 'warn' 'failed'; return }
     $n = "$($counts.Out[0])".Trim() -split '\s+'
     $ahead = [int]$n[0]; $behind = [int]$n[1]
     $head = "$((Invoke-Git @('rev-parse', '--short', 'HEAD')).Out[0])".Trim()
     if ($behind -eq 0) {
         if ($ahead -gt 0) { Write-UpdateLog 'INFO' "up to date ($head; $ahead local commit(s) not pushed)" }
         else { Write-UpdateLog 'OK' "up to date ($head)" }
+        Set-UpdateStatus 'update' 'done' 'up_to_date' @{ head = $head }
+        Set-UpdateStatus 'install' 'skipped' 'none'
         return
     }
     if ($ahead -gt 0) {
         Write-UpdateLog 'WARN' "NOT updated: branch '$branch' and $upstream have diverged ($ahead local / $behind remote commit(s)). Nothing was changed; an engineer must merge by hand."
+        Skip-Update 'warn' 'diverged'
         return
     }
     $dirty = Invoke-Git @('status', '--porcelain', '--untracked-files=no')
-    if ($dirty.Code -ne 0) { Write-UpdateLog 'WARN' "NOT updated: git status failed: $(Format-GitOut $dirty)"; return }
+    if ($dirty.Code -ne 0) { Write-UpdateLog 'WARN' "NOT updated: git status failed: $(Format-GitOut $dirty)"; Skip-Update 'warn' 'failed'; return }
     if (@($dirty.Out).Count -gt 0) {
         Write-UpdateLog 'WARN' "NOT updated: $behind new commit(s) on $upstream, but files were changed locally. Nothing was discarded; commit or revert them, then restart. Changed: $(Format-GitOut $dirty 10)"
+        Skip-Update 'warn' 'local_changes'
         return
     }
 
@@ -247,9 +260,12 @@ function Invoke-Update {
         Write-UpdateLog 'INFO' "DRY RUN: would fast-forward $head by $behind commit(s): $(Format-GitOut $incoming 10)"
         Write-UpdateLog 'INFO' "DRY RUN: $($files.Count) file(s) would change: $(($files | Select-Object -First 20) -join ', ')"
     } else {
+        Set-UpdateStatus 'update' 'done' 'behind' @{ n = $behind }
+        Set-UpdateStatus 'install' 'running' 'merge'
         $merge = Invoke-Git @('merge', '--ff-only', '--quiet', '@{u}')
         if ($merge.Code -ne 0) {
             Write-UpdateLog 'WARN' "NOT updated: fast-forward failed, working folder unchanged: $(Format-GitOut $merge 5)"
+            Set-UpdateStatus 'install' 'warn' 'merge_failed'
             return
         }
         $new = "$((Invoke-Git @('rev-parse', '--short', 'HEAD')).Out[0])".Trim()
@@ -269,8 +285,15 @@ function Invoke-Update {
     if ($files | Where-Object { $_ -like 'scripts/*' -or $_ -like '*.bat' }) {
         Write-UpdateLog 'INFO' 'start scripts changed: the new versions are used from the next start'
     }
+    if ($script:InstallWarn) { Set-UpdateStatus 'install' 'warn' $script:InstallWarn }
+    else { Set-UpdateStatus 'install' 'done' 'done' @{ from = $head; to = $new } }
 }
 
+# run.ps1 starts the loading page's steps itself; started alone (the autostart task) this is a new start
+if (-not $DryRun -and -not $env:AIKENSA_STARTUP_SESSION) { Reset-StartupStatus }
 try { Invoke-Update }
-catch { Write-UpdateLog 'WARN' "update check failed, starting the current version: $_" }
+catch {
+    Write-UpdateLog 'WARN' "update check failed, starting the current version: $_"
+    Set-UpdateStatus 'update' 'warn' 'failed'
+}
 exit 0

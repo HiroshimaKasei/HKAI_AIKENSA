@@ -1,0 +1,123 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>AIKENSA</title><style>
+:root{--bg:#101418;--card:#161c22;--line:#26303a;--fg:#e3e8ec;--mute:#8796a3;
+--ok:#37b24d;--warn:#f59f00;--bad:#f03e3e;--run:#4dabf7}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);cursor:progress;user-select:none;
+font-family:'Segoe UI','Yu Gothic UI','Meiryo',sans-serif}
+.wrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px}
+.head{display:flex;align-items:center;gap:22px}
+.logo svg{width:92px;height:92px;display:block}
+.title{font-size:54px;font-weight:700;letter-spacing:6px;line-height:1}
+.sub{margin-top:10px;font-size:22px;color:var(--mute)}
+.sub small{font-size:16px;margin-left:10px}
+.card{width:min(760px,92vw);background:var(--card);border:1px solid var(--line);border-radius:14px;
+padding:4px 28px}
+.step{display:grid;grid-template-columns:34px 1fr auto;align-items:center;gap:18px;padding:16px 0;
+border-top:1px solid var(--line)}
+.step:first-child{border-top:0}
+.ic{width:30px;height:30px;border-radius:50%;border:3px solid var(--line);display:flex;align-items:center;
+justify-content:center;font-size:16px;font-weight:700;color:#fff}
+.running .ic{border-color:var(--run);border-right-color:transparent;animation:spin .9s linear infinite}
+.done .ic{background:var(--ok);border-color:var(--ok)}
+.warn .ic{background:var(--warn);border-color:var(--warn)}
+.failed .ic{background:var(--bad);border-color:var(--bad)}
+.skipped .ic{color:var(--mute)}
+.name{font-size:22px;font-weight:600}
+.name small{display:block;margin-top:2px;font-size:14px;font-weight:400;color:var(--mute)}
+.pending .name,.skipped .name{color:var(--mute)}
+.det{max-width:330px;text-align:right;font-size:17px;color:var(--mute)}
+.det small{display:block;font-size:13px}
+.running .det{color:var(--run)}.warn .det{color:var(--warn)}.failed .det{color:var(--bad)}
+.bar{width:min(760px,92vw);height:5px;border-radius:3px;background:var(--line);overflow:hidden;position:relative}
+.bar i{position:absolute;top:0;bottom:0;width:28%;border-radius:3px;background:var(--run);
+animation:slide 1.5s ease-in-out infinite}
+.foot{width:min(760px,92vw);display:flex;align-items:center;justify-content:space-between;gap:20px}
+.hint{display:flex;align-items:center;gap:12px;padding:12px 18px;border-radius:10px;
+background:rgba(77,171,247,.12);color:#a5d8ff;font-size:18px}
+.hint b{flex:none;width:26px;height:26px;border-radius:50%;background:var(--run);color:var(--bg);
+display:flex;align-items:center;justify-content:center;font-size:16px}
+.hint small{display:block;font-size:14px;opacity:.8}
+.time{flex:none;font-size:17px;color:var(--mute);font-variant-numeric:tabular-nums}
+.err{display:none;width:min(760px,92vw);padding:16px 20px;border-radius:10px;border:1px solid var(--bad);
+background:rgba(240,62,62,.12)}
+.err .h{font-size:22px;font-weight:700;color:#ffa8a8}
+.err .h small{font-size:15px;font-weight:400;margin-left:10px}
+.err p{margin:8px 0 0;font-size:16px;color:var(--fg)}
+.err p small{display:block;color:var(--mute);font-size:14px}
+body.is-failed{cursor:default}body.is-failed .bar,body.is-failed .hint{display:none}body.is-failed .err{display:block}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes slide{0%{left:-28%}100%{left:100%}}
+</style></head><body><div class="wrap">
+<div class="head"><div class="logo">__LOGO__</div><div><div class="title">AIKENSA</div>
+<div class="sub" id="sub"></div></div></div>
+<div class="card" id="steps"></div>
+<div class="bar"><i></i></div>
+<div class="err" id="err"><div class="h" id="errh"></div><p id="errp"></p></div>
+<div class="foot"><div class="hint"><b>i</b><div>起動中です。もう一度ダブルクリックする必要はありません。
+<small>AIKENSA is starting. No need to double-click again.</small></div></div>
+<div class="time" id="time"></div></div>
+</div><script>
+var URL_=__URL__,LOGS=__LOGS__;
+var STEP={update:['更新の確認','Checking for updates'],install:['更新の適用','Installing the update'],
+server:['サーバーの起動','Starting the server'],screen:['画面を開く','Opening the screen']};
+var MSG={
+'update.fetch':['GitHub に接続中…','Contacting GitHub…'],
+'update.up_to_date':['最新です ({head})','Up to date ({head})'],
+'update.behind':['新しい更新が {n} 件あります','{n} new update(s)'],
+'update.offline':['接続できません。今のバージョンで起動します','Offline: starting the current version'],
+'update.disabled':['自動更新はオフです','Automatic update is off'],
+'update.not_git':['更新元がありません','No update source'],
+'update.local_changes':['この PC で変更されたファイルがあるため更新しません','Files changed on this PC: not updated'],
+'update.diverged':['更新できません (技術者に連絡してください)','Not updated (call an engineer)'],
+'update.failed':['確認できません。今のバージョンで起動します','Check failed: starting the current version'],
+'install.none':['必要ありません','Not needed'],
+'install.merge':['更新を取り込み中…','Applying the update…'],
+'install.backend':['プログラム部品を更新中… (数分かかります)','Updating program packages… (takes minutes)'],
+'install.ui':['画面を作成中… (数分かかります)','Building the screens… (takes minutes)'],
+'install.done':['更新しました ({from} → {to})','Updated ({from} → {to})'],
+'install.merge_failed':['取り込めません。今のバージョンで起動します','Could not apply: starting the current version'],
+'install.backend_failed':['部品を更新できません (setup が必要です)','Package update failed (run setup)'],
+'install.ui_failed':['画面を作成できません。前の画面を使います','Build failed: the previous screens are used'],
+'install.built':['画面を作成しました','Screens built'],
+'install.build_failed':['画面を作成できません (setup が必要です)','Could not build the screens (run setup)'],
+'server.waiting':['応答を待っています…','Waiting for the server…'],
+'server.starting':['起動中…','Starting…'],
+'server.runtime':['カメラ・PLC を準備中…','Preparing cameras and PLC…'],
+'server.ready':['起動しました','Started'],
+'server.restarting':['停止しました (code {code})。{delay} 秒後に再起動します','Stopped (code {code}); restarts in {delay} s'],
+'server.failed':['起動できませんでした (code {code})','Could not start (code {code})'],
+'server.another':['別の AIKENSA サーバーが動いています','Another AIKENSA server is running'],
+'screen.loading':['読み込み中…','Loading…']};
+var ERR={failed:['AIKENSA を起動できませんでした','AIKENSA could not start',
+'最小化された「AIKENSA server」ウィンドウ、またはログ ({logs}) を確認してください。',
+'Check the minimised “AIKENSA server” window or the logs ({logs}).'],
+timeout:['サーバーが応答しません','The server does not answer',
+'{url} に接続できません。接続を待ち続けます。「AIKENSA server」ウィンドウ、またはログ ({logs}) を確認してください。',
+'Cannot reach {url}. Still trying: check the “AIKENSA server” window or the logs ({logs}).']};
+var ICON={done:'✓',warn:'!',failed:'×',skipped:'–',pending:'',running:''};
+var since=Date.now()/1000;
+function fill(s,a){return s.replace(/\{(\w+)\}/g,function(m,k){return a&&a[k]!=null?a[k]:m;});}
+function el(tag,cls,ja,en){var e=document.createElement(tag);if(cls)e.className=cls;
+if(ja!=null){e.appendChild(document.createTextNode(ja));if(en){var s=document.createElement('small');
+s.textContent=en;e.appendChild(s);}}return e;}
+window.aikensaStatus=function(v){
+since=v.since||since;var box=document.getElementById('steps');box.textContent='';
+v.steps.forEach(function(st){var row=el('div','step '+st.state);var ic=el('div','ic');
+ic.textContent=ICON[st.state]||'';row.appendChild(ic);var n=STEP[st.id]||[st.id,''];
+row.appendChild(el('div','name',n[0],n[1]));var m=st.state!=='pending'&&MSG[st.id+'.'+st.code];
+row.appendChild(m?el('div','det',fill(m[0],st.args),fill(m[1],st.args)):el('div','det'));
+box.appendChild(row);});
+var failed=!!v.error;document.body.className=failed?'is-failed':'';
+document.getElementById('sub').innerHTML='';var sub=document.getElementById('sub');
+sub.appendChild(document.createTextNode(failed?'起動できません':'起動しています…'));
+var sm=document.createElement('small');sm.textContent=failed?'Could not start':'Starting…';sub.appendChild(sm);
+if(failed){var e=ERR[v.error.code]||ERR.failed,a={url:URL_,logs:LOGS};
+for(var k in v.error.args)a[k]=v.error.args[k];var h=document.getElementById('errh');h.textContent=e[0];
+var hs=document.createElement('small');hs.textContent=e[1];h.appendChild(hs);var p=document.getElementById('errp');
+p.textContent=fill(e[2],a);var ps=document.createElement('small');ps.textContent=fill(e[3],a);p.appendChild(ps);}
+tick();};
+function tick(){var t=document.getElementById('time');if(!t)return;var s=Math.max(0,Math.floor(Date.now()/1000-since));
+t.textContent='経過 '+Math.floor(s/60)+':'+('0'+s%60).slice(-2);}
+window.aikensaStatus({steps:[{id:'server',state:'running',code:'waiting',args:{}},
+{id:'screen',state:'pending',code:'',args:{}}]});tick();setInterval(tick,1000);
+</script></body></html>

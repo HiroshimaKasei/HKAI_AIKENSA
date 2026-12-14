@@ -114,6 +114,83 @@ function Assert-Venv {
     if (-not (Test-Path $VenvPy)) { throw "Backend environment missing. Install first: double-click bat\setup.bat (or run scripts\setup.ps1)." }
 }
 
+# --- settings (.env, same precedence as the backend: environment variable first, then .env) ----------
+function Get-AikensaSetting([string]$Name) {
+    $v = [Environment]::GetEnvironmentVariable($Name)
+    if ($v) { return $v }
+    $file = Join-Path $Root '.env'
+    if (-not (Test-Path -LiteralPath $file)) { return $null }
+    $found = $null
+    foreach ($line in [IO.File]::ReadAllLines($file)) {
+        if ($line -match "^\s*(?:export\s+)?$Name\s*=\s*(.*)$") {
+            $val = $Matches[1].Trim()
+            if ($val -match '^"(.*)"$' -or $val -match "^'(.*)'$") { $val = $Matches[1] }
+            else { $val = ($val -replace '\s+#.*$', '').Trim() }
+            $found = $val
+        }
+    }
+    return $found
+}
+
+function Get-AikensaDataDir {
+    # data folder: AIKENSA_DATA_DIR (relative = from the install root), default <root>\data
+    $d = Get-AikensaSetting 'AIKENSA_DATA_DIR'
+    if (-not $d) { return (Join-Path $Root 'data') }
+    if (-not [IO.Path]::IsPathRooted($d)) { return (Join-Path $Root $d) }
+    return $d
+}
+
+# --- start-up progress: data\logs\startup.json, shown by the station window's loading page ------------
+# Same format as the backend's aikensa.core.startup_status (read it for the steps, states and codes).
+# Never throws: showing the progress must never stop a start.
+function Get-StartupStatusFile {
+    try { return (Join-Path (Join-Path (Get-AikensaDataDir) 'logs') 'startup.json') } catch { return $null }
+}
+
+function Write-StartupStatusFile([string]$File, $Data) {
+    $dir = Split-Path -Parent $File
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+    $tmp = "$File.$PID.tmp"
+    [IO.File]::WriteAllText($tmp, ($Data | ConvertTo-Json -Depth 6 -Compress), (New-Object System.Text.UTF8Encoding $false))
+    for ($i = 0; $i -lt 5; $i++) {   # the window may be reading it this very moment
+        try { Move-Item -LiteralPath $tmp -Destination $File -Force -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 50 }
+    }
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+}
+
+function Reset-StartupStatus {
+    # a new start: forget the steps of the last one
+    try {
+        $f = Get-StartupStatusFile
+        if (-not $f) { return }
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0
+        Write-StartupStatusFile $f @{ session = $now; updated = $now; steps = @{} }
+    } catch { }
+}
+
+function Set-StartupStatus {
+    # one step (update / install / server) -> state (running / done / skipped / warn / failed) + message code
+    param([string]$Step, [string]$State, [string]$Code = '', [hashtable]$Values = @{})
+    try {
+        $f = Get-StartupStatusFile
+        if (-not $f) { return }
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0
+        $session = $now
+        $steps = @{}
+        if (Test-Path -LiteralPath $f) {
+            try {
+                $old = [IO.File]::ReadAllText($f) | ConvertFrom-Json
+                if ($old.session) { $session = [double]$old.session }
+                if ($old.steps) { foreach ($p in $old.steps.PSObject.Properties) { $steps[$p.Name] = $p.Value } }
+            } catch { }
+        }
+        $a = @{}
+        foreach ($k in $Values.Keys) { $a[$k] = "$($Values[$k])" }
+        $steps[$Step] = @{ state = $State; code = $Code; args = $a }
+        Write-StartupStatusFile $f @{ session = $session; updated = $now; steps = $steps }
+    } catch { }
+}
+
 # --- GPU / PyTorch build selection (used by setup.ps1) ---------------------------------------------
 # Minimum NVIDIA (Windows) driver per PyTorch build. CUDA 11.x runs on >= 452.39 (minor-version
 # compatibility); the cu126 build is used only with a driver that natively supports CUDA 12.6.

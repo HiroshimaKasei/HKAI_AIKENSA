@@ -1,10 +1,16 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-09** (evening). Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-14**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
 
+- **2026-12-14, loading page at start-up** (docs/DECISIONS.md): the AIKENSA shortcut opens the station window first
+  (~1.2 s on this PC), with a loading page that follows the update check, an update install and the server start
+  (`data/logs/startup.json`); a second double-click only brings the window to the front. Tested: unit tests, the
+  page in a browser (running / failed / ready), the real window against a scratch server, update.ps1 writing its
+  steps, the launcher lock in PowerShell 5.1. **Not yet seen** on a line PC or during a real update with a UI rebuild.
+  Manual not yet updated.
 - **2026-12-14, clip heights in the part workflow** (docs/WORKFLOW_DESIGN.md §3.7): クリップ構成 →
   「クリップの高さを測る」 adds a keypoint model slot and one height column per clip (not in TOTAL), measured from the
   clip box centre (legacy 658207LE0A keeps the crop centre); 試す shows each clip's crop with the reference line and

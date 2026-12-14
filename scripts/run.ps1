@@ -10,6 +10,9 @@
 
   Double-click launchers in bat\ call this script: bat\AIKENSA.bat (-App), bat\AIKENSA-browser.bat (-Browser).
   If AIKENSA is already running on the port (e.g. started at logon), -App / -Browser only open the window.
+  -App opens the station window first: it shows a loading page at once and follows the start-up steps
+  (update check, update, server; data\logs\startup.json). A second start while one is still starting (a second
+  double-click) only brings the window to the front: one update and one server at a time.
 
 .PARAMETER Mode
   prod: one process serves API + built UI (what the station runs).
@@ -41,11 +44,13 @@ $url = "http://127.0.0.1:$Port"
 function Test-Running {
     try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "$url/api/health" | Out-Null; return $true } catch { return $false }
 }
-function Open-Ui {
+function Open-Window {
     if ($App) {
-        Write-Step 'Opening station window (waits for the server)'
+        Write-Step 'Opening station window (loading page until the server answers)'
         Start-Process -FilePath $VenvPyW -ArgumentList @('-m', 'aikensa', 'app', '--port', $Port) -WorkingDirectory $Root | Out-Null
     }
+}
+function Open-Browser {
     if ($Browser) {
         Write-Step "Opening $url in the web browser once the server answers"
         # a background job: polls the health endpoint, then opens the default browser
@@ -58,10 +63,27 @@ function Open-Ui {
     }
 }
 
+if ($Mode -eq 'prod') {
+    # One start at a time (held until this script ends). Someone double-clicks again because nothing seemed to
+    # happen: that start only brings the window to the front, never a second update check or server.
+    $launcher = New-Object System.Threading.Mutex($false, 'Local\AIKENSA-launcher')
+    $owned = $false
+    try { $owned = $launcher.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+    if (-not $owned) {
+        Write-Step 'AIKENSA is already starting or running from another window: only opening the window'
+        Open-Window
+        if ($Browser -and (Test-Running)) { Start-Process $url }
+        return
+    }
+    # The window first, so it shows up at once; its loading page follows the steps below.
+    Reset-StartupStatus
+    $env:AIKENSA_STARTUP_SESSION = '1'   # update.ps1 adds its steps to this start
+    Open-Window
+}
+
 if ($Mode -eq 'prod' -and ($App -or $Browser) -and (Test-Running)) {
     Write-Step "AIKENSA is already running on $url"
-    if ($Browser) { Start-Process $url; $Browser = $false }
-    Open-Ui
+    if ($Browser) { Start-Process $url }
     return
 }
 
@@ -79,18 +101,28 @@ if ($Mode -eq 'dev') {
 }
 
 # Automatic update (git fast-forward; never blocks the start). Off: -NoUpdate or AIKENSA_AUTO_UPDATE=0 in .env.
-if ($NoUpdate) { Write-Step 'Automatic update skipped (-NoUpdate)' }
+if ($NoUpdate) {
+    Write-Step 'Automatic update skipped (-NoUpdate)'
+    Set-StartupStatus 'update' 'skipped' 'disabled'
+}
 elseif (Test-Running) { Write-Step "AIKENSA is already running on $url - not updating" }
 else {
     Write-Step 'Checking for updates (scripts\update.ps1)'
-    try { & "$PSScriptRoot\update.ps1" } catch { Write-Host "Update check failed, starting the current version: $_" -ForegroundColor Yellow }
+    try { & "$PSScriptRoot\update.ps1" }
+    catch {
+        Write-Host "Update check failed, starting the current version: $_" -ForegroundColor Yellow
+        Set-StartupStatus 'update' 'warn' 'failed'
+    }
 }
 
 if ($Build -or -not (Test-Path (Join-Path $Frontend 'dist\index.html'))) {
     Write-Step 'Building web UI'
-    Invoke-Npm run build
+    Set-StartupStatus 'install' 'running' 'ui'
+    try { Invoke-Npm run build }
+    catch { Set-StartupStatus 'install' 'failed' 'build_failed'; throw }
+    Set-StartupStatus 'install' 'done' 'built'
 }
-Open-Ui
+Open-Browser
 Write-Step "AIKENSA on http://${BindHost}:$Port  (Ctrl+C to stop)"
 Set-Location $Root
 # 77 = restart asked from the UI (e.g. another kind of machine on この PC): start again at once
@@ -100,4 +132,8 @@ do {
 } while ($LASTEXITCODE -eq 77)
 # 76 = quit with the 終了 button in the UI (aikensa.core.lifecycle): a wanted stop, close this window
 if ($LASTEXITCODE -eq 76) { Write-Step 'AIKENSA was quit from the UI / 終了しました'; exit 0 }
-exit $LASTEXITCODE
+# the loading page says so instead of waiting (75 = another AIKENSA server already runs on this PC)
+$code = $LASTEXITCODE
+if ($code -eq 75) { Set-StartupStatus 'server' 'failed' 'another' }
+elseif ($code -ne 0) { Set-StartupStatus 'server' 'failed' 'failed' @{ code = $code } }
+exit $code
