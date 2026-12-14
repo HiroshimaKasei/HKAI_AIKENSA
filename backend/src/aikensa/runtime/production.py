@@ -335,6 +335,8 @@ class ProductionController:
     def _inspect(self, part: str, op: OperatorEntry, source: str) -> None:
         insp = self.rt.inspector
         recipe = insp.recipe(part)
+        if recipe.kind == "daily_check":  # 日常点検: no lot, so no PPMS (its page does not ask for one)
+            op = OperatorEntry(inspector_id=op.inspector_id, ppms=None)
         ts = datetime.now()
         image = self._capture(recipe, part)
         res, kekka = insp.inspect(part, image)

@@ -176,8 +176,8 @@ export function DailyCheckPage() {
         <Text size="sm">{t("daily.explain")}</Text>
       </Alert>
       {data.problem && <Alert color="orange">{data.problem}</Alert>}
-      {/* the result goes to MySQL with the 社員番号 like an inspection: a press without it is refused */}
-      {prod && <OperatorInputs prod={prod} />}
+      {/* the result goes to MySQL with the 社員番号 like an inspection (a press without it is refused); no PPMS */}
+      {prod && <OperatorInputs prod={prod} noPpms />}
       {notice && (
         <Alert color="red" withCloseButton onClose={() => setNotice(null)}>
           {notice}

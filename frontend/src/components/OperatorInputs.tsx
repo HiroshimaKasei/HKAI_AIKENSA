@@ -12,8 +12,9 @@ export function rejectedKey(reason: unknown): string {
   return "prod.rejectedNoPart";
 }
 
-/** 社員番号 (required: a press without it is refused) and PPMS (optional), shared by 検査 and 日常点検. */
-export function OperatorInputs({ prod }: { prod: Production }) {
+/** 社員番号 (required: a press without it is refused) and PPMS (optional), shared by 検査 and 日常点検.
+ * `noPpms`: 日常点検 has no lot, so no PPMS field (its results never carry one; the production PPMS is kept). */
+export function OperatorInputs({ prod, noPpms = false }: { prod: Production; noPpms?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [inspector, setInspector] = useState(prod.operator.inspector_id ?? "");
@@ -41,16 +42,18 @@ export function OperatorInputs({ prod }: { prod: Production }) {
           style={{ flex: "2 1 150px" }}
           error={!prod.operator.inspector_id}
         />
-        <TextInput
-          label={t("prod.ppms")}
-          value={ppms}
-          onChange={(e) => setPpms(e.currentTarget.value)}
-          onBlur={commit}
-          onKeyDown={onKey}
-          size="md"
-          style={{ flex: "3 1 200px" }}
-          placeholder={t("prod.ppmsOptional")}
-        />
+        {!noPpms && (
+          <TextInput
+            label={t("prod.ppms")}
+            value={ppms}
+            onChange={(e) => setPpms(e.currentTarget.value)}
+            onBlur={commit}
+            onKeyDown={onKey}
+            size="md"
+            style={{ flex: "3 1 200px" }}
+            placeholder={t("prod.ppmsOptional")}
+          />
+        )}
         {/* PPMS is optional (it may not be available): only a missing inspector number is flagged */}
         {!prod.operator.inspector_id && (
           <Badge color="yellow" size="lg" leftSection={<IconAlertTriangle size={14} />} mb={6}>

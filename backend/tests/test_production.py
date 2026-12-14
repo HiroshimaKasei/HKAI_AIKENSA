@@ -470,11 +470,14 @@ def test_daily_check_rows_go_to_mysql(prod_home: Path) -> None:
         rt.inspector._backend = FakeBackend(detections={"gauge": gauge_dets})
         rt.production._capture = lambda recipe, part: np.zeros((100, 300, 3), np.uint8)
         assert client.put("/api/production/part", json={"recipe_id": "GAUGE/1_LEFT"}).status_code == 200
-        client.put("/api/production/operator", json={"inspector_id": "123"})
+        # a PPMS entered for production does not belong to a 日常点検 (no lot): never in its row
+        client.put("/api/production/operator", json={"inspector_id": "123", "ppms": "LOT-77"})
         assert client.post("/api/production/trigger").json()["accepted"]
         wait_for(lambda: len(rt.results.recent()) == 1)
         ((_, payload),) = rt.results.pending()
         assert payload["partName"] == "dailyTenken_01" and payload["kensainName"] == "123"
+        assert payload["PPMS"] != "LOT-77" and rt.results.recent()[0]["ppms"] is None
+        assert client.get("/api/production").json()["operator"]["ppms"] == "LOT-77"  # kept for production
 
 
 # -- Settings page: PLC timing, MySQL connection, test partName -----------------------------------

@@ -106,7 +106,7 @@ The gauge passes when it measures **100 mm ± tolerance** (normally ±1.0 mm).
 
 ![The daily check screen](img/w-daily.jpg)
 
-1. **Employee no. / PPMS**: the employee number is required. PPMS may stay empty.
+1. **Employee no.**: required. The daily check has no PPMS field (daily check results never record a PPMS).
 2. **Progress**: the result of each position 1, 2, 3 (the OK value, NG or Not yet). Click one to choose the position to measure.
 3. **Crop image**: the cameras' current image. Frames 1, 2, 3 are where the gauge goes. Each frame has a **Measure** button under it.
 4. **Zoom (live)**: a close-up of the current position. The yellow ruler shows 100 mm; the green box at its right end is where the gauge's right end must be.
@@ -261,7 +261,7 @@ The screen for inspecting parts. You spend most of the working time on it.
 - **Current count** is the count of the current lot. It stays, even over a day change or a restart of AIKENSA, until you reset it.
 - **Today** at the top right is today's total.
 - Counts changed by hand are recorded as manual changes, never as inspections.
-- The employee number and PPMS are shared by the inspection and daily check screens, and stay after a restart.
+- The employee number is shared by the inspection and daily check screens; PPMS is used on the inspection screen only. Both stay after a restart.
 
 ### Reset the current count
 
