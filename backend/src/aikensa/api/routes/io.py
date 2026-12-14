@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, WebSocket
 from pydantic import BaseModel, Field
 
 from aikensa.api.deps import AppState, get_state, get_ws_state
 from aikensa.api.schemas import IoStatusOut
+from aikensa.api.streams import stream_until_closed
 from aikensa.hardware.io.sim import SimIo
 
 router = APIRouter(tags=["io"])
@@ -61,7 +62,8 @@ def manual_trigger(state: AppState = Depends(get_state)) -> TriggerResponse:
 async def events(websocket: WebSocket, state: AppState = Depends(get_ws_state)) -> None:
     """JSON event stream: {type, ts, data}. Sends a 'hello' with recent history first."""
     await websocket.accept()
-    try:
+
+    async def stream() -> None:
         async with state.bus.subscribe() as queue:
             await websocket.send_json(
                 {
@@ -78,8 +80,9 @@ async def events(websocket: WebSocket, state: AppState = Depends(get_ws_state)) 
                     await websocket.send_json(ev.to_dict())
                 except TimeoutError:
                     await websocket.send_json({"type": "ping"})
-    except (WebSocketDisconnect, RuntimeError):
-        pass
+
+    try:
+        await stream_until_closed(websocket, stream)
     finally:
         with contextlib.suppress(Exception):
             await websocket.close()

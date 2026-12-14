@@ -62,7 +62,8 @@ backend/src/aikensa/
                     new_part = 新規 / 下書き (/api/part-templates, /api/part-files …/draft, publish),
                     acquisition = データ収集, setup = セットアップ checklist + /api/part-status,
                     uploads = big files in 8 MB pieces: the station window (WebView2) dies on a 1 GB request body),
-                    schemas, deps
+                    schemas, deps, streams (every websocket stream ends as soon as its client goes:
+                    stream_until_closed; otherwise 終了 waited 15 s for /ws/events)
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
                     secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
                     single_instance (one server / supervisor / station window per PC: named mutexes),
@@ -279,7 +280,8 @@ sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be tra
 - **One instance per PC:** a second `aikensa serve` exits with code 75 (the supervisor then waits 30 s), a second
   `aikensa app` focuses the open window. `AIKENSA_SINGLE_INSTANCE=0` disables it (development only).
   `run.ps1` (the AIKENSA shortcut) holds `Local\AIKENSA-launcher` while it runs: a second double-click during the
-  start only brings the window to the front (never a second update check or server).
+  start only brings the window to the front (never a second update check or server). A start right after 終了
+  waits for the previous one to end (launcher lock, server lock = exit 75, window lock), then starts normally.
 - **Start-up order (shortcut):** `run.ps1 -App` opens the station window first (visible in ~1.5 s, loading page),
   then runs `update.ps1` and starts the server; each step goes to `data/logs/startup.json` and the loading page
   shows it (update check / install / server, elapsed time, an error panel when a step fails).
@@ -290,5 +292,6 @@ sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be tra
   `run.ps1` start it again at once.
 - **Quit (終了 button, header):** `POST /api/system/quit` (`core/lifecycle.py`) stops the server cleanly and it
   exits with code 76: the supervisor stops too (no restart until the next logon / shortcut), `run.ps1` closes its
-  console, the station window closes itself (`window.pywebview.api.close()`). Only from the station PC itself
+  console, the station window closes itself (`window.pywebview.api.close()`); the server is gone in ~1 s
+  (open requests get at most 5 s: uvicorn `timeout_graceful_shutdown`). Only from the station PC itself
   (loopback; the button is hidden on LAN PCs and with `serve --reload`), refused while an inspection is busy.

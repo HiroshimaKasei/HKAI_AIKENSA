@@ -28,6 +28,18 @@ def test_second_lock_is_refused_until_released() -> None:
         assert again.acquired
 
 
+def test_wait_for_a_lock_that_is_being_freed() -> None:
+    # a window still closing after 終了 holds its lock for a moment: a new start waits, not gives up
+    import threading
+
+    name = _name()
+    first = si.InstanceLock(name)
+    assert not si.wait_for_lock(name, timeout_s=0.3, poll_s=0.05).acquired
+    threading.Timer(0.2, first.release).start()
+    with si.wait_for_lock(name, timeout_s=3.0, poll_s=0.05) as lock:
+        assert lock.acquired
+
+
 def test_other_process_sees_the_lock() -> None:
     name = _name()
     code = (

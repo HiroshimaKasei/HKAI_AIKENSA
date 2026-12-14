@@ -5,12 +5,13 @@ import contextlib
 import logging
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from aikensa.api.deps import AppState, get_state, get_ws_state
 from aikensa.api.schemas import CameraStatusOut, DiscoverOut
+from aikensa.api.streams import stream_until_closed
 from aikensa.imageio import encode_jpeg
 
 log = logging.getLogger(__name__)
@@ -71,8 +72,9 @@ async def preview(
     ui = state.station.ui
     width = min(max_width or ui.preview_max_width, 4096)
     period = 1.0 / min(max(fps, 0.5), 30.0)
-    last_seq = -1
-    try:
+
+    async def frames() -> None:
+        last_seq = -1
         while True:
             t0 = time.monotonic()
             frame = await run_in_threadpool(stream.wait_next, last_seq, 1.0)
@@ -83,8 +85,9 @@ async def preview(
             data = await run_in_threadpool(encode_jpeg, frame.image, ui.preview_jpeg_quality, width)
             await websocket.send_bytes(data)
             await asyncio.sleep(max(period - (time.monotonic() - t0), 0))
-    except (WebSocketDisconnect, RuntimeError):
-        pass
+
+    try:
+        await stream_until_closed(websocket, frames)
     finally:
         with contextlib.suppress(Exception):
             await websocket.close()

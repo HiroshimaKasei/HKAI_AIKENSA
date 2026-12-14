@@ -96,6 +96,8 @@ def serve(
         host=settings.host,
         port=settings.port,
         log_config=None,  # our own logging setup (aikensa.core.log_setup)
+        # 終了 / restart: open requests get 5 s to finish, then uvicorn cancels them and the process exits
+        timeout_graceful_shutdown=5,
     )
     server = uvicorn.Server(config)
     lifecycle.set_quit_handler(lambda: setattr(server, "should_exit", True))
@@ -195,7 +197,10 @@ def desktop_app(
     lock = si.InstanceLock(si.WINDOW)
     if not lock.acquired:
         si.bring_window_to_front()
-        raise typer.Exit(0)
+        # a window that is closing (終了 a moment ago) still holds the lock: open a new one once it is gone
+        lock = si.wait_for_lock(si.WINDOW, timeout_s=5.0)
+        if not lock.acquired:
+            raise typer.Exit(0)
 
     settings = load_settings(port=port)
     host = "127.0.0.1" if settings.host in ("0.0.0.0", "::") else settings.host

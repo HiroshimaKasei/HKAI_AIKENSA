@@ -69,16 +69,27 @@ if ($Mode -eq 'prod') {
     $launcher = New-Object System.Threading.Mutex($false, 'Local\AIKENSA-launcher')
     $owned = $false
     try { $owned = $launcher.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+    $windowOpened = $false
     if (-not $owned) {
-        Write-Step 'AIKENSA is already starting or running from another window: only opening the window'
+        Write-Step 'AIKENSA is already starting or running from another window: opening the window'
         Open-Window
-        if ($Browser -and (Test-Running)) { Start-Process $url }
-        return
+        $windowOpened = $true
+        # The other start may also be closing (終了 a moment ago): then this start takes over once it has ended.
+        # While a server answers, it is running: nothing more to do.
+        for ($i = 0; $i -lt 15 -and -not $owned; $i++) {
+            if (Test-Running) { break }
+            try { $owned = $launcher.WaitOne(2000) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+        }
+        if (-not $owned) {
+            if ($Browser -and (Test-Running)) { Start-Process $url }
+            return
+        }
+        Write-Step 'The previous AIKENSA has closed: starting'
     }
     # The window first, so it shows up at once; its loading page follows the steps below.
     Reset-StartupStatus
     $env:AIKENSA_STARTUP_SESSION = '1'   # update.ps1 adds its steps to this start
-    Open-Window
+    if (-not $windowOpened) { Open-Window }
 }
 
 if ($Mode -eq 'prod' -and ($App -or $Browser) -and (Test-Running)) {
@@ -126,10 +137,20 @@ Open-Browser
 Write-Step "AIKENSA on http://${BindHost}:$Port  (Ctrl+C to stop)"
 Set-Location $Root
 # 77 = restart asked from the UI (e.g. another kind of machine on この PC): start again at once
+# 75 = another server holds the lock: usually the previous one still closing (終了 a moment ago), so wait for it
+$waits = 0
 do {
     & $VenvPy @serveArgs
-    if ($LASTEXITCODE -eq 77) { Write-Step 'AIKENSA restarts / 再起動します' }
-} while ($LASTEXITCODE -eq 77)
+    $again = $LASTEXITCODE -eq 77
+    if ($again) { Write-Step 'AIKENSA restarts / 再起動します' }
+    elseif ($LASTEXITCODE -eq 75 -and $waits -lt 15) {
+        if ($waits -eq 0) { Write-Step 'Waiting for the previous AIKENSA server to close' }
+        Set-StartupStatus 'server' 'running' 'closing'
+        Start-Sleep -Seconds 2
+        $waits++
+        $again = $true
+    }
+} while ($again)
 # 76 = quit with the 終了 button in the UI (aikensa.core.lifecycle): a wanted stop, close this window
 if ($LASTEXITCODE -eq 76) { Write-Step 'AIKENSA was quit from the UI / 終了しました'; exit 0 }
 # the loading page says so instead of waiting (75 = another AIKENSA server already runs on this PC)

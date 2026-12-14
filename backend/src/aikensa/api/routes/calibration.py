@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import Literal, TypeVar
 
 import cv2
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import ConfigDict, ValidationError
@@ -31,6 +31,7 @@ from aikensa.api.schemas import (
     MergeInfoOut,
     ViewsOut,
 )
+from aikensa.api.streams import stream_until_closed
 from aikensa.calibration.service import AdjustDraft, CalibrationError, CalibrationService
 from aikensa.domain.calibration import MergeAdjust
 from aikensa.imageio import encode_jpeg, imread
@@ -376,7 +377,8 @@ async def merge_preview(
     s = min(max(scale or svc.cfg.preview_scale, 0.05), 0.5)
     period = 1.0 / min(max(fps, 0.5), 15.0)
     quality = state.station.ui.preview_jpeg_quality
-    try:
+
+    async def stream() -> None:
         while True:
             t0 = time.monotonic()
             try:
@@ -387,8 +389,9 @@ async def merge_preview(
                 await websocket.send_json({"error": str(exc)})
                 await asyncio.sleep(2.0)
             await asyncio.sleep(max(period - (time.monotonic() - t0), 0))
-    except (WebSocketDisconnect, RuntimeError):
-        pass
+
+    try:
+        await stream_until_closed(websocket, stream)
     finally:
         with contextlib.suppress(Exception):
             await websocket.close()

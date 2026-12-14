@@ -68,6 +68,18 @@ class InstanceLock:
         self.release()
 
 
+def wait_for_lock(name: str, timeout_s: float, poll_s: float = 0.25) -> InstanceLock:
+    """Try to take ``name`` until ``timeout_s`` has passed (another process may be ending right now)."""
+    import time
+
+    deadline = time.monotonic() + timeout_s
+    lock = InstanceLock(name)
+    while not lock.acquired and time.monotonic() < deadline:
+        time.sleep(poll_s)
+        lock = InstanceLock(name)
+    return lock
+
+
 def bring_window_to_front(title: str = WINDOW_TITLE) -> bool:
     """Restore and focus the open station window. False when it was not found."""
     if sys.platform != "win32":

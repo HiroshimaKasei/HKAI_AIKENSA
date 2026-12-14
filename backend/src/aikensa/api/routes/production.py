@@ -8,7 +8,7 @@ import time
 from datetime import date, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocket
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
@@ -26,6 +26,7 @@ from aikensa.api.schemas import (
     SelectPartIn,
     TriggerOut,
 )
+from aikensa.api.streams import stream_until_closed
 from aikensa.calibration.service import CalibrationError
 from aikensa.domain.results import OperatorEntry
 from aikensa.engine.part_image import Plane, part_plane
@@ -85,9 +86,10 @@ async def part_live(
     period = 1.0 / min(max(fps, 0.5), 15.0)
     quality = state.station.ui.preview_jpeg_quality
     mw, mh = min(max(max_width, 32), 4096), min(max(max_height, 32), 4096)
-    plan: tuple[str, Plane, float] | None = None
-    planned = 0.0
-    try:
+
+    async def stream() -> None:
+        plan: tuple[str, Plane, float] | None = None
+        planned = 0.0
         while True:
             t0 = time.monotonic()
             try:
@@ -102,8 +104,9 @@ async def part_live(
                 await websocket.send_json({"error": str(exc).strip("'\"")})
                 await asyncio.sleep(2.0)
             await asyncio.sleep(max(period - (time.monotonic() - t0), 0))
-    except (WebSocketDisconnect, RuntimeError):
-        pass
+
+    try:
+        await stream_until_closed(websocket, stream)
     finally:
         with contextlib.suppress(Exception):
             await websocket.close()
