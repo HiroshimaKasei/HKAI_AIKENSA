@@ -273,6 +273,37 @@ Code: `engine/clip_chain.py` (reads the chain, applies operations to the part-fi
 * **Per-PC leftovers:** an old per-PC tolerance list that no longer has the file's length (a clip was added) is
   ignored and logged.
 
+### 3.7 Clip heights (built 2026-12-14)
+
+Some parts (NISSAN 658207LE0A, legacy 7GO) also judge each clip's **height**: a keypoint (pose) model on a crop
+around each detected clip finds one point, and its distance (mm, vertical) from a reference is a value per clip.
+
+* **Engine** (`clip_keypoint_offset`, `engine/steps.py`): crop = clip box ± `pad` px (cut at the image edge), the
+  pose model on the crop, keypoint `keypoint` of instance `instance`. `reference` = where it is measured from:
+  `crop_centre` (middle of the padded crop, legacy; it moves when the crop is cut off — kept for 658207LE0A
+  parity), `box_centre` (middle of the clip box; the default for new parts), `keypoint` (a second keypoint
+  `ref_keypoint`, e.g. the seal surface). No keypoint = no value = that column NG. The output carries, per clip, the
+  crop, the clip box, the keypoint and the reference point (試す pictures).
+* **In the pitch table:** the step is a per-clip table of the pitch step (`append_tables`), so each clip gets a
+  column `height@C<k>` (shown "高さ C1") with nominal / tolerance / displayed tolerance like a pitch, judged by
+  the same tolerance check (NG reason: クリップピッチ不良). `total_of: no_tables` keeps the heights out of TOTAL
+  (`chain` = the legacy 658207LE0A rule: only the end / clip segments).
+* **クリップ構成:** 「クリップの高さを測る」 (op `height {on, nominal, tol, pad, reference, keypoint, ref_keypoint,
+  conf, imgsz}`) adds the step (before the pitch step), a pose model slot `clip_height`
+  (`<file>/clip_height@current`), the columns in every list of every variant (before TOTAL) and `total_of:
+  no_tables`; the grid has a row 「クリップ高さ (mm)」 with a nominal under each clip; its name opens the settings
+  (reference, keypoints, margin, confidence, the model slot's state, 高さを測らない = everything removed again, the
+  file byte for byte as before). Add / remove clip and 教える handle the height columns like the others.
+* **試す** shows each clip's crop with the yellow reference line, the keypoint and the measured line (green / red by
+  the tolerance check). A slot without a model only fails the height step in 試す (the rest still runs); in
+  production the part is refused (STEP_ERROR) until a model is linked — the dialog says so.
+* **Model check** (新規 checklist, セットアップ): a pose model with fewer keypoints (`kpt_shape`) than a step reads is an
+  error.
+* **新規:** template 「クリップピッチ + クリップ高さ」 (`config/part_templates/clip_pitch_height.yaml`: both ends, 3
+  clips, heights from the box centre).
+* **Not built (yet):** 測定しない per clip for heights (every clip is measured), a reason of its own for a height NG.
+  Never run on real images (no 658207LE0A images exist).
+
 ## 4. Workflow B — pitch specs
 
 The pitch of a part is a chain of points: `[left end, clip 1, clip 2, …, clip n, right end]`

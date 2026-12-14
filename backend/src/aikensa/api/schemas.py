@@ -736,6 +736,23 @@ class ClipModelOut(BaseModel):
     since: str | None = Field(None, description="When it was linked")
     note: str | None = Field(None, description="Why (the note given when linking)")
     imgsz: int | list[int] | str | None = Field(None, description="Training image size")
+    keypoints: int | None = Field(None, description="Pose model: keypoints per instance (kpt_shape)")
+
+
+class ClipHeightOut(BaseModel):
+    """クリップ高さ: a keypoint (pose) model on a padded crop around each clip; one column per clip."""
+
+    id: str
+    model: ClipModelOut
+    pad: int
+    reference: Literal["crop_centre", "box_centre", "keypoint"] = Field(
+        description="Measured from the middle of the crop (legacy), the middle of the clip box, or a keypoint"
+    )
+    keypoint: int
+    ref_keypoint: int
+    conf: float
+    imgsz: int | None
+    enabled: bool
 
 
 class ClipCheckOut(BaseModel):
@@ -785,6 +802,8 @@ class ClipChainOut(BaseModel):
     detector: ClipModelOut | None = None
     checks: list[ClipCheckOut] = []
     classifiers: list[ClipModelOut] = Field([], description="Classifier model slots of the part")
+    height: ClipHeightOut | None = Field(None, description="Clip heights (None = not measured)")
+    total_of: str = Field("all", description="What TOTAL sums: all / chain / no_tables (heights left out)")
     applies_to: list[str] = Field([], description="Variants a chain edit changes ('' = no variants)")
     variants: list[str] = []
     part_file: str | None = None
@@ -796,7 +815,8 @@ class ClipChainEditIn(BaseModel):
     add_clip {after}, remove_clip {clip}, set_type {clip, type}, exclude {segment, on, nominal?},
     nominal {column, value}, teach {clips?, types?, nominal{column: value}}, positions {check, clips|null},
     add_check {id, model, classes, crop_size, min_confidence, below, reason, after{check, outcome}?, clips?},
-    remove_check {check}, enable_check {check, on}, set_classes {check, classes}."""
+    remove_check {check}, enable_check {check, on}, set_classes {check, classes},
+    height {on, nominal?, tol?, pad?, reference?, keypoint?, ref_keypoint?, conf?, imgsz?} (every variant)."""
 
     ops: list[dict[str, Any]] = Field(max_length=200)
     variant_only: bool = Field(False, description="Change only this variant (its own copy of the lists)")
@@ -830,6 +850,19 @@ class ClipResultOut(BaseModel):
     checks: list[ClipStageOut] = []
 
 
+class ClipHeightTestOut(BaseModel):
+    """試す, clip heights: one clip's crop as the keypoint model saw it, with the reference line (yellow), the
+    keypoint and the measured distance."""
+
+    clip: int = Field(description="1 = leftmost")
+    value: float | None = Field(description="mm (rounded as judged); None = no keypoint found (NG)")
+    ok: bool | None = Field(None, description="Within tolerance (None = not judged)")
+    box: list[float] = Field(description="The crop in part-image px [x1, y1, x2, y2]")
+    kp: list[float] | None = None
+    ref: list[float] | None = None
+    image_jpeg_b64: str | None = None
+
+
 class ClipChainTestOut(BaseModel):
     """試す: the (edited) recipe run on one image. Nothing is stored or signalled."""
 
@@ -840,6 +873,7 @@ class ClipChainTestOut(BaseModel):
         description="Measured value per column key (columns for the detected clip count)"
     )
     skipped: list[str] = Field([], description="Checks skipped: the chain has the wrong clip count")
+    heights: list[ClipHeightTestOut] = Field([], description="Clip heights: one crop per detected clip")
 
 
 class WindowFitOut(BaseModel):

@@ -17,6 +17,12 @@ templates:
     help:
       ja: 左端とクリップのピッチに、型部マーキングまでの距離を加えます。型部クリップの向き (分類) とクリップの半入れ (分類) も確認します。
       en: "Clip pitches from the left end plus the distance to the katabu marking. Also checks the katabu clip direction and half-inserted clips (classifiers)."
+  clip_pitch_height:
+    file: clip_pitch_height.yaml
+    label: { ja: クリップピッチ + クリップ高さ, en: Clip pitch + clip height }
+    help:
+      ja: 両端とクリップのピッチに、クリップごとの高さを加えます。高さはクリップの周りの切り出しにキーポイントモデルを使い、クリップ枠の中心からの距離 (mm) です。高さは全長に入りません。
+      en: "Clip pitches from both ends plus one height per clip: a keypoint model on a crop around each clip, measured in mm from the middle of the clip box. The heights are not in the total length."
   clip_to_clip:
     file: clip_to_clip.yaml
     label: { ja: クリップ挿入機 (クリップ→クリップ), en: Clip insertion machine (clip → clip) }

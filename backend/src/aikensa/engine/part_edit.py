@@ -988,6 +988,15 @@ def add_model_slot(text: str, name: str, ref: dict[str, Any]) -> str:
     return txt.text()
 
 
+def remove_model_slot(text: str, name: str) -> str:
+    """Remove ``models: <name>`` (the caller makes sure no step uses it)."""
+    doc = _yaml().load(text)
+    models = doc.get("models")
+    if not isinstance(models, CommentedMap) or name not in models:
+        raise PartEditError(f"no model '{name}' in the part file")
+    return _remove_map_entry(text, models, name, "models")
+
+
 def check_text(pf: PartFile, text: str, reasons: Any) -> PartFile:
     """The text loads, keeps the variants and every variant compiles; returns it parsed."""
     _check_text(pf, text, reasons)

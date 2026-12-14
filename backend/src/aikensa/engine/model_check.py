@@ -128,12 +128,27 @@ class ModelReport:
     problem: str | None = None
 
 
+def keypoints_used(compiled: CompiledRecipe) -> dict[str, int]:
+    """Pose model -> the highest keypoint index (0 = first) a step of the recipe reads from it."""
+    out: dict[str, int] = {}
+    for st in compiled.steps:
+        p: Any = st.params
+        model, kp = getattr(p, "model", None), getattr(p, "keypoint", None)
+        if not isinstance(model, str) or not isinstance(kp, int):
+            continue
+        if getattr(p, "reference", None) == "keypoint":
+            kp = max(kp, int(p.ref_keypoint))
+        out[model] = max(out.get(model, -1), kp)
+    return out
+
+
 def part_model_report(
     registry: Any, compiled: CompiledRecipe, info_cache: dict[str, Any] | None = None
 ) -> tuple[list[ModelReport], list[ClassCheck]]:
     """Every model of a recipe (registered? task? classes?) and every class id / name the recipe uses.
     ``info_cache`` (SHA-256 -> checkpoint info) avoids reading a checkpoint again for each part using it."""
     used = set(compiled.model_names)
+    need = keypoints_used(compiled)
     reports: list[ModelReport] = []
     names: dict[str, dict[int, str] | None] = {}
     for name, ref in compiled.recipe.models.items():
@@ -153,8 +168,15 @@ def part_model_report(
             if info_cache is not None:
                 info_cache[handle.sha256] = info
             rep.info = info
+            kpt = info.get("kpt_shape")
+            want = need.get(name, -1)
             if info["task"] != ref.task:
                 rep.problem = f"the recipe says task '{ref.task}', the checkpoint is a '{info['task']}' model"
+            elif isinstance(kpt, list) and kpt and want >= int(kpt[0]):
+                rep.problem = (
+                    f"the model has {int(kpt[0])} keypoint(s) per object, the part uses keypoint {want} "
+                    "(0 = the first)"
+                )
             elif info.get("blocking"):
                 rep.problem = f"needs modules that are not installed: {', '.join(info['blocking'])}"
             if rep.problem:

@@ -29,6 +29,8 @@ from aikensa.api.schemas import (
     ClipChainTestOut,
     ClipCheckOut,
     ClipColumnOut,
+    ClipHeightOut,
+    ClipHeightTestOut,
     ClipModelOut,
     ClipResultOut,
     ClipStageOut,
@@ -69,7 +71,7 @@ from aikensa.api.schemas import (
 from aikensa.calibration.service import CalibrationError
 from aikensa.domain.recipe import PartFile, prompt_every
 from aikensa.engine import clip_chain, thumbnails, window_checks
-from aikensa.engine.annotate import annotate
+from aikensa.engine.annotate import annotate, height_crop
 from aikensa.engine.inference_settings import (
     apply_values,
     check_values,
@@ -118,7 +120,7 @@ from aikensa.engine.part_settings import (
 )
 from aikensa.engine.registry import catalogue
 from aikensa.engine.runner import RecipeError, chain_segments, compile_recipe, main_check, pitch_spec
-from aikensa.engine.types import Classified, Detections, Measurements, final_outcome
+from aikensa.engine.types import Check, Classified, Detections, Measurements, final_outcome
 from aikensa.imageio import encode_jpeg
 from aikensa.inference.backend import BackendUnavailable
 from aikensa.inference.checkpoint import CheckpointError, checkpoint_info
@@ -971,6 +973,9 @@ def _model_slot(insp: Inspector, rec: Any, name: str) -> ClipModelOut:
             info = checkpoint_info(handle.path)
         out["classes"] = {int(k): str(v) for k, v in (info.get("names") or {}).items()}
         out["imgsz"] = info.get("imgsz")
+        kpt = info.get("kpt_shape")
+        if isinstance(kpt, list) and kpt:
+            out["keypoints"] = int(kpt[0])
         out["sha256"] = handle.sha256
         if ref.alias:
             a = insp.registry.alias_detail(ref.alias)
@@ -1044,11 +1049,18 @@ def _chain_view(
         )  # fmt: skip
     if scope is None:
         scope = clip_chain.scope_of(pf, variant, False)
+    h = ch.height
+    height = None
+    if h is not None and h.model in rec.models:
+        height = ClipHeightOut(
+            id=h.id, model=_model_slot(insp, rec, h.model), pad=h.pad, reference=h.reference,  # type: ignore[arg-type]
+            keypoint=h.keypoint, ref_keypoint=h.ref_keypoint, conf=h.conf, imgsz=h.imgsz, enabled=h.enabled,
+        )  # fmt: skip
     return ClipChainOut(
         **base, available=True, clips=ch.clips, columns=cols, exclude=[i + 1 for i in ch.exclude],
         has_start=ch.has_start, has_end=ch.has_end, types=ch.types, type_by=ch.type_by,  # type: ignore[arg-type]
         keep=ch.keep, detector=det, checks=checks, classifiers=list(slots.values()),
-        applies_to=[v or "" for v in scope],
+        applies_to=[v or "" for v in scope], height=height, total_of=ch.total_of,
     )  # fmt: skip
 
 
@@ -1343,16 +1355,48 @@ async def test_clip_chain(
         segs = chain_segments(pstep, len(dets)) if dets else None
         if isinstance(m, Measurements) and segs is not None and len(segs) == len(m.values):
             measured = {clip_chain.col_key(s): v for s, v in zip(segs, m.values, strict=True)}
+        heights = _height_views(ch, res, img, segs, image) if ch.height is not None else []
         out = InspectionOut.model_validate(res.to_json())
         if image:
             out.image_jpeg_b64 = base64.b64encode(
                 encode_jpeg(annotate(tc, res, img, insp.line_width), 85)
             ).decode("ascii")
         return ClipChainTestOut(
-            inspection=out, detected=len(dets), clips=clips, measured=measured, skipped=skipped
-        )
+            inspection=out, detected=len(dets), clips=clips, measured=measured, skipped=skipped,
+            heights=heights,
+        )  # fmt: skip
 
     return await _call(work)
+
+
+def _height_views(
+    ch: clip_chain.Chain, res: Any, img: np.ndarray, segs: list[tuple[str, str]] | None, pictures: bool
+) -> list[ClipHeightTestOut]:
+    """試す: each clip's height crop, its value and whether the pitch check found it within tolerance."""
+    assert ch.height is not None
+    hm = res.outputs.get(ch.height.id)
+    if not isinstance(hm, Measurements) or hm.details is None:
+        return []
+    chk = res.outputs.get(ch.check)
+    keys = [clip_chain.col_key(s) for s in segs] if segs else []
+    out = []
+    for i, det in enumerate(hm.details):
+        key = f"{ch.height.id}@C{i + 1}"
+        ok = None
+        if isinstance(chk, Check) and key in keys and keys.index(key) < len(chk.results):
+            ok = bool(chk.results[keys.index(key)])
+        view = None
+        if pictures:
+            status = None if ok is None else "OK" if ok else "NG"
+            pic = height_crop(img, det, ch.height.axis, status)
+            view = base64.b64encode(encode_jpeg(pic, 85)).decode("ascii")
+        out.append(
+            ClipHeightTestOut(
+                clip=i + 1, value=hm.values[i] if i < len(hm.values) else None, ok=ok, box=det["box"],
+                kp=det.get("kp"), ref=det.get("ref"), image_jpeg_b64=view,
+            )
+        )  # fmt: skip
+    return out
 
 
 def gauge_scale(state: AppState) -> float | None:

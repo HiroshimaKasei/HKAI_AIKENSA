@@ -74,6 +74,25 @@ class CheckRow:
 
 
 @dataclass
+class HeightRow:
+    """The clip-height measurement of the chain (a ``clip_keypoint_offset`` step in the pitch table)."""
+
+    id: str
+    model: str
+    pad: int
+    reference: str  # crop_centre (legacy) / box_centre / keypoint
+    ref_keypoint: int
+    keypoint: int
+    conf: float
+    imgsz: int | None
+    axis: str
+    enabled: bool
+
+
+HEIGHT_KEYS = ("pad", "reference", "ref_keypoint", "keypoint", "conf", "imgsz")
+
+
+@dataclass
 class Chain:
     chain: str  # the sorted clip detections
     raw: str  # the detection step the chain is filtered from
@@ -92,6 +111,8 @@ class Chain:
     keep: list[Any] | None  # classes the chain keeps (filter_sort keep_classes)
     detector: str | None  # model of the detection step
     checks: list[CheckRow] = field(default_factory=list)
+    height: HeightRow | None = None  # clip heights measured as a per-clip table of the pitch table
+    total_of: str = "all"
 
     @property
     def columns(self) -> list[str]:
@@ -142,9 +163,18 @@ def describe(rec: Recipe, names: dict[int, str] | None = None) -> Chain | None:
         labels=(pitch_spec(c) or {}).get("labels", []), nominal=spec, exclude=exclude,
         has_start=p.start is not None, has_end=p.end is not None, types=types, type_by=type_by,
         seq_step=seq.cfg.id if seq is not None else None, keep=list(keep) if keep is not None else None,
-        detector=detector,
+        detector=detector, total_of=getattr(p, "total_of", "all"),
     )  # fmt: skip
     ch.checks = _checks(rec, c, ch, names)
+    for tid in p.append_tables:
+        hs = steps.get(tid)
+        if hs is not None and hs.cfg.step == "clip_keypoint_offset" and hs.params.source == chain_id:  # type: ignore[attr-defined]
+            hp: Any = hs.params
+            ch.height = HeightRow(
+                id=tid, model=hp.model, pad=hp.pad, reference=hp.reference, ref_keypoint=hp.ref_keypoint,
+                keypoint=hp.keypoint, conf=hp.conf, imgsz=hp.imgsz, axis=hp.axis, enabled=hs.cfg.enabled,
+            )  # fmt: skip
+            break
     return ch
 
 
@@ -367,7 +397,11 @@ def _kind(key: str) -> str:
 def _in_total(key: str, total_of: str) -> bool:
     if key == "TOTAL":
         return False
-    return _kind(key) in ("end", "inner") if total_of == "chain" else True
+    if total_of == "chain":
+        return _kind(key) in ("end", "inner")
+    if total_of == "no_tables":
+        return not _kind(key).startswith("table:")
+    return True
 
 
 Derive = Callable[[str, dict[str, int]], dict[str, float] | None]
@@ -1026,6 +1060,163 @@ def op_remove_check(d: Draft, op: dict[str, Any]) -> None:
     d.pf = pf_parse(d.original, d.text)
 
 
+# ------------------------------------------------------------------------------------------------
+# Clip heights (a per-clip table of the pitch table, WORKFLOW_DESIGN.md §3.7)
+# ------------------------------------------------------------------------------------------------
+HEIGHT_DEFAULTS: dict[str, Any] = {"pad": 84, "conf": 0.25, "reference": "box_centre"}
+
+
+def _height_values(op: dict[str, Any]) -> dict[str, Any]:
+    """The height step settings given in ``op``, checked."""
+    out: dict[str, Any] = {}
+    if "pad" in op:
+        if not isinstance(op["pad"], int) or isinstance(op["pad"], bool) or not 0 <= op["pad"] <= 1000:
+            raise ChainError("pad: 0 to 1000 px")
+        out["pad"] = op["pad"]
+    if "reference" in op:
+        if op["reference"] not in ("crop_centre", "box_centre", "keypoint"):
+            raise ChainError("reference: crop_centre, box_centre or keypoint")
+        out["reference"] = op["reference"]
+    for k in ("keypoint", "ref_keypoint"):
+        if k in op:
+            if not isinstance(op[k], int) or isinstance(op[k], bool) or not 0 <= op[k] <= 50:
+                raise ChainError(f"{k}: 0 to 50")
+            out[k] = op[k]
+    if "conf" in op:
+        c = float(op["conf"])
+        if not 0 <= c <= 1:
+            raise ChainError("conf: 0 to 1")
+        out["conf"] = round(c, 4)
+    if "imgsz" in op:
+        s = op["imgsz"]
+        if s is not None and (not isinstance(s, int) or isinstance(s, bool) or not 32 <= s <= 4096):
+            raise ChainError("imgsz: 32 to 4096 px, or empty = the model's own")
+        out["imgsz"] = s
+    if out.get("reference") == "keypoint" and out.get("ref_keypoint", 1) == out.get("keypoint", 0):
+        raise ChainError("the keypoint measured from must be another keypoint than the one measured")
+    return out
+
+
+def op_height(d: Draft, op: dict[str, Any]) -> None:
+    """Clip heights on / off, or their settings. On: a ``clip_keypoint_offset`` step on the chain (a pose
+    model on a padded crop around each clip), one column per clip in the pitch table (nominal ``nominal``,
+    tolerances ``tol``), left out of TOTAL. Off: the step, its columns and its model slot (if nothing else
+    uses it) go. Always for every variant of the file (the pitch step is shared)."""
+    on = bool(op.get("on", True))
+    every: list[str | None] = list(d.pf.variants) or [None]
+    chains = {v: describe(d.pf.resolve(v), d.names) for v in every}
+    if any(c is None for c in chains.values()):
+        raise ChainError("a variant has no clip chain")
+    ch0 = chains[d.variant] if d.variant in chains else chains[every[0]]
+    assert ch0 is not None
+    settings = _height_values(op)
+    d.scope = every  # the whole file changes (verify: every variant must still have its chain)
+    if not on:
+        if ch0.height is not None:
+            _remove_height(d, every, chains)
+        return
+    if ch0.height is None:
+        _add_height(d, every, chains, op, {**HEIGHT_DEFAULTS, **settings})
+        return
+    hid = ch0.height.id
+    h = ch0.height
+    kp, ref = settings.get("keypoint", h.keypoint), settings.get("ref_keypoint", h.ref_keypoint)
+    if settings.get("reference", h.reference) == "keypoint" and kp == ref:
+        raise ChainError("the keypoint measured from must be another keypoint than the one measured")
+    for v in every:
+        _write(d, {v: {("steps", hid, k): val for k, val in settings.items()}}, every)
+
+
+def _add_height(
+    d: Draft, every: list[str | None], chains: dict[str | None, Chain | None], op: dict[str, Any],
+    settings: dict[str, Any],
+) -> None:  # fmt: skip
+    sid = str(op.get("id") or "height")
+    slot = str(op.get("model") or "clip_height")
+    if not STEP_ID.match(sid) or not STEP_ID.match(slot):
+        raise ChainError("id / model: lower-case letters, digits and _ (start with a letter)")
+    nominal = _mm(op.get("nominal", 0.0))
+    tol = _mm(op.get("tol", 0.5))
+    base = d.pf.resolve(every[0])
+    if any(s.id == sid for s in base.pipeline):
+        raise ChainError(f"a step '{sid}' exists already")
+    if slot in base.models:
+        if base.models[slot].task != "pose":
+            task = base.models[slot].task
+            raise ChainError(f"model '{slot}' is a {task} model, not a keypoint (pose) model")
+    else:
+        d.text = pe.add_model_slot(d.text, slot, {"alias": f"{d.pf.file_id}/{slot}@current", "task": "pose"})
+        d.added_models.add(slot)
+    ch = chains[every[0]]
+    assert ch is not None
+    ids = [s.get("id") for s in d.pf.raw.get("pipeline") or []]
+    if ch.pitch not in ids:
+        raise ChainError("the pitch step is not in the base pipeline: add the height in the file")
+    anchor = ids[ids.index(ch.pitch) - 1]
+    step: dict[str, Any] = {"id": sid, "step": "clip_keypoint_offset", "source": ch.chain, "model": slot}
+    step.update(settings)
+    step.update(axis="y", decimals=1)
+    d.text = pe.insert_step(d.text, anchor, step)
+    d.pf = pf_parse(d.original, d.text)
+    # the columns: one per clip, after the chain / appended values, before TOTAL
+    out: dict[str | None, dict[tuple[str, ...], Any]] = {}
+    for v in every:
+        cv = chains[v]
+        assert cv is not None
+        rec = d.pf.resolve(v)
+        vals = _list_values(rec, cv)
+        at = len(cv.columns) - (1 if "TOTAL" in cv.columns else 0)
+        writes: dict[tuple[str, ...], Any] = {}
+        for f, path in _list_paths(rec, cv).items():
+            if path is not None and f in vals:
+                add = [nominal if f == "spec" else tol] * cv.clips
+                writes[path] = [*vals[f][:at], *add, *vals[f][at:]]
+        out[v] = writes  # the nominal / tolerance were given: nothing derived to flag
+    _write(d, out, every)
+    pw: dict[tuple[str, ...], Any] = {("steps", ch.pitch, "append_tables"): [*_tables(d, ch.pitch), sid]}
+    if "TOTAL" in ch.columns and ch.total_of == "all":
+        pw[("steps", ch.pitch, "total_of")] = "no_tables"  # heights are not lengths: not in TOTAL
+    _write(d, {v: pw for v in every}, every)
+    d.touched.add(sid)
+
+
+def _tables(d: Draft, pitch: str) -> list[str]:
+    s = next(s for s in d.pf.resolve(d.pf.variants[0] if d.pf.variants else None).pipeline if s.id == pitch)
+    return list(s.params.get("append_tables") or [])
+
+
+def _remove_height(d: Draft, every: list[str | None], chains: dict[str | None, Chain | None]) -> None:
+    ch = chains[every[0]]
+    assert ch is not None and ch.height is not None
+    hid, slot = ch.height.id, ch.height.model
+    out: dict[str | None, dict[tuple[str, ...], Any]] = {}
+    for v in every:
+        cv = chains[v]
+        assert cv is not None
+        rec = d.pf.resolve(v)
+        vals = _list_values(rec, cv)
+        keep = [i for i, k in enumerate(cv.columns) if not k.startswith(f"{hid}@")]
+        out[v] = {
+            path: [vals[f][i] for i in keep]
+            for f, path in _list_paths(rec, cv).items()
+            if path is not None and f in vals
+        }
+    _write(d, out, every)
+    rest = [t for t in _tables(d, ch.pitch) if t != hid]
+    pw: dict[tuple[str, ...], Any] = {("steps", ch.pitch, "append_tables"): rest or None}
+    if ch.total_of == "no_tables" and not rest:
+        pw[("steps", ch.pitch, "total_of")] = None
+    _write(d, {v: pw for v in every}, every)
+    d.text = pe.remove_step(d.text, hid)
+    d.pf = pf_parse(d.original, d.text)
+    used = any(s.params.get("model") == slot for v in every for s in d.pf.resolve(v).pipeline)
+    if not used and slot in (d.pf.raw.get("models") or {}):
+        d.text = pe.remove_model_slot(d.text, slot)
+        d.pf = pf_parse(d.original, d.text)
+        d.added_models.add(slot)
+    d.touched.add(hid)
+
+
 _OPS: dict[str, Callable[[Draft, dict[str, Any]], None]] = {
     "add_clip": op_add_clip,
     "remove_clip": op_remove_clip,
@@ -1038,4 +1229,5 @@ _OPS: dict[str, Callable[[Draft, dict[str, Any]], None]] = {
     "remove_check": op_remove_check,
     "enable_check": op_enable_check,
     "set_classes": op_set_classes,
+    "height": op_height,
 }

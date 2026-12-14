@@ -15,7 +15,8 @@ from aikensa.domain.recipe import Recipe, load_part_file
 from aikensa.engine import clip_chain as cc
 from aikensa.engine.part_edit import undo_last
 from aikensa.engine.runner import RecipeError, compile_recipe
-from aikensa.inference.backend import ClassProbs, FakeBackend
+from aikensa.inference.backend import ClassProbs, FakeBackend, PoseInstance
+from aikensa.inference.registry import ModelRegistry
 
 from .test_recipe_engine import BASE, det, run_recipe
 
@@ -324,6 +325,123 @@ def test_clip_chain_api(tmp_path: Path) -> None:
         assert s.json()["clips"] == 4 and c.get("/api/parts/TP1/LH/clip-chain").json()["clips"] == 4  # shared
         assert c.post("/api/parts/TP1/RH/nominal/undo").status_code == 200
         assert f.read_bytes() == before
+
+
+def test_clip_heights_on_and_off(env: tuple[Path, AppPaths, Any]) -> None:
+    """クリップの高さを測る: a keypoint step on the chain, one column per clip (every variant, before TOTAL,
+    not in it), a pose model slot; settings change in place; off restores the file exactly."""
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "NISSAN" / "M_J42U" / "808387YA0A.yaml", tmp / "808387YA0A.yaml")
+    before = f.read_bytes()
+    d = _edit(f, "FR", [{"op": "height", "on": True, "nominal": 2.0, "tol": 0.8}], reasons, paths)
+    assert d.scope == [None, "FR", "RR"] or set(d.scope) >= {"FR", "RR"}
+    pf = load_part_file(f)
+    assert pf.raw["models"]["clip_height"]["task"] == "pose"
+    for v in ("FR", "RR"):
+        rec = pf.resolve(v)
+        ch = cc.describe(rec, J42U_NAMES)
+        assert ch is not None and ch.height is not None and ch.total_of == "no_tables"
+        assert ch.height.reference == "box_centre" and ch.height.pad == 84
+        assert ch.columns[-9:] == [*(f"height@C{k}" for k in range(1, 9)), "TOTAL"]
+        assert rec.spec["pitch"][-9:-1] == [2.0] * 8 and rec.spec["tolerance"][-9:-1] == [0.8] * 8
+        assert compile_recipe(rec, reasons) is not None
+    fr = pf.resolve("FR").spec["pitch"]
+    assert fr[-1] == 1014  # TOTAL unchanged: the heights are not lengths
+
+    _edit(f, "FR", [{"op": "height", "reference": "keypoint", "keypoint": 0, "ref_keypoint": 1, "pad": 40}],
+          reasons, paths)  # fmt: skip
+    h = cc.describe(load_part_file(f).resolve("RR"), J42U_NAMES).height  # type: ignore[union-attr]
+    assert h is not None and (h.reference, h.pad, h.ref_keypoint) == ("keypoint", 40, 1)
+    with pytest.raises(cc.ChainError, match="another keypoint"):
+        _edit(f, "FR", [{"op": "height", "ref_keypoint": 0}], reasons, paths)
+    with pytest.raises(cc.ChainError, match="pad"):
+        _edit(f, "FR", [{"op": "height", "pad": -1}], reasons, paths)
+
+    # add a clip: its height column comes with it (the neighbour's values)
+    _edit(f, "FR", [{"op": "add_clip", "after": 8}], reasons, paths)
+    ch = cc.describe(load_part_file(f).resolve("FR"), J42U_NAMES)
+    assert ch is not None and ch.clips == 9 and "height@C9" in ch.columns
+    _edit(f, "FR", [{"op": "remove_clip", "clip": 9}], reasons, paths)
+
+    _edit(f, "FR", [{"op": "height", "on": False}], reasons, paths)
+    assert f.read_bytes() == before
+
+
+def test_height_model_needs_the_keypoints_the_part_reads() -> None:
+    """Model check (新規 checklist, セットアップ): a pose model with fewer keypoints than the part uses."""
+    from types import SimpleNamespace
+
+    from aikensa.engine.model_check import keypoints_used, part_model_report
+
+    from .test_recipe_engine import recipe
+
+    models = {
+        "clip": {"alias": "X/c@current", "task": "detect"},
+        "hgt": {"alias": "X/h@current", "task": "pose"},
+    }
+    step = {"id": "height", "step": "clip_keypoint_offset", "source": "clips", "model": "hgt"}
+    pipeline = [{"id": "clips", "step": "detect_yolo", "model": "clip"}, step]
+    infos = {
+        "X/c@current": {"task": "detect", "names": {0: "C"}},
+        "X/h@current": {"task": "pose", "names": {0: "item"}, "kpt_shape": [1, 3]},
+    }
+    reg = SimpleNamespace(
+        handle=lambda n, ref: SimpleNamespace(sha256=ref.alias, path=Path("x.pt")),
+        info=lambda sha: infos[sha],
+    )
+    one = compile_recipe(recipe(pipeline, [], models=models), None)
+    assert keypoints_used(one) == {"hgt": 0}
+    reports, _ = part_model_report(reg, one)
+    assert all(r.status == "ok" for r in reports)
+    pipeline[1] = {**step, "reference": "keypoint", "ref_keypoint": 1}
+    two = compile_recipe(recipe(pipeline, [], models=models), None)
+    reports, _ = part_model_report(reg, two)
+    bad = next(r for r in reports if r.name == "hgt")
+    assert bad.status == "error" and "1 keypoint(s)" in (bad.problem or "")
+
+
+def test_clip_heights_in_the_test_view(tmp_path: Path) -> None:
+    """試す with clip heights: one crop per clip with its value and whether it is within tolerance."""
+    import json
+
+    from .test_part_transfer import PART, app_client, make_home, png
+
+    home = make_home(tmp_path, part=PART)
+    with app_client(home) as c:
+        edit = {"ops": [{"op": "height", "on": True, "nominal": 2.0, "tol": 0.5}]}
+        # the new slot has no model yet: 試す still runs, only the height step fails
+        fake = FakeBackend(detections={"clip": [det(20 + 20 * k, 30, 0, "c") for k in range(3)]})
+        c.app.state.aikensa.runtime.inspector._backend = fake  # type: ignore[attr-defined]
+        q = {"source": "upload", "edit": json.dumps(edit)}
+        r = c.post("/api/parts/TP1/RH/clip-chain/test", params=q, content=png((0, 0, 0), (200, 60)))
+        assert r.status_code == 200, r.text
+        assert r.json()["detected"] == 3 and r.json()["heights"] == []
+        assert r.json()["inspection"]["reason"] == "STEP_ERROR"
+        src = tmp_path / "h.pt"
+        src.write_bytes(b"fake-height-model")
+        ModelRegistry(home / "data" / "models").add(src, alias="TP1/clip_height@current", name="h.pt")
+        p = c.post("/api/parts/TP1/RH/clip-chain/preview", json=edit).json()
+        cols = p["chain"]["columns"]
+        assert [x["key"] for x in cols] == ["C1-C2", "C2-C3", "height@C1", "height@C2", "height@C3", "TOTAL"]
+        assert p["chain"]["height"]["model"]["task"] == "pose" and p["chain"]["total_of"] == "no_tables"
+
+        def pose(image: np.ndarray, **_: Any) -> list[PoseInstance]:
+            return [PoseInstance(det(5, 5, 0, "item"), np.array([[10.0, image.shape[0] / 2 + 4, 0.9]]))]
+
+        fake = FakeBackend(detections={"clip": [det(20 + 20 * k, 30, 0, "c") for k in range(3)]},
+                           poses={"clip_height": pose})  # fmt: skip
+        c.app.state.aikensa.runtime.inspector._backend = fake  # type: ignore[attr-defined]
+        r = c.post(
+            "/api/parts/TP1/RH/clip-chain/test",
+            params={"source": "upload", "edit": json.dumps(edit)},
+            content=png((0, 0, 0), (200, 60)),
+        )
+        assert r.status_code == 200, r.text
+        t = r.json()
+        assert t["measured"]["height@C1"] == 2.0 and t["measured"]["TOTAL"] == 20.0
+        hs = t["heights"]
+        assert [h["clip"] for h in hs] == [1, 2, 3] and all(h["ok"] and h["image_jpeg_b64"] for h in hs)
+        assert hs[0]["kp"] == [10.0, 34.0] and hs[0]["ref"] == [20.0, 30.0]
 
 
 def test_left_out_segment_keeps_the_clip_count(env: tuple[Path, AppPaths, Any]) -> None:

@@ -3237,7 +3237,8 @@ export interface components {
          *     add_clip {after}, remove_clip {clip}, set_type {clip, type}, exclude {segment, on, nominal?},
          *     nominal {column, value}, teach {clips?, types?, nominal{column: value}}, positions {check, clips|null},
          *     add_check {id, model, classes, crop_size, min_confidence, below, reason, after{check, outcome}?, clips?},
-         *     remove_check {check}, enable_check {check, on}, set_classes {check, classes}.
+         *     remove_check {check}, enable_check {check, on}, set_classes {check, classes},
+         *     height {on, nominal?, tol?, pad?, reference?, keypoint?, ref_keypoint?, conf?, imgsz?} (every variant).
          */
         ClipChainEditIn: {
             /** Ops */
@@ -3316,6 +3317,14 @@ export interface components {
              * @default []
              */
             classifiers: components["schemas"]["ClipModelOut"][];
+            /** @description Clip heights (None = not measured) */
+            height?: components["schemas"]["ClipHeightOut"] | null;
+            /**
+             * Total Of
+             * @description What TOTAL sums: all / chain / no_tables (heights left out)
+             * @default all
+             */
+            total_of: string;
             /**
              * Applies To
              * @description Variants a chain edit changes ('' = no variants)
@@ -3387,6 +3396,12 @@ export interface components {
              * @default []
              */
             skipped: string[];
+            /**
+             * Heights
+             * @description Clip heights: one crop per detected clip
+             * @default []
+             */
+            heights: components["schemas"]["ClipHeightTestOut"][];
         };
         /**
          * ClipCheckOut
@@ -3493,6 +3508,66 @@ export interface components {
             nominal: number;
         };
         /**
+         * ClipHeightOut
+         * @description クリップ高さ: a keypoint (pose) model on a padded crop around each clip; one column per clip.
+         */
+        ClipHeightOut: {
+            /** Id */
+            id: string;
+            model: components["schemas"]["ClipModelOut"];
+            /** Pad */
+            pad: number;
+            /**
+             * Reference
+             * @description Measured from the middle of the crop (legacy), the middle of the clip box, or a keypoint
+             * @enum {string}
+             */
+            reference: "crop_centre" | "box_centre" | "keypoint";
+            /** Keypoint */
+            keypoint: number;
+            /** Ref Keypoint */
+            ref_keypoint: number;
+            /** Conf */
+            conf: number;
+            /** Imgsz */
+            imgsz: number | null;
+            /** Enabled */
+            enabled: boolean;
+        };
+        /**
+         * ClipHeightTestOut
+         * @description 試す, clip heights: one clip's crop as the keypoint model saw it, with the reference line (yellow), the
+         *     keypoint and the measured distance.
+         */
+        ClipHeightTestOut: {
+            /**
+             * Clip
+             * @description 1 = leftmost
+             */
+            clip: number;
+            /**
+             * Value
+             * @description mm (rounded as judged); None = no keypoint found (NG)
+             */
+            value: number | null;
+            /**
+             * Ok
+             * @description Within tolerance (None = not judged)
+             */
+            ok?: boolean | null;
+            /**
+             * Box
+             * @description The crop in part-image px [x1, y1, x2, y2]
+             */
+            box: number[];
+            /** Kp */
+            kp?: number[] | null;
+            /** Ref */
+            ref?: number[] | null;
+            /** Image Jpeg B64 */
+            image_jpeg_b64?: string | null;
+        };
+        /**
          * ClipModelOut
          * @description A model slot of the part (detector of the chain, or a classifier for checks).
          */
@@ -3537,6 +3612,11 @@ export interface components {
              * @description Training image size
              */
             imgsz?: number | number[] | string | null;
+            /**
+             * Keypoints
+             * @description Pose model: keypoints per instance (kpt_shape)
+             */
+            keypoints?: number | null;
         };
         /** ClipResultOut */
         ClipResultOut: {

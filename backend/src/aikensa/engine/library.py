@@ -326,9 +326,16 @@ class Inspector:
     def trial(
         self, recipe: Recipe, part_image: np.ndarray, until: str | None = None
     ) -> tuple[CompiledRecipe, InspectionResult]:
-        """Run a (possibly edited, unsaved) recipe on a part image, optionally only up to one step."""
+        """Run a (possibly edited, unsaved) recipe on a part image, optionally only up to one step. A sandbox
+        (nothing stored): a model not linked on this PC yet (a slot just added) only fails the steps using it
+        ("model … is not loaded"), the rest still runs. Production (``inspect``) refuses the part instead."""
         c = compile_recipe(recipe, self.library.reasons)
-        models = self.models_for(c)
+        models = {}
+        for n in c.model_names:
+            try:
+                models[n] = self.registry.handle(n, c.recipe.models[n])
+            except (KeyError, FileNotFoundError):
+                log.info("trial of %s: model '%s' is not linked on this PC", recipe.id, n)
         return c, run(c, part_image, self.backend if models else self._backend, models, until=until)
 
     def inspect(

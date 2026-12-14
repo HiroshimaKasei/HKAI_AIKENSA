@@ -91,10 +91,11 @@ backend/src/aikensa/
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import
   engine/           recipe engine: registry (step types), steps, runner (compile, run, verdict), annotate,
                     library (PartLibrary + Inspector), part_image, regions, parity (legacy replay),
-                    part_settings (local crops / tolerances), model_check (class ids vs models),
+                    part_settings (local crops / tolerances), model_check (class ids / keypoints vs models),
                     model_assign (link a model), thumbnails (part pictures), part_edit (line edits of a part
                     file: values, steps, verdict rules; backup + undo), clip_chain (クリップ構成: clip count / types /
-                    pitch columns / checks per clip, edited as operations; docs/WORKFLOW_DESIGN.md §3.6),
+                    pitch columns / checks per clip / clip heights, edited as operations; WORKFLOW_DESIGN.md
+                    §3.6, §3.7),
                     window_checks (ウィンドウ検査: a detector + count or a window classifier on one window; §5.6),
                     new_part (新規: a part file as a 下書き from a copy or a template, checklist, test, 公開; §3.4)
   transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings)

@@ -870,6 +870,70 @@ def test_clip_height_table_appended_with_chain_total() -> None:
     assert {t.id: t.output for t in res.trace}["p"]["values"][-1] is None
 
 
+@pytest.mark.parametrize(
+    ("reference", "want"),
+    [("crop_centre", 2.0), ("box_centre", 4.1), ("keypoint", 1.0)],
+)
+def test_clip_height_reference(reference: str, want: float) -> None:
+    """The point a clip height is measured from: the middle of the padded crop (legacy: it moves when the crop
+    is cut off at the image edge), the middle of the clip box, or a second keypoint. 試す gets the crop, the
+    clip box, the keypoint and the reference point per clip; the heights stay out of a ``no_tables`` total."""
+    models = {"clip": {"file": "c.pt", "task": "detect"}, "hgt": {"file": "h.pt", "task": "pose"}}
+    spec = {"pitch": [20, 2, 2], "tol": [1, 1, 1]}
+    pipeline = [
+        {"id": "clips", "step": "detect_yolo", "model": "clip"},
+        {
+            "id": "height", "step": "clip_keypoint_offset", "source": "clips", "model": "hgt", "pad": 84,
+            "reference": reference,
+        },
+        {"id": "p", "step": "pitch_chain", "chain": "clips", "append_tables": ["height"], "total": True,
+         "total_of": "no_tables"},
+        {"id": "t", "step": "tolerance_check", "source": "p", "spec": "pitch", "tol": "tol"},
+    ]  # fmt: skip
+    r = recipe(pipeline, [], models=models, spec=spec)
+
+    def height(image: np.ndarray, **_: Any) -> list[PoseInstance]:
+        mid = image.shape[0] / 2  # crop y 0..162 (cut off at the top): middle 81, clip box middle 60
+        return [PoseInstance(det(5, 5, 0, "item"), np.array([[10.0, mid + 20, 0.9], [10.0, mid + 10, 0.9]]))]
+
+    fake = FakeBackend(
+        detections={"clip": [det(300, 60, 0, "CLIPBLACK"), det(500, 60, 0, "CLIPBLACK")]},
+        poses={"hgt": height},
+    )
+    res = run_recipe(r, fake, np.zeros((200, 1000, 3), np.uint8))
+    out = {t.id: t.output for t in res.trace}
+    assert out["height"]["values"] == [want, want]
+    assert out["p"]["values"] == [20.0, want, want, 20.0]  # TOTAL = the clip pitch only
+    first = out["height"]["clips"][0]
+    assert first["box"] == [204, 0, 396, 162] and first["clip"] == [288.0, 42.0, 312.0, 78.0]
+    assert first["kp"] == [214.0, 101.0]
+    assert (
+        first["ref"]
+        == {"crop_centre": [300.0, 81.0], "box_centre": [300.0, 60.0], "keypoint": [214.0, 91.0]}[reference]
+    )
+
+
+def test_clip_height_reference_keypoint_needs_two() -> None:
+    """reference: keypoint with a model that found only one keypoint: that clip has no height (NG)."""
+    models = {"clip": {"file": "c.pt", "task": "detect"}, "hgt": {"file": "h.pt", "task": "pose"}}
+    pipeline = [
+        {"id": "clips", "step": "detect_yolo", "model": "clip"},
+        {
+            "id": "height",
+            "step": "clip_keypoint_offset",
+            "source": "clips",
+            "model": "hgt",
+            "reference": "keypoint",
+        },
+    ]
+    fake = FakeBackend(
+        detections={"clip": [det(300, 100, 0, "C")]},
+        poses={"hgt": [PoseInstance(det(5, 5, 0, "item"), np.array([[10.0, 50.0, 0.9]]))]},
+    )
+    out = {t.id: t.output for t in run_recipe(recipe(pipeline, [], models=models), fake).trace}
+    assert out["height"]["values"] == [None] and out["height"]["clips"][0]["kp"] is None
+
+
 def test_part_files_are_parsed_again_only_when_changed(tmp_path: Path) -> None:
     """The library reuses a parsed part file while it is unchanged, re-reads it after an edit, and each caller
     gets its own copy (changing one does not change the cache)."""

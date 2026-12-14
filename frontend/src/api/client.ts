@@ -110,6 +110,7 @@ export type ClipCheck = Schemas["ClipCheckOut"];
 export type ClipModel = Schemas["ClipModelOut"];
 export type ClipChainPreview = Schemas["ClipChainPreviewOut"];
 export type ClipChainTest = Schemas["ClipChainTestOut"];
+export type ClipHeight = Schemas["ClipHeightOut"];
 export type LinkCheckModelIn = Schemas["LinkCheckModelIn"];
 export type LinkCheckModel = Schemas["LinkCheckModelOut"];
 /** One edit of the clip chain (engine/clip_chain.py): ``op`` + its fields. */

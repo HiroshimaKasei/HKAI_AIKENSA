@@ -138,13 +138,19 @@ class Measurements:
     raw: list[float | None]
     labels: list[str]
     segments: list[tuple[Point, Point] | None]
+    # per measured clip (clip heights), in part-image px: the crop the model saw (box), the clip box, the
+    # keypoint and the point measured from (``{"box", "clip": [x1, y1, x2, y2], "kp", "ref": [x, y] | None}``)
+    details: list[dict[str, Any]] | None = None
 
     @property
     def missing(self) -> bool:
         return not self.values
 
     def to_json(self) -> dict[str, Any]:
-        return {"type": "measurements", "values": self.values, "labels": self.labels}
+        out: dict[str, Any] = {"type": "measurements", "values": self.values, "labels": self.labels}
+        if self.details is not None:
+            out["clips"] = self.details
+        return out
 
 
 @dataclass

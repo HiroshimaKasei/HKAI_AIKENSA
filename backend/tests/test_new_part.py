@@ -144,7 +144,8 @@ def test_shipped_templates_make_valid_drafts(new_home: Path) -> None:
     client, _ = _client(new_home)
     with client:
         tpl = client.get("/api/part-templates").json()
-        assert [t["id"] for t in tpl] == ["clip_pitch_ends", "clip_pitch_katabu", "clip_to_clip"]
+        ids = [t["id"] for t in tpl]
+        assert ids == ["clip_pitch_ends", "clip_pitch_katabu", "clip_pitch_height", "clip_to_clip"]
         for i, t in enumerate(tpl):
             fid = f"T{i}"
             body = _new(file_id=fid, part_number=f"T-{i}", source=None, template=t["id"], side=None)
@@ -154,7 +155,13 @@ def test_shipped_templates_make_valid_drafts(new_home: Path) -> None:
             assert raw["status"] == "draft" and "side" not in raw
             assert all(m["alias"].startswith(f"{fid}/") for m in raw["models"].values())
             # the part page can edit it (clip chain), but it cannot be published without models
-            assert client.get(f"/api/parts/{fid}/clip-chain").status_code == 200
+            chain = client.get(f"/api/parts/{fid}/clip-chain").json()
+            assert chain["available"]
+            if t["id"] == "clip_pitch_height":  # one height column per clip, not in TOTAL
+                assert chain["height"]["reference"] == "box_centre" and chain["total_of"] == "no_tables"
+                assert [c["key"] for c in chain["columns"] if c["kind"] == "table"] == [
+                    "height@C1", "height@C2", "height@C3",
+                ]  # fmt: skip
             c = client.get(f"/api/part-files/{fid}/draft").json()
             assert c["blockers"] == ["models"] and not c["publishable"]
             assert client.post(f"/api/part-files/{fid}/publish").status_code == 422

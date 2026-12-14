@@ -65,6 +65,7 @@ import {
   type ClipChainTest,
   type ClipCheck,
   type ClipColumn,
+  type ClipHeight,
   type ClipModel,
   type ClipOp,
   type TestSource,
@@ -158,11 +159,13 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
   const [panel, setPanel] = useState<string | null>(null);
   const [linking, setLinking] = useState<ClipCheck | null>(null);
   const [test, setTest] = useState<ClipChainTest | null>(null);
+  const [heightOpen, setHeightOpen] = useState(false);
   useEffect(() => {
     setOps([]);
     setVariantOnly(false);
     setTest(null);
     setPanel(null);
+    setHeightOpen(false);
   }, [recipeId]);
   const edit: ClipChainEdit = { ops, variant_only: variantOnly };
   const preview = useQuery({
@@ -239,6 +242,7 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
               reasonText={reasonText}
               onOpenCheck={setPanel}
               onAddCheck={() => setAdding({})}
+              onOpenHeight={() => setHeightOpen(true)}
             />
             <OtherColumns
               chain={chain}
@@ -420,6 +424,17 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
                 }}
               />
             )}
+            {heightOpen && (
+              <HeightModal
+                recipeId={recipeId}
+                height={chain.height ?? null}
+                onClose={() => setHeightOpen(false)}
+                onOp={(op) => {
+                  add(op);
+                  setHeightOpen(false);
+                }}
+              />
+            )}
             {adding && (
               <AddCheckModal
                 chain={chain}
@@ -559,6 +574,7 @@ function ChainGrid({
   reasonText,
   onOpenCheck,
   onAddCheck,
+  onOpenHeight,
 }: {
   chain: ClipChain;
   flagged: Set<string>;
@@ -567,6 +583,7 @@ function ChainGrid({
   reasonText: (code: string) => string;
   onOpenCheck: (id: string) => void;
   onAddCheck: () => void;
+  onOpenHeight: () => void;
 }) {
   const { t } = useTranslation();
   const n = chain.clips;
@@ -755,6 +772,45 @@ function ChainGrid({
     );
   };
 
+  const height = chain.height;
+  const heightCell = (h: ClipHeight, e: El, i: number): ReactNode => {
+    if (e.kind !== "clip") return <Box key={`h-${i}`} style={rowLine} />;
+    const key = `${h.id}@C${e.k}`;
+    const col = cols.get(key);
+    const measured = test?.measured[key];
+    const ok = test?.heights.find((x) => x.clip === e.k)?.ok;
+    return (
+      <Stack
+        key={`h-${i}`}
+        gap={2}
+        align="center"
+        justify="center"
+        style={rowLine}
+        py={4}
+      >
+        {col && (
+          <NominalInput col={col} flagged={flagged.has(key)} onOp={onOp} />
+        )}
+        {measured !== undefined && (
+          <Text
+            size="xs"
+            ff="monospace"
+            fw={700}
+            c={
+              measured === null || ok === false
+                ? "red"
+                : ok
+                  ? "teal"
+                  : undefined
+            }
+          >
+            {measured === null ? t("clipChain.heightNoKp") : measured.toFixed(1)}
+          </Text>
+        )}
+      </Stack>
+    );
+  };
+
   const checkCell = (row: ClipCheck, e: El, i: number): ReactNode => {
     if (e.kind !== "clip") return <Box key={i} style={rowLine} />;
     const k = e.k;
@@ -826,6 +882,37 @@ function ChainGrid({
             </Text>
           </Stack>
           {els.map(chainCell)}
+          {/* clip heights: one nominal per clip, under the clip */}
+          {height && [
+            <UnstyledButton
+              key="l-height"
+              onClick={onOpenHeight}
+              p={6}
+              style={{ ...sticky, ...rowLine }}
+            >
+              <Stack gap={2}>
+                <Group gap={6} wrap="nowrap">
+                  <Text size="sm" fw={700}>
+                    {t("clipChain.heightRow")}
+                  </Text>
+                  {height.model.status !== "ok" && (
+                    <Badge size="xs" color="red" variant="light">
+                      {t("clipChain.model_missing")}
+                    </Badge>
+                  )}
+                  <IconChevronRight
+                    size={14}
+                    style={{ marginLeft: "auto", flex: "none" }}
+                  />
+                </Group>
+                <Text size="xs" c="dimmed" lineClamp={1}>
+                  {t(`clipChain.heightRef_${height.reference}`)} ·{" "}
+                  {t("clipChain.heightRowHelp")}
+                </Text>
+              </Stack>
+            </UnstyledButton>,
+            ...els.map((e, i) => heightCell(height, e, i)),
+          ]}
           {/* one row per check */}
           {rows.map(({ c, depth }) => {
             const skipped = test?.skipped.includes(c.id);
@@ -896,6 +983,17 @@ function ChainGrid({
             >
               {t("clipChain.addCheck")}
             </Button>
+            {!height && (
+              <Button
+                size="xs"
+                variant="subtle"
+                mt={6}
+                leftSection={<IconPlus size={14} />}
+                onClick={onOpenHeight}
+              >
+                {t("clipChain.heightAdd")}
+              </Button>
+            )}
           </Box>
           {els.map((_, i) => (
             <Box key={`a-${i}`} style={rowLine} />
@@ -1026,8 +1124,12 @@ function OtherColumns({
   onOp: (op: ClipOp) => void;
 }) {
   const { t } = useTranslation();
+  const hid = chain.height?.id;
   const other = chain.columns.filter(
-    (c) => c.kind !== "inner" && c.kind !== "end",
+    (c) =>
+      c.kind !== "inner" &&
+      c.kind !== "end" &&
+      !(hid && c.key.startsWith(`${hid}@`)),
   );
   if (!other.length) return null;
   return (
@@ -2099,9 +2201,274 @@ function TestPanel({
                 mah={360}
               />
             )}
+            {test.heights.length > 0 && (
+              <Stack gap={4}>
+                <Group gap="xs" align="baseline">
+                  <Text size="sm" fw={600}>
+                    {t("clipChain.heightTry")}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {t("clipChain.heightTryHelp")}
+                  </Text>
+                </Group>
+                <ScrollArea type="auto" offsetScrollbars>
+                  <Group gap="xs" wrap="nowrap" align="flex-start">
+                    {test.heights.map((h) => (
+                      <Stack key={h.clip} gap={2} align="center">
+                        {h.image_jpeg_b64 && (
+                          <Image
+                            src={`data:image/jpeg;base64,${h.image_jpeg_b64}`}
+                            h={160}
+                            w="auto"
+                            fit="contain"
+                            radius="sm"
+                          />
+                        )}
+                        <Text
+                          size="xs"
+                          ff="monospace"
+                          fw={700}
+                          c={
+                            h.value === null || h.ok === false
+                              ? "red"
+                              : h.ok
+                                ? "teal"
+                                : undefined
+                          }
+                        >
+                          C{h.clip}{" "}
+                          {h.value === null
+                            ? t("clipChain.heightNoKp")
+                            : `${h.value.toFixed(1)} mm`}
+                        </Text>
+                      </Stack>
+                    ))}
+                  </Group>
+                </ScrollArea>
+              </Stack>
+            )}
           </Stack>
         )}
       </Stack>
     </Card>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------
+// クリップ高さ: switch on (with nominal / tolerance for every clip) or change / remove (WORKFLOW_DESIGN.md §3.7)
+// ------------------------------------------------------------------------------------------------
+type HeightRef = ClipHeight["reference"];
+const HEIGHT_REFS: HeightRef[] = ["box_centre", "crop_centre", "keypoint"];
+
+function HeightModal({
+  recipeId,
+  height,
+  onClose,
+  onOp,
+}: {
+  recipeId: string;
+  height: ClipHeight | null;
+  onClose: () => void;
+  onOp: (op: ClipOp) => void;
+}) {
+  const { t } = useTranslation();
+  const [nominal, setNominal] = useState<number | string>(2);
+  const [tol, setTol] = useState<number | string>(0.5);
+  const [pad, setPad] = useState<number | string>(height?.pad ?? 84);
+  const [conf, setConf] = useState<number | string>(height?.conf ?? 0.25);
+  const [reference, setReference] = useState<HeightRef>(
+    height?.reference ?? "box_centre",
+  );
+  const [kp, setKp] = useState<number | string>(height?.keypoint ?? 0);
+  const [refKp, setRefKp] = useState<number | string>(
+    height?.ref_keypoint ?? 1,
+  );
+  const num = (v: number | string) => (v === "" ? NaN : Number(v));
+  const settings: Record<string, unknown> = {
+    pad: num(pad),
+    conf: num(conf),
+    reference,
+    keypoint: num(kp),
+    ...(reference === "keypoint" ? { ref_keypoint: num(refKp) } : {}),
+  };
+  const changed = height
+    ? Object.fromEntries(
+        Object.entries(settings).filter(
+          ([k, v]) => (height as Record<string, unknown>)[k] !== v,
+        ),
+      )
+    : settings;
+  const valid =
+    Object.values(settings).every(
+      (v) => typeof v !== "number" || Number.isFinite(v),
+    ) &&
+    (height !== null ||
+      (Number.isFinite(num(nominal)) && Number.isFinite(num(tol)))) &&
+    !(reference === "keypoint" && num(kp) === num(refKp));
+  const model = height?.model;
+  return (
+    <Modal
+      opened
+      onClose={onClose}
+      title={height ? t("clipChain.heightTitle") : t("clipChain.heightAdd")}
+      size="lg"
+    >
+      <Stack gap="sm">
+        <Text size="sm" c="dimmed">
+          {t("clipChain.heightIntro")}
+        </Text>
+        {!height && (
+          <Group grow align="flex-start">
+            <NumberInput
+              label={t("clipChain.heightNominal")}
+              min={0}
+              max={1000}
+              decimalScale={3}
+              value={nominal}
+              onChange={setNominal}
+            />
+            <NumberInput
+              label={t("clipChain.heightTol")}
+              description={t("clipChain.heightTolHelp")}
+              min={0}
+              max={1000}
+              decimalScale={3}
+              value={tol}
+              onChange={setTol}
+            />
+          </Group>
+        )}
+        <Stack gap={4}>
+          <Text size="sm" fw={500}>
+            {t("clipChain.heightRef")}
+          </Text>
+          <SegmentedControl
+            value={reference}
+            onChange={(v) => setReference(v as HeightRef)}
+            data={HEIGHT_REFS.map((r) => ({
+              value: r,
+              label: t(`clipChain.heightRef_${r}`),
+            }))}
+          />
+          <Text size="xs" c="dimmed">
+            {t(`clipChain.heightRefHelp_${reference}`)}
+          </Text>
+        </Stack>
+        <Group grow align="flex-start">
+          <NumberInput
+            label={t("clipChain.heightKp")}
+            min={0}
+            max={50}
+            allowDecimal={false}
+            value={kp}
+            onChange={setKp}
+          />
+          {reference === "keypoint" && (
+            <NumberInput
+              label={t("clipChain.heightRefKp")}
+              min={0}
+              max={50}
+              allowDecimal={false}
+              value={refKp}
+              onChange={setRefKp}
+            />
+          )}
+        </Group>
+        <Group grow align="flex-start">
+          <NumberInput
+            label={t("clipChain.heightPad")}
+            min={0}
+            max={1000}
+            allowDecimal={false}
+            value={pad}
+            onChange={setPad}
+          />
+          <NumberInput
+            label={t("clipChain.heightConf")}
+            min={0}
+            max={1}
+            step={0.05}
+            decimalScale={3}
+            value={conf}
+            onChange={setConf}
+          />
+        </Group>
+        {model && (
+          <Group gap={6}>
+            <Text size="sm">{t("clipChain.heightModel", { s: model.name })}</Text>
+            <Badge
+              color={model.status === "ok" ? "teal" : "red"}
+              variant="light"
+            >
+              {t(
+                `clipChain.model_${model.status === "ok" ? "ok" : model.status === "error" ? "error" : "missing"}`,
+              )}
+            </Badge>
+            {model.keypoints != null && (
+              <Text size="xs" c="dimmed">
+                {t("clipChain.heightKpCount", { n: model.keypoints })}
+              </Text>
+            )}
+          </Group>
+        )}
+        {(!model || model.status !== "ok") && (
+          <Alert color="orange" variant="light" py={6}>
+            {t("clipChain.heightModelMissing")}
+          </Alert>
+        )}
+        <Group justify="space-between">
+          <Group gap="xs">
+            {height && (
+              <Button
+                size="xs"
+                variant="default"
+                leftSection={<IconHistory size={14} />}
+                component={Link}
+                to={`/engineering/models?tab=part&part=${encodeURIComponent(recipeId)}`}
+              >
+                {t("clipChain.heightModels")}
+              </Button>
+            )}
+            {height && (
+              <Button
+                size="xs"
+                color="red"
+                variant="light"
+                leftSection={<IconTrash size={14} />}
+                onClick={() => {
+                  if (window.confirm(t("clipChain.heightRemoveConfirm")))
+                    onOp({ op: "height", on: false });
+                }}
+              >
+                {t("clipChain.heightRemove")}
+              </Button>
+            )}
+          </Group>
+          <Group gap="xs">
+            <Button variant="default" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              disabled={!valid || (height !== null && !Object.keys(changed).length)}
+              onClick={() =>
+                onOp(
+                  height
+                    ? { op: "height", ...changed }
+                    : {
+                        op: "height",
+                        on: true,
+                        nominal: num(nominal),
+                        tol: num(tol),
+                        ...settings,
+                      },
+                )
+              }
+            >
+              {height ? t("clipChain.heightApply") : t("clipChain.heightAdd")}
+            </Button>
+          </Group>
+        </Group>
+      </Stack>
+    </Modal>
   );
 }

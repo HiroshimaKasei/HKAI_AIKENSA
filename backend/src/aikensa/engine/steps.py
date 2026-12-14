@@ -598,8 +598,10 @@ class PitchChainParams(StepParams):
         [], description="Measurement tables appended after `append` (e.g. clip heights, one value per clip)"
     )
     total: bool = Field(False, description="Append the sum (of unrounded values)")
-    total_of: Literal["all", "chain"] = Field(
-        "all", description="chain = sum only the end / clip segments, not appended values (legacy 658207LE0A)"
+    total_of: Literal["all", "chain", "no_tables"] = Field(
+        "all",
+        description="chain = sum only the end / clip segments, not appended values (legacy 658207LE0A); "
+        "no_tables = the segments and `append` values, not the per-clip tables (clip heights)",
     )
     total_from: Literal["raw", "rounded"] = Field(
         "raw", description="rounded = sum the values rounded to `decimals` (legacy 658207LE0A)"
@@ -648,6 +650,7 @@ def pitch_chain(ctx: RunContext, p: PitchChainParams) -> Measurements:
             segs.append((sc.value, sc.segment))
     raw: list[float | None] = [s[0] for s in segs]
     geo = [s[1] for s in segs]
+    n_scalar = len(raw)
     for ref in p.append_tables:
         tb = ctx.output(ref)
         if not isinstance(tb, Measurements):
@@ -660,7 +663,7 @@ def pitch_chain(ctx: RunContext, p: PitchChainParams) -> Measurements:
         return None if v is None or p.decimals is None else round(v, p.decimals)
 
     if p.total and raw:
-        part = raw[:n_chain] if p.total_of == "chain" else raw
+        part = {"chain": raw[:n_chain], "no_tables": raw[:n_scalar]}.get(p.total_of, raw)
         if p.total_from == "rounded" and p.decimals is not None:
             part = [rnd(v) for v in part]
         raw.append(None if any(v is None for v in part) else sum(v for v in part if v is not None))
@@ -680,6 +683,13 @@ class ClipKeypointOffsetParams(StepParams):
     instance: int = Field(0, ge=0)
     keypoint: int = Field(0, ge=0)
     axis: Literal["y", "x"] = Field("y", description="y = vertical offset (clip height), x = horizontal")
+    reference: Literal["crop_centre", "box_centre", "keypoint"] = Field(
+        "crop_centre",
+        description="Measured from: crop_centre = the middle of the padded crop (legacy 658207LE0A; it moves "
+        "when the crop is cut off at the image edge), box_centre = the middle of the clip box, keypoint = "
+        "another keypoint of the same instance (ref_keypoint, e.g. the seal surface)",
+    )
+    ref_keypoint: int = Field(1, ge=0, description="reference: keypoint - the keypoint measured from")
     decimals: int | None = Field(1, ge=0, le=4)
     mm_per_px: float | None = Field(None, gt=0)
 
@@ -695,24 +705,37 @@ def clip_keypoint_offset(ctx: RunContext, p: ClipKeypointOffsetParams) -> Measur
     h, w = ctx.image.shape[:2]
     raw: list[float | None] = []
     geo: list[tuple[Point, Point] | None] = []
+    details: list[dict[str, Any]] = []
+    need = max(p.keypoint, p.ref_keypoint) if p.reference == "keypoint" else p.keypoint
     for d in _detections(ctx, p.source):
         x1, y1 = max(math.floor(d.x1) - p.pad, 0), max(math.floor(d.y1) - p.pad, 0)
         x2, y2 = min(math.ceil(d.x2) + p.pad, w), min(math.ceil(d.y2) + p.pad, h)
+        clip = [round(v, 1) for v in (d.x1, d.y1, d.x2, d.y2)]
+        info: dict[str, Any] = {"box": [x1, y1, x2, y2], "clip": clip, "kp": None, "ref": None}
+        details.append(info)
         inst = []
         if x2 > x1 and y2 > y1:
             crop = ctx.image[y1:y2, x1:x2]
             inst = ctx.need_backend().pose(ctx.model(p.model), crop, conf=p.conf, iou=p.iou, imgsz=p.imgsz)
-        if len(inst) <= p.instance or inst[p.instance].keypoints.shape[0] <= p.keypoint:
+        if len(inst) <= p.instance or inst[p.instance].keypoints.shape[0] <= need:
             raw.append(None)  # no keypoint: that position is NG (legacy None)
             geo.append(None)
             continue
-        kx, ky = (float(v) for v in inst[p.instance].keypoints[p.keypoint][:2])
-        cx, cy = (x2 - x1) / 2, (y2 - y1) / 2
-        raw.append(abs(ky - cy) * k if p.axis == "y" else abs(kx - cx) * k)
-        end = Point(kx + x1, cy + y1) if p.axis == "y" else Point(cx + x1, ky + y1)
-        geo.append((Point(kx + x1, ky + y1), end))
+        kps = inst[p.instance].keypoints
+        kx, ky = float(kps[p.keypoint][0]) + x1, float(kps[p.keypoint][1]) + y1  # part-image px
+        if p.reference == "keypoint":
+            rx, ry = float(kps[p.ref_keypoint][0]) + x1, float(kps[p.ref_keypoint][1]) + y1
+        elif p.reference == "box_centre":
+            rx, ry = d.cx, d.cy
+        else:
+            rx, ry = x1 + (x2 - x1) / 2, y1 + (y2 - y1) / 2
+        raw.append(abs(ky - ry) * k if p.axis == "y" else abs(kx - rx) * k)
+        end = Point(kx, ry) if p.axis == "y" else Point(rx, ky)
+        geo.append((Point(kx, ky), end))
+        info["kp"] = [round(kx, 1), round(ky, 1)]
+        info["ref"] = [round(rx, 1), round(ry, 1)]
     values = [None if v is None else round(v, p.decimals) if p.decimals is not None else v for v in raw]
-    return Measurements(values, raw, [f"H{i + 1}" for i in range(len(raw))], geo)
+    return Measurements(values, raw, [f"H{i + 1}" for i in range(len(raw))], geo, details)
 
 
 class MarkerPitchParams(StepParams):

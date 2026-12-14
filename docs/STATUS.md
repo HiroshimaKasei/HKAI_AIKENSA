@@ -5,6 +5,12 @@ Last updated **2026-12-09** (evening). Read this first when you pick the work up
 
 ## Where the project stands
 
+- **2026-12-14, clip heights in the part workflow** (docs/WORKFLOW_DESIGN.md §3.7): クリップ構成 →
+  「クリップの高さを測る」 adds a keypoint model slot and one height column per clip (not in TOTAL), measured from the
+  clip box centre (legacy 658207LE0A keeps the crop centre); 試す shows each clip's crop with the reference line and
+  the keypoint; 新規 has a template 「クリップピッチ + クリップ高さ」; the model check flags a pose model with too few
+  keypoints. Tested with fake models (unit / API tests); **never run on real clip images** (none exist for
+  658207LE0A). Manual not yet updated.
 - **2026-12-14, the 日常点検 gauge comes with the program** (`config/builtin_parts`, docs/DECISIONS.md): every PC gets
   gauge changes (SAM 2) with a program update; its own crop / windows / mm/px and changed AI values stay in its
   settings. The program also reads every part on the one merged canvas (no `high` homography: per-part offsets).

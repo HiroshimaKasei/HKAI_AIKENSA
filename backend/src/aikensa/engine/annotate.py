@@ -38,6 +38,7 @@ from aikensa.engine.runner import CompiledRecipe, InspectionResult, final_outcom
 from aikensa.engine.types import Check, Classified, Detection, Detections, Measurements, PointValue, Scalar
 
 _SEVERITY = {"recheck": 1, "NG": 2}
+HEIGHT_VIEW_MIN = 240  # px: a clip-height crop smaller than this is enlarged for the 試す view
 _TAG_ALL_UP_TO = 3  # more flagged items from one step: only the first is tagged (with "×n")
 
 
@@ -436,3 +437,39 @@ def _count_detail(x: _Ctx) -> str:
         ):
             return f"  ({o.actual[0]} / {o.expected[0]})"
     return ""
+
+
+def height_crop(image: np.ndarray, detail: dict[str, Any], axis: str, status: str | None) -> np.ndarray:
+    """One clip of a clip-height measurement (試す): the crop the keypoint model saw, the clip box, the
+    reference line (yellow, through the point measured from), the keypoint and the measured distance (the
+    status colour). ``detail``: an item of ``Measurements.details`` (part-image px)."""
+    x1, y1, x2, y2 = (int(v) for v in detail["box"])
+    out = image[y1:y2, x1:x2].copy()
+    if out.size == 0:
+        return np.zeros((HEIGHT_VIEW_MIN, HEIGHT_VIEW_MIN, 3), np.uint8)
+    f = max(1.0, HEIGHT_VIEW_MIN / min(out.shape[:2]))
+    if f > 1:
+        out = cv2.resize(out, None, fx=f, fy=f, interpolation=cv2.INTER_LINEAR)
+    h, w = out.shape[:2]
+    t = max(1, round(min(h, w) / 160))
+
+    def at(x: float, y: float) -> tuple[int, int]:
+        return round((x - x1) * f), round((y - y1) * f)
+
+    c = detail.get("clip")
+    if c:
+        rect(out, at(c[0], c[1]), at(c[2], c[3]), PALETTE.detect, t, 0)
+    ref, kp = detail.get("ref"), detail.get("kp")
+    if ref:
+        r = at(*ref)
+        if axis == "y":
+            line(out, (0, r[1]), (w - 1, r[1]), PALETTE.sam, t, t)
+        else:
+            line(out, (r[0], 0), (r[0], h - 1), PALETTE.sam, t, t)
+    if kp and ref:
+        k, r = at(*kp), at(*ref)
+        end = (k[0], r[1]) if axis == "y" else (r[0], k[1])
+        colour = PALETTE.status(status) if status else PALETTE.neutral
+        line(out, k, end, colour, t + 1, t)
+        crosshair(out, k, 4 * t + 2, colour, t, t)
+    return out
