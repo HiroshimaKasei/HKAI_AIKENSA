@@ -468,7 +468,13 @@ Bentuk jendela dan sekitarnya juga diubah di sini (file part tidak perlu diedit 
 - **+** menambah klip, **×** menghapus klip. Menghapus klip menggabungkan dua segmen di sebelahnya (nominal = jumlah keduanya, toleransi = yang lebih besar). Nilai berwarna kuning harus diperiksa.
 - Dropdown jenis memilih jenis klip (sebuah kelas dari model deteksi).
 - Ketik nilai nominal (mm) di setiap sel segmen. **Jangan ukur** mengeluarkan segmen tersebut dari tabel pitch.
-- Baris **Marking** (part dengan marking, mis. 828387YA1A): marking yang diharapkan di antara dua klip (mis. MARKINGPINK) dan jenis setiap klip. Inspeksi memeriksa urutan klip dan marking (NG → Warna / urutan klip salah) dan warna marking (NG → Warna marking salah). Setelah **Coba**, marking yang ditemukan muncul di segmennya (hijau = sesuai, merah = warna lain / tidak ada). Tidak diubah di halaman ini, dan klip tidak bisa ditambah atau dihapus di sana (ubah di file part).
+- Baris **Marking**: marking di antara klip dan marking di dalam jendela (katabu). Klik marking untuk membuka pengaturannya; **Tambah marking** menambah yang baru.
+  - **Cara ditemukan**: **Di antara klip** = kelas yang ditemukan detektor klip (mis. MARKINGPINK), dicari di antara klip yang Anda pilih (ujung – C1, C2 – C3 …). **Detektor sendiri (jendela)** = seperti katabu, model sendiri hanya melihat jendela pada gambar part (pindahkan jendela di **2. Area & jendela**; tautkan model ke slotnya di halaman Model).
+  - **Pemeriksaan**: **Ada atau tidak (tanpa toleransi)** atau **Jarak (nominal ± toleransi)**. Jarak diukur dari klip (ujung) di kiri atau di kanan dan tampil sebagai kolom tabel pitch (tidak masuk TOTAL).
+  - **Warna salah (NG)**: kelas itu di tempat marking = NG (mis. MARKINGYELLOW di tempat pink → Warna marking salah). Tidak ditemukan = **Alasan NG bila tidak ditemukan** (bawaan: Marking tidak terdeteksi).
+  - Pada part dengan RH / LH, marking baru masuk ke varian lain dalam bentuk cermin (tempat, jendela, sisi). Perubahan juga bisa disimpan untuk satu varian.
+  - Pada part yang memeriksa klip dan marking dalam satu urutan (mis. 828387YA1A), marking ungu adalah bagian urutan itu: klik untuk memindahkan, mengubah warna atau menghapusnya (NG → Warna / urutan klip salah, Warna marking salah).
+  - Setelah **Coba**, marking yang ditemukan dan jarak yang diukur tampil (hijau = OK, merah = tidak ada / warna salah).
 - Baris di bawahnya adalah pemeriksaan per klip (mis. klip setengah masuk). Klik nama pemeriksaan untuk membuka pengaturannya: model, klip yang dilihat, alasan NG, dan lainnya.
 - Setiap perubahan masih berupa draf. **Coba** menjalankannya pada sebuah gambar; periksa dengan **Perbedaan**, lalu **Simpan di file part**.
 - **Ajarkan dari gambar**: memasukkan jumlah, jenis, dan nilai terukur yang ditemukan pada gambar yang dicoba ke dalam draf sebagai nilai nominal.

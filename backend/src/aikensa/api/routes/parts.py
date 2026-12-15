@@ -35,6 +35,8 @@ from aikensa.api.schemas import (
     ClipHeightTestOut,
     ClipMarkFoundOut,
     ClipMarkingsOut,
+    ClipMarkItemOut,
+    ClipMarkResultOut,
     ClipModelOut,
     ClipResultOut,
     ClipStageOut,
@@ -129,7 +131,15 @@ from aikensa.engine.part_settings import (
 )
 from aikensa.engine.registry import catalogue
 from aikensa.engine.runner import RecipeError, chain_segments, compile_recipe, main_check, pitch_spec
-from aikensa.engine.types import Check, Classified, Detections, Measurements, final_outcome
+from aikensa.engine.types import (
+    Check,
+    Classified,
+    Detections,
+    MarkingFound,
+    Measurements,
+    Scalar,
+    final_outcome,
+)
 from aikensa.imageio import encode_jpeg
 from aikensa.inference.backend import BackendUnavailable
 from aikensa.inference.checkpoint import CheckpointError, checkpoint_info
@@ -1166,6 +1176,7 @@ def _chain_view(
             **base, available=False, problem="this part has no pitch table over a clip chain (pitch_chain)"
         )
     cols = []
+    tols = clip_chain._list_values(rec, ch).get("tol") or []
     for i, (a, b) in enumerate(ch.spans):
         k = clip_chain.col_key((a, b))
         kind = clip_chain._kind(k)
@@ -1173,7 +1184,7 @@ def _chain_view(
             ClipColumnOut(
                 key=k, label=ch.labels[i] if i < len(ch.labels) else f"P{i + 1}", a=a, b=b,
                 kind=_COLUMN_KINDS.get(kind, "table" if kind.startswith("table") else "other"),  # type: ignore[arg-type]
-                nominal=ch.nominal[i],
+                nominal=ch.nominal[i], tol=tols[i] if i < len(tols) else None,
             )
         )  # fmt: skip
     slots = {n: _model_slot(insp, rec, n) for n, m in rec.models.items() if m.task == "classify"}
@@ -1226,7 +1237,25 @@ def _chain_view(
         keep=ch.keep, detector=det, checks=checks, classifiers=list(slots.values()),
         applies_to=[v or "" for v in scope], height=height, total_of=ch.total_of, ends=ends,
         markings=ClipMarkingsOut.model_validate(asdict(ch.markings)) if ch.markings else None,
+        marks=[_mark_item(insp, rec, m) for m in ch.marks], image_size=part_image_size(rec),
+        marking_classes=_marking_classes(det, ch),
     )  # fmt: skip
+
+
+def _marking_classes(det: ClipModelOut | None, ch: clip_chain.Chain) -> list[str]:
+    """The detector's classes that the chain does not keep as clips (marking candidates)."""
+    if det is None or not det.classes or ch.keep is None:
+        return []
+    keep = ch.keep
+    return [
+        n for n in det.classes.values() if not any(clip_chain._same_class(n, k, det.classes) for k in keep)
+    ]
+
+
+def _mark_item(insp: Inspector, rec: Any, m: clip_chain.MarkItem) -> ClipMarkItemOut:
+    data = asdict(m)
+    data["model"] = _model_slot(insp, rec, m.model) if m.model and m.model in rec.models else None
+    return ClipMarkItemOut.model_validate(data)
 
 
 def _ready_models(insp: Inspector, rec: Any) -> dict[str, list[str]]:
@@ -1522,6 +1551,18 @@ async def test_clip_chain(
             measured = {clip_chain.col_key(s): v for s, v in zip(segs, m.values, strict=True)}
         heights = _height_views(ch, res, img, segs, image) if ch.height is not None else []
         marks, order_ok = _mark_views(ch, res, dets)
+        mark_results = [
+            ClipMarkResultOut(id=m.id, found=o.found, wrong=o.wrong, gap=o.gap, names=o.names, value=o.value)
+            for m in ch.marks
+            if isinstance(o := res.outputs.get(m.id), MarkingFound)
+        ]
+        mark_results += [
+            ClipMarkResultOut(
+                id=m.id, found=o.value is not None, wrong=False, gap=None, names=[], value=o.value
+            )
+            for m in ch.marks
+            if m.step_type == "marker_pitch" and isinstance(o := res.outputs.get(m.id), Scalar)
+        ]
         out = InspectionOut.model_validate(res.to_json())
         if image:
             out.image_jpeg_b64 = base64.b64encode(
@@ -1530,7 +1571,7 @@ async def test_clip_chain(
         return ClipChainTestOut(
             inspection=out, detected=len(dets), clips=clips, measured=measured, skipped=skipped,
             heights=heights,
-            marks=marks, order_ok=order_ok,
+            marks=marks, order_ok=order_ok, mark_results=mark_results,
         )  # fmt: skip
 
     return await _call(work)

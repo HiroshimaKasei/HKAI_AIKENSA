@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 Status = Literal["OK", "NG", "RECHECK"]
 _TERM = re.compile(r"^(not\s+)?([a-z_]+)\(\s*([a-z][a-z0-9_]*)\s*\)$")
-FUNCS = ("missing", "empty", "fail", "count_mismatch", "ng", "recheck")
+FUNCS = ("missing", "empty", "fail", "count_mismatch", "ng", "recheck", "wrong")
 CASCADE_ENDS = ("NG", "OK", "recheck")
 STEP_ERROR = "STEP_ERROR"
 
@@ -261,6 +261,8 @@ def _term(func: str, sid: str, outputs: dict[str, Any], enabled: dict[str, bool]
         return "NG" in final_outcomes(outputs, sid)
     if func == "recheck":
         return "recheck" in final_outcomes(outputs, sid)
+    if func == "wrong":  # a wrong one found (gap_marking: a marking of a wrong colour in its place)
+        return bool(getattr(out, "wrong", False))
     raise AssertionError(func)
 
 

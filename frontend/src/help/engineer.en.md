@@ -468,7 +468,13 @@ The window's shape and its surroundings are all changed here too (no hand edits 
 - **+** adds a clip, **×** removes one. Removing a clip joins the two segments next to it (nominal = sum, tolerance = the larger). Yellow values must be checked.
 - The type dropdown chooses the clip type (a class of the detection model).
 - Type the nominal (mm) in each segment cell. **Don't measure** takes that segment out of the pitch table.
-- The **Markings** row (parts with markings, e.g. 828387YA1A): the marking expected between two clips (e.g. MARKINGPINK) and the type of each clip. Inspection checks the order of clips and markings (NG → Wrong clip colour / order) and the marking colour (NG → Wrong marking colour). After **Try**, the markings found appear in their segment (green = as expected, red = other colour / none). Not changed on this page, and clips cannot be added or removed there (change the part file).
+- The **Markings** row: markings between clips and markings in a window (katabu). Click a marking to open its settings; **Add a marking** adds a new one.
+  - **How it is found**: **Between clips** = a class the clip detector finds (e.g. MARKINGPINK), looked for between the clips you choose (end – C1, C2 – C3 …). **Own detector (window)** = like the katabu, its own model looks only in a window of the part image (move the window on **2. Area & windows**; link the model to its slot on the Models page).
+  - **Check**: **There or not (no tolerance)** or **Distance (nominal ± tolerance)**. A distance is measured from the clip (end) on the left or on the right and shows as a column of the pitch table (not in TOTAL).
+  - **Wrong colour (NG)**: that class in the marking's place = NG (e.g. MARKINGYELLOW where pink belongs → Wrong marking colour). Nothing found = the **NG reason when not found** (default: Marking not found).
+  - On a part with RH / LH, a new marking goes into the other variants mirrored (place, window, side). Changes can also be saved for one variant.
+  - On a part that checks clips and markings in one order (e.g. 828387YA1A), the purple markings belong to that order: click one to move it, change its colour or remove it (NG → Wrong clip colour / order, Wrong marking colour).
+  - After **Try**, the markings found and the measured distances appear (green = OK, red = none / wrong colour).
 - The rows below are the checks per clip (e.g. half-inserted). Click a check's name to open its settings: model, clips it looks at, NG reason and more.
 - Every edit is a draft. **Try** runs it on an image; check with **Diff**, then **Save in the part file**.
 - **Teach from image**: puts the count, types and measured values found on the tried image into the draft as nominals.

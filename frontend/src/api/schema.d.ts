@@ -3280,7 +3280,11 @@ export interface components {
          *     nominal {column, value}, teach {clips?, types?, nominal{column: value}}, positions {check, clips|null},
          *     add_check {id, model, classes, crop_size, min_confidence, below, reason, after{check, outcome}?, clips?},
          *     remove_check {check}, enable_check {check, on}, set_classes {check, classes},
-         *     height {on, nominal?, tol?, pad?, reference?, keypoint?, ref_keypoint?, conf?, imgsz?} (every variant).
+         *     height {on, nominal?, tol?, pad?, reference?, keypoint?, ref_keypoint?, conf?, imgsz?} (every variant),
+         *     add_marking {id, kind gap|window, classes, wrong_classes?, gap | model + rect + ref_classes?, measure
+         *     none|left|right, nominal?, tol?, reason?, wrong_reason?, conf?, mirror?}, edit_marking {marking, gap?,
+         *     classes?, wrong_classes?, ref_classes?, pick?, measure?, nominal?, tol?, reason?, wrong_reason?, mirror?},
+         *     remove_marking {marking}, order_mark {mark, gap?, type?, remove?} (markings of the clip order).
          */
         ClipChainEditIn: {
             /** Ops */
@@ -3372,6 +3376,26 @@ export interface components {
             /** @description Clip types + markings checked in one order (None = none; types is None then) */
             markings?: components["schemas"]["ClipMarkingsOut"] | null;
             /**
+             * Marks
+             * @description Markings on their own steps (gap / window)
+             * @default []
+             */
+            marks: components["schemas"]["ClipMarkItemOut"][];
+            /**
+             * Image Size
+             * @description The part image [w, h] (px)
+             */
+            image_size?: [
+                number,
+                number
+            ] | null;
+            /**
+             * Marking Classes
+             * @description Detector classes that are not clip classes (candidates for a marking in a gap)
+             * @default []
+             */
+            marking_classes: string[];
+            /**
              * Applies To
              * @description Variants a chain edit changes ('' = no variants)
              * @default []
@@ -3459,6 +3483,12 @@ export interface components {
              * @description The clip + marking order check passed (None = none)
              */
             order_ok?: boolean | null;
+            /**
+             * Mark Results
+             * @description Each marking on its own step
+             * @default []
+             */
+            mark_results: components["schemas"]["ClipMarkResultOut"][];
         };
         /**
          * ClipCheckOut
@@ -3563,6 +3593,11 @@ export interface components {
             kind: "end" | "inner" | "total" | "table" | "other";
             /** Nominal */
             nominal: number;
+            /**
+             * Tol
+             * @description Its (+) tolerance used for OK / NG
+             */
+            tol?: number | null;
         };
         /**
          * ClipEndsOut
@@ -3683,6 +3718,87 @@ export interface components {
              */
             gap: number;
         };
+        /**
+         * ClipMarkItemOut
+         * @description A marking on its own step (マーキング): where it is looked for and how it is judged.
+         */
+        ClipMarkItemOut: {
+            /**
+             * Id
+             * @description Its step
+             */
+            id: string;
+            /**
+             * Kind
+             * @description gap = in a gap of the chain; window = own detector
+             * @enum {string}
+             */
+            kind: "gap" | "window";
+            /**
+             * Step Type
+             * @enum {string}
+             */
+            step_type: "gap_marking" | "marker_pitch";
+            /**
+             * Source
+             * @description The detections it is looked for in
+             */
+            source: string;
+            /**
+             * Classes
+             * @description The marking expected
+             */
+            classes: (number | string)[];
+            /**
+             * Wrong
+             * @description A wrong colour there (verdict wrong(id))
+             */
+            wrong: (number | string)[];
+            /**
+             * Gap
+             * @description kind gap: 0 = before C1, k = between Ck and Ck+1
+             */
+            gap: number | null;
+            /**
+             * Measure
+             * @description none = only there or not; left / right = distance from the clip / end on that side (window: the nearest ref_classes detection); clip = 型部 (marker_pitch) distance to its clip
+             * @enum {string}
+             */
+            measure: "none" | "left" | "right" | "clip";
+            /** Ref Classes */
+            ref_classes: (number | string)[];
+            /**
+             * Pick
+             * @description marker_pitch: rightmost / leftmost / first_two
+             */
+            pick: string | null;
+            /**
+             * Column
+             * @description Its pitch column (measured), None = not measured
+             */
+            column: string | null;
+            /**
+             * Detect
+             * @description window: the detection step whose roi is the window
+             */
+            detect: string | null;
+            /** Rect */
+            rect?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /** @description window: the detector's model slot */
+            model?: components["schemas"]["ClipModelOut"] | null;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Rules
+             * @description Verdict rules on it
+             */
+            rules: components["schemas"]["ClipRuleOut"][];
+        };
         /** ClipMarkOut */
         ClipMarkOut: {
             /**
@@ -3695,6 +3811,30 @@ export interface components {
              * @description Expected class (id or name, as the order check lists it)
              */
             type: number | string;
+        };
+        /**
+         * ClipMarkResultOut
+         * @description 試す: one marking's result.
+         */
+        ClipMarkResultOut: {
+            /** Id */
+            id: string;
+            /** Found */
+            found: boolean;
+            /** Wrong */
+            wrong: boolean;
+            /** Gap */
+            gap: number | null;
+            /**
+             * Names
+             * @description Classes found in its place (expected and wrong)
+             */
+            names: string[];
+            /**
+             * Value
+             * @description Its distance (mm) when measured
+             */
+            value: number | null;
         };
         /**
          * ClipMarkingsOut

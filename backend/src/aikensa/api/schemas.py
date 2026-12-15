@@ -678,6 +678,7 @@ class ClipColumnOut(BaseModel):
     b: str = Field("", description="to: C<k> / R ('' = not a segment)")
     kind: Literal["end", "inner", "total", "table", "other"]
     nominal: float
+    tol: float | None = Field(None, description="Its (+) tolerance used for OK / NG")
 
 
 class WindowCheckOut(BaseModel):
@@ -836,6 +837,41 @@ class ClipMarkingsOut(BaseModel):
     color_rules: list[ClipRuleOut] = Field(description="Verdict rules on those filters (marking colour)")
 
 
+class ClipMarkItemOut(BaseModel):
+    """A marking on its own step (マーキング): where it is looked for and how it is judged."""
+
+    id: str = Field(description="Its step")
+    kind: Literal["gap", "window"] = Field(description="gap = in a gap of the chain; window = own detector")
+    step_type: Literal["gap_marking", "marker_pitch"]
+    source: str = Field(description="The detections it is looked for in")
+    classes: list[int | str] = Field(description="The marking expected")
+    wrong: list[int | str] = Field(description="A wrong colour there (verdict wrong(id))")
+    gap: int | None = Field(description="kind gap: 0 = before C1, k = between Ck and Ck+1")
+    measure: Literal["none", "left", "right", "clip"] = Field(
+        description="none = only there or not; left / right = distance from the clip / end on that side "
+        "(window: the nearest ref_classes detection); clip = 型部 (marker_pitch) distance to its clip"
+    )
+    ref_classes: list[int | str]
+    pick: str | None = Field(description="marker_pitch: rightmost / leftmost / first_two")
+    column: str | None = Field(description="Its pitch column (measured), None = not measured")
+    detect: str | None = Field(description="window: the detection step whose roi is the window")
+    rect: tuple[int, int, int, int] | None = None
+    model: ClipModelOut | None = Field(None, description="window: the detector's model slot")
+    enabled: bool
+    rules: list[ClipRuleOut] = Field(description="Verdict rules on it")
+
+
+class ClipMarkResultOut(BaseModel):
+    """試す: one marking's result."""
+
+    id: str
+    found: bool
+    wrong: bool
+    gap: int | None
+    names: list[str] = Field(description="Classes found in its place (expected and wrong)")
+    value: float | None = Field(description="Its distance (mm) when measured")
+
+
 class ClipMarkFoundOut(BaseModel):
     """試す: a marking found (a detection of a marking class), and between which clips it lies."""
 
@@ -871,6 +907,11 @@ class ClipChainOut(BaseModel):
     markings: ClipMarkingsOut | None = Field(
         None, description="Clip types + markings checked in one order (None = none; types is None then)"
     )
+    marks: list[ClipMarkItemOut] = Field([], description="Markings on their own steps (gap / window)")
+    image_size: tuple[int, int] | None = Field(None, description="The part image [w, h] (px)")
+    marking_classes: list[str] = Field(
+        [], description="Detector classes that are not clip classes (candidates for a marking in a gap)"
+    )
     applies_to: list[str] = Field([], description="Variants a chain edit changes ('' = no variants)")
     variants: list[str] = []
     part_file: str | None = None
@@ -883,7 +924,11 @@ class ClipChainEditIn(BaseModel):
     nominal {column, value}, teach {clips?, types?, nominal{column: value}}, positions {check, clips|null},
     add_check {id, model, classes, crop_size, min_confidence, below, reason, after{check, outcome}?, clips?},
     remove_check {check}, enable_check {check, on}, set_classes {check, classes},
-    height {on, nominal?, tol?, pad?, reference?, keypoint?, ref_keypoint?, conf?, imgsz?} (every variant)."""
+    height {on, nominal?, tol?, pad?, reference?, keypoint?, ref_keypoint?, conf?, imgsz?} (every variant),
+    add_marking {id, kind gap|window, classes, wrong_classes?, gap | model + rect + ref_classes?, measure
+    none|left|right, nominal?, tol?, reason?, wrong_reason?, conf?, mirror?}, edit_marking {marking, gap?,
+    classes?, wrong_classes?, ref_classes?, pick?, measure?, nominal?, tol?, reason?, wrong_reason?, mirror?},
+    remove_marking {marking}, order_mark {mark, gap?, type?, remove?} (markings of the clip order)."""
 
     ops: list[dict[str, Any]] = Field(max_length=200)
     variant_only: bool = Field(False, description="Change only this variant (its own copy of the lists)")
@@ -943,6 +988,7 @@ class ClipChainTestOut(BaseModel):
     heights: list[ClipHeightTestOut] = Field([], description="Clip heights: one crop per detected clip")
     marks: list[ClipMarkFoundOut] = Field([], description="Markings found (parts with markings)")
     order_ok: bool | None = Field(None, description="The clip + marking order check passed (None = none)")
+    mark_results: list[ClipMarkResultOut] = Field([], description="Each marking on its own step")
 
 
 class WindowFitOut(BaseModel):

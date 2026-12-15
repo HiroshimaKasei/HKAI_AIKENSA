@@ -30,7 +30,7 @@ part page: 拘束 / 梱包 intervals per station. Phases 1a/1b done (calibration
 legacy parity). This PC now has an RTX 5060 (torch cu128 on uv's own Python 3.11): verified on real KENGEN images. Next (details
 in docs/STATUS.md): real-camera inspection on `lab`, real MySQL check (user enters the login in Settings → MySQL),
 real-hardware run on a station, then Phase 1c (part editor). Done since: 検査結果 (results history + CSV) and
-part-image windows (§5.3), part values in the part file (§1.2), the クリップ構成 editor with checks per clip (§3.6),
+part-image windows (§5.3), part values in the part file (§1.2), the クリップ構成 editor with checks per clip (§3.6) and markings (§3.9),
 and one part page for everything of a part: 領域・ウィンドウ (canvas crop incl. 4 corners, windows, window checks =
 extra detection / classification on a window; §5.6), which replaced 設定 → 検査領域 and the 切り出しツール; 新規 (a new part as a 下書き with a checklist and 公開; §3.4).**
 
@@ -97,8 +97,8 @@ backend/src/aikensa/
                     part_settings (local crops / tolerances), model_check (class ids / keypoints vs models),
                     model_assign (link a model), thumbnails (part pictures), part_edit (line edits of a part
                     file: values, steps, verdict rules; backup + undo), clip_chain (クリップ構成: clip count / types /
-                    pitch columns / checks per clip / clip heights / part ends by keypoint or segmentation mask,
-                    edited as operations; WORKFLOW_DESIGN.md §3.6–§3.8),
+                    pitch columns / checks per clip / clip heights / part ends by keypoint or segmentation mask /
+                    markings between clips or in windows, edited as operations; WORKFLOW_DESIGN.md §3.6–§3.9),
                     window_checks (ウィンドウ検査: a detector + count or a window classifier on one window; §5.6),
                     new_part (新規: a part file as a 下書き from a copy or a template, checklist, test, 公開; §3.4)
   transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings)
@@ -254,7 +254,7 @@ part). Only then add `CODE: {ja: …, en: …}` to `config/reasons.yaml`; `parts
 
 **Add a recipe step:** a params model (`StepParams`; mark references with `StepRef` / `ModelName` / `SpecValues`) and a
 function registered with `@register` in `engine/steps.py`. Return an `engine/types.py` value, never draw on the input,
-add a FakeBackend test. Verdict functions: `missing`, `empty`, `fail`, `count_mismatch`, `ng`, `recheck`
+add a FakeBackend test. Verdict functions: `missing`, `empty`, `fail`, `count_mismatch`, `ng`, `recheck`, `wrong`
 (`and` / `or` / `not`). A step exception makes the part NG (`STEP_ERROR`) — never fail open.
 
 **Add a model:** Models page → 取り込み・割り当て (upload `.pt`, pick the part's model slot, checks task + class ids, links

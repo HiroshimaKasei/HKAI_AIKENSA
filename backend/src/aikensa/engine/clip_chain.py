@@ -131,6 +131,31 @@ class Markings:
     rules: list[MarkRule]  # verdict rules on the order check
     color_steps: list[str]  # filters that keep only marking classes
     color_rules: list[MarkRule]  # verdict rules on those filters (e.g. MARKING_COLOR_MISMATCH)
+    by: str = "id"  # the order list names classes by id or name
+
+
+@dataclass
+class MarkItem:
+    """A marking checked on its own step (マーキング of クリップ構成): ``gap_marking`` (in one gap of the
+    chain, or anywhere in a window detector's detections) or the legacy ``marker_pitch`` (型部: clip <-> mark
+    distance in a window)."""
+
+    id: str  # its step
+    kind: str  # gap (in a gap of the chain) / window (its own detector on a window)
+    step_type: str  # gap_marking / marker_pitch
+    source: str  # the detections it is looked for in
+    classes: list[Any]  # the expected marking
+    wrong: list[Any]  # a wrong colour there (gap_marking wrong_classes)
+    gap: int | None  # kind gap: 0 = before C1, k = between Ck and Ck+1
+    measure: str  # none / left / right (gap_marking); marker_pitch: none / clip
+    ref_classes: list[Any]  # window: measured from these (marker_pitch: its clip class)
+    pick: str | None  # marker_pitch: rightmost / leftmost / first_two
+    column: str | None  # its pitch column (measured), None = only there or not
+    detect: str | None  # window: the detection step (its roi = the window)
+    rect: tuple[int, int, int, int] | None  # window: the window
+    model: str | None  # window: the detector's model slot
+    enabled: bool
+    rules: list[MarkRule]  # verdict rules on it
 
 
 @dataclass
@@ -156,6 +181,8 @@ class Chain:
     total_of: str = "all"
     ends: EndsRow | None = None  # both ends measured: how they are found
     markings: Markings | None = None  # clip types + markings checked in one order (types is None then)
+    marks: list[MarkItem] = field(default_factory=list)  # markings checked on their own steps
+    total_skip: list[str] = field(default_factory=list)  # appended values left out of TOTAL
 
     @property
     def columns(self) -> list[str]:
@@ -206,11 +233,14 @@ def describe(rec: Recipe, names: dict[int, str] | None = None) -> Chain | None:
         labels=(pitch_spec(c) or {}).get("labels", []), nominal=spec, exclude=exclude,
         has_start=p.start is not None, has_end=p.end is not None, types=types, type_by=type_by,
         seq_step=seq.cfg.id if seq is not None else None, keep=list(keep) if keep is not None else None,
-        detector=detector, total_of=getattr(p, "total_of", "all"),
+        detector=detector, total_of=getattr(p, "total_of", "all"), total_skip=list(p.total_skip),
     )  # fmt: skip
     ch.checks = _checks(rec, c, ch, names)
+    ch.marks = _mark_items(rec, c, ch, p)
     if seq is None:
         ch.markings = _markings(rec, c, ch, names)
+        if ch.markings is not None:
+            ch.type_by = ch.markings.by
     if p.start is not None and p.end is not None:
         ch.ends = _ends(rec, p.start, p.end)
     for tid in p.append_tables:
@@ -342,8 +372,55 @@ def _markings(rec: Recipe, c: Any, ch: Chain, names: dict[int, str] | None) -> M
             step=s.cfg.id, source=src.cfg.id, clip_types=clip_types, marks=marks, classes=list(classes),
             enabled=s.cfg.enabled, rules=_rules_on(rec, s.cfg.id), color_steps=color,
             color_rules=list({(r.reason, r.when): r for sid in color for r in _rules_on(rec, sid)}.values()),
+            by=sp.by,
         )  # fmt: skip
     return None
+
+
+def _mark_items(rec: Recipe, c: Any, ch: Chain, pitch: Any) -> list[MarkItem]:
+    """Markings on their own steps: gap_marking on this chain or on a window detector, and marker_pitch."""
+    steps = {s.cfg.id: s for s in c.steps}
+    out: list[MarkItem] = []
+    for s in c.steps:
+        t = s.cfg.step
+        if t not in ("gap_marking", "marker_pitch"):
+            continue
+        p: Any = s.params
+        if t == "gap_marking" and p.chain is not None and p.chain != ch.chain:
+            continue
+        src = steps.get(p.source)
+        roi = getattr(src.params, "roi", None) if src is not None else None
+        window = t == "marker_pitch" or p.chain is None
+        rect = tuple(roi.rect) if window and roi is not None and roi.rect is not None else None
+        col = s.cfg.id if s.cfg.id in pitch.append else None
+        if t == "marker_pitch":
+            classes, wrong, ref, measure, pick = (
+                [p.mark_class],
+                [],
+                [p.clip_class],
+                "clip" if col else "none",
+                p.pick,
+            )
+        else:
+            classes, wrong, ref, measure, pick = (
+                list(p.classes),
+                list(p.wrong_classes),
+                list(p.ref_classes),
+                p.measure,
+                None,
+            )
+        out.append(
+            MarkItem(
+                id=s.cfg.id, kind="window" if window else "gap", step_type=t, source=p.source,
+                classes=classes,
+                wrong=wrong, gap=None if window else min(p.gap, ch.clips), measure=measure, ref_classes=ref,
+                pick=pick, column=col, detect=p.source if window and src is not None else None,
+                rect=rect,  # type: ignore[arg-type]
+                model=getattr(src.params, "model", None) if window and src is not None else None,
+                enabled=s.cfg.enabled, rules=_rules_on(rec, s.cfg.id),
+            )
+        )  # fmt: skip
+    return out
 
 
 def _checks(rec: Recipe, c: Any, ch: Chain, names: dict[int, str] | None) -> list[CheckRow]:
@@ -558,8 +635,8 @@ def _kind(key: str) -> str:
     return "other:" + key
 
 
-def _in_total(key: str, total_of: str) -> bool:
-    if key == "TOTAL":
+def _in_total(key: str, total_of: str, skip: list[str] | None = None) -> bool:
+    if key == "TOTAL" or key in (skip or []):
         return False
     if total_of == "chain":
         return _kind(key) in ("end", "inner")
@@ -623,8 +700,9 @@ def _remap(
         d.flagged.add(k)
     if "TOTAL" in keys and "TOTAL" in old_idx:
         total_of = getattr(pstep, "total_of", "all")
-        before = sum(values["spec"][i] for i, k in enumerate(ch.columns) if _in_total(k, total_of))
-        after = sum(new["spec"][i] for i, k in enumerate(keys) if _in_total(k, total_of))
+        skip = list(getattr(pstep, "total_skip", []))
+        before = sum(values["spec"][i] for i, k in enumerate(ch.columns) if _in_total(k, total_of, skip))
+        after = sum(new["spec"][i] for i, k in enumerate(keys) if _in_total(k, total_of, skip))
         if abs(after - before) > 1e-9:
             t = keys.index("TOTAL")
             new["spec"][t] = round(values["spec"][old_idx["TOTAL"]] + after - before, 4)
@@ -639,6 +717,20 @@ def _remap(
     tp = _types_path(rec, ch)
     if tp is not None and new_types is not None and new_types != ch.types:
         writes[tp] = new_types
+
+    def new_gap(g: int) -> int:  # the gap after clip g: after the last clip left of it that stays
+        return max(
+            (k for k in (fwd.get(i) for i in range(1, min(g, ch.clips) + 1)) if k is not None), default=0
+        )
+
+    if ch.markings is not None and new_types is not None:  # clips + markings in one order list
+        marks = [MarkRow(new_gap(m.gap), m.type) for m in ch.markings.marks]
+        order = _order(new_types, marks)
+        if order != _order(ch.markings.clip_types, ch.markings.marks):
+            writes[_order_path(rec, ch.markings)] = order
+    for m in ch.marks:
+        if m.kind == "gap" and m.gap is not None and new_gap(m.gap) != m.gap:
+            writes[("steps", m.id, "gap")] = new_gap(m.gap)
     for s in rec.pipeline:
         if (
             s.step == "count_check"
@@ -784,9 +876,12 @@ def op_add_clip(d: Draft, op: dict[str, Any]) -> None:
             return None
 
         types = None
-        if ch.types is not None:
-            t = op.get("type", ch.types[j - 1] if j >= 1 else ch.types[0] if ch.types else None)
-            types = [*ch.types[:j], t, *ch.types[j:]]
+        cur = _clip_types(ch)
+        if cur is not None:
+            t = op.get("type", cur[j - 1] if j >= 1 else cur[0] if cur else None)
+            if op.get("type") is not None:
+                t = _class_key(ch, t, d.names)
+            types = [*cur[:j], t, *cur[j:]]
         return _remap(d, v, n + 1, fwd, sorted(set(excl)), derive, types)
 
     _per_variant(d, plan)
@@ -822,9 +917,8 @@ def op_remove_clip(d: Draft, op: dict[str, Any]) -> None:
             out["spec"] = round(sum(vals["spec"][i] for i in idx), 4)
             return out
 
-        types = None
-        if ch.types is not None:
-            types = [t for i, t in enumerate(ch.types) if i != k - 1]
+        cur = _clip_types(ch)
+        types = None if cur is None else [t for i, t in enumerate(cur) if i != k - 1]
         return _remap(d, v, n - 1, fwd, sorted(set(excl)), derive, types)
 
     _per_variant(d, plan)
@@ -914,18 +1008,22 @@ def op_set_type(d: Draft, op: dict[str, Any]) -> None:
     to the filter that lists everything else as a wrong clip, if there is one)."""
 
     def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
-        if ch.types is None:
+        cur = _clip_types(ch)
+        if cur is None:
             raise ChainError("this part checks no clip types (no class_sequence_check)")
         k = _clip_no(op, "clip", 1, ch.clips)
         t = _class_key(ch, op.get("type"), d.names)
-        types = list(ch.types)
+        types = list(cur)
         types[k - 1] = t
         rec = d.pf.resolve(v)
         writes: dict[tuple[str, ...], Any] = {}
-        tp = _types_path(rec, ch)
-        assert tp is not None
-        if types != ch.types:
-            writes[tp] = types
+        if types != cur:
+            if ch.markings is not None:  # the clip entries of the clips + markings order list
+                writes[_order_path(rec, ch.markings)] = _order(types, ch.markings.marks)
+            else:
+                tp = _types_path(rec, ch)
+                assert tp is not None
+                writes[tp] = types
         if ch.keep is not None and not _matches(t, ch.keep, d.names):
             entry = t
             if isinstance(t, int) and any(isinstance(x, str) for x in ch.keep):  # the filter lists names
@@ -953,13 +1051,14 @@ def op_teach(d: Draft, op: dict[str, Any]) -> None:
         if not isinstance(n2, int) or not 1 <= n2 <= 200:
             raise ChainError("clips: 1 to 200")
         types = None
-        if ch.types is not None:
+        cur = _clip_types(ch)
+        if cur is not None:
             tt = op.get("types")
             types = [_class_key(ch, t, d.names) for t in tt] if tt is not None else None
             if types is not None and len(types) != n2:
                 raise ChainError(f"types: {n2} values")
             if types is None:
-                types = (ch.types + [ch.types[-1]] * n2)[:n2] if ch.types else None
+                types = (cur + [cur[-1]] * n2)[:n2] if cur else None
         fwd: dict[int, int | None] = {k: (k if k <= n2 else None) for k in range(1, ch.clips + 1)}
         excl = [i for i in ch.exclude if i < n2 - 1]
 
@@ -1472,6 +1571,529 @@ def _add_edges(d: Draft, ch: Chain, e: EndsRow) -> tuple[str, str]:
     return out[0], out[1]
 
 
+# ------------------------------------------------------------------------------------------------
+# Markings (WORKFLOW_DESIGN.md §3.9): painted marks / 型部, where they are and how they are judged
+# ------------------------------------------------------------------------------------------------
+def _clip_types(ch: Chain) -> list[Any] | None:
+    """Expected type per clip: the chain's type check, or the clip entries of the clips + markings order."""
+    if ch.types is not None:
+        return list(ch.types)
+    return list(ch.markings.clip_types) if ch.markings is not None else None
+
+
+def _order(clip_types: list[Any], marks: list[MarkRow]) -> list[Any]:
+    """The clips + markings order list: each marking before the clip right of its gap."""
+    out: list[Any] = []
+    for i in range(len(clip_types) + 1):
+        out += [m.type for m in marks if m.gap == i]
+        if i < len(clip_types):
+            out.append(clip_types[i])
+    return out
+
+
+def _order_path(rec: Recipe, mk: Markings) -> tuple[str, ...]:
+    v = next(s for s in rec.pipeline if s.id == mk.step).params.get("expect")
+    return ("spec", v) if isinstance(v, str) else ("steps", mk.step, "expect")
+
+
+def _class_list(d: Draft, values: Any, what: str) -> list[Any]:
+    """Class names (or ids) of a marking: names stay names; an id the detector names becomes its name."""
+    if values is None:
+        return []
+    if not isinstance(values, list) or any(
+        isinstance(x, bool) or not isinstance(x, (int, str)) for x in values
+    ):
+        raise ChainError(f"{what}: a list of class names")
+    out: list[Any] = []
+    for x in values:
+        if isinstance(x, str):
+            x = x.strip()
+            if not x:
+                raise ChainError(f"{what}: an empty class name")
+        elif d.names and x in d.names:
+            x = d.names[x]
+        if x not in out:
+            out.append(x)
+    return out
+
+
+def _reason(op: dict[str, Any], key: str, default: str | None = None) -> str:
+    r = str(op.get(key) or default or "")
+    if not REASON.match(r):
+        raise ChainError(f"{key}: a code from the NG reason list")
+    return r
+
+
+def _measure(op: dict[str, Any], key: str = "measure") -> str:
+    m = str(op.get(key, "none"))
+    if m not in ("none", "left", "right"):
+        raise ChainError(f"{key}: none, left or right")
+    return m
+
+
+_FLIP = {"left": "right", "right": "left", "none": "none"}
+
+
+def _mark(d: Draft, v: str | None, mid: str) -> tuple[Chain, MarkItem]:
+    ch = describe(d.pf.resolve(v), d.names)
+    if ch is None:
+        raise ChainError("no clip chain")
+    m = next((x for x in ch.marks if x.id == mid), None)
+    if m is None:
+        raise ChainError(f"'{mid}' is not a marking of this part")
+    return ch, m
+
+
+def _no_variant_verdicts(d: Draft) -> None:
+    if any("verdict" in (p or {}) for p in (d.pf.raw.get("variants") or {}).values()):
+        raise ChainError("a variant has its own verdict list: change the markings in the file")
+
+
+def _pitch_rule_index(rec: Recipe, ch: Chain) -> int:
+    """A new marking rule: before the pitch rule (a missing marking explains a short pitch table)."""
+    pitch = re.compile(rf"\bfail\(\s*{re.escape(ch.check)}\s*\)")
+    return next((i for i, r in enumerate(rec.verdict) if pitch.search(r.when)), len(rec.verdict))
+
+
+def _set_rule(d: Draft, func: str, sid: str, reason: str | None, at: int | None = None) -> None:
+    """The one rule ``func(sid)`` -> reason (None = no such rule): changed, added (before the pitch rule) or
+    removed. A rule that also uses other steps is left alone (refused when it would have to change)."""
+    rec = d.pf.resolve(d.variant)
+    only = re.compile(rf"\s*{func}\(\s*{re.escape(sid)}\s*\)\s*")
+    hit = next((i for i, r in enumerate(rec.verdict) if only.fullmatch(r.when)), None)
+    if hit is not None:
+        if reason == rec.verdict[hit].reason:
+            return
+        d.text = pe.remove_rule(d.text, hit)
+        if reason is not None:
+            d.text = pe.insert_rule(d.text, hit, {"when": f"{func}({sid})", "reason": reason})
+    elif reason is not None:
+        ch = describe(rec, d.names)
+        assert ch is not None
+        idx = at if at is not None else _pitch_rule_index(rec, ch)
+        d.text = pe.insert_rule(d.text, idx, {"when": f"{func}({sid})", "reason": reason})
+    d.pf = pf_parse(d.original, d.text)
+
+
+def _column_on(d: Draft, mid: str, nominal: float, tol: float) -> None:
+    """Add the marking's distance as a pitch column (every variant: the pitch step is shared), after the
+    chain's segments and appended values, before the per-clip tables and TOTAL; left out of TOTAL."""
+    every: list[str | None] = list(d.pf.variants) or [None]
+    chains = {v: describe(d.pf.resolve(v), d.names) for v in every}
+    out: dict[str | None, dict[tuple[str, ...], Any]] = {}
+    for v in every:
+        cv = chains[v]
+        if cv is None:
+            raise ChainError(f"{v}: no clip chain")
+        rec = d.pf.resolve(v)
+        pstep: Any = next(s for s in compile_recipe(rec).steps if s.cfg.id == cv.pitch).params
+        at = len(cv.columns) - (1 if "TOTAL" in cv.columns else 0) - len(pstep.append_tables) * cv.clips
+        vals = _list_values(rec, cv)
+        out[v] = {
+            path: [*vals[f][:at], nominal if f == "spec" else tol, *vals[f][at:]]
+            for f, path in _list_paths(rec, cv).items()
+            if path is not None and f in vals
+        }
+    _write(d, out, every)
+    ch = chains[every[0]]
+    assert ch is not None
+    pstep0: Any = next(s for s in compile_recipe(d.pf.resolve(every[0])).steps if s.cfg.id == ch.pitch).params
+    pw: dict[tuple[str, ...], Any] = {("steps", ch.pitch, "append"): [*pstep0.append, mid]}
+    if pstep0.total and ch.total_of != "chain":
+        pw[("steps", ch.pitch, "total_skip")] = [*pstep0.total_skip, mid]
+    _write(d, {v: pw for v in every}, every)
+
+
+def _column_off(d: Draft, mid: str) -> None:
+    every: list[str | None] = list(d.pf.variants) or [None]
+    out: dict[str | None, dict[tuple[str, ...], Any]] = {}
+    pitch = None
+    for v in every:
+        cv = describe(d.pf.resolve(v), d.names)
+        if cv is None:
+            raise ChainError(f"{v}: no clip chain")
+        pitch = cv.pitch
+        rec = d.pf.resolve(v)
+        vals = _list_values(rec, cv)
+        keep = [i for i, k in enumerate(cv.columns) if k != mid]
+        if "TOTAL" in cv.columns and mid in cv.columns and _in_total(mid, cv.total_of, cv.total_skip):
+            t = cv.columns.index("TOTAL")  # it was summed into TOTAL (legacy 型部): TOTAL loses it
+            vals["spec"][t] = round(vals["spec"][t] - vals["spec"][cv.columns.index(mid)], 4)
+            d.flagged.add("TOTAL")
+        out[v] = {
+            path: [vals[f][i] for i in keep]
+            for f, path in _list_paths(rec, cv).items()
+            if path is not None and f in vals
+        }
+    _write(d, out, every)
+    assert pitch is not None
+    ps: Any = next(s for s in compile_recipe(d.pf.resolve(every[0])).steps if s.cfg.id == pitch).params
+    rest = [x for x in ps.append if x != mid]
+    skip = [x for x in ps.total_skip if x != mid]
+    _write(
+        d,
+        {
+            v: {("steps", pitch, "append"): rest or None, ("steps", pitch, "total_skip"): skip or None}
+            for v in every
+        },
+        every,
+    )
+
+
+def _check_rect(rec: Recipe, rect: Any) -> list[int]:
+    if (
+        not isinstance(rect, list)
+        or len(rect) != 4
+        or any(not isinstance(x, int) or isinstance(x, bool) for x in rect)
+    ):
+        raise ChainError("rect: [x, y, w, h] in whole px of the part image")
+    x, y, w, h = rect
+    from aikensa.engine.part_settings import part_image_size
+
+    size = part_image_size(rec)
+    if w <= 0 or h <= 0 or x < 0 or y < 0 or (size and (x + w > size[0] or y + h > size[1])):
+        raise ChainError(
+            f"window {rect} is outside the part image" + (f" ({size[0]}x{size[1]})" if size else "")
+        )
+    return list(rect)
+
+
+def op_add_marking(d: Draft, op: dict[str, Any]) -> None:
+    """Add a marking (every variant of the file): ``kind`` gap = a class of the clip detector expected in gap
+    ``gap`` of the chain; window = its own detector (model slot ``model``, ``rect``) finds it. ``measure``
+    none = only there (and right colour); left / right = distance from the clip / end on that side (window:
+    the nearest ``ref_classes`` detection) as a pitch column ``nominal`` ± ``tol``. Rules: ``missing`` ->
+    ``reason``, ``wrong`` (``wrong_classes`` there) -> ``wrong_reason``. ``mirror`` (default on): the other
+    variants get it mirrored (gap from the other end, sides swapped, window flipped)."""
+    sid = str(op.get("id") or "")
+    if not STEP_ID.match(sid):
+        raise ChainError("id: lower-case letters, digits and _ (start with a letter)")
+    kind = str(op.get("kind", "gap"))
+    if kind not in ("gap", "window"):
+        raise ChainError("kind: gap or window")
+    classes = _class_list(d, op.get("classes"), "classes")
+    if not classes:
+        raise ChainError("classes: the class(es) of the marking")
+    wrong = _class_list(d, op.get("wrong_classes"), "wrong_classes")
+    if set(map(str, wrong)) & set(map(str, classes)):
+        raise ChainError("a class cannot be both the marking and a wrong colour")
+    measure = _measure(op)
+    reason = _reason(op, "reason", "MARKING_NOT_FOUND")
+    wrong_reason = _reason(op, "wrong_reason", "MARKING_COLOR_MISMATCH") if wrong else None
+    nominal = tol = 0.0
+    if measure != "none":
+        nominal, tol = _mm(op.get("nominal", 0.0)), _mm(op.get("tol", 1.0))
+    _no_variant_verdicts(d)
+    every: list[str | None] = list(d.pf.variants) or [None]
+    rec = d.pf.resolve(d.variant)
+    ch = describe(rec, d.names)
+    if ch is None:
+        raise ChainError("no clip chain")
+    ids = [s.get("id") for s in d.pf.raw.get("pipeline") or []]
+    if ch.pitch not in ids:
+        raise ChainError("the pitch step is not in the base pipeline: add the marking in the file")
+    if any(s.id == sid for s in rec.pipeline):
+        raise ChainError(f"a step '{sid}' exists already")
+    mirror = bool(op.get("mirror", True))
+    anchor = ids[ids.index(ch.pitch) - 1]
+    step: dict[str, Any] = {"id": sid, "step": "gap_marking"}
+    det_id = None
+    if kind == "gap":
+        if ch.keep is not None and any(_matches(c, ch.keep, d.names) for c in [*classes, *wrong]):
+            raise ChainError("a clip class cannot be a marking: choose the detector's marking classes")
+        gap = _clip_no(op, "gap", 0, ch.clips)
+        step.update(source=ch.raw, chain=ch.chain, classes=classes)
+        if wrong:
+            step["wrong_classes"] = wrong
+        step["gap"] = gap
+    else:
+        slot = str(op.get("model") or "")
+        if not STEP_ID.match(slot):
+            raise ChainError("model: the detector's model slot (lower-case letters, digits and _)")
+        rect = _check_rect(rec, op.get("rect"))
+        ref = _class_list(d, op.get("ref_classes"), "ref_classes")
+        if measure != "none" and not ref:
+            raise ChainError(
+                "ref_classes: the class the distance is measured from (e.g. the clip in the window)"
+            )
+        if slot in rec.models:
+            if rec.models[slot].task != "detect":
+                raise ChainError(f"model '{slot}' is a {rec.models[slot].task} model, not a detector")
+        else:
+            d.text = pe.add_model_slot(
+                d.text, slot, {"alias": f"{d.pf.file_id}/{slot}@current", "task": "detect"}
+            )
+            d.added_models.add(slot)
+        det_id = f"{sid}_det"
+        if any(s.id == det_id for s in rec.pipeline):
+            raise ChainError(f"a step '{det_id}' exists already")
+        conf = float(op.get("conf", 0.3))
+        if not 0 < conf <= 1:
+            raise ChainError("conf: 0 to 1")
+        det = {
+            "id": det_id,
+            "step": "detect_yolo",
+            "model": slot,
+            "roi": {"rect": rect},
+            "conf": round(conf, 4),
+        }
+        d.text = pe.insert_step(d.text, anchor, det)
+        anchor = det_id
+        step.update(source=det_id, classes=classes)
+        if wrong:
+            step["wrong_classes"] = wrong
+        if ref:
+            step["ref_classes"] = ref
+    if measure != "none":
+        step["measure"] = measure
+        pstep: Any = next(s for s in compile_recipe(rec).steps if s.cfg.id == ch.pitch).params
+        if kind == "gap" and (pstep.start is not None or pstep.end is not None):
+            if pstep.start is not None:
+                step["start"] = pstep.start
+            if pstep.end is not None:
+                step["end"] = pstep.end
+    d.text = pe.insert_step(d.text, anchor, step)
+    d.pf = pf_parse(d.original, d.text)
+    d.touched.update({sid} | ({det_id} if det_id else set()))
+    # the other variants: mirrored (RH / LH), each in its own patch
+    if mirror and len(every) > 1:
+        from aikensa.engine.part_settings import part_image_size
+
+        size = part_image_size(rec)
+        for v in every:
+            if v == d.variant:
+                continue
+            cv = describe(d.pf.resolve(v), d.names)
+            if cv is None:
+                continue
+            w: dict[tuple[str, ...], Any] = {}
+            if kind == "gap":
+                w[("steps", sid, "gap")] = cv.clips - int(step["gap"])
+            elif size and det_id:
+                x, y, ww, hh = step_rect = op["rect"]
+                w[("steps", det_id, "roi")] = {"rect": [size[0] - x - ww, y, ww, hh]}
+                del step_rect
+            if measure != "none":
+                w[("steps", sid, "measure")] = _FLIP[measure]
+            if w:
+                _write(d, {v: w}, [v])
+    _set_rule(d, "wrong", sid, wrong_reason)
+    _set_rule(d, "missing", sid, reason)
+    if measure != "none":
+        _column_on(d, sid, nominal, tol)
+    d.scope = every
+
+
+def op_edit_marking(d: Draft, op: dict[str, Any]) -> None:
+    """Change a marking: ``gap``, ``classes``, ``wrong_classes``, ``ref_classes``, ``pick`` (marker_pitch), a
+    switch of side (``measure`` left <-> right) for this edit's variants; ``measure`` none <-> measured adds /
+    removes its pitch column (every variant; the others get the mirrored side unless ``mirror`` is false);
+    ``tol`` = its column's tolerance; ``reason`` / ``wrong_reason`` = the NG reasons of its rules."""
+    mid = str(op.get("marking"))
+    ch, m = _mark(d, d.variant, mid)
+    every: list[str | None] = list(d.pf.variants) or [None]
+
+    def plan(v: str | None, cv: Chain) -> dict[tuple[str, ...], Any]:
+        _, mv = _mark(d, v, mid)
+        w: dict[tuple[str, ...], Any] = {}
+        if "gap" in op:
+            if mv.kind != "gap":
+                raise ChainError(f"'{mid}' is found in its window, not in a gap of the chain")
+            g = _clip_no(op, "gap", 0, cv.clips)
+            if g != mv.gap:
+                w[("steps", mid, "gap")] = g
+        for key, attr in (("classes", "classes"), ("wrong_classes", "wrong"), ("ref_classes", "ref_classes")):
+            if key not in op:
+                continue
+            vals = _class_list(d, op[key], key)
+            if key == "classes" and not vals:
+                raise ChainError("classes: the class(es) of the marking")
+            if mv.step_type == "marker_pitch":
+                if key == "wrong_classes":
+                    raise ChainError(f"'{mid}' (型部) has no wrong colour")
+                if len(vals) != 1:
+                    raise ChainError(f"{key}: one class ('{mid}' measures one mark from one clip)")
+                w[("steps", mid, "mark_class" if key == "classes" else "clip_class")] = vals[0]
+            elif vals != getattr(mv, attr):
+                w[("steps", mid, key)] = vals or None
+        if "classes" in op or "wrong_classes" in op:
+            cls = _class_list(d, op.get("classes"), "classes") if "classes" in op else mv.classes
+            wr = (
+                _class_list(d, op.get("wrong_classes"), "wrong_classes")
+                if "wrong_classes" in op
+                else mv.wrong
+            )
+            if set(map(str, cls)) & set(map(str, wr)):
+                raise ChainError("a class cannot be both the marking and a wrong colour")
+            if (
+                mv.kind == "gap"
+                and cv.keep is not None
+                and any(_matches(c, cv.keep, d.names) for c in [*cls, *wr])
+            ):
+                raise ChainError("a clip class cannot be a marking")
+        if "pick" in op:
+            if mv.step_type != "marker_pitch":
+                raise ChainError("pick: only for a 型部 (marker_pitch) marking")
+            if op["pick"] not in ("rightmost", "leftmost", "first_two"):
+                raise ChainError("pick: rightmost, leftmost or first_two")
+            if op["pick"] != mv.pick:
+                w[("steps", mid, "pick")] = op["pick"]
+        if "measure" in op and mv.step_type == "gap_marking":
+            new = _measure(op)
+            if new != "none" and mv.measure != "none" and new != mv.measure:
+                w[("steps", mid, "measure")] = new
+        return w
+
+    _per_variant(d, plan)
+    switching = "measure" in op and (str(op["measure"]) == "none") != (m.measure == "none")
+    if "tol" in op and not switching:  # (switched on: the new column gets it)
+        if m.column is None:
+            raise ChainError(f"'{mid}' is not measured: it has no tolerance")
+        tol = _mm(op["tol"])
+
+        def tplan(v: str | None, cv: Chain) -> dict[tuple[str, ...], Any]:
+            rec = d.pf.resolve(v)
+            i = cv.columns.index(mid)
+            w: dict[tuple[str, ...], Any] = {}
+            for f, path in _list_paths(rec, cv).items():
+                if path is not None and f != "spec":
+                    vals = _list_values(rec, cv)[f]
+                    if vals[i] != tol:
+                        vals[i] = tol
+                        w[path] = vals
+            return w
+
+        _per_variant(d, tplan)
+    if "measure" in op:
+        new = (
+            _measure(op) if m.step_type == "gap_marking" else ("none" if op["measure"] == "none" else "clip")
+        )
+        if (new == "none") != (m.measure == "none"):  # the pitch column comes / goes: every variant
+            if (m.kind == "window" and m.step_type == "gap_marking" and new != "none"
+                    and not m.ref_classes and not op.get("ref_classes")):  # fmt: skip
+                raise ChainError("ref_classes: the class the distance is measured from")
+            if new == "none":
+                _column_off(d, mid)
+                if m.step_type == "gap_marking":
+                    _write(d, {v: {("steps", mid, "measure"): None} for v in every}, every)
+            else:
+                if m.step_type == "gap_marking":
+                    mirror = bool(op.get("mirror", True))
+                    for v in every:
+                        side = new if v == d.variant or not mirror else _FLIP[new]
+                        _write(d, {v: {("steps", mid, "measure"): side}}, every)
+                    pstep: Any = next(
+                        s for s in compile_recipe(d.pf.resolve(d.variant)).steps if s.cfg.id == ch.pitch
+                    ).params
+                    if m.kind == "gap":
+                        ends = {"start": pstep.start, "end": pstep.end}
+                        _write(
+                            d, {v: {("steps", mid, k): e for k, e in ends.items() if e} for v in every}, every
+                        )
+                _column_on(d, mid, _mm(op.get("nominal", 0.0)), _mm(op.get("tol", 1.0)))
+            d.scope = every
+    if "reason" in op or "wrong_reason" in op:
+        _no_variant_verdicts(d)
+    if "reason" in op:
+        _set_rule(d, "missing", mid, _reason(op, "reason"))
+    wrong_now = describe(d.pf.resolve(d.variant), d.names)
+    assert wrong_now is not None
+    mnow = next(x for x in wrong_now.marks if x.id == mid)
+    has_wrong = any(r.when.replace(" ", "") == f"wrong({mid})" for r in mnow.rules)
+    if mnow.wrong and (not has_wrong or "wrong_reason" in op):
+        _no_variant_verdicts(d)
+        _set_rule(d, "wrong", mid, _reason(op, "wrong_reason", "MARKING_COLOR_MISMATCH"))
+    elif not any(_mark(d, v, mid)[1].wrong for v in every) and has_wrong:
+        _set_rule(d, "wrong", mid, None)
+    d.touched.add(mid)
+
+
+def op_remove_marking(d: Draft, op: dict[str, Any]) -> None:
+    """Remove a marking: its rules, its pitch column, its step and (window) its detector step and model slot
+    when nothing else uses them."""
+    mid = str(op.get("marking"))
+    _, m = _mark(d, d.variant, mid)
+    rec = d.pf.resolve(d.variant)
+    pat = re.compile(rf"\b{re.escape(mid)}\b")
+    for i in reversed(range(len(rec.verdict))):
+        r = rec.verdict[i]
+        if pat.search(r.when):
+            if re.fullmatch(rf"\s*(not\s+)?\w+\(\s*{re.escape(mid)}\s*\)\s*", r.when) is None:
+                raise ChainError(
+                    f"verdict rule '{r.when}' uses '{mid}' with other steps: edit it in the file"
+                )
+            d.text = pe.remove_rule(d.text, i)
+    d.pf = pf_parse(d.original, d.text)
+    if m.column is not None:
+        _column_off(d, mid)
+    d.text = pe.remove_step(d.text, mid)
+    d.pf = pf_parse(d.original, d.text)
+    d.touched.add(mid)
+    every: list[str | None] = list(d.pf.variants) or [None]
+    if m.detect is not None:
+        users = [s.id for v in every for s in d.pf.resolve(v).pipeline
+                 if any(s.params.get(k) == m.detect for k in ("source", "chain"))]  # fmt: skip
+        if not users and not any(re.search(rf"\b{re.escape(m.detect)}\b", r.when) for r in rec.verdict):
+            d.text = pe.remove_step(d.text, m.detect)
+            d.pf = pf_parse(d.original, d.text)
+            d.touched.add(m.detect)
+            slot = m.model
+            used = any(s.params.get("model") == slot for v in every for s in d.pf.resolve(v).pipeline)
+            if slot and not used and slot in (d.pf.raw.get("models") or {}):
+                d.text = pe.remove_model_slot(d.text, slot)
+                d.pf = pf_parse(d.original, d.text)
+                d.added_models.add(slot)
+    d.scope = every
+
+
+def op_order_mark(d: Draft, op: dict[str, Any]) -> None:
+    """A marking of the clips + markings order list (828387YA1A): ``mark`` = its number in the list (0 = the
+    first marking); ``gap`` moves it, ``type`` changes its class (a marking-colour filter that keeps only the
+    old class follows; one that keeps only the new one gets the old: the "opposite colour" rule), ``remove``
+    takes it out of the order. For this edit's variants."""
+    k = op.get("mark")
+
+    def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
+        mk = ch.markings
+        if mk is None:
+            raise ChainError("this part checks no markings in the clip order")
+        if not isinstance(k, int) or isinstance(k, bool) or not 0 <= k < len(mk.marks):
+            raise ChainError(f"mark: 0 to {len(mk.marks) - 1}")
+        marks = [MarkRow(x.gap, x.type) for x in mk.marks]
+        rec = d.pf.resolve(v)
+        w: dict[tuple[str, ...], Any] = {}
+        if op.get("remove"):
+            if len(marks) == 1:
+                raise ChainError("the last marking of the order: remove the order check in the file")
+            del marks[k]
+        else:
+            if "gap" in op:
+                marks[k].gap = _clip_no(op, "gap", 0, ch.clips)
+            if op.get("type") is not None:
+                old = marks[k].type
+                new = _class_key(ch, op["type"], d.names)
+                if ch.keep is not None and _matches(new, ch.keep, d.names):
+                    raise ChainError("a clip class cannot be a marking")
+                marks[k].type = new
+                name = lambda t: d.names.get(t, t) if isinstance(t, int) and d.names else t  # noqa: E731
+                for sid in mk.color_steps:
+                    keep = next(s for s in rec.pipeline if s.id == sid).params.get("keep_classes") or []
+                    if len(keep) == 1 and _same_class(keep[0], old, d.names):
+                        w[("steps", sid, "keep_classes")] = [name(new) if isinstance(keep[0], str) else new]
+                    elif len(keep) == 1 and _same_class(keep[0], new, d.names):
+                        w[("steps", sid, "keep_classes")] = [name(old) if isinstance(keep[0], str) else old]
+                src_keep = next(s for s in rec.pipeline if s.id == mk.source).params.get("keep_classes") or []
+                if not any(_same_class(x, new, d.names) for x in src_keep):
+                    w[("steps", mk.source, "keep_classes")] = [*src_keep, name(new)]
+        marks.sort(key=lambda x: x.gap)
+        order = _order(mk.clip_types, marks)
+        if order != _order(mk.clip_types, mk.marks):
+            w[_order_path(rec, mk)] = order
+        return w
+
+    _per_variant(d, plan)
+
+
 _OPS: dict[str, Callable[[Draft, dict[str, Any]], None]] = {
     "add_clip": op_add_clip,
     "remove_clip": op_remove_clip,
@@ -1486,4 +2108,8 @@ _OPS: dict[str, Callable[[Draft, dict[str, Any]], None]] = {
     "ends": op_ends,
     "set_classes": op_set_classes,
     "height": op_height,
+    "add_marking": op_add_marking,
+    "edit_marking": op_edit_marking,
+    "remove_marking": op_remove_marking,
+    "order_mark": op_order_mark,
 }

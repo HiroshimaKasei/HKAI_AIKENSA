@@ -135,6 +135,26 @@ class Scalar:
 
 
 @dataclass
+class MarkingFound(Scalar):
+    """A marking (painted mark, 型部 …) looked for in one place: found or not, a wrong-colour one there, and
+    its distance from a reference point when the part measures it (``value``; None = not measured / not
+    found). ``missing`` = the expected marking is not there."""
+
+    found: bool = False
+    wrong: bool = False
+    gap: int | None = None  # where it was looked for (0 = before C1, k = between Ck and Ck+1)
+    names: list[str] = field(default_factory=list)  # classes found there (expected and wrong)
+
+    @property
+    def missing(self) -> bool:
+        return not self.found
+
+    def to_json(self) -> dict[str, Any]:
+        return {"type": "marking", "found": self.found, "wrong": self.wrong, "gap": self.gap,
+                "names": self.names, "value": self.value, "raw": self.raw}  # fmt: skip
+
+
+@dataclass
 class Measurements:
     """Pitch table: rounded values (what is judged and stored), raw values, and the geometry drawn. A value
     that could not be measured (e.g. no clip-height keypoint) is None: that position is NG, never a guess."""

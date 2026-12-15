@@ -5,6 +5,12 @@ Last updated **2026-12-14**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-15, markings in the part workflow** (docs/WORKFLOW_DESIGN.md §3.9): クリップ構成 → マーキング adds /
+  changes / removes markings between clips (a clip-detector class) or in a window (own detector, like the 型部):
+  presence only, or a distance from the left / right clip with nominal ± tolerance (a pitch column, not in TOTAL),
+  wrong colour = MARKING_COLOR_MISMATCH, not found = MARKING_NOT_FOUND (new); RH / LH mirrored. The 828387YA1A order
+  markings can be moved / recoloured, and add / remove clip works on that part now. Tested with fake models and in a
+  browser on scratch copies; **not run on real images**. Manual text updated, pictures not.
 - **2026-12-15, every window adjustable**: 領域・ウィンドウ now changes the shape of any step's window (whole image /
   left or right strip + width / rectangle), padding on whole-image steps too, and the crop around each detection
   (半入れ crop size, clip-height pad). Tested (tests/test_part_windows.py) and checked in a browser on scratch copies of

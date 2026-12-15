@@ -272,13 +272,7 @@ Code: `engine/clip_chain.py` (reads the chain, applies operations to the part-fi
   `parts check` refuses one before its parent or before the parent's `.uncertain` stages.
 * **Per-PC leftovers:** an old per-PC tolerance list that no longer has the file's length (a clip was added) is
   ignored and logged.
-* **Markings (2026-12-15, read only):** a part whose `class_sequence_check` runs on a filter of the chain's detections
-  that keeps the clip classes **and** other classes (828387YA1A: CLIPBLACK + MARKINGPINK / MARKINGYELLOW) gets a
-  マーキング row: the expected type under each clip, the expected marking in its gap, the reasons of the rules on the
-  order check and on the filters that keep only marking classes (MARKING_COLOR_MISMATCH), and after 試す the
-  markings found per gap (`marks`, `order_ok`). Needs the detector's class names (the order lists ids, the filter
-  names). Not editable here; add / remove clip is disabled, and a save that would leave the order unreadable is
-  refused (change the order in the part file).
+* **Markings:** shown and edited in the マーキング row (§3.9).
 
 ### 3.7 Clip heights (built 2026-12-14)
 
@@ -338,6 +332,45 @@ A pitch table that measures both part ends (`pitch_chain` with `start` / `end`) 
   「信頼度の下限未満: 使われません」, segmentation outlines are drawn, a keypoint shows its point. So a test that
   finds "nothing" shows whether the model sees the end at all.
 * **Not verified on real images** (no 658217UA0A / UJ0A image with linked models on this PC).
+
+### 3.9 Markings (built 2026-12-15)
+
+A marking (paint mark, 型部 side mark) is checked for being there, for its colour, and if wanted for its distance.
+Everything is in クリップ構成 → マーキング row; every change is an operation of the clip-chain draft (preview, 試す,
+差分, save with backup + undo).
+
+* **Engine** (`gap_marking`, `engine/steps.py`; output `MarkingFound`): from a detection step (`source`) keep the
+  `classes` (right colour) and `wrong_classes`.
+  * **Gap mode** (`chain` = the pitch chain's clip step, `gap` k = between clip k and k+1; 0 = before C1, n = after
+    Cn): the detections whose centre x lies in [left clip cx, right clip cx); at the extremes the pitch's start / end
+    point (or the image border) bounds the gap.
+  * **Window mode** (`chain` empty): the step's own detector runs on a window (`detect_yolo` with `roi.rect`).
+  * `measure`: `none` = presence only (value None); `left` / `right` = distance (mm, `distance` euclid / dx) from the
+    neighbour clip centre / end point on that side (window: the nearest `ref_classes` detection on that side).
+  * Not found = `missing(id)`; found only in a wrong class = `wrong(id)` (new verdict function: true when a wrong
+    class was there). Rules: `wrong()` → MARKING_COLOR_MISMATCH, then `missing()` → MARKING_NOT_FOUND (new reason).
+* **Pitch column:** a measured marking is a scalar `append` of the pitch step (column = step id, after the clip
+  segments / earlier appends, before tables / TOTAL) with nominal / tol / displayed tol like a pitch, and is listed in
+  the new `pitch_chain.total_skip` so TOTAL keeps its value. A column switched off removes it from every list; if an
+  existing column was in TOTAL (the 型部 of 828387YA6A), TOTAL's nominal is reduced and flagged (yellow).
+* **Ops** (`engine/clip_chain.py`): `add_marking {id, kind gap|window, classes, wrong_classes, gap | model + rect +
+  ref_classes, measure, nominal, tol, reason, wrong_reason, conf, mirror}` (every variant of the file; `mirror`, the
+  default: the other variants get gap = clips − gap, side flipped, rect x = W − x − w; window kind adds `<id>_det` and a
+  detect model slot `<file>/<model>@current`); `edit_marking {marking, gap, classes, wrong_classes, ref_classes, pick,
+  measure, nominal, tol, reason, wrong_reason}` (scope = the edit's variants, like a nominal; measure on / off adds /
+  removes the column in every variant); `remove_marking` (its rules — refused when a rule also uses other steps —,
+  column, step, and for a window its detect step and slot when unused); `order_mark {mark, gap, type, remove}` for the
+  clips + markings order of `class_sequence_check` parts (828387YA1A: moves an entry in the order list, a colour
+  change swaps the colour filters' keep classes; the last marking cannot be removed).
+* **Existing parts:** the 型部 (`marker_pitch`, 828387YA6A) is shown as a window marking: classes, ref class, which
+  型部 (`pick`), measured or not, tolerance, reason; its results are unchanged. Add / remove clip now works on order
+  parts too (the order list's clip entries move with the clips) and gap markings shift with them.
+* **UI:** gap markings are chips in their gap (class, `nominal ± tol` or presence, and after 試す 見つかった値 / なし /
+  違う色); window markings under the row's label; purple chips = the order's markings; 「マーキングを追加」 under the
+  checks. A window marking's window is moved on 領域・ウィンドウ (link in its dialog).
+* **Tested** with a fake backend (tests/test_markings.py, test_clip_chain.py) and in a browser on scratch copies of
+  828387YA1A / YA6A (order mark moved, gap marking added with 5 ± 2 then ± 1.5, 試す on a synthetic canvas). **Not run
+  on real images** with linked models.
 
 ## 4. Workflow B — pitch specs
 

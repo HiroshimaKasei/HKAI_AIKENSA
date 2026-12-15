@@ -34,6 +34,7 @@ from aikensa.engine.types import (
     ClassifiedItem,
     Detection,
     Detections,
+    MarkingFound,
     Measurements,
     Point,
     PointValue,
@@ -656,6 +657,9 @@ class PitchChainParams(StepParams):
         [], description="Measurement tables appended after `append` (e.g. clip heights, one value per clip)"
     )
     total: bool = Field(False, description="Append the sum (of unrounded values)")
+    total_skip: list[StepRef] = Field(
+        [], description="`append` values left out of TOTAL (e.g. marking distances: not a length of the part)"
+    )
     total_of: Literal["all", "chain", "no_tables"] = Field(
         "all",
         description="chain = sum only the end / clip segments, not appended values (legacy 658207LE0A); "
@@ -700,11 +704,14 @@ def pitch_chain(ctx: RunContext, p: PitchChainParams) -> Measurements:
     a, b = p.trim
     segs = segs[a : len(segs) - b] if b else segs[a:]
     n_chain = len(segs)
+    skip: set[int] = set()  # indexes of appended values left out of TOTAL
     for ref in p.append:
         sc = ctx.output(ref)
         if not isinstance(sc, Scalar):
             raise StepError(f"'{ref}' is not a scalar measurement")
         if sc.value is not None:
+            if ref in p.total_skip:
+                skip.add(len(segs))
             segs.append((sc.value, sc.segment))
     raw: list[float | None] = [s[0] for s in segs]
     geo = [s[1] for s in segs]
@@ -722,6 +729,7 @@ def pitch_chain(ctx: RunContext, p: PitchChainParams) -> Measurements:
 
     if p.total and raw:
         part = {"chain": raw[:n_chain], "no_tables": raw[:n_scalar]}.get(p.total_of, raw)
+        part = [v for i, v in enumerate(part) if i not in skip]
         if p.total_from == "rounded" and p.decimals is not None:
             part = [rnd(v) for v in part]
         raw.append(None if any(v is None for v in part) else sum(v for v in part if v is not None))
@@ -843,6 +851,92 @@ def marker_pitch(ctx: RunContext, p: MarkerPitchParams) -> Scalar:
         return Scalar(None, raw)
     value = round(raw, p.decimals) if p.decimals is not None else raw
     return Scalar(value, raw, (Point(*a), Point(*b)))
+
+
+class GapMarkingParams(StepParams):
+    source: StepRef = Field(
+        description="Detections with the markings: the clip detector's (markings between clips) or a window "
+        "detector's (型部 …)"
+    )
+    classes: list[ClassKey] = Field(min_length=1, description="The marking expected (its class / colours)")
+    wrong_classes: list[ClassKey] = Field(
+        [], description="A marking of these classes in its place = wrong colour (verdict wrong(step))"
+    )
+    chain: StepRef | None = Field(
+        None, description="Sorted clip chain: the marking is looked for in one gap of it. None = anywhere in "
+        "`source` (a window detector)"
+    )  # fmt: skip
+    gap: int = Field(0, ge=0, description="With chain: 0 = before C1, k = between Ck and Ck+1, n = after Cn")
+    measure: Literal["none", "left", "right"] = Field(
+        "none",
+        description="none = only there or not; left / right = distance (mm) from the point left / right: "
+        "with a chain the clip (or the part end, `start` / `end`) beside the gap, without one the nearest "
+        "`ref_classes` detection on that side",
+    )
+    ref_classes: list[ClassKey] = Field([], description="Without a chain: the clip(s) measured from")
+    start: StepRef | None = Field(None, description="Left part end (gap 0, measure left)")
+    end: StepRef | None = Field(None, description="Right part end (gap n, measure right)")
+    mark_point: Literal["center", "left_edge", "right_edge"] = "center"
+    center: Literal["float", "trunc"] = Field("trunc", description="Clip / marking centres (as pitch_chain)")
+    distance: Literal["euclid", "dx"] = "euclid"
+    decimals: int | None = Field(1, ge=0, le=4)
+    mm_per_px: float | None = Field(None, gt=0)
+
+
+@register(
+    "gap_marking",
+    GapMarkingParams,
+    "measure",
+    "A marking in one gap of the clip chain (or in a window): there, right colour, distance",
+)
+def gap_marking(ctx: RunContext, p: GapMarkingParams) -> MarkingFound:
+    dets = _detections(ctx, p.source)
+    want = [d for d in dets if _matches(d, p.classes)]
+    bad = [d for d in dets if p.wrong_classes and _matches(d, p.wrong_classes)]
+    rnd = (lambda v: float(int(v))) if p.center == "trunc" else float
+    left_pt: Point | None = None
+    right_pt: Point | None = None
+    gap: int | None = None
+    if p.chain is not None:
+        chain = _detections(ctx, p.chain)
+        n = len(chain)
+        gap = min(p.gap, n)
+        lo = chain[gap - 1].cx if gap >= 1 else -math.inf
+        hi = chain[gap].cx if gap < n else math.inf
+        want = [d for d in want if lo <= d.cx < hi]
+        bad = [d for d in bad if lo <= d.cx < hi]
+        if gap >= 1:
+            left_pt = Point(rnd(chain[gap - 1].cx), rnd(chain[gap - 1].cy))
+        elif p.start is not None:
+            left_pt = _point(ctx, p.start)
+        if gap < n:
+            right_pt = Point(rnd(chain[gap].cx), rnd(chain[gap].cy))
+        elif p.end is not None:
+            right_pt = _point(ctx, p.end)
+    want.sort(key=lambda d: d.x1)
+    names = [d.name for d in sorted(want + bad, key=lambda d: d.x1)]
+    if not want:
+        return MarkingFound(None, found=False, wrong=bool(bad), gap=gap, names=names)
+    m = want[0]
+    mx = m.x1 if p.mark_point == "left_edge" else m.x2 if p.mark_point == "right_edge" else m.cx
+    mp = Point(rnd(mx), rnd(m.cy))
+    if p.measure == "none":
+        return MarkingFound(None, None, (mp, mp), found=True, wrong=bool(bad), gap=gap, names=names)
+    if p.chain is None:  # the nearest reference detection on that side
+        refs = [d for d in dets if p.ref_classes and _matches(d, p.ref_classes)]
+        side = [d for d in refs if (d.cx < m.cx if p.measure == "left" else d.cx > m.cx)]
+        if side:
+            r = max(side, key=lambda d: d.cx) if p.measure == "left" else min(side, key=lambda d: d.cx)
+            ref: Point | None = Point(rnd(r.cx), rnd(r.cy))
+        else:
+            ref = None
+    else:
+        ref = left_pt if p.measure == "left" else right_pt
+    if ref is None:  # nothing to measure from: the value is missing (the pitch table is short -> NG)
+        return MarkingFound(None, None, (mp, mp), found=True, wrong=bool(bad), gap=gap, names=names)
+    raw = _dist((ref.x, ref.y), (mp.x, mp.y), p.distance) * ctx.mm_per_px(p.mm_per_px)
+    value = round(raw, p.decimals) if p.decimals is not None else raw
+    return MarkingFound(value, raw, (ref, mp), found=True, wrong=bool(bad), gap=gap, names=names)
 
 
 class SpanParams(StepParams):

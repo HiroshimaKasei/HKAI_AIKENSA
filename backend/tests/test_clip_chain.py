@@ -537,7 +537,7 @@ def test_a_check_waits_for_its_model(env: tuple[Path, AppPaths, Any]) -> None:
 
 
 # ------------------------------------------------------------------------------------------------
-# Markings between clips (828387YA1A RH pink / LH yellow): shown with the chain, read only
+# Markings between clips (828387YA1A RH pink / LH yellow): shown with the chain (edits: test_markings.py)
 # ------------------------------------------------------------------------------------------------
 J42U_MARK_NAMES = {0: "CLIPBLACK", 1: "MARKINGYELLOW", 2: "MARKINGPINK", 3: "CLIPWHITE", 4: "CLIPYELLOW",
                    5: "CLIPORANGE", 6: "HOLES"}  # fmt: skip
@@ -562,13 +562,16 @@ def test_markings_are_described_with_the_chain(env: tuple[Path, AppPaths, Any]) 
     # without the detector's class names the clip entries of the order cannot be told apart: nothing shown
     assert cc.describe(pf.resolve("RH")).markings is None  # type: ignore[union-attr]
 
-    # a clip added / removed here would no longer match the order: refused, nothing saved
-    before = f.read_bytes()
+    # a clip added / removed keeps the order list in step: the marking stays in its gap
     d = cc.start_draft(pf, "RH", False, J42U_MARK_NAMES)
-    cc.apply_ops(d, [{"op": "add_clip", "after": 2}])
-    with pytest.raises(cc.ChainError, match="clips and markings are checked in one order"):
-        cc.verify(d, reasons)
-    assert f.read_bytes() == before
+    cc.apply_ops(d, [{"op": "add_clip", "after": 0}])
+    cc.verify(d, reasons)
+    assert d.pf.resolve("RH").spec["id_sequence"] == [0, 0, 2, 0, 0, 0, 0]  # pink still C(old 1)-C(old 2)
+    assert d.pf.resolve("LH").spec["id_sequence"] == [0, 0, 0, 0, 1, 0]  # LH has its own list
+    d = cc.start_draft(pf, "RH", False, J42U_MARK_NAMES)
+    cc.apply_ops(d, [{"op": "remove_clip", "clip": 1}])
+    cc.verify(d, reasons)
+    assert d.pf.resolve("RH").spec["id_sequence"] == [2, 0, 0, 0, 0]  # pink now before the first clip
     # a nominal pitch still saves
     _edit(f, "RH", [{"op": "nominal", "column": "C1-C2", "value": 127.5}], reasons, paths, J42U_MARK_NAMES)
     assert load_part_file(f).resolve("RH").spec["pitch"][1] == 127.5
