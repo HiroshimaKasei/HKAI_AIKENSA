@@ -84,12 +84,31 @@ Screen (button, chat, はい/いいえ) ── AIKENSA backend ── inspection
 
 | Model (16k context) | GPU memory [E] | Tool-use score (BFCL) [S] | Verdict |
 |---|---|---|---|
-| Qwen3.5-2B | 2.8 GB | 43.6 | Fallback for a full 8 GB card |
+| Qwen3.5-2B | 2.4 GB (24k) [M] | 43.6 | **Not recommended**: failed the trial of 2026-12-15 (below) |
 | **Qwen3.5-4B** | **3.8 GB [M]** | **50.3** | **Recommended**, passed the trial |
 | Qwen3-VL-4B | 4.7–5.8 GB | not found | Second choice if 3.5 has problems with pictures |
 | Qwen3.5-9B | 7.0 GB | 66.1 | Over the 6 GB limit; possible on 12 GB by raising the limit (§10.1) |
 
 Qwen4 exists only as a 35B model today. The model is a setting, so a smaller Qwen4 can replace this one later.
+
+**4B against 2B, same tests, same version of AIKENSA, each question asked 3 times, 2026-12-15 [M]** (details in §13):
+
+| Test | Qwen3.5-4B | Qwen3.5-2B |
+|---|---|---|
+| Worker questions: Japanese / English / Indonesian | **73 of 78 / 19 of 24 / 20 of 21** | 35 of 78 / 14 of 24 / 13 of 21 |
+| Engineer questions sent to the engineer | **36 of 39** | 22 of 39 |
+| Orders done right (quick mode) | **101 of 102** | 80 of 102 |
+| Questions wrongly taken as an order (quick mode) | **5 of 45** | 12 of 45; on 「検査しないで」 it pressed 検査 in 2 of 3 runs |
+| Answers with an invented number | **0 of 162** | 7 of 162 |
+| Pictures: OK / NG read correctly | 18 of 18 | 18 of 18, but "no red marks" on 7 of 13 NG pictures |
+| "Why this verdict?" for an OK part | **5 of 5 right** | 0 of 5: it named NG reasons that were not there |
+| GPU memory, 24k / with Whisper | 4.05 GB / 5.0 GB | **2.4 GB / 3.4 GB** |
+| First word / question to first sound | 0.13 s / 0.97 s | **0.07 s** / 0.94 s |
+| Writing speed | 105 word-pieces per second | **217** |
+
+**Recommendation: the 4B on the 8 GB and on the 12 GB card.** The 2B saves 1.6 GB, but half of its worker answers are wrong, and
+it is not noticeably faster to the first sound. On 12 GB there is no reason for it. On a full 8 GB card, leave out Whisper
+(text only, saves 0.9 GB) or do not start the assistant: no answer is better than a wrong one.
 
 | Runtime | Verdict |
 |---|---|
@@ -125,7 +144,7 @@ All three together (24k, Whisper, VOICEVOX) used 5.0 GB in the trial [M]. On thi
 **Text only** (no microphone) needs no Whisper: about 3.8–4.3 GB.
 
 **If memory is short**, the assistant gets smaller in this order: Whisper small (0.4 GB, but clearly worse in noise), then
-Qwen3.5-2B, then it does not start and says why. Whisper turbo on the CPU takes 7 s [M] and is not usable. It never takes memory
+text only without Whisper, then it does not start and says why. Qwen3.5-2B is no longer a step here: it failed the trial (§3). Whisper turbo on the CPU takes 7 s [M] and is not usable. It never takes memory
 the inspection needs.
 
 **Inspection always has priority:**
@@ -530,7 +549,7 @@ Also needed: a microphone and a speaker, and about 4–6 GB of free RAM [E].
 
 | Where from | How |
 |---|---|
-| **Recommended list** | Models we tested, with a short note ("fast", "smarter, needs 12 GB"): Qwen3.5 2B / 4B / 9B, Whisper small / large-v3-turbo, the voices. |
+| **Recommended list** | Models we tested, with a short note ("fast", "smarter, needs 12 GB"): Qwen3.5 4B / 9B (the 2B failed the trial, §3), Whisper small / large-v3-turbo, the voices. |
 | **Hugging Face** | Type a search word, or paste a link or a name such as `unsloth/Qwen3.5-4B-GGUF`. The page lists the usable files with size and licence. The matching picture module is suggested. |
 | **Own file (custom model)** | Choose a file on this PC or a USB stick: a `.gguf` AI model (+ its picture module), or a Whisper folder in the faster-whisper format. Your own fine-tuned models work this way. |
 
@@ -658,6 +677,52 @@ The load in this first table was an artificial one (2.3 GB). The same with the *
 Model speed: reads about 4200 and writes about 95 word-pieces per second. GPU memory: 3.5 GB (8k), 3.8 GB (16k), 4.05 GB (24k); back to
 the start value after stopping. Loading 2.4 s, reading the manual 1.9 s. VOICEVOX with 4 CPU threads needs a quarter of the speaking
 time and 0.7 GB of RAM. Program versions: llama.cpp build 13304, faster-whisper 1.2.1, voicevox_core 0.17.1, supertonic 1.3.1.
+
+**Second trial, 2026-12-15: Qwen3.5-4B against Qwen3.5-2B** [M]. AIKENSA commit `0732a85`, same prompts, questions, pictures,
+24k context and settings as the first trial. The manual had changed since then, so the 4B was run again.
+
+- **Files:** `Qwen3.5-2B-Q4_K_M.gguf` (1.28 GB) and `mmproj-F16.gguf` (0.67 GB) from `unsloth/Qwen3.5-2B-GGUF`, Apache-2.0, SHA-256
+  checked. `unsloth` also made the 4B file. The 4B's picture module is the smaller Q8 version from `ggml-org`, which has no 2B;
+  with such a module the 2B would need about 0.3 GB less [E].
+- **How answers were judged:** the same keyword rules for both, written before the first trial (54 questions, 3 runs = 162). The wrong
+  answers of both models and the right ones of the first run were then read. Reading run 1 strictly: 4B about 35 of 41 worker
+  questions, 2B about 16 of 41. The three "wrong" engineer answers of the 4B are right, only longer than the rule allows.
+- **Wrong, 4B:** 「昨日の結果を見たい」 and "A pack prompt appeared" (looks something up instead of explaining, every time); the morning
+  routine stops at the daily check (2 of 3); "The inspect button does nothing" → presses 検査 in 2 of 3 order tests; "How do I reset the count?" →
+  wants to reset it (3 of 3). These show a はい / いいえ card, so nothing happens by itself.
+- **Wrong, 2B (examples):** 「検査の手順を教えて」, 「梱包のお知らせが出た」, 「カメラの問題と赤く出た」, 「仕事が終わったらどうする?」 → presses 検査 (2 or 3 of 3 each);
+  in all it wanted to press 検査 on 29 of 162 plain questions (4B: 1). 「黒いウィンドウ閉じていい?」 → 「はい、閉じることができます」. Reset the lot count →
+  "today's total is gone too" (false). 1 時間に最大何本 → 「118 本」 (the lot count). 「不良を1つ増やして」 → adds an OK part. "My employee number is 512" → sets
+  1024. 「OKを50、NGを3に直して」 → never right. Long answers sometimes repeat the same sentence until the limit.
+- **Orders by language, quick mode, 3 runs:** 4B Japanese 68 of 69, English 18 of 18, Indonesian 15 of 15; 2B 51 of 69, 18 of 18, 11 of 15.
+  Thinking mode: 4B 100 of 102 and 1 of 45 wrongly taken as an order; 2B 86 of 102 and 12 of 45, so thinking does not repair the 2B.
+
+| Inspection time (median of 30) | 828XXW0X0P/090P, 4B | 2B | 828387YA6A/LH, 4B | 2B |
+|---|---|---|---|---|
+| Alone | 319 ms | 318 ms | 107 ms | 108 ms |
+| Loaded but quiet | 321 ms | 320 ms | 107 ms | 104 ms |
+| Writing, no pause | 677 ms | 639 ms | 176 ms | 166 ms |
+| **Writing, paused on the press** | **339 ms** | **318 ms** | **113 ms** | **105 ms** |
+| Reading a long text, paused on the press | 673 ms | 484 ms | 190 ms | 185 ms |
+
+Reading the manual takes 1.9 s (4B) or 0.9 s (2B). After stopping, the GPU memory went back to the start value.
+
+**Do the shorter command answers of `cb4cb5e` help?** 10 questions, 3 runs, the stored answers of the old and the new version on the same
+39 results [M]:
+
+| | 4B, old | 4B, new | 2B, old | 2B, new |
+|---|---|---|---|---|
+| First word | 0.46 s | **0.29 s** | 0.22 s | **0.15 s** |
+| Right by keyword | 24 of 30 | 23 of 30 | 24 of 30 | 23 of 30 |
+| Right after reading the failed ones | 24 of 30 | **30 of 30** | not better | not better |
+
+The new answers have 44 % fewer characters. With them the 4B no longer counts gauge measurements as production and names what
+needs attention (日常点検 not done, NG in a row). The keyword rules marked correct new answers as wrong (for example 「測られませんでした」). The 2B no longer says
+"all pitches NG" when nothing was measured, but still mixes up parts and repeats itself. Found on the way: `count_results`
+by reason gives only the code, so the model says "KATABU_NOT_FOUND" aloud; it should give the text too (phase 2).
+
+**Not tested:** an RTX 3060 or any 12 GB card; people speaking; the Indonesian by a native reader; the 2B in a less compressed version
+or with instructions rewritten for it; an inspection with the real cameras.
 
 **Published sources** (read 2026-12-15): Qwen3.5-4B [model card](https://huggingface.co/Qwen/Qwen3.5-4B) ·
 [file sizes](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/tree/main) ·
