@@ -26,6 +26,10 @@ _TERM = re.compile(r"^(not\s+)?([a-z_]+)\(\s*([a-z][a-z0-9_]*)\s*\)$")
 FUNCS = ("missing", "empty", "fail", "count_mismatch", "ng", "recheck", "wrong")
 CASCADE_ENDS = ("NG", "OK", "recheck")
 STEP_ERROR = "STEP_ERROR"
+PART_NOT_FOUND = "PART_NOT_FOUND"
+FIRST_CHECK = "first check: "  # start of ``decided_by`` when the part check decided, not a rule of the part
+# steps that look for something in the picture with a model of their own (not on what another step found)
+FINDERS = ("detect_sahi", "detect_yolo", "segment_presence", "keypoint_point")
 
 
 class RecipeError(ValueError):
@@ -47,10 +51,22 @@ class CompiledRule:
 
 
 @dataclass(frozen=True)
+class PartCheck:
+    """Is the part there at all? Asked before the part's own verdict rules, the same way for every part, so a
+    missing part always has the same reason (user, 2026-12-15). It only changes the reason of a result that
+    is already not OK; it never decides the status."""
+
+    ends: list[CompiledStep]  # the end points of the main pitch chain
+    finders: list[CompiledStep]
+    message: dict[str, str | None]
+
+
+@dataclass(frozen=True)
 class CompiledRecipe:
     recipe: Recipe
     steps: list[CompiledStep]
     rules: list[CompiledRule]
+    part_check: PartCheck | None = None  # None: not a part (日常点検 gauge), or nothing to look for
 
     @property
     def model_names(self) -> list[str]:
@@ -143,7 +159,41 @@ def compile_recipe(
                 problems.append(f"legacy.reasons '{text}': {reasons.problem(code)}")
     if problems:
         raise RecipeError(f"recipe {recipe.id or recipe.part_number}:\n  " + "\n  ".join(problems))
-    return CompiledRecipe(recipe, compiled, rules)
+    return CompiledRecipe(recipe, compiled, rules, _part_check(recipe, compiled, reasons))
+
+
+def _part_check(recipe: Recipe, steps: list[CompiledStep], reasons: ReasonCatalog | None) -> PartCheck | None:
+    on = {s.cfg.id: s for s in steps if s.cfg.enabled}
+    finders = [s for s in on.values() if s.cfg.step in FINDERS]
+    if recipe.kind != "part" or not finders:
+        return None
+    main: Any = next((s.params for s in on.values() if s.cfg.step == "tolerance_check"), None)
+    chain = on.get(main.source) if main is not None else None
+    ends = []
+    if chain is not None and chain.cfg.step == "pitch_chain":
+        p: Any = chain.params
+        ends = [on[e] for e in (p.start, p.end) if e in on]
+    known = reasons is not None and PART_NOT_FOUND in reasons.reasons
+    text = reasons.text(PART_NOT_FOUND) if reasons is not None and known else None
+    return PartCheck(ends, finders, dict(text or {"ja": PART_NOT_FOUND, "en": PART_NOT_FOUND}))
+
+
+def part_not_found(c: CompiledRecipe, outputs: dict[str, Any]) -> str | None:
+    """Why the part is not there (like a ``when`` text), or None. Not there = an end of the main pitch chain
+    was not found, or no detection / keypoint / segmentation step found anything."""
+    chk = c.part_check
+    if chk is None:
+        return None
+
+    def none(sid: str) -> bool:
+        return _term("missing", sid, outputs, {sid: True})
+
+    gone = [f"missing({s.cfg.id})" for s in chk.ends if none(s.cfg.id)]
+    if gone:
+        return " or ".join(gone)
+    if all(none(s.cfg.id) for s in chk.finders):
+        return " and ".join(f"missing({s.cfg.id})" for s in chk.finders)
+    return None
 
 
 def _check_cascades(steps: list[CompiledStep]) -> list[str]:
@@ -221,6 +271,7 @@ class InspectionResult:
     models: dict[str, str]  # recipe model name -> sha256
     duration_ms: float
     image_size: tuple[int, int]
+    decided_by: str | None = None  # the ``when`` of the rule that decided (None: OK or a step error)
     outputs: dict[str, Any] = field(default_factory=dict, repr=False)
 
     def to_json(self) -> dict[str, Any]:
@@ -235,6 +286,7 @@ class InspectionResult:
             "models": self.models,
             "duration_ms": round(self.duration_ms, 1),
             "image_size": list(self.image_size),
+            "decided_by": self.decided_by,
         }
 
 
@@ -436,6 +488,7 @@ def run(
 
     status: Status = "OK"
     reason: str | None = None
+    decided_by: str | None = None
     message: dict[str, str | None] = {"ja": None, "en": None}
     if error_step is not None:
         status, reason = "NG", STEP_ERROR
@@ -449,8 +502,11 @@ def run(
             hit = any(all(neg != _term(f, sid, ctx.outputs, enabled) for neg, f, sid in g) for g in r.terms)
             if hit:
                 status, reason = r.rule.status, r.rule.reason
-                message = dict(r.message)
+                message, decided_by = dict(r.message), r.rule.when
                 break
+        # before the part's own rules, but only for a result they do not call OK: it changes the reason alone
+        if status != "OK" and c.part_check and (why := part_not_found(c, ctx.outputs)):
+            reason, message, decided_by = PART_NOT_FOUND, dict(c.part_check.message), FIRST_CHECK + why
     h, w = image.shape[:2]
     return InspectionResult(
         recipe_id=c.recipe.id,
@@ -463,5 +519,6 @@ def run(
         models={n: m.sha256 for n, m in models.items()},
         duration_ms=(time.perf_counter() - t0) * 1000,
         image_size=(w, h),
+        decided_by=decided_by,
         outputs=ctx.outputs,
     )

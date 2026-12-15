@@ -19,12 +19,15 @@ from typing import Any
 
 import numpy as np
 
+from aikensa.engine.runner import FIRST_CHECK
 from aikensa.imageio import imread
 
+# PART_NOT_FOUND before the part's own (legacy) rule order: docs/DECISIONS.md
+PART_CHECK_DECISION = "part check first (user, 2026-12-15)"
 LEGACY_REASONS = {"None": None, "": None}
 HEADER = [
     "image", "recipe", "status", "reason", "pitch", "ms", "legacy_time", "legacy_status", "legacy_reason",
-    "legacy_pitch", "status_match", "reason_match", "pitch_match", "pitch_max_diff",
+    "legacy_pitch", "status_match", "reason_match", "pitch_match", "pitch_max_diff", "decided_deviation",
 ]  # fmt: skip
 
 
@@ -50,6 +53,7 @@ class ReplayRow:
     reason_match: bool | None = None
     pitch_match: bool | None = None
     pitch_max_diff: float | None = None
+    decided_deviation: str | None = None  # another reason than legacy on purpose: the decision behind it
 
 
 @dataclass
@@ -67,6 +71,7 @@ class ReplaySummary:
             "legacy_matched": len(matched),
             "status_agree": sum(bool(r.status_match) for r in matched),
             "reason_agree": sum(bool(r.reason_match) for r in matched),
+            "reason_decided_deviation": sum(r.decided_deviation is not None for r in matched),
             "pitch_compared": len(comparable),
             "pitch_identical": sum(bool(r.pitch_match) for r in comparable),
             "pitch_max_diff": max(diffs) if diffs else None,
@@ -155,6 +160,8 @@ def replay(
             row.legacy = leg
             row.status_match = leg.status == res.status
             row.reason_match = normalize_reason(leg.reason, reason_map or {}) == res.reason
+            if not row.reason_match and (getattr(res, "decided_by", None) or "").startswith(FIRST_CHECK):
+                row.decided_deviation = PART_CHECK_DECISION
             # legacy zero-fills the table on early NG returns: compare only real measurements
             if any(leg.pitch) and len(leg.pitch) == len(values):
                 d = [abs(a - b) for a, b in zip(leg.pitch, values, strict=True)]
@@ -177,4 +184,5 @@ def write_csv(summary: ReplaySummary, out: Path) -> None:
                 r.image, r.recipe, r.status, r.reason, r.pitch, round(r.ms, 1),
                 lg.when.isoformat() if lg else "", lg.status if lg else "", lg.reason if lg else "",
                 lg.pitch if lg else "", r.status_match, r.reason_match, r.pitch_match, r.pitch_max_diff,
+                r.decided_deviation or "",
             ])  # fmt: skip

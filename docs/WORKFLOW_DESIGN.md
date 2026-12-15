@@ -119,9 +119,15 @@ One page per part file. Its tabs follow the order an adjustment is usually made.
 | 切り出し | the part crop on the canvas, then the windows on the part image (型部 rect, end strips), each with 試す (the model's boxes inside the window) | **built** (§5.6: section 領域・ウィンドウ, with window checks) |
 | **クリップ構成** | the clip chain: count, type (clip id) per position, pitches + tolerances, checks per clip (§5.4) | pitch table only |
 | AIモデル | model slots, status, image size / confidence | done (InferenceSettingsCard) |
-| 判定 | verdict rules in priority order, reason code per rule (from `reasons.yaml`), step on / off | file only |
+| 判定 | verdict rules in priority order, reason code per rule (from `reasons.yaml`), step on / off. First line, fixed: 「部品が見つからない → 製品認識不良」 (below) | file only |
 | テスト | replay on stored images (§3.3) | CLI `parts replay` only |
 | 履歴 | every saved version with its diff; restore any | undo of the last change only |
+
+**The first check of every part (built 2026-12-15, `engine/runner.py`, not in the part file):** when an end of the main
+pitch chain is not found, or no detection / keypoint / segmentation step finds anything, the reason is `PART_NOT_FOUND`,
+whatever the part's own rules say first. It changes the reason of a result that is not OK, never the status. Order:
+`STEP_ERROR` → this check → the part's rules. Not for the 日常点検 gauge. Switched-off steps do not count. There is no
+判定 tab yet; until then `get_part_settings` (summary, `verdict_first`) and `decided_by` of each result show it.
 
 ### 3.2 クリップ構成 — the clip chain editor
 

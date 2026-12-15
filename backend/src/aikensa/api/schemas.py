@@ -1304,6 +1304,7 @@ class InspectionOut(BaseModel):
     models: dict[str, str]
     duration_ms: float
     image_size: list[int]
+    decided_by: str | None = Field(None, description="The verdict rule that decided (technical)")
     image_jpeg_b64: str | None = None
 
 
@@ -1532,6 +1533,9 @@ class ResultRowOut(BaseModel):
     models: dict[str, str] | None
     image_raw: str | None
     image_result: str | None
+    decided_by: str | None = Field(
+        None, description="The verdict rule that decided; null: OK, step error, or stored before 2026-12-15"
+    )
 
 
 class ResultDetailOut(ResultRowOut):

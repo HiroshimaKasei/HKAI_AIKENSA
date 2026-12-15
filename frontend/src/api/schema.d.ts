@@ -5185,6 +5185,11 @@ export interface components {
             duration_ms: number;
             /** Image Size */
             image_size: number[];
+            /**
+             * Decided By
+             * @description The verdict rule that decided (technical)
+             */
+            decided_by?: string | null;
             /** Image Jpeg B64 */
             image_jpeg_b64?: string | null;
         };
@@ -7404,6 +7409,11 @@ export interface components {
             image_raw: string | null;
             /** Image Result */
             image_result: string | null;
+            /**
+             * Decided By
+             * @description The verdict rule that decided; null: OK, step error, or stored before 2026-12-15
+             */
+            decided_by?: string | null;
             /** Trace */
             trace: {
                 [key: string]: unknown;
@@ -7499,6 +7509,11 @@ export interface components {
             image_raw: string | null;
             /** Image Result */
             image_result: string | null;
+            /**
+             * Decided By
+             * @description The verdict rule that decided; null: OK, step error, or stored before 2026-12-15
+             */
+            decided_by?: string | null;
         };
         /** SamApplyIn */
         SamApplyIn: {

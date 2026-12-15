@@ -238,7 +238,7 @@ The screen for inspecting parts. You spend most of the working time on it.
 
 | Shown | Meaning |
 |---|---|
-| Part not found | No part was found (check how it is placed) |
+| Part not found | The part, or an end of it, was not found (check how it is placed) |
 | No clips detected | Not a single clip was found |
 | Wrong number of clips | The number of clips is wrong |
 | Wrong clip colour / order | A clip has the wrong colour, type or order |

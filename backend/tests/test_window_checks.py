@@ -42,7 +42,9 @@ def test_count_check_modes(mode: str, found: int, ok: bool) -> None:
          {"id": "m", "step": "count_check", "source": "m_find", "expect": 1, "mode": mode}],
         [{"when": "fail(m)", "reason": "KATABU_NOT_FOUND"}],
     )  # fmt: skip
-    fake = FakeBackend(detections={"clip": [], "mark": [det(20, 20, 0, "M", w=6, h=6)] * found})
+    fake = FakeBackend(
+        detections={"clip": [det(90, 50, 0, "C")], "mark": [det(20, 20, 0, "M", w=6, h=6)] * found}
+    )
     res = run_recipe(r, fake, np.zeros((100, 200, 3), np.uint8))
     assert (res.status == "OK") is ok
     assert (res.status, res.reason) == (("OK", None) if ok else ("NG", "KATABU_NOT_FOUND"))
@@ -62,7 +64,7 @@ def test_region_classify_sees_only_its_window() -> None:
         [{"when": "ng(label)", "reason": "MARKING_COLOR_MISMATCH"}],
     )  # fmt: skip
     img = np.zeros((100, 200, 3), np.uint8)
-    fake = FakeBackend(detections={"clip": []}, classes={"cls": cls})
+    fake = FakeBackend(detections={"clip": [det(20, 50, 0, "C")]}, classes={"cls": cls})
     assert run_recipe(r, fake, img).reason == "MARKING_COLOR_MISMATCH"
     img[20:50, 100:160] = 200  # only the window is bright
     assert run_recipe(r, fake, img).status == "OK"

@@ -30,6 +30,7 @@ from aikensa.assistant.commands.common import (
 )
 from aikensa.assistant.commands.read import result_picture, step_view
 from aikensa.assistant.core import CommandError, Ctx, Inputs, NoInputs, Result, command
+from aikensa.engine.runner import CompiledRecipe
 from aikensa.inference.environment import ml_report
 from aikensa.runtime.setup_status import part_status, setup_status
 
@@ -62,6 +63,7 @@ def get_part_settings(ctx: Ctx, p: PartSettings) -> dict[str, Any]:
         data: Any = {
             **{k: v for k, v in i.to_json().items() if not k.startswith("thumbnail")},
             "steps": [{"step": s.id, "type": s.step} for s in rec.pipeline],
+            "verdict_first": part_check_text(st.runtime.inspector.compiled(rid)),
             "verdict": [{"when": v.when, "reason": reason(ctx, v.reason)} for v in rec.verdict],
         }
     elif p.section == "clips":
@@ -94,6 +96,17 @@ def _pitch_settings(d: dict[str, Any]) -> dict[str, Any]:
     if out["this_pc_uses_its_own_tolerances"]:
         out |= {k: v for k, v in d.items() if k.startswith("file_")}
     return out
+
+
+def part_check_text(c: CompiledRecipe) -> str | None:
+    if c.part_check is None:
+        return None
+    ends = [s.cfg.id for s in c.part_check.ends]
+    return (
+        "before the rules below, for every part: the reason is PART_NOT_FOUND when "
+        + (f"an end is not found ({', '.join(ends)}) or " if ends else "")
+        + f"nothing is found at all ({', '.join(s.cfg.id for s in c.part_check.finders)})"
+    )
 
 
 class TestPart(Inputs):

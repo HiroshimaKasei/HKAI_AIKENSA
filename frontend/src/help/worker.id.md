@@ -238,7 +238,7 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 
 | Tampilan | Arti |
 |---|---|
-| Part tidak ditemukan | Tidak ada part yang ditemukan (periksa cara peletakannya) |
+| Part tidak ditemukan | Part atau ujungnya tidak ditemukan (periksa cara peletakannya) |
 | Tidak ada klip terdeteksi | Tidak satu pun klip ditemukan |
 | Jumlah klip salah | Jumlah klip tidak sesuai |
 | Warna / urutan klip salah | Ada klip dengan warna, jenis, atau urutan yang salah |

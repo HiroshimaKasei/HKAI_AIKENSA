@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS inspections (
     models TEXT,                    -- JSON: model name -> sha256
     trace TEXT,                     -- JSON: step trace
     image_raw TEXT,                 -- relative to the images dir
-    image_result TEXT
+    image_result TEXT,
+    decided_by TEXT                 -- the verdict rule that decided (NULL: OK, step error, old row)
 );
 CREATE INDEX IF NOT EXISTS ix_insp_part_day ON inspections (recipe_id, day);
 CREATE INDEX IF NOT EXISTS ix_insp_ts ON inspections (ts);
@@ -127,6 +128,7 @@ class InspectionRow:
     trace: list[dict[str, Any]]
     image_raw: str | None = None
     image_result: str | None = None
+    decided_by: str | None = None
     id: int | None = None
 
 
@@ -148,6 +150,9 @@ class ResultStore:
         self._db.execute("PRAGMA foreign_keys=ON")
         self._db.executescript(_SCHEMA)  # executescript commits by itself: not inside _tx
         with self._tx() as db:
+            have = {r["name"] for r in db.execute("PRAGMA table_info(inspections)")}
+            if "decided_by" not in have:  # a database from before 2026-12-15; older programs ignore it
+                db.execute("ALTER TABLE inspections ADD COLUMN decided_by TEXT")
             db.execute(
                 "INSERT INTO meta (key, value) VALUES ('schema', ?) ON CONFLICT(key) DO NOTHING",
                 (str(SCHEMA_VERSION),),
@@ -176,8 +181,8 @@ class ResultStore:
                 "INSERT INTO inspections (ts, day, station, recipe_id, part_number, status, reason,"
                 " inspector_id,"
                 " ppms, input_status, trigger, duration_ms, measurements, models, trace, image_raw,"
-                " image_result)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " image_result, decided_by)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     row.ts.isoformat(timespec="milliseconds"),
                     _day(row.ts),
@@ -196,6 +201,7 @@ class ResultStore:
                     json.dumps(row.trace, ensure_ascii=False, default=str),
                     row.image_raw,
                     row.image_result,
+                    row.decided_by,
                 ),
             )
             rid = int(cur.lastrowid or 0)

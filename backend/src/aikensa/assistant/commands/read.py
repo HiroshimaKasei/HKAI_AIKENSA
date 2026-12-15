@@ -537,7 +537,7 @@ class AnalyzeNg(Inputs):
 
 
 def _rule(ctx: Ctx, recipe_id: str, code: str | None) -> str | None:
-    """The recipe's verdict rule with this reason (the recipe as it is now)."""
+    """For a result stored without it: the recipe's verdict rule with this reason (as the recipe is now)."""
     try:
         rules = ctx.state.runtime.inspector.recipe(recipe_id).verdict
     except Exception:  # the part was removed since
@@ -556,7 +556,7 @@ def analyze_ng(ctx: Ctx, p: AnalyzeNg) -> dict[str, Any]:
         out = {**result_view(ctx, r, brief=True), "analysis": None}  # all pitches: get_result
         if r["status"] != "OK":
             history = store.recent(200, before_id=p.result_id, recipe_id=r["recipe_id"])
-            rule = _rule(ctx, r["recipe_id"], r["reason"])
+            rule = r["decided_by"] or _rule(ctx, r["recipe_id"], r["reason"])
             out["analysis"] = analyze.explain_result(r, history, rule, limited=len(history) == 200)
         return out
     day = p.day or date.today().isoformat()

@@ -415,6 +415,7 @@ class ProductionController:
             trace=_jsonable([t.to_json() for t in res.trace]),
             image_raw=paths.raw,
             image_result=paths.result if kekka is not None else None,
+            decided_by=res.decided_by,
         )
         rid = self.store.add_inspection(row, self._legacy_row(part, record))
         counters = self.store.counters(part)

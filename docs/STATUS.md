@@ -5,6 +5,11 @@ Last updated **2026-12-15**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-15, a missing part always reads 製品認識不良** (docs/DECISIONS.md, docs/WORKFLOW_DESIGN.md §3.1): checked before
+  the part's own rules on every part; only the reason changes, never OK / NG / RECHECK. Each result stores the rule that
+  decided (`decided_by`). Tested (tests/test_part_check.py, every part) and compared old / new on stored pictures with the
+  real models (no status changed). **Not yet run on a station**; pictures of a part with only one end missing were not
+  available, that case is tested with fake models. The one changed manual line is not in the PDFs.
 - **2026-12-15, MCP server for agents, phase 1** (docs/ASSISTANT_PLAN.md §5, docs/DECISIONS.md): 46 commands that read,
   test and operate, off by default, switched on in 設定 → エージェント (MCP); はい / いいえ question at the bottom left for
   every operation; log in `data/logs/assistant/`; `aikensa mcp connect | tools | call`. Tested (tests/test_mcp.py: every

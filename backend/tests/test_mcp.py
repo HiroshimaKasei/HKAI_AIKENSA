@@ -263,7 +263,9 @@ def test_every_read_and_test_command(st: Station) -> None:
     groups = call("count_results", group_by="pitch")["groups"]
     assert {g["group"]: g["count"] for g in groups} == {"P1": 1, "P2": 1}
     one = call("analyze_ng", result_id=ng["id"])["analysis"]
-    assert one["decided_by_rule"] == "fail(pitch_ok)" and one["last_ok"]["id"] == ok["id"]
+    stored = st.rt.results.inspection(ng["id"])
+    assert stored is not None and stored["decided_by"] == one["decided_by_rule"] == "fail(pitch_ok)"
+    assert one["last_ok"]["id"] == ok["id"]
     assert call("analyze_ng", day=today, part="TP1")["reasons"][0]["reason"]["code"] == "CLIP_PITCH_NG"
     assert call("download_results_csv", verdict="NG")["path"] == (
         "/api/results.csv?status=NG&kind=production&lang=ja"
@@ -826,6 +828,8 @@ def test_part_settings_have_rows_and_no_paths(st: Station) -> None:
         d = st.call("get_part_settings", {"part": "TP1", "section": section})["settings"]
         text = json.dumps(d, ensure_ascii=False)
         assert json.dumps(home)[1:-1] not in text and "file" not in d, section
+    s = st.call("get_part_settings", {"part": "TP1", "section": "summary"})["settings"]
+    assert "PART_NOT_FOUND when nothing is found at all" in s["verdict_first"] and s["verdict"]
     p = st.call("get_part_settings", {"part": "TP1", "section": "pitch"})["settings"]
     assert p["pitches"][0]["nominal_mm"] == 20.0 and "allowed_plus_mm" in p["note"]
     ctx = Ctx(st.state, Caller("x"), st.state.assistant)

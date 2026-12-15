@@ -270,7 +270,8 @@ part). Only then add `CODE: {ja: …, en: …}` to `config/reasons.yaml`; `parts
 **Add a recipe step:** a params model (`StepParams`; mark references with `StepRef` / `ModelName` / `SpecValues`) and a
 function registered with `@register` in `engine/steps.py`. Return an `engine/types.py` value, never draw on the input,
 add a FakeBackend test. Verdict functions: `missing`, `empty`, `fail`, `count_mismatch`, `ng`, `recheck`, `wrong`
-(`and` / `or` / `not`). A step exception makes the part NG (`STEP_ERROR`) — never fail open.
+(`and` / `or` / `not`). A step exception makes the part NG (`STEP_ERROR`) — never fail open. Before the part's own rules the
+runner asks whether the part is there at all (`PartCheck`: an end or everything not found = `PART_NOT_FOUND`; reason only).
 
 **Add a model:** Models page → 取り込み・割り当て (upload `.pt`, pick the part's model slot, checks task + class ids, links
 the slot's alias; history = rollback), or `aikensa models add <file.pt> --alias <part>/<role>@current`. Recipes only
