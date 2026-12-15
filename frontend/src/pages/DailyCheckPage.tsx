@@ -250,6 +250,7 @@ export function DailyCheckPage() {
       {/* the free height: the shared crop and the live zoom of the current position above, its result below at
           the full width (the result image is the whole crop: it needs the width to be readable) */}
       <Box
+        data-keep-clear
         style={
           fit
             ? {

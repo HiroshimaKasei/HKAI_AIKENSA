@@ -249,11 +249,33 @@ Model SAM 2 yang membuat garis tepi gauge pemeriksaan harian ([deteksi dua tahap
 
 **Pratinjau**: dengan gauge terpasang, pratinjau menjalankan pemeriksaan harian pada kamera langsung dengan nilai seperti yang diketik (belum disimpan) dan menampilkan gambar hasil pada posisi gauge (tidak ada yang dicatat). Pilih posisi (1 2 3) di bawah tabel. Cara membaca gambar: "Membaca gambar hasil" di [deteksi dua tahap](#gauge-sam). Simpan setelah garis batas berada sedikit di luar kedua ujung gauge.
 
+### Asisten {#assistant}
+
+AI yang hanya berjalan di PC ini menjawab pertanyaan tertulis dari pekerja (cara memakai AIKENSA, hasil hari ini, alasan NG). **Awalnya mati**; selama mati tidak ada yang berjalan dan memori GPU tidak dipakai. Pertanyaan dan hasil tidak pernah dikirim ke internet.
+
+**Yang diperlukan**: kartu grafis NVIDIA (8 GB atau lebih) dengan driver 551.61 atau lebih baru (580 atau lebih baru untuk seri RTX 50). Model yang disarankan memakai sekitar 3,3 GB memori GPU. Jangan menjalankan program besar lain bersamaan.
+
+1. Di **Ambil model → Disarankan**, tekan **Unduh** untuk **Qwen3.5 4B** (sekitar 3,1 GB; pertama kali juga program AI, sekitar 0,7 GB).
+2. Model bisa dipakai setelah lulus checksum dan **uji mandiri** (memuat, bahasa Jepang, mencari data). Kemajuannya ditampilkan dan bisa dibatalkan. Unduhan yang terputus dilanjutkan dari tempat berhentinya.
+3. Nyalakan **Pakai asisten**. Karakter **Ai-chan** muncul di layar, dan tombol **Tanya Ai-chan** di bawah menu kiri. Mulai penyalaan berikutnya, asisten mulai sendiri.
+
+- **Berpikir dulu untuk pertanyaan "kenapa"**: biarkan menyala (bawaan). Jawaban tentang alasan NG menjadi lebih tepat.
+- **Memori baca**: otomatis (bawaan) memakai 16k atau 32k, tergantung kartu grafis.
+- **Hugging Face**: cari model berformat GGUF dengan kata, tautan, atau penerbit/model. Yang dikirim hanya teks yang Anda masukkan. Model ini belum diuji dengan pertanyaan tentang AIKENSA: periksa dulu penerbit dan lisensinya.
+- **File sendiri**: file `.gguf` di PC ini atau USB, juga untuk PC tanpa internet (program AI harus sudah ada). Format yang bisa berisi kode program, seperti `.pt`, ditolak.
+- **Kembalikan**: kembali ke model yang dipakai sebelumnya. **Hapus** mengosongkan ruang disk model yang tidak dipakai.
+
+**Inspeksi selalu didahulukan**: begitu tombol inspeksi ditekan, asisten berhenti, lalu melanjutkan setelah hasil keluar. Jika memori GPU kurang, asisten tidak dimulai atau berhenti. Inspeksi tetap berjalan seperti biasa.
+
+- **Yang tidak dijawab**: untuk menambah part, toleransi, kamera, kalibrasi dan sejenisnya, asisten menyarankan menghubungi engineer. Asisten tidak mengoperasikan mesin.
+- Program mencocokkan angka dan alasan NG dalam jawaban dengan data, dan tidak menampilkan kalimat yang tidak cocok. **AI tetap bisa salah**: keputusan yang benar ada di layar inspeksi.
+- Catatan data yang dicari dan log program AI ada di `data\logs\assistant`. Model ada di `data\models\assistant`.
+
 ### Agen (MCP) {#agents}
 
 ![Pengaturan → Agen](img/e-settings-agents.jpg)
 
-Pintu masuk (server MCP) bagi agen AI di PC ini, misalnya Claude Code. **Awalnya semua mati**, dan selama mati AIKENSA bekerja persis seperti biasa. AIKENSA sendiri tidak berisi obrolan AI.
+Pintu masuk (server MCP) bagi agen AI di PC ini, misalnya Claude Code. **Awalnya semua mati**, dan selama mati AIKENSA bekerja persis seperti biasa. Ini terpisah dari AI di dalam AIKENSA ([Asisten](#assistant)).
 
 1. Hidupkan **Server MCP**. Agen dapat **membaca** keadaan, hasil, gambar, pengaturan, dan manual ini (R).
 2. **Uji (T)**: menguji part atau menjalankan deteksi. Tidak disimpan dan tidak dihitung. Ditolak selama inspeksi.

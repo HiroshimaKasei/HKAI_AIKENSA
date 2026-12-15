@@ -21,6 +21,7 @@ from aikensa.api.routes import (
     cameras,
     daily_check,
     io,
+    local_ai,
     new_part,
     parts,
     production,
@@ -33,6 +34,7 @@ from aikensa.api.routes import (
     variants,
 )
 from aikensa.api.routes import settings as settings_routes
+from aikensa.assistant.local.service import LocalAi
 from aikensa.assistant.mcp_server import McpEndpoint
 from aikensa.assistant.service import AssistantService
 from aikensa.core import startup_status
@@ -77,17 +79,20 @@ def create_app(
             status = startup_status.status_file(paths.logs_dir)
             startup_status.write(status, "server", "running", "runtime")
             runtime.start()
+            state.local_ai.start()
             startup_status.write(status, "server", "done", "ready")
         try:
             yield
         finally:
             await state.mcp.stop()
+            state.local_ai.close()
             runtime.stop()
 
     app = FastAPI(title="AIKENSA", version=__version__, lifespan=lifespan)
     state = AppState(settings=settings, station=station, bus=bus, runtime=runtime)
     state.assistant = AssistantService(state)
     state.mcp = McpEndpoint(state.assistant)
+    state.local_ai = LocalAi(state)
     app.state.aikensa = state
     app.include_router(system.router)
     app.include_router(cameras.router)
@@ -106,6 +111,7 @@ def create_app(
     app.include_router(this_pc.router)
     app.include_router(uploads.router)
     app.include_router(assistant.router)
+    app.include_router(local_ai.router)
     app.router.routes.append(Route("/mcp", endpoint=state.mcp, include_in_schema=False))
     _mount_frontend(app, paths.frontend_dist)
     return app

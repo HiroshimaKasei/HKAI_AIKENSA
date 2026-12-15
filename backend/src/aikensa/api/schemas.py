@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from aikensa.assistant.local.models import ModelInfo
 from aikensa.domain.acquisition import AcquisitionSettings
 from aikensa.domain.assistant import Area
 from aikensa.domain.calibration import BoardSpec, CanvasSpec, HomographyCamera, IntrinsicsRecord, MergeAdjust
@@ -1947,3 +1948,137 @@ class AssistantScreenIn(BaseModel):
     path: str = Field(max_length=200)
     query: str = Field("", max_length=500)
     language: Literal["ja", "en", "id"]
+
+
+# -- the local AI assistant (設定 → アシスタント) -------------------------------------------------------
+class LocalAiErrorOut(BaseModel):
+    code: str = Field(description="memory, no_gpu, no_runtime, no_model, not_tested, ended, failed")
+    message: str
+
+
+class LocalAiStatusOut(BaseModel):
+    enabled: bool
+    state: Literal["off", "starting", "ready", "error"]
+    error: LocalAiErrorOut | None
+    model: str | None
+    live_data: bool = Field(description="It can look up today's numbers (the model can use commands)")
+
+
+class LocalAiSettings(BaseModel):
+    enabled: bool
+    model: str | None
+    previous: str | None
+    context: Literal["auto"] | int
+    think_why: bool
+
+
+class LocalAiRunningOut(BaseModel):
+    model: str
+    name: str
+    context: int
+    memory_gb: float | None
+    tools: bool
+
+
+class LocalAiGpuOut(BaseModel):
+    name: str | None
+    driver: str | None
+    total_gb: float | None
+    free_gb: float | None
+    usable: bool
+
+
+class LocalAiRuntimeOut(BaseModel):
+    version: str
+    license: str
+    installed: bool
+    size: int | None
+
+
+Fits = Literal["yes", "tight", "no"]
+
+
+class LocalAiRecommendedOut(BaseModel):
+    id: str
+    label: dict[str, str]
+    note: dict[str, str]
+    tested: bool
+    license: str
+    size: int
+    fits: Fits | None
+    installed: bool
+
+
+class LocalAiJobOut(BaseModel):
+    state: Literal["idle", "running", "done", "cancelled", "error"]
+    kind: Literal["install", "test"] | None = None
+    label: str | None = None
+    step: Literal["download", "check", "test"] | None = None
+    bytes: int = 0
+    total: int | None = None
+    error: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
+class LocalAiOut(BaseModel):
+    here: bool = Field(description="This screen is on the station PC: it may change the settings")
+    status: LocalAiStatusOut
+    settings: LocalAiSettings
+    running: LocalAiRunningOut | None
+    gpu: LocalAiGpuOut
+    runtime: LocalAiRuntimeOut
+    recommended: list[LocalAiRecommendedOut]
+    installed: list[ModelInfo]
+    contexts: list[int]
+    disk_free: int
+    job: LocalAiJobOut
+
+
+class LocalAiIn(BaseModel):
+    enabled: bool
+    context: Literal["auto"] | int = "auto"
+    think_why: bool = True
+
+
+class LocalAiInstallIn(BaseModel):
+    """One of: a recommended model, a file of a Hugging Face repository, a file that was sent here."""
+
+    recommended: str | None = None
+    repo: str | None = None
+    path: str | None = None
+    with_pictures: bool = True
+    upload: str | None = None
+    filename: str | None = Field(None, max_length=200)
+    mmproj_upload: str | None = None
+
+
+class HfModelOut(BaseModel):
+    repo: str
+    license: str | None
+    downloads: int
+    login: bool = Field(description="Needs a Hugging Face login: not supported")
+
+
+class HfFileOut(BaseModel):
+    path: str
+    size: int
+    fits: Fits | None
+
+
+class HfFilesOut(BaseModel):
+    repo: str
+    license: str | None
+    free_license: bool = Field(description="Commercial use without conditions that concern us")
+    login: bool
+    files: list[HfFileOut]
+    mmproj: HfFileOut | None = Field(description="The picture module that fits")
+    split_files: int = Field(description="Models split into several files: not supported")
+
+
+class LocalAiAskIn(BaseModel):
+    conversation: str = Field(pattern=r"^[\w-]{8,64}$")
+    question: str = Field(min_length=1, max_length=1000)
+    language: Literal["ja", "en", "id"] = "ja"
+    page: str | None = Field(None, max_length=40, pattern=r"^[\w-]*$")
+    think: bool | None = Field(None, description="True = think first; null = only for a question why")

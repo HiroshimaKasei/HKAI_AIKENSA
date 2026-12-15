@@ -1,0 +1,332 @@
+// あい-ちゃん on the screen: she floats over the pages and looks for free places, a click opens her chat in a floating
+// window. She never stays on text, fields, buttons or pictures, and stands still with her eye closed while an inspection runs.
+import { Paper } from "@mantine/core";
+import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router-dom";
+
+import { AiChan, type Mood } from "@/components/AiChan";
+import { AssistantChat, useAssistantStatus } from "@/components/AssistantChat";
+import { useNewEvents, useProduction } from "@/hooks/useProduction";
+
+interface Point {
+  x: number;
+  y: number;
+}
+interface Box extends Point {
+  w: number;
+  h: number;
+}
+
+const SIZE = 92;
+const HEIGHT = SIZE * 1.2;
+const NEAR = 220; // px: she does not fly away from a hand that comes to press her
+const GAP = 8; // px to the edge of the screen
+const STEP = 18; // px between the points looked at: less than a line of text
+const STAY_MS = { min: 9000, max: 18000 };
+const WINDOW: Box = { x: -1, y: -1, w: 420, h: 580 };
+const KEY = { window: "aikensa.aichan.window", still: "aikensa.aichan.still", place: "aikensa.aichan.place" };
+
+function load<T>(key: string, fallback: T): T {
+  try {
+    return (JSON.parse(localStorage.getItem(key) ?? "null") as T | null) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+const save = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value));
+const clamp = (v: number, max: number) => Math.round(Math.max(GAP, Math.min(v, max - GAP)));
+const inside = (p: Point, w: number, h: number): Point => ({
+  x: clamp(p.x, window.innerWidth - w),
+  y: clamp(p.y, window.innerHeight - h),
+});
+
+const BUSY = "button,a,input,textarea,select,label,table,img,canvas,svg,video,[role],[data-keep-clear],[data-aichan]";
+/** Nothing to read or press at this point (she herself does not count). */
+function freePoint(x: number, y: number): boolean {
+  const el = document.elementsFromPoint(x, y).find((e) => !e.closest(".aichan-roam"));
+  if (!el) return false;
+  const near = el.closest(BUSY);
+  // a page or a scroll area has a role too, but it is only the background
+  if (near && !near.matches("main,nav,header,[role=presentation],[role=tabpanel]")) return false;
+  return ![...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+}
+function freePlace(p: Point): boolean {
+  for (let y = p.y - GAP + 1; y <= p.y + HEIGHT; y += STEP)
+    for (let x = p.x - GAP + 1; x < p.x + SIZE + GAP; x += STEP) if (!freePoint(x, y)) return false;
+  return true;
+}
+/** Does the way there cross the verdict, the counters, the 検査 button or the picture? */
+function freeWay(a: Point, b: Point): boolean {
+  const boxes = [...document.querySelectorAll("[data-keep-clear]")].map((e) => e.getBoundingClientRect());
+  for (let i = 0; i <= 20; i++) {
+    const x = a.x + ((b.x - a.x) * i) / 20;
+    const y = a.y + ((b.y - a.y) * i) / 20;
+    if (boxes.some((r) => x < r.right && x + SIZE > r.left && y < r.bottom && y + HEIGHT > r.top)) return false;
+  }
+  return true;
+}
+function newPlace(from: Point, far: boolean): Point | null {
+  let spare: Point | null = null;
+  for (let i = 0; i < 160; i++) {
+    // near her, or anywhere; never a point outside moved to the edge, or she would always end in a corner
+    const p =
+      far || i % 2
+        ? { x: Math.random() * window.innerWidth, y: Math.random() * window.innerHeight }
+        : { x: from.x + (Math.random() - 0.5) * 840, y: from.y + (Math.random() - 0.5) * 840 };
+    const q = inside(p, SIZE, HEIGHT);
+    if (Math.abs(q.x - p.x) > SIZE || Math.abs(q.y - p.y) > HEIGHT) continue;
+    if (Math.hypot(q.x - from.x, q.y - from.y) < SIZE) continue;
+    if (!freePlace(q)) continue;
+    if (freeWay(from, q)) return q;
+    spare ??= q;
+  }
+  return far ? spare : null; // over the picture only to get out of the way
+}
+
+/** Drags something by the pointer; a press without a movement stays a click. */
+function useDrag(start: () => Point, move: (p: Point) => void, end: (moved: boolean) => void) {
+  return (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("[data-nodrag]")) return;
+    const from = start();
+    const { clientX, clientY, pointerId } = e;
+    const el = e.currentTarget;
+    let moved = false;
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - clientX;
+      const dy = ev.clientY - clientY;
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      if (!moved) el.setPointerCapture(pointerId);
+      moved = true;
+      move({ x: from.x + dx, y: from.y + dy });
+    };
+    const onEnd = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+      end(moved);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+  };
+}
+
+/** Her eye follows the mouse. */
+function useLook() {
+  const eye = useRef<SVGGElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    const look = (e: PointerEvent) => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const r = eye.current?.ownerSVGElement?.getBoundingClientRect();
+        if (!r || !eye.current) return;
+        const dx = e.clientX - (r.left + r.width / 2);
+        const dy = e.clientY - (r.top + r.height * 0.44);
+        const far = Math.hypot(dx, dy) || 1;
+        const k = Math.min(1, far / 120) / far;
+        eye.current.style.transform = `translate(${(dx * k * 6).toFixed(1)}px, ${(dy * k * 6).toFixed(1)}px)`;
+      });
+    };
+    window.addEventListener("pointermove", look, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", look);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  return eye;
+}
+
+export function AssistantFloat({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
+  const { t } = useTranslation();
+  const { pathname } = useLocation();
+  const status = useAssistantStatus();
+  const [answering, setAnswering] = useState<Mood>("idle");
+  const [inspecting, setInspecting] = useState(false);
+  const { data: prod } = useProduction();
+  useEffect(() => setInspecting(prod?.state === "busy"), [prod?.state]);
+  useNewEvents((ev) => {
+    if (ev.type === "production.state") setInspecting(ev.data.state === "busy");
+  });
+  const [still, setStill] = useState(() =>
+    load(KEY.still, window.matchMedia("(prefers-reduced-motion: reduce)").matches),
+  );
+  const mood: Mood = inspecting ? "wait" : status && status.state !== "ready" ? "sleep" : answering;
+
+  return (
+    <>
+      {!open && <Roaming mood={mood} still={still} page={pathname} label={t("chat.open")} onClick={() => setOpen(true)} />}
+      <ChatWindow open={open}>
+        {(drag) => (
+          <AssistantChat
+            open={open}
+            onClose={() => setOpen(false)}
+            onMood={setAnswering}
+            mood={mood}
+            drag={drag}
+            still={still}
+            setStill={(v) => {
+              setStill(v);
+              save(KEY.still, v);
+            }}
+          />
+        )}
+      </ChatWindow>
+    </>
+  );
+}
+
+function Roaming(p: { mood: Mood; still: boolean; page: string; label: string; onClick: () => void }) {
+  const home = () => ({ x: 94, y: window.innerHeight - HEIGHT - 130 }); // the empty part of the menu
+  const [at, setAt] = useState<Point>(() => inside(load<Point>(KEY.place, home()), SIZE, HEIGHT));
+  const [flyMs, setFlyMs] = useState(0);
+  const [away, setAway] = useState(false); // no free place on this page: she waits behind the button of the menu
+  const here = useRef(at);
+  const dragged = useRef(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const mouse = useRef<Point>({ x: -9999, y: -9999 });
+  const next = useRef(0);
+  const eye = useLook();
+  const { still } = p;
+  const stop = p.mood === "wait";
+
+  const go = useCallback((to: Point, ms: number) => {
+    here.current = to;
+    setFlyMs(ms);
+    setAt(to);
+    save(KEY.place, to);
+  }, []);
+  useEffect(() => {
+    if (!flyMs) return;
+    const timer = setTimeout(() => setFlyMs(0), flyMs);
+    return () => clearTimeout(timer);
+  }, [at, flyMs]);
+
+  useEffect(() => {
+    const onResize = () => go(inside(here.current, SIZE, HEIGHT), 0);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [go]);
+  useEffect(() => {
+    const seen = (e: PointerEvent) => (mouse.current = { x: e.clientX, y: e.clientY });
+    window.addEventListener("pointermove", seen, { passive: true });
+    return () => window.removeEventListener("pointermove", seen);
+  }, []);
+  useEffect(() => {
+    if (stop) {
+      // an inspection runs: not a single movement, also not the rest of a flight
+      const r = button.current?.getBoundingClientRect();
+      if (r) go({ x: r.x, y: r.y }, 0);
+      return;
+    }
+    let last = 0;
+    const look = () => {
+      if (dragged.current || document.hidden || Date.now() < last) return;
+      const from = here.current;
+      const inTheWay = !freePlace(from);
+      if (!inTheWay) setAway(false);
+      const { x, y } = mouse.current;
+      const near = Math.hypot(x - from.x - SIZE / 2, y - from.y - HEIGHT / 2) < NEAR;
+      if (!inTheWay && (still || near || Date.now() < next.current)) return;
+      const to = newPlace(from, inTheWay) ?? (inTheWay && freePlace(inside(home(), SIZE, HEIGHT)) ? home() : null);
+      setAway(inTheWay && !to);
+      next.current = Date.now() + STAY_MS.min + Math.random() * (STAY_MS.max - STAY_MS.min);
+      if (!to || (to.x === from.x && to.y === from.y)) return;
+      const ms = Math.round(Math.min(5000, 900 + Math.hypot(to.x - from.x, to.y - from.y) * (inTheWay ? 1.5 : 5)));
+      last = Date.now() + ms;
+      go(to, ms);
+    };
+    const first = setTimeout(look, 600); // a new page is drawn first
+    const timer = setInterval(look, 1500);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [still, stop, go, p.page]);
+
+  const onPointerDown = useDrag(
+    () => here.current,
+    (to) => {
+      dragged.current = true;
+      go(inside(to, SIZE, HEIGHT), 0);
+    },
+    () => {
+      next.current = Date.now() + STAY_MS.max;
+      setTimeout(() => (dragged.current = false)); // after the click event of this press
+    },
+  );
+  return (
+    <button
+      ref={button}
+      type="button"
+      className="aichan-roam"
+      data-fly={flyMs > 0 || undefined}
+      style={{
+        transform: `translate(${at.x}px, ${at.y}px)`,
+        visibility: away ? "hidden" : undefined,
+        transition: flyMs ? `transform ${flyMs}ms cubic-bezier(.45,.05,.4,1)` : undefined,
+      }}
+      title={p.label}
+      aria-label={p.label}
+      onPointerDown={onPointerDown}
+      onClick={() => !dragged.current && p.onClick()}
+    >
+      <AiChan size={SIZE} mood={p.mood} eye={eye} />
+    </button>
+  );
+}
+
+type Drag = (e: ReactPointerEvent<HTMLElement>) => void;
+
+function ChatWindow({ open, children }: { open: boolean; children: (drag: Drag) => React.ReactNode }) {
+  const fit = useCallback((b: Box): Box => {
+    const w = Math.max(320, Math.min(b.w, window.innerWidth - 2 * GAP));
+    const h = Math.max(360, Math.min(b.h, window.innerHeight - 2 * GAP));
+    const p = b.x < 0 ? { x: window.innerWidth - w - 24, y: 120 } : b; // first time: over the picture, above verdict and counters
+    return { ...inside(p, w, h), w, h };
+  }, []);
+  const [box, setBox] = useState<Box>(() => fit(load(KEY.window, WINDOW)));
+  const now = useRef(box);
+  now.current = box;
+  const el = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onResize = () => setBox((b) => fit(b));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [fit]);
+  useEffect(() => {
+    if (!open || !el.current) return;
+    const seen = new ResizeObserver(() => {
+      // the corner of the window was pulled
+      const w = el.current?.offsetWidth ?? 0;
+      const h = el.current?.offsetHeight ?? 0;
+      if (!w || (w === now.current.w && h === now.current.h)) return;
+      const b = { ...now.current, w, h };
+      setBox(b);
+      save(KEY.window, b);
+    });
+    seen.observe(el.current);
+    return () => seen.disconnect();
+  }, [open]);
+  const drag = useDrag(
+    () => now.current,
+    (p) => setBox((b) => ({ ...b, ...inside(p, b.w, b.h) })),
+    (moved) => moved && save(KEY.window, now.current),
+  );
+  return (
+    <Paper
+      ref={el}
+      className="aichan-window"
+      data-aichan
+      hidden={!open}
+      shadow="xl"
+      radius="lg"
+      withBorder
+      style={{ left: box.x, top: box.y, width: box.w, height: box.h, minWidth: 320, minHeight: 360 }}
+    >
+      {children(drag)}
+    </Paper>
+  );
+}

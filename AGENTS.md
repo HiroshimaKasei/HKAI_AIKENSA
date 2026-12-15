@@ -14,12 +14,13 @@ configuration-driven platform:
 - **frontend/** — React + TypeScript web UI (operator + engineering screens), served by the backend.
 - **config/** — station files (one per machine) and, from Phase 1, one YAML recipe per part.
 - **MCP server** (`/mcp`, off by default) — the same service layer for agents: read, test, operate (no edit commands yet).
+- **Local AI assistant あい-ちゃん** (設定 → アシスタント, off by default) — typed worker questions, answered on this PC; reading only.
 
 **Start here when resuming work:** [`docs/STATUS.md`](docs/STATUS.md) (state, next steps, what is not verified).
 Plan, rationale and roadmap: [`PROPOSAL.md`](PROPOSAL.md). Decisions taken since: [`docs/DECISIONS.md`](docs/DECISIONS.md).
 Engineering workflow (add part / pitch / detection + crop classifier) and the Settings page:
 [`docs/WORKFLOW_DESIGN.md`](docs/WORKFLOW_DESIGN.md).
-MCP server (done) and the local AI assistant (plan): [`docs/ASSISTANT_PLAN.md`](docs/ASSISTANT_PLAN.md).
+MCP server and local AI assistant (typed chat done: §14; voice and operating: plan): [`docs/ASSISTANT_PLAN.md`](docs/ASSISTANT_PLAN.md).
 Legacy-compatible results / MySQL row format: [`docs/RESULTS_SCHEMA.md`](docs/RESULTS_SCHEMA.md).
 How the legacy apps work (parts, algorithms, calibration, PLC protocol, known bugs):
 [`docs/LEGACY_NOTES.md`](docs/LEGACY_NOTES.md) — read it before porting anything.
@@ -62,6 +63,7 @@ backend/src/aikensa/
                     production = operator screen + /api/results (+ .csv) + /ws/production/live, daily_check,
                     new_part = 新規 / 下書き (/api/part-templates, /api/part-files …/draft, publish),
                     assistant = switches, はい / いいえ card and log of the MCP server,
+                    local_ai = the local AI assistant: chat (NDJSON stream), settings, models,
                     acquisition = データ収集, setup = セットアップ checklist + /api/part-status,
                     uploads = big files in 8 MB pieces: the station window (WebView2) dies on a 1 GB request body),
                     schemas, deps, streams (every websocket stream ends as soon as its client goes:
@@ -93,7 +95,8 @@ backend/src/aikensa/
                     to every part's `sam` slot; at the start (auto_download) only slots without a model;
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
                     camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing + SiO address, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px only (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
-                    data/settings/mysql.yaml = MySQL connection of this PC)
+                    data/settings/mysql.yaml = MySQL connection of this PC; local_ai.yaml = AI assistant of this PC);
+                    gpu_priority.py: inspection first: the AI process is frozen from the press to the result
   vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import
   engine/           recipe engine: registry (step types), steps, runner (compile, run, verdict), annotate,
@@ -108,7 +111,10 @@ backend/src/aikensa/
   assistant/        commands for agents: core (registry: @command(area, kind); kinds R read / T test / O operate),
                     commands/ (read, operate, engineer), service (switches, confirmation card, log, redaction: the
                     only way to run a command), analyze (facts about NG), manual (search in frontend/src/help),
-                    mcp_server (/mcp, loopback only; imports `mcp` only while switched on), mcp_client (`aikensa mcp`)
+                    mcp_server (/mcp, loopback only; imports `mcp` only while switched on), mcp_client (`aikensa mcp`);
+                    local/ = the local AI assistant (typed chat, reading commands only): service (on / off, jobs),
+                    llama (llama-server child process), chat (instructions, look-ups, what may be shown), tools,
+                    numbers (no invented numbers), models / downloads / gguf / catalog / selftest (model page), gpu, winproc
   transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings)
   results/          store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer
@@ -135,7 +141,10 @@ config/builtin_parts/   parts that come with the program (in git, updated with i
                     data/part_history/<file>/replaced-by-program/ at the start; a package brings only its models
 config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en / id text (the only place reason texts live; id optional)
 config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy);
-                    sam2.yaml: SAM 2 / 2.1 models the program downloads (Hugging Face → Meta → ultralytics)
+                    sam2.yaml: SAM 2 / 2.1 models the program downloads (Hugging Face → Meta → ultralytics);
+                    assistant.yaml: AI program + models of the assistant (fixed versions, SHA-256), memory limits
+config/assistant/   instructions of the local AI per language; the worker manual (frontend/src/help) is added to them, so
+                    a manual change changes its answers (keep the worker manual short: it must fit in 16k)
 config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
 scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1 (PowerShell 5.1);
                     manual.mjs + manual-shots.mjs (Node: manual screenshots and PDFs through headless Chrome)

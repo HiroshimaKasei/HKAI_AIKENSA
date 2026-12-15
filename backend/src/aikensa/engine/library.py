@@ -8,6 +8,7 @@ import logging
 import os
 import shutil
 import threading
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -256,6 +257,7 @@ class Inspector:
         self.device = device
         self.half = half
         self._backend = backend
+        self.on_out_of_memory: Callable[[], bool] | None = None  # frees GPU memory (the local AI assistant)
         self.line_width = 1.0  # result image lines (this PC's Settings → 検査画面 value, set by the runtime)
         self._cache: dict[str, tuple[tuple[float, float, float], CompiledRecipe]] = {}
         self._lock = threading.Lock()
@@ -271,6 +273,9 @@ class Inspector:
                     self.half,
                     self.paths.models_dir / "ultralytics",
                     compat_dir=self.paths.models_dir / "compat",
+                )
+                self._backend.on_out_of_memory = lambda: bool(
+                    self.on_out_of_memory and self.on_out_of_memory()
                 )
             return self._backend
 
@@ -323,6 +328,19 @@ class Inspector:
 
     def models_for(self, c: CompiledRecipe) -> dict[str, ModelHandle]:
         return {n: self.registry.handle(n, c.recipe.models[n]) for n in c.model_names}
+
+    def release_models(self, recipe_ids: Iterable[str]) -> int:
+        """Unload every model these recipes do not use (returns how many)."""
+        release = getattr(self._backend, "release", None)  # no models loaded yet / a fake backend
+        if release is None:
+            return 0
+        keep: set[str] = set()
+        for rid in recipe_ids:
+            try:
+                keep |= {h.sha256 for h in self.models_for(self.compiled(rid)).values()}
+            except Exception as exc:  # a part without its models keeps nothing
+                log.debug("models of %s: %s", rid, exc)
+        return int(release(keep))
 
     def trial(
         self, recipe: Recipe, part_image: np.ndarray, until: str | None = None

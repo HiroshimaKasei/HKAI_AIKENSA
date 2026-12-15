@@ -2697,6 +2697,248 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/local-ai/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Local Ai Status */
+        get: operations["local_ai_status_api_local_ai_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask
+         * @description Ask the assistant. The answer is a stream of JSON lines: ``state`` (reading, looking, thinking),
+         *     ``text``, ``looked_up``, ``page``, ``waiting`` (an inspection runs), and at the end ``done``, ``stopped``
+         *     or ``error``. Closing the connection stops the answer.
+         */
+        post: operations["ask_api_local_ai_ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/conversations/{cid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget */
+        delete: operations["forget_api_local_ai_conversations__cid__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start
+         * @description Try again after an error.
+         */
+        post: operations["start_api_local_ai_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/local-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Local Ai */
+        get: operations["get_local_ai_api_settings_local_ai_get"];
+        /**
+         * Put Local Ai
+         * @description On / off, reading memory, thinking. It applies at once and after every start of AIKENSA.
+         */
+        put: operations["put_local_ai_api_settings_local_ai_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install
+         * @description Download or take in a model, check it, and run its self-test (in the background).
+         */
+        post: operations["install_api_local_ai_models_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/models/{mid}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Model */
+        post: operations["test_model_api_local_ai_models__mid__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/models/{mid}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Use Model */
+        post: operations["use_model_api_local_ai_models__mid__use_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo
+         * @description Back to the model that was used before.
+         */
+        post: operations["undo_api_local_ai_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/models/{mid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Model */
+        delete: operations["remove_model_api_local_ai_models__mid__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/job/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Job */
+        post: operations["cancel_job_api_local_ai_job_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/hf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hf Search
+         * @description GGUF models on Hugging Face: a search word, ``publisher/model`` or a link.
+         */
+        get: operations["hf_search_api_local_ai_hf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/hf/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hf Files */
+        get: operations["hf_files_api_local_ai_hf_files_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4750,6 +4992,52 @@ export interface components {
             /** Station */
             station: string;
         };
+        /** HfFileOut */
+        HfFileOut: {
+            /** Path */
+            path: string;
+            /** Size */
+            size: number;
+            /** Fits */
+            fits: ("yes" | "tight" | "no") | null;
+        };
+        /** HfFilesOut */
+        HfFilesOut: {
+            /** Repo */
+            repo: string;
+            /** License */
+            license: string | null;
+            /**
+             * Free License
+             * @description Commercial use without conditions that concern us
+             */
+            free_license: boolean;
+            /** Login */
+            login: boolean;
+            /** Files */
+            files: components["schemas"]["HfFileOut"][];
+            /** @description The picture module that fits */
+            mmproj: components["schemas"]["HfFileOut"] | null;
+            /**
+             * Split Files
+             * @description Models split into several files: not supported
+             */
+            split_files: number;
+        };
+        /** HfModelOut */
+        HfModelOut: {
+            /** Repo */
+            repo: string;
+            /** License */
+            license: string | null;
+            /** Downloads */
+            downloads: number;
+            /**
+             * Login
+             * @description Needs a Hugging Face login: not supported
+             */
+            login: boolean;
+        };
         /** HomographyCamera */
         HomographyCamera: {
             /** Camera Id */
@@ -5717,6 +6005,214 @@ export interface components {
              */
             applied: boolean;
         };
+        /** LocalAiAskIn */
+        LocalAiAskIn: {
+            /** Conversation */
+            conversation: string;
+            /** Question */
+            question: string;
+            /**
+             * Language
+             * @default ja
+             * @enum {string}
+             */
+            language: "ja" | "en" | "id";
+            /** Page */
+            page?: string | null;
+            /**
+             * Think
+             * @description True = think first; null = only for a question why
+             */
+            think?: boolean | null;
+        };
+        /** LocalAiErrorOut */
+        LocalAiErrorOut: {
+            /**
+             * Code
+             * @description memory, no_gpu, no_runtime, no_model, not_tested, ended, failed
+             */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** LocalAiGpuOut */
+        LocalAiGpuOut: {
+            /** Name */
+            name: string | null;
+            /** Driver */
+            driver: string | null;
+            /** Total Gb */
+            total_gb: number | null;
+            /** Free Gb */
+            free_gb: number | null;
+            /** Usable */
+            usable: boolean;
+        };
+        /** LocalAiIn */
+        LocalAiIn: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Context
+             * @default auto
+             */
+            context: "auto" | number;
+            /**
+             * Think Why
+             * @default true
+             */
+            think_why: boolean;
+        };
+        /**
+         * LocalAiInstallIn
+         * @description One of: a recommended model, a file of a Hugging Face repository, a file that was sent here.
+         */
+        LocalAiInstallIn: {
+            /** Recommended */
+            recommended?: string | null;
+            /** Repo */
+            repo?: string | null;
+            /** Path */
+            path?: string | null;
+            /**
+             * With Pictures
+             * @default true
+             */
+            with_pictures: boolean;
+            /** Upload */
+            upload?: string | null;
+            /** Filename */
+            filename?: string | null;
+            /** Mmproj Upload */
+            mmproj_upload?: string | null;
+        };
+        /** LocalAiJobOut */
+        LocalAiJobOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running" | "done" | "cancelled" | "error";
+            /** Kind */
+            kind?: ("install" | "test") | null;
+            /** Label */
+            label?: string | null;
+            /** Step */
+            step?: ("download" | "check" | "test") | null;
+            /**
+             * Bytes
+             * @default 0
+             */
+            bytes: number;
+            /** Total */
+            total?: number | null;
+            /** Error */
+            error?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+        };
+        /** LocalAiOut */
+        LocalAiOut: {
+            /**
+             * Here
+             * @description This screen is on the station PC: it may change the settings
+             */
+            here: boolean;
+            status: components["schemas"]["LocalAiStatusOut"];
+            settings: components["schemas"]["LocalAiSettings"];
+            running: components["schemas"]["LocalAiRunningOut"] | null;
+            gpu: components["schemas"]["LocalAiGpuOut"];
+            runtime: components["schemas"]["LocalAiRuntimeOut"];
+            /** Recommended */
+            recommended: components["schemas"]["LocalAiRecommendedOut"][];
+            /** Installed */
+            installed: components["schemas"]["ModelInfo"][];
+            /** Contexts */
+            contexts: number[];
+            /** Disk Free */
+            disk_free: number;
+            job: components["schemas"]["LocalAiJobOut"];
+        };
+        /** LocalAiRecommendedOut */
+        LocalAiRecommendedOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: {
+                [key: string]: string;
+            };
+            /** Note */
+            note: {
+                [key: string]: string;
+            };
+            /** Tested */
+            tested: boolean;
+            /** License */
+            license: string;
+            /** Size */
+            size: number;
+            /** Fits */
+            fits: ("yes" | "tight" | "no") | null;
+            /** Installed */
+            installed: boolean;
+        };
+        /** LocalAiRunningOut */
+        LocalAiRunningOut: {
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+            /** Context */
+            context: number;
+            /** Memory Gb */
+            memory_gb: number | null;
+            /** Tools */
+            tools: boolean;
+        };
+        /** LocalAiRuntimeOut */
+        LocalAiRuntimeOut: {
+            /** Version */
+            version: string;
+            /** License */
+            license: string;
+            /** Installed */
+            installed: boolean;
+            /** Size */
+            size: number | null;
+        };
+        /** LocalAiSettings */
+        LocalAiSettings: {
+            /** Enabled */
+            enabled: boolean;
+            /** Model */
+            model: string | null;
+            /** Previous */
+            previous: string | null;
+            /** Context */
+            context: "auto" | number;
+            /** Think Why */
+            think_why: boolean;
+        };
+        /** LocalAiStatusOut */
+        LocalAiStatusOut: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "starting" | "ready" | "error";
+            error: components["schemas"]["LocalAiErrorOut"] | null;
+            /** Model */
+            model: string | null;
+            /**
+             * Live Data
+             * @description It can look up today's numbers (the model can use commands)
+             */
+            live_data: boolean;
+        };
         /**
          * LocalSettingsIn
          * @description A part's values left on this PC: move them into the part file, or drop them.
@@ -5881,6 +6377,36 @@ export interface components {
             info: components["schemas"]["ModelInfoOut"] | null;
             /** Error */
             error?: string | null;
+        };
+        /** ModelInfo */
+        ModelInfo: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @description recommended | huggingface | file
+             */
+            source: string;
+            /** Origin */
+            origin?: string | null;
+            /** License */
+            license?: string | null;
+            /**
+             * Free License
+             * @default false
+             */
+            free_license: boolean;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+            /** Mmproj Size */
+            mmproj_size?: number | null;
+            /** Added At */
+            added_at: string;
+            test?: components["schemas"]["SelfTest"] | null;
         };
         /**
          * ModelInfoOut
@@ -7698,6 +8224,40 @@ export interface components {
              * @description Recipe id (file id or file id/variant); null = no part
              */
             recipe_id: string | null;
+        };
+        /** SelfTest */
+        SelfTest: {
+            /**
+             * Ok
+             * @description It loads and answers in Japanese: it may be used
+             */
+            ok: boolean;
+            /** At */
+            at: string;
+            /** Error */
+            error?: string | null;
+            /** Load S */
+            load_s?: number | null;
+            /** Memory Gb */
+            memory_gb?: number | null;
+            /** Tokens Per S */
+            tokens_per_s?: number | null;
+            /**
+             * Japanese
+             * @default false
+             */
+            japanese: boolean;
+            /**
+             * Tools
+             * @description It uses commands: answers about today's numbers are possible
+             * @default false
+             */
+            tools: boolean;
+            /**
+             * Picture
+             * @description None = it has no picture module
+             */
+            picture?: boolean | null;
         };
         /** SetupItemOut */
         SetupItemOut: {
@@ -13086,6 +13646,387 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    local_ai_status_api_local_ai_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiStatusOut"];
+                };
+            };
+        };
+    };
+    ask_api_local_ai_ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalAiAskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_api_local_ai_conversations__cid__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_api_local_ai_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiStatusOut"];
+                };
+            };
+        };
+    };
+    get_local_ai_api_settings_local_ai_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiOut"];
+                };
+            };
+        };
+    };
+    put_local_ai_api_settings_local_ai_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalAiIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    install_api_local_ai_models_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalAiInstallIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_model_api_local_ai_models__mid__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    use_model_api_local_ai_models__mid__use_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_api_local_ai_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiOut"];
+                };
+            };
+        };
+    };
+    remove_model_api_local_ai_models__mid__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_job_api_local_ai_job_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiOut"];
+                };
+            };
+        };
+    };
+    hf_search_api_local_ai_hf_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HfModelOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hf_files_api_local_ai_hf_files_get: {
+        parameters: {
+            query: {
+                repo: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HfFilesOut"];
+                };
             };
             /** @description Validation Error */
             422: {

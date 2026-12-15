@@ -207,7 +207,8 @@ export function InspectionPage() {
 
       {/* the image takes the free height; the pitch table and the operator row stay under it */}
       {/* never smaller than its content (window views stay whole): on a short window the page scrolls instead */}
-      <Card withBorder padding="xs" style={fit ? { ...fillStyle(), minHeight: "auto", overflow: "visible" } : undefined}>
+      {/* data-keep-clear: あい-ちゃん never stays on it nor flies over it */}
+      <Card data-keep-clear withBorder padding="xs" style={fit ? { ...fillStyle(), minHeight: "auto", overflow: "visible" } : undefined}>
           <Group justify="space-between" mb={6} style={{ flex: "none" }}>
             <Group gap="sm">
               <SegmentedControl
@@ -260,7 +261,7 @@ export function InspectionPage() {
       <PitchStrip spec={prod.part.pitch} m={(last?.measurements ?? {}) as PitchTable} />
 
       {/* under the image (it gets the full width): verdict + inspect button, counters, output + operator */}
-      <Grid gutter="sm">
+      <Grid gutter="sm" data-keep-clear>
         <Grid.Col span={{ base: 12, md: 6, lg: 4 }}>
           <Stack gap="sm">
             <Verdict last={last} lang={lang} />

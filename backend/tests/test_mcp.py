@@ -740,6 +740,7 @@ def test_production_and_daily_check_are_told_apart(st: Station) -> None:
     every = {r["id"] for r in st.http.get("/api/results").json()}  # the 検査結果 page: both
     assert every == {ok, ng, *gauge}
     r = st.call("search_results")
+    assert sum(r["verdicts"].values()) == r["total"]
     assert [x["id"] for x in r["results"]] == [ng, ok] and (r["kind"], r["total"]) == ("production", 2)
     assert r["left_out"]["daily_check_measurements"] == 3 and f"({len(every)})" in r["left_out"]["note"]
     c = st.call("count_results", {"group_by": "reason"})

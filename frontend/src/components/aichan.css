@@ -1,0 +1,45 @@
+/* あい-ちゃん. Only transform and opacity move: cheap for a graphics card that also has to inspect. */
+.aichan { display: block; overflow: visible; }
+.aichan * { transform-box: fill-box; }
+.aichan-float { animation: aichan-float 3.6s ease-in-out infinite; }
+.aichan-shadow { transform-origin: center; animation: aichan-shadow 3.6s ease-in-out infinite; }
+.aichan-tail { animation: aichan-sway 3.6s ease-in-out infinite; }
+.aichan-tail.left { transform-origin: 100% 0; }
+.aichan-tail.right { transform-origin: 0 0; animation-direction: reverse; }
+.aichan-wave { transform-origin: 0 100%; animation: aichan-wave 7s ease-in-out infinite; }
+.aichan-look { transition: transform 0.25s ease-out; }
+.aichan-lid { transform: scaleY(0); transform-origin: top; animation: aichan-blink 5.2s linear infinite; }
+.aichan-closed, .aichan-mouth, .aichan-dots, .aichan-zzz { display: none; }
+
+.aichan[data-mood="think"] .aichan-iris { transform: translate(4px, -6px); transition: transform 0.4s; }
+.aichan[data-mood="think"] .aichan-dots { display: inline; }
+.aichan[data-mood="think"] .aichan-dots circle { animation: aichan-dot 1.2s ease-in-out infinite; }
+.aichan[data-mood="think"] .aichan-dots circle:nth-child(2) { animation-delay: 0.2s; }
+.aichan[data-mood="think"] .aichan-dots circle:nth-child(3) { animation-delay: 0.4s; }
+.aichan[data-mood="talk"] .aichan-smile { display: none; }
+.aichan[data-mood="talk"] .aichan-mouth { display: inline; transform-origin: center; animation: aichan-talk 0.32s ease-in-out infinite alternate; }
+/* an inspection runs, or she cannot answer: eye closed */
+.aichan[data-mood="wait"] .aichan-eye, .aichan[data-mood="sleep"] .aichan-eye { display: none; }
+.aichan[data-mood="wait"] .aichan-closed, .aichan[data-mood="sleep"] .aichan-closed { display: inline; }
+.aichan[data-mood="sleep"] .aichan-zzz { display: inline; }
+.aichan[data-mood="wait"] * { animation: none !important; }
+
+@keyframes aichan-float { 50% { transform: translateY(-5px); } }
+@keyframes aichan-shadow { 50% { transform: scaleX(0.8); opacity: 0.1; } }
+@keyframes aichan-sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(4deg); } }
+@keyframes aichan-wave { 0%, 78%, 100% { transform: rotate(0); } 82%, 90% { transform: rotate(-28deg); } 86%, 94% { transform: rotate(8deg); } }
+@keyframes aichan-blink { 0%, 95%, 100% { transform: scaleY(0); } 97%, 98% { transform: scaleY(1); } }
+@keyframes aichan-dot { 50% { opacity: 0.2; } }
+@keyframes aichan-talk { from { transform: scaleY(0.35); } to { transform: scaleY(1.15); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .aichan * { animation: none !important; transition: none !important; }
+}
+
+/* the one that floats over the pages: a click goes through her while she flies */
+.aichan-roam { position: fixed; left: 0; top: 0; z-index: 180; padding: 0; border: 0; background: none; cursor: pointer; touch-action: none; }
+.aichan-roam[data-fly] { pointer-events: none; }
+.aichan-roam:focus-visible { outline: 3px solid var(--mantine-primary-color-filled); border-radius: 24px; }
+.aichan-window { position: fixed; z-index: 190; display: flex; flex-direction: column; resize: both; overflow: hidden; }
+.aichan-window[hidden] { display: none; }
+.aichan-bar { cursor: move; user-select: none; touch-action: none; }

@@ -5,6 +5,13 @@ Last updated **2026-12-15**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-15, local AI assistant, phase 2: typed chat** (docs/ASSISTANT_PLAN.md §14, docs/DECISIONS.md): off by default, switched
+  on in 設定 → アシスタント after a model was downloaded there. Answers worker questions in ja / en / id from the worker manual,
+  looks up results, explains why a part was NG; never operates. Frozen during every inspection. Tested: tests/test_local_ai.py with
+  a stand-in for the AI program, and the real Qwen3.5-4B on this PC (330 questions, inspection time, GPU memory). **Not tested on a
+  station** (real cameras, PLC, RTX 3060, a full day, the download there), and no native speaker read the Indonesian answers.
+  The manual has the new sections アシスタント (worker and engineer) **without pictures, and the PDFs are older than this**: make them
+  again when the user agrees.
 - **2026-12-15, a missing part always reads 製品認識不良** (docs/DECISIONS.md, docs/WORKFLOW_DESIGN.md §3.1): checked before
   the part's own rules on every part; only the reason changes, never OK / NG / RECHECK. Each result stores the rule that
   decided (`decided_by`). Tested (tests/test_part_check.py, every part) and compared old / new on stored pictures with the
@@ -20,7 +27,7 @@ Last updated **2026-12-15**. Read this first when you pick the work up again, th
   "out of tolerance", 日常点検 is told apart from production, "nothing was detected" and repeating reasons are stated,
   `get_status` lists what needs attention, shorter answers (docs/ASSISTANT_PLAN.md §5.3). **The manual PDFs are older than
   this**: one new line in エージェント (MCP) (engineer manual); make them again when the user agrees.
-  No edit commands, no AI model, no voice: those are phases 2–6 and wait for the user.
+  No edit commands and no voice: phases 3–6 wait for the user.
 - **2026-12-15, detected item of a copied part** (docs/WORKFLOW_DESIGN.md §3.6): クリップ構成 → 検出するもの sets the
   detector class of every clip at once; classes the model does not have are named and can be removed (a copy of
   808387YA0A with an `item` model could not be published). The 公開 checklist names the classes.
@@ -353,8 +360,8 @@ Last updated **2026-12-15**. Read this first when you pick the work up again, th
 5. Phase 1c: part / recipe editor (design: `docs/PROPOSALS_2026-12-09.md` §3). First the pitch tab: nominal values,
    TOTAL on / off, add / remove a clip, strip ends (none / keypoint / bbox).
 6. Long-press redo (§1), once the open questions are answered (13 b/c + the server column choice).
-   Assistant: phase 2 (local AI, typed chat) of docs/ASSISTANT_PLAN.md after the user's OK; first connect Claude Code
-   to a station once.
+   Assistant: try phase 2 (typed chat) on a station with an RTX 3060 for a day, then phase 3 (voice) of
+   docs/ASSISTANT_PLAN.md after the user's OK.
 7. 日常点検: test with a real 100 mm gauge on a calibrated station; link `DAILY_CHECK/gauge@current` on each PC
    (Models page) and set the scale of each part from the gauge result.
 

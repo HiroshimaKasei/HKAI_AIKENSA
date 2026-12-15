@@ -48,6 +48,7 @@ from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter, resolve_
 from aikensa.results.store import ResultStore
 from aikensa.results.summary import summarize
 from aikensa.runtime.acquisition import AcquisitionService
+from aikensa.runtime.gpu_priority import GpuPriority
 from aikensa.runtime.image_retention import ImageRetention
 from aikensa.runtime.local_settings import (
     load_camera_controls,
@@ -103,6 +104,7 @@ class StationRuntime:
         self._env_mysql = mysql or MySqlCredentials(None, None, None)
         creds = self._apply_mysql_local()
         self.mysql = MySqlWriter(self.results, self.config.mysql, creds, machine_no=self._machine_no)
+        self.gpu = GpuPriority()  # inspections first; the local AI assistant steps aside
         self.production = ProductionController(self, self.results, self.images_root)
         self.acquisition = AcquisitionService(self)
 

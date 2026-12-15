@@ -477,6 +477,9 @@ def search_results(ctx: Ctx, p: SearchResults) -> dict[str, Any]:
     rows = ctx.state.runtime.results.recent(p.limit, before_id=p.before_id, **sel.query)
     keys = ("id", "ts", "recipe_id", "part_number", "status", "reason", "inspector_id", "ppms")
     more = len(rows) == p.limit
+    if p.verdict is None and sel.about["total"]:  # or somebody counts the rows, perhaps not all of them
+        count_of = ctx.state.runtime.results.count
+        sel.about["verdicts"] = {v: count_of(**{**sel.query, "status": v}) for v in ("OK", "NG", "RECHECK")}
     return {**sel.about, "results": [{k: r[k] for k in keys} for r in rows], "more": more}
 
 
@@ -527,7 +530,10 @@ def count_results(ctx: Ctx, p: CountResults) -> dict[str, Any]:
     verdict; without the 日常点検 measurements unless kind says so."""
     sel = p.select(ctx)
     rows, cut = _rows(ctx, sel)
-    return {**sel.about, "truncated": cut, "groups": analyze.count(rows, p.group_by)}
+    groups = analyze.count(rows, p.group_by)
+    if p.group_by == "reason":  # the text as on the screen, not only the code
+        groups = [{**g, "reason": reason(ctx, g["group"])} for g in groups]
+    return {**sel.about, "truncated": cut, "groups": groups}
 
 
 class AnalyzeNg(Inputs):

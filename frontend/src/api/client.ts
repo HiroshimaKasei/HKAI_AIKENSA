@@ -18,6 +18,13 @@ export type AgentSettings = Schemas["AssistantSettingsOut"];
 export type AgentSettingsIn = Required<Schemas["AssistantSettingsIn"]>;
 export type AgentCard = Schemas["AssistantCardOut"];
 export type AgentLogRow = Schemas["AssistantLogOut"];
+export type LocalAi = Schemas["LocalAiOut"];
+export type LocalAiModel = LocalAi["installed"][number];
+export type LocalAiStatus = Schemas["LocalAiStatusOut"];
+export type LocalAiIn = Required<Schemas["LocalAiIn"]>;
+export type LocalAiInstall = Partial<Schemas["LocalAiInstallIn"]>;
+export type HfModel = Schemas["HfModelOut"];
+export type HfFiles = Schemas["HfFilesOut"];
 export type CameraStatus = Schemas["CameraStatusOut"];
 export type IoStatus = Schemas["IoStatusOut"];
 export type SystemInfo = Schemas["SystemInfo"];
@@ -190,6 +197,44 @@ export async function sendInPieces(file: Blob, onProgress?: (done: number) => vo
     throw err;
   }
   return id;
+}
+
+/** What the AI assistant sends while it answers (one JSON line each). */
+export type AssistantEvent =
+  | { type: "state"; state: "reading" | "looking" | "thinking" }
+  | { type: "text"; text: string }
+  | { type: "clear" | "stopped" }
+  | { type: "looked_up"; command: string }
+  | { type: "page"; page: string; path: string }
+  | { type: "waiting"; on: boolean }
+  | { type: "done"; empty: boolean; held_back: number }
+  | { type: "error"; message: string };
+
+/** Ask the AI assistant; ``onEvent`` gets the answer piece by piece. Aborting stops the answer. */
+export async function askAssistant(
+  body: Schemas["LocalAiAskIn"],
+  signal: AbortSignal,
+  onEvent: (ev: AssistantEvent) => void,
+): Promise<void> {
+  const res = await fetch("/api/local-ai/ask", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    const err = (await res.json().catch(() => ({}))) as { detail?: unknown };
+    throw new ApiError(res.status, typeof err.detail === "string" ? err.detail : res.statusText);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const lines = (rest + value).split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) if (line) onEvent(JSON.parse(line) as AssistantEvent);
+  }
 }
 
 /** The calibration board as printed (gray PNG), ``px`` pixels per square. */
@@ -420,6 +465,22 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ keep_images_days }),
     }),
+  // the local AI assistant
+  localAiStatus: () => request<LocalAiStatus>("/api/local-ai/status"),
+  forgetLocalAi: (id: string) => request<void>(`/api/local-ai/conversations/${enc(id)}`, { method: "DELETE" }),
+  startLocalAi: () => request<LocalAiStatus>("/api/local-ai/start", { method: "POST" }),
+  localAi: () => request<LocalAi>("/api/settings/local-ai"),
+  setLocalAi: (body: LocalAiIn) =>
+    request<LocalAi>("/api/settings/local-ai", { method: "PUT", body: JSON.stringify(body) }),
+  installLocalAi: (body: LocalAiInstall) =>
+    request<LocalAi>("/api/local-ai/models", { method: "POST", body: JSON.stringify(body) }),
+  testLocalAi: (id: string) => request<LocalAi>(`/api/local-ai/models/${enc(id)}/test`, { method: "POST" }),
+  useLocalAi: (id: string) => request<LocalAi>(`/api/local-ai/models/${enc(id)}/use`, { method: "POST" }),
+  undoLocalAi: () => request<LocalAi>("/api/local-ai/undo", { method: "POST" }),
+  removeLocalAi: (id: string) => request<LocalAi>(`/api/local-ai/models/${enc(id)}`, { method: "DELETE" }),
+  cancelLocalAiJob: () => request<LocalAi>("/api/local-ai/job/cancel", { method: "POST" }),
+  searchHf: (q: string) => request<HfModel[]>(`/api/local-ai/hf?q=${encodeURIComponent(q)}`),
+  hfFiles: (repo: string) => request<HfFiles>(`/api/local-ai/hf/files?repo=${encodeURIComponent(repo)}`),
   assistantSettings: () => request<AgentSettings>("/api/settings/assistant"),
   setAssistantSettings: (body: AgentSettingsIn) =>
     request<AgentSettings>("/api/settings/assistant", { method: "PUT", body: JSON.stringify(body) }),

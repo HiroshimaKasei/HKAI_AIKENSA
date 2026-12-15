@@ -191,7 +191,7 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 ![Layar inspeksi](img/w-inspection.jpg)
 
 1. **Part**: nomor part, kendaraan, nama, dan sisi (LH / RH) yang sedang diinspeksi. Selalu pastikan sesuai dengan part.
-2. **Ganti part**: membuka layar pilih part.
+2. **Ganti part**: membuka layar pilih part. Part tidak bisa diganti saat inspeksi berjalan.
 3. **Gambar**: "Hasil" menampilkan gambar hasil, "Langsung (area part)" menampilkan kamera saat ini.
 4. **Tabel pitch**: spesifikasi, toleransi, dan nilai terukur setiap pitch (jarak antarklip).
 5. **Keputusan**: OK / NG / RECHECK dengan huruf besar, beserta alasannya. Tombol **Inspeksi** di bawahnya juga memulai inspeksi.
@@ -231,7 +231,7 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 | NG | merah | Part cacat | Sisihkan part; baca alasannya |
 | RECHECK | oranye | AI tidak dapat memutuskan | Letakkan part kembali dan inspeksi lagi |
 
-- **RECHECK** tidak dihitung sebagai NG maupun OK, tetapi dihitung tersendiri (beberapa layar menyebutnya "Periksa ulang").
+- **RECHECK** bukan NG: tidak dihitung sebagai NG maupun OK, tetapi dihitung tersendiri (beberapa layar menyebutnya "Periksa ulang").
 - Pada gambar hasil, hal-hal yang tidak diyakini AI diberi bingkai putus-putus oranye.
 
 ### Alasan NG utama {#ng-reasons}
@@ -360,6 +360,25 @@ Baris paling bawah menunjukkan kondisi PC:
 | PLC terhubung / PLC tidak terhubung | Koneksi ke tombol inspeksi (PLC) |
 | MySQL belum terkirim n | Hasil yang belum dikirim ke server pusat |
 | n pcs lagi sampai pengemasan berikutnya | Jumlah part sampai perintah kemas berikutnya |
+
+## Asisten Ai-chan {#assistant}
+
+**Ai-chan** (あい-ちゃん) adalah gadis dengan satu mata besar. Ia melayang di layar PC yang asistennya sudah diaktifkan engineer. AI menjawab pertanyaan yang Anda ketik.
+
+1. Tekan Ai-chan, atau **Tanya Ai-chan** di bawah menu kiri. Percakapan terbuka di sebuah jendela. Tarik bagian atasnya untuk memindahkan, dan sudut kanan bawahnya untuk mengubah ukuran.
+2. Ketik pertanyaan lalu tekan **Enter** (atau **Kirim**). Asisten menjawab dalam bahasa layar: Jepang, Inggris, atau Indonesia.
+3. "Data yang dilihat" di bawah jawaban berarti asisten mencari di catatan PC ini. Kadang muncul tombol untuk membuka layar.
+
+Yang bisa ditanyakan: cara pemeriksaan harian dan inspeksi, arti kata, jumlah part yang diinspeksi hari ini, alasan NG, dan apa yang harus dilakukan jika ada masalah.
+
+- Ai-chan mencari tempat kosong dan bergerak. Jika mengganggu, tarik Ai-chan ke tempat lain, atau hentikan dengan tombol pin di jendela percakapan. Saat inspeksi, ia menutup mata dan tidak bergerak.
+- Ai-chan **tidak dapat mengoperasikan mesin**. Jika Anda mengetik "Mulai inspeksi", asisten hanya menjelaskan tombol mana yang ditekan.
+- **Pikir lebih lama** membuat jawaban beberapa detik lebih lambat, tetapi lebih baik untuk pertanyaan sulit.
+- Saat inspeksi dimulai, asisten berhenti, juga di tengah jawaban, lalu melanjutkan setelah inspeksi selesai.
+- Untuk pertanyaan tentang menambah part, toleransi, kamera, atau kalibrasi, asisten menyarankan menghubungi engineer.
+
+> [!IMPORTANT] AI bisa salah
+> OK / NG / RECHECK di layar inspeksi selalu keputusan yang benar. Jika jawaban terasa salah, tanyakan kepada engineer.
 
 ## Pemecahan masalah {#trouble}
 

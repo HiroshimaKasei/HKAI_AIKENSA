@@ -43,10 +43,12 @@ class NoInputs(Inputs):
 
 @dataclass(frozen=True)
 class Caller:
-    """Who asks. ``kinds`` limits this caller below the PC's switches (a read-only caller: ``{"R"}``)."""
+    """Who asks. ``kinds`` limits this caller below the PC's switches (a read-only caller: ``{"R"}``).
+    ``only`` = AIKENSA's own assistant: exactly these commands, whatever is switched on for outside agents."""
 
     name: str
     kinds: frozenset[Kind] = frozenset({"R", "T", "O"})
+    only: frozenset[str] | None = None
 
 
 @dataclass(frozen=True)

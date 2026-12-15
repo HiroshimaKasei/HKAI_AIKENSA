@@ -70,6 +70,11 @@ class AppPaths:
         return self.config_dir / "models"
 
     @property
+    def assistant_dir(self) -> Path:
+        """Instructions of the local AI assistant, one file per language."""
+        return self.config_dir / "assistant"
+
+    @property
     def sounds_dir(self) -> Path:
         """Sound library (operator OK / NG / bundle / pack sounds) and its sounds.yaml defaults."""
         return self.config_dir / "sounds"

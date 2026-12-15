@@ -1,0 +1,77 @@
+# The local AI assistant (設定 → アシスタント; docs/ASSISTANT_PLAN.md): the program that runs the AI model, the
+# recommended models, and its limits. Nothing here is downloaded until a person presses the button.
+# Every file has a fixed version and its SHA-256: a file that differs is never used.
+
+# llama.cpp `llama-server` (MIT licence). The first build whose `min_driver` the NVIDIA driver meets is taken.
+runtime:
+  version: b13304
+  license: MIT
+  builds:
+    - id: cuda13
+      min_driver: [580, 0]
+      files:
+        - url: https://github.com/ggml-org/llama.cpp/releases/download/b13304/llama-b13304-bin-win-cuda-13.5-x64.zip
+          sha256: c72eb7c5382333c29e8f8be118d7ccc849f989f53ef85a3ec32a0a2633a4f1dc
+          size: 228709587
+        - url: https://github.com/ggml-org/llama.cpp/releases/download/b13304/cudart-llama-bin-win-cuda-13.5-x64.zip
+          sha256: c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba
+          size: 426314199
+    - id: cuda12 # older drivers; not for RTX 50xx (those need driver 580 or newer)
+      min_driver: [551, 61]
+      files:
+        - url: https://github.com/ggml-org/llama.cpp/releases/download/b13304/llama-b13304-bin-win-cuda-12.4-x64.zip
+          sha256: 5d35bc5d631b88859768ae503b15653533b0c1d65236a76dd5cfe05e9b150ef0
+          size: 387271575
+        - url: https://github.com/ggml-org/llama.cpp/releases/download/b13304/cudart-llama-bin-win-cuda-12.4-x64.zip
+          sha256: 8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6
+          size: 391443627
+
+# `tested` = went through our own test set (ASSISTANT_PLAN.md §7, §13). The first one is the recommendation.
+# `mmproj` = its picture module (used from phase 4 on; the self-test already checks it).
+models:
+  qwen3.5-4b:
+    label: { ja: "Qwen3.5 4B (おすすめ)", en: "Qwen3.5 4B (recommended)", id: "Qwen3.5 4B (disarankan)" }
+    note:
+      ja: "AIKENSA の質問で試験済み。8 GB と 12 GB のグラフィックボード用。"
+      en: "Tested with questions about AIKENSA. For 8 GB and 12 GB graphics cards."
+      id: "Sudah diuji dengan pertanyaan tentang AIKENSA. Untuk kartu grafis 8 GB dan 12 GB."
+    tested: true
+    license: apache-2.0
+    model:
+      url: https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf
+      sha256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+      size: 2740937888
+    mmproj:
+      url: https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/mmproj-Qwen3.5-4B-Q8_0.gguf
+      sha256: 5a5ba634d46f9888599963bfc52194eadf099e1efdbee46d71957d911cf62654
+      size: 366894560
+  qwen3.5-9b:
+    label: { ja: "Qwen3.5 9B", en: "Qwen3.5 9B", id: "Qwen3.5 9B" }
+    note:
+      ja: "より賢いが、12 GB 以上のグラフィックボードが必要。AIKENSA の質問では未試験。"
+      en: "Smarter, but needs a graphics card of 12 GB or more. Not tested with questions about AIKENSA."
+      id: "Lebih pintar, tetapi perlu kartu grafis 12 GB atau lebih. Belum diuji dengan pertanyaan tentang AIKENSA."
+    tested: false
+    license: apache-2.0
+    model:
+      url: https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf
+      sha256: 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8
+      size: 5680522464
+    mmproj:
+      url: https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/mmproj-BF16.gguf
+      sha256: 853698ce7aa6c7ba732478bad280240969ddf7b0fcbf93900046f63903a83383
+      size: 921705024
+
+limits:
+  # reading memory (word-pieces) by the card's memory: the first line that fits is used, the next one when
+  # memory is short at the start. The worker manual alone needs about 9,000.
+  contexts:
+    - { min_gpu_gb: 11, tokens: 32768 }
+    - { min_gpu_gb: 0, tokens: 16384 }
+  inspection_gb: 1.5 # what the 日常点検 gauge + one part use: never taken by the assistant
+  spare_gb: 0.3 # kept free on top of it
+  low_gb: 0.2 # less than this free while it runs: the assistant closes itself
+  overhead_gb: 0.35 # working memory of llama-server besides the model file and the reading memory
+  answer_tokens: 600
+  thinking_tokens: 1200
+  threads: 4

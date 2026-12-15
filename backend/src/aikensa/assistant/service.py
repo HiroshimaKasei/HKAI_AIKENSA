@@ -91,6 +91,9 @@ class AssistantService:
 
     def why_off(self, cmd: Command, caller: Caller) -> str | None:
         s = self.settings
+        if caller.only is not None:  # the local AI; its own switch is 設定 → アシスタント
+            ok = cmd.name in caller.only and cmd.kind in caller.kinds
+            return None if ok else f"'{cmd.name}' is not available for the assistant"
         if not s.enabled:
             return "commands for agents are switched off on this PC"
         if cmd.kind not in caller.kinds:

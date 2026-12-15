@@ -249,11 +249,33 @@ The SAM 2 model that outlines the daily-check gauge ([two-step detection](#gauge
 
 **Preview**: with a gauge in place, it runs the daily check on the live cameras with the values as typed (not saved) and shows the result image at the gauge (nothing is recorded). Choose the position (1 2 3) under the table. How to read the image: "Reading the result image" in [two-step detection](#gauge-sam). Save once the border sits a little outside both ends of the gauge.
 
+### Assistant {#assistant}
+
+An AI that runs only on this PC answers the workers' typed questions (how to use AIKENSA, today's results, why a part was NG). **It is off at first**; while it is off nothing runs and no GPU memory is used. Questions and results are never sent to the internet.
+
+**Needed**: an NVIDIA graphics card (8 GB or more) with driver 551.61 or newer (580 or newer for the RTX 50 series). The recommended model uses about 3.3 GB of GPU memory. Do not run other large programs at the same time.
+
+1. Under **Get a model → Recommended**, press **Download** for **Qwen3.5 4B** (about 3.1 GB; the first time also the AI program, about 0.7 GB).
+2. It can be used once it passed the checksum and the **self-test** (loading, Japanese, looking up data). The progress is shown and can be cancelled. An interrupted download goes on where it stopped.
+3. Switch on **Use the assistant**. The character **Ai-chan** appears on the screen, and the button **Ask Ai-chan** at the bottom of the left menu. From the next start on it starts by itself.
+
+- **Think first for "why" questions**: leave it on (default). Answers about NG reasons become more accurate.
+- **Reading memory**: automatic (default) takes 16k or 32k, depending on the graphics card.
+- **Hugging Face**: search for models in the GGUF format by word, link or publisher/model. Only the text you enter is sent. These models were not tested with questions about AIKENSA: check the publisher and the licence first.
+- **Own file**: a `.gguf` on this PC or a USB stick, also for a PC without internet (the AI program must be there first). Formats that can contain program code, such as `.pt`, are refused.
+- **Go back**: returns to the model used before. **Delete** frees the disk space of a model you do not use.
+
+**The inspection always comes first**: the moment the inspect button is pressed, the assistant stops, and it goes on after the result. When GPU memory is short, the assistant does not start, or it ends. Inspections work as usual.
+
+- **What it does not answer**: for adding parts, tolerances, cameras, calibration and so on it says to call an engineer. It does not operate the machine.
+- The program compares the numbers and NG reasons of an answer with the data and leaves out sentences that do not fit. **The AI can still be wrong**: the inspection screen has the right verdict.
+- What it looked up and the log of the AI program are in `data\logs\assistant`. Models are in `data\models\assistant`.
+
 ### Agents (MCP) {#agents}
 
 ![Settings → Agents](img/e-settings-agents.jpg)
 
-The way in (MCP server) for AI agents on this PC, such as Claude Code. **Everything is off at first**, and while it is off AIKENSA works exactly as without it. AIKENSA itself contains no AI chat.
+The way in (MCP server) for AI agents on this PC, such as Claude Code. **Everything is off at first**, and while it is off AIKENSA works exactly as without it. This is separate from the AI inside AIKENSA ([Assistant](#assistant)).
 
 1. Switch on the **MCP server**. Agents can then **read** the state, results, pictures, settings and this manual (R).
 2. **Test (T)**: test a part or run the detection. Nothing is stored or counted. Refused during an inspection.

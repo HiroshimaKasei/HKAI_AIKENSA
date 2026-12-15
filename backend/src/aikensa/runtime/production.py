@@ -189,6 +189,7 @@ class ProductionController:
                 return False, why
             self.state, self.busy_since = "busy", time.monotonic()
             part, op = self.part, self.operator
+        self.rt.gpu.begin()  # at the press, not when the pictures are there; ends in _cycle
         self.timer.inspecting()
         self._outputs(busy=True)
         self._publish_state()
@@ -337,12 +338,14 @@ class ProductionController:
             with contextlib.suppress(Exception):  # merge maps; no camera frame / calibration yet is fine
                 self.rt.calibration.merge(recipe.image.calibration_profile, 1.0, fresh=False, part=part)
             w, h = part_image_size(recipe) or (640, 480)
-            self.rt.inspector.inspect(part, np.zeros((h, w, 3), np.uint8), with_image=False)
+            with self.rt.gpu.inspection():
+                self.rt.inspector.inspect(part, np.zeros((h, w, 3), np.uint8), with_image=False)
             ms = round((time.monotonic() - t0) * 1000)
             log.info("warm-up of %s done in %d ms", part, ms)
             self.rt.bus.publish("production.warmed", part=part, ms=ms)
         except Exception as exc:  # the real inspection reports any problem; never block on the warm-up
             log.warning("warm-up of %s failed: %s", part, exc)
+        self.rt.gpu.part_loaded(part)
 
     # -- the cycle -------------------------------------------------------------------------------
     def _cycle(self, part: str, op: OperatorEntry, source: str) -> None:
@@ -356,6 +359,7 @@ class ProductionController:
                 if self.state == "busy":
                     self.state = "ready" if self.part else "no_part"
                 self.busy_since = None
+            self.rt.gpu.end()
             self.timer.inspected()
             self._outputs(busy=False)
             self._publish_state()

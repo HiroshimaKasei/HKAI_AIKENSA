@@ -191,7 +191,7 @@ The screen for inspecting parts. You spend most of the working time on it.
 ![The inspection screen](img/w-inspection.jpg)
 
 1. **Part**: the part number, vehicle, name and side (LH / RH) being inspected. Always check that it matches the part.
-2. **Change part**: opens the select part screen.
+2. **Change part**: opens the select part screen. The part cannot be changed during an inspection.
 3. **Image**: "Result" shows the result image, "Live (part area)" shows the cameras now.
 4. **Pitch table**: the spec, tolerance and measured value of each pitch (distance between clips).
 5. **Verdict**: OK / NG / RECHECK in large letters, with the reason. The **Inspect** button below also starts an inspection.
@@ -231,7 +231,7 @@ The screen for inspecting parts. You spend most of the working time on it.
 | NG | red | Bad part | Put the part aside; read the reason |
 | RECHECK | orange | The AI could not decide | Place the part again and inspect again |
 
-- **RECHECK** is counted neither as NG nor as OK, but on its own (some screens call it "Recheck").
+- **RECHECK** is not an NG: it is counted neither as NG nor as OK, but on its own (some screens call it "Recheck").
 - In the result image, things the AI was not sure about have orange dashed frames.
 
 ### Main NG reasons {#ng-reasons}
@@ -360,6 +360,25 @@ The bottom line shows the health of the PC:
 | PLC connected / PLC not connected | The link to the inspect button (PLC) |
 | MySQL unsent n | Results not sent to the central server yet |
 | n pcs to the next pack | Parts until the next pack prompt |
+
+## The assistant Ai-chan {#assistant}
+
+**Ai-chan** (あい-ちゃん) is a girl with one big eye. She floats on the screen of PCs where an engineer switched her on. An AI answers the questions you type.
+
+1. Press Ai-chan, or **Ask Ai-chan** at the bottom of the left menu. The chat opens in a window. Drag its top to move it, and its bottom right corner to change its size.
+2. Type your question and press **Enter** (or **Send**). It answers in the language of the screen: Japanese, English or Indonesian.
+3. "Looked up" under an answer means that it searched the records of this PC. Sometimes a button that opens a page appears.
+
+You can ask: how to do the daily check or an inspection, what a word means, how many parts were inspected today, why a part was NG, what to do about a problem.
+
+- Ai-chan looks for free places and moves around. If she is in the way, drag her, or stop her with the pin button in the chat window. During an inspection she closes her eye and does not move.
+- Ai-chan **cannot operate the machine**. If you type "Start the inspection", it only explains which button to press.
+- **Think longer** makes the answer a few seconds slower, but better for difficult questions.
+- When an inspection starts, the assistant stops, even in the middle of an answer, and goes on after the inspection.
+- For questions about adding parts, tolerances, cameras or calibration it tells you to call an engineer.
+
+> [!IMPORTANT] The AI can be wrong
+> The OK / NG / RECHECK on the inspection screen is always the right verdict. If an answer looks wrong, ask an engineer.
 
 ## Troubleshooting {#trouble}
 

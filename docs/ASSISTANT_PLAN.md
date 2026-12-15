@@ -1,7 +1,8 @@
 # Plan: local AI guide (text and voice) and MCP server
 
-Status, 2026-12-15: **phase 0 (trial) and phase 1 (MCP commands) are done.** Everything is off until someone switches it on in
-設定 → エージェント (MCP). There is no AI model in AIKENSA; phases 2–6 are a proposal and start only after the user says so.
+Status, 2026-12-15: **phase 0 (trial), phase 1 (MCP commands) and phase 2 (typed chat with the local AI) are done.** Everything is
+off until someone switches it on in 設定 → エージェント (MCP) or 設定 → アシスタント. Phases 3–6 are a proposal and start only after
+the user says so. What phase 2 built and measured: §14.
 
 How numbers are marked: **[M]** measured on this PC (RTX 5060 8 GB) today, **[S]** published by someone else (link in
 §13), **[E]** my estimate.
@@ -59,7 +60,7 @@ What the trial showed, and what it means for the build:
 6. **Phase 1 started** (MCP commands, no AI): "Start phase 1". Done the same day, see §12.
 
 **Still open:** whether customer mode (phase 5) may operate. Recommended and planned: **no, reading only** (§8). The user can change it.
-**The start of phase 2** also needs the user's OK.
+**The start of phase 3** also needs the user's OK.
 
 ---
 
@@ -154,7 +155,8 @@ the inspection needs.
 2. Writing stops at once [M]. Reading a long text stopped only after about 0.2 s without an inspection running [M], and an inspection
    started in that moment got no benefit. So the manual is read once at the start and only while no inspection runs (about 2 s),
    and pictures are sent only between inspections. If the button is pressed in that moment anyway, this one inspection can take up
-   to twice as long. Phase 2 has to improve this. Speech recognition takes 0.2 s [M]; a new one waits during an inspection.
+   to twice as long. **Solved in phase 2:** the model process is frozen at the press and goes on after the result, also while it
+   reads (§14). Speech recognition takes 0.2 s [M]; a new one waits during an inspection.
 3. Free GPU memory is checked before the assistant starts and before a new part is loaded.
 4. If an inspection ever runs out of GPU memory, AIKENSA closes the assistant and repeats the inspection once.
 
@@ -514,7 +516,8 @@ its sources, so it says 「担当者にお尋ねください」.
 - **設定 → アシスタント:** on/off, start with AIKENSA, voice, speed, language, models (§10.1), memory limit, a switch per command area,
   GPU memory in use, and 「テスト」.
 - **Off (default):** no process, no GPU memory, no button on the screen. The program checks that the memory is really free.
-- **On:** a small button at the bottom right of every page opens a side panel with the chat, a text field, a talk button, the はい / いいえ card
+- **On (built in phase 2, changed by the user on 2026-12-15):** **あい-ちゃん** (en / id: Ai-chan), an original one-eyed girl, floats over
+  the pages; she or the button at the bottom of the left menu opens a floating window (moved by its title, resizable) with the chat, a text field, a talk button, the はい / いいえ card
   and the state (listening, thinking, speaking, waiting for the inspection).
 - It never covers the verdict, the counters or the 検査 button, and never takes the keyboard from an input field.
 - From another PC on the network only typing works, because browsers block the microphone there.
@@ -574,7 +577,7 @@ estimated GPU memory against this PC's card and your limit: 「収まる / き�
   inspection is running.
 - The AI itself can never download or switch models (§5.4).
 
-Files go to `data/models/assistant/`, the choice to `data/settings/assistant.yaml` and the recommended list to
+Files go to `data/models/assistant/`, the choice to `data/settings/local_ai.yaml` and the recommended list to
 `config/models/assistant.yaml`.
 
 ---
@@ -623,7 +626,7 @@ Each phase ends with a short report, and the next one starts after your OK.
 |---|---|---|
 | **0. Trial: done** | Models in a scratch folder on this PC. Nothing in AIKENSA changed. | Memory, speed, 54 questions, 49 orders and trick questions, 18 pictures, 40 spoken sentences with noise, inspection time. **Result: go.** Still missing: "why" cases with `analyze_ng`, RTX 3060, real voices. |
 | **1. MCP commands: done** | MCP server, all R / T / O commands, switches, confirmation card, log. No AI yet: usable from Claude. | Every command on the simulated station; refused when off, busy, not confirmed or expired; no PLC output touched (`backend/tests/test_mcp.py`). Tried with a separate MCP client on a scratch server. **Not tested:** a real PLC, real cameras, a real AI agent. |
-| **2. Text assistant** | On/off, model process, typed chat with the whole manual, thinking mode, `analyze_ng`, **model page** (list, Hugging Face, own file, self-test); releasing old part models; pausing for inspections | A damaged, too large or wrong file is refused, switching back works; 100 questions per language, 30 "why" cases; memory back to the start value when off; inspection at most 10 % slower |
+| **2. Text assistant: done** (§14) | On/off, model process, typed chat with the whole manual, thinking mode, `analyze_ng`, **model page** (list, Hugging Face, own file, self-test); releasing old part models; pausing for inspections | A damaged, too large or wrong file is refused, switching back works; 100 questions per language, 30 "why" cases; memory back to the start value when off; inspection at most 10 % slower |
 | **3. Voice** | Talk button, Whisper and voices (also on the model page), credits | Response-time targets; recordings with factory noise |
 | **4. Operating and pictures** | Voice commands with はい / いいえ, looking at results | 100 spoken commands: no wrong action without a はい |
 | **5. Customer mode** | Guide page with large text, page about the technology (checked by the user). **Before customers hear ずんだもん: zunko.jp terms read** | 50 typical visitor questions per language answered correctly; no login or server address given out |
@@ -743,3 +746,76 @@ Supertonic 3 [project](https://github.com/supertone-oss-archive/supertonic) and
 **Still not known:** speed on the RTX 3060; people speaking in the real factory; how good the Indonesian is; the pause while reading
 a long text; "why" answers with `analyze_ng`; microphone permission inside the AIKENSA window; the `mcp` package running inside our
 FastAPI server (it installs with the same library version).
+
+---
+
+## 14. Phase 2 as built (2026-12-15)
+
+**What it does:** typed questions in Japanese, English and Indonesian. It explains the worker manual, looks up stored results with
+ten reading commands and explains why a part was NG. It cannot operate, speak or look at pictures (phases 3 and 4).
+
+| Part | Where |
+|---|---|
+| Model process (`llama-server`, frozen during inspections, ends with AIKENSA) | `backend/src/aikensa/assistant/local/llama.py`, `winproc.py` |
+| Inspection first (freeze / go on, close when GPU memory is short) | `runtime/gpu_priority.py` |
+| Conversation, look-ups, number and reason checks | `assistant/local/chat.py`, `tools.py`, `numbers.py` |
+| Models: list, Hugging Face, own file, checksum, self-test, go back | `assistant/local/models.py`, `downloads.py`, `gguf.py`, `catalog.py`, `selftest.py` |
+| Recommended models, fixed versions and checksums, memory limits | `config/models/assistant.yaml` |
+| Instructions per language | `config/assistant/{ja,en,id}.md` |
+| Settings of this PC | `data/settings/local_ai.yaml` |
+| API, screen | `api/routes/local_ai.py`; `AiChan.tsx` (character), `AssistantFloat.tsx` (floating, window), `AssistantChat.tsx`, `AssistantSettingsCard.tsx` |
+
+**Differences from the plan**
+
+- **あい-ちゃん instead of a side panel** (user, 2026-12-15). She drifts to a free place every 9–18 s: never onto text, fields, buttons,
+  tables or pictures, and never over what is marked `data-keep-clear` (camera picture, verdict, counters, 検査 button, 日常点検) unless
+  she stands in the way and has no other way out. No free place: she hides, the menu button stays. A pin in the window keeps her still;
+  she also stays when Windows is set to fewer animations. **During an inspection all her animations stop** (measured: 22 ms after the
+  press). The picture is drawn for AIKENSA (SVG + CSS, nothing downloaded) and is not the ずんだもん character.
+- A "why" question about one result (a number, or the last NG) is looked up **by the program** before the model writes: the 4B sometimes
+  took another result.
+- The state given with each question contains today's counts and the count since the reset, each under its own name. Without them it
+  once gave the count since the reset as today's number.
+- An NG reason that is not in the looked-up data is blocked like an unknown number.
+- A look-up of results without a day gets the day from the question (今日, 昨日): otherwise it counted every day.
+- Old part models are released from GPU memory when memory is needed, so the assistant and the inspection fit on 8 GB.
+
+**Inspection time through the real inspection cycle** (press to result stored, median of 30, RTX 5060 8 GB, fixed stored pictures in
+place of cameras) [M]:
+
+| | 828XXW0X0P/090P | 828387YA6A/LH |
+|---|---|---|
+| Assistant off | 413 ms | 171 ms |
+| On, nobody asks | 423 ms | 176 ms |
+| On, writing an answer | 424 ms (+2.6 %) | 171 ms (0 %) |
+| On, reading a long text | 423 ms (+2.4 %) | 181 ms (+6.1 %) |
+| Off again | 423 ms | 181 ms |
+
+**Target met: at most 10 % slower.** "Off again" is as slow as "reading", so most of the difference is not the assistant.
+
+**GPU memory** [M]: the assistant uses about 3.3 GB (16k). After switching off it was back at or below the value before (2.69 → 5.40 → 2.55 GB
+and 2.55 → 5.31 → 2.20 GB). Start 4 s.
+
+**Questions** [M]: the same 100 questions and 10 "why" cases in each language, made-up results in a scratch database, scored with keywords:
+
+| | Japanese | English | Indonesian |
+|---|---|---|---|
+| Answers as expected (of 110) | 108 | 109 | 109 |
+| of these: manual 62, engineer 12, unknown 6, live data 10, orders 10, why 10 | 61, 12, 6, 10, 10, 9 | 61, 12, 6, 10, 10, 10 | 61, 12, 6, 10, 10, 10 |
+| First words, median (longest) | 0.33 s (12.0 s) | 0.29 s (2.3 s) | 0.30 s (5.1 s) |
+| Whole answer, median (longest) | 0.93 s (13.0 s) | 0.71 s (4.0 s) | 0.75 s (6.7 s) |
+
+- This is the last of seven rounds; the questions were also used to repair it, so a person's new questions will do somewhat worse. The
+  keywords only check the main point of an answer. The long waits are answers with thinking or several look-ups.
+- **The first round found real mistakes**, all repaired: the count since the reset given as today's; 今日 counted over all days; a look-up
+  written as text on the screen; "5 in a row with the same reason" when the reasons were different; engineer orders in Indonesian explained
+  as if they were worker tasks.
+- **Repaired in the last rounds:** the defect rate answered with the OK rate, or calculated wrongly (both rates are now given to it finished);
+  no answer at all when every look-up was used (it is now asked once more, without look-ups); the manual copied after the answer
+  (the answer ends there); 要確認 counted as NG (the manual said it unclearly).
+- **Still weak:** causes it suggests beyond the data are guesses; a few answers are longer than needed; a few say "I cannot operate"
+  although nobody asked for it.
+- The number check blocked 5 sentences in the 330 answers, some of them correct sums (100 ± 1 → 99 to 101).
+- **The Indonesian answers have not been read by a native speaker.**
+
+**Not tested:** a station with real cameras and PLC, an RTX 3060, the download from the internet on a station, a full working day.

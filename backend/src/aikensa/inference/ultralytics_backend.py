@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import shutil
 import threading
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -43,8 +45,29 @@ def _missing_module(exc: BaseException) -> str | None:
     return None
 
 
+def _retry_out_of_memory(fn: Any) -> Any:
+    """Out of GPU memory: whoever else uses the GPU (the local AI assistant) is closed and the same step runs
+    once more. Without the assistant, or a second time, the error stays what it is."""
+
+    @functools.wraps(fn)
+    def run(self: UltralyticsBackend, *args: Any, **kw: Any) -> Any:
+        try:
+            return fn(self, *args, **kw)
+        except Exception as exc:
+            if type(exc).__name__ != "OutOfMemoryError" or self.on_out_of_memory is None:
+                raise
+            log.warning("out of GPU memory: %s", exc)
+            if not self.on_out_of_memory():
+                raise
+        self.free_cache()  # outside the except block: the traceback holds the failed step's memory
+        return fn(self, *args, **kw)
+
+    return run
+
+
 class UltralyticsBackend:
     name = "ultralytics"
+    on_out_of_memory: Callable[[], bool] | None = None  # frees GPU memory; True = something was freed
 
     def __init__(
         self,
@@ -125,6 +148,31 @@ class UltralyticsBackend:
             self._yolo(model).predict(source, device=self.device, half=self.half, verbose=False, **kw)
         )
 
+    def release(self, keep: Collection[str]) -> int:
+        """Forget the loaded models except those with these SHA-256; returns how many. They load again when
+        a part needs them."""
+        with self._lock:
+            old = [k for k in self._models if k[0] not in keep]
+            sliced = [k for k in self._sahi if k[0] not in keep]
+            for k in old:
+                del self._models[k]
+            for k3 in sliced:
+                del self._sahi[k3]
+        if old or sliced:
+            self.free_cache()
+        return len(old) + len(sliced)
+
+    def free_cache(self) -> None:
+        """Give GPU memory that torch keeps for itself back to the other programs."""
+        import gc
+
+        import torch
+
+        with self._lock:
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
     # -- tasks -----------------------------------------------------------------------------------
     @staticmethod
     def _boxes(result: Any) -> list[Detection]:
@@ -141,6 +189,7 @@ class UltralyticsBackend:
             for b, w, c, s in zip(xyxy, xywh, cls, conf, strict=True)
         ]
 
+    @_retry_out_of_memory
     def detect(self, model, image, *, conf, iou, imgsz, max_det):  # type: ignore[no-untyped-def]
         with self._lock:
             res = self._predict(
@@ -148,6 +197,7 @@ class UltralyticsBackend:
             )
         return self._boxes(res[0]) if res else []
 
+    @_retry_out_of_memory
     def detect_sliced(self, model: ModelHandle, image: np.ndarray, *, conf: float, params: SliceParams):  # type: ignore[no-untyped-def]
         from sahi.predict import get_sliced_prediction
 
@@ -188,6 +238,7 @@ class UltralyticsBackend:
             )
         return out
 
+    @_retry_out_of_memory
     def pose(self, model, image, *, conf, iou, imgsz):  # type: ignore[no-untyped-def]
         with self._lock:
             res = self._predict(model, _bgr_for_model(image, model), conf=conf, iou=iou, imgsz=imgsz)
@@ -204,6 +255,7 @@ class UltralyticsBackend:
             if i < len(xy) and xy.shape[1] > 0
         ]
 
+    @_retry_out_of_memory
     def segment_masks(self, model, image, *, conf, imgsz, retina_masks):  # type: ignore[no-untyped-def]
         with self._lock:
             res = self._predict(
@@ -219,6 +271,7 @@ class UltralyticsBackend:
             out.append(MaskInstance(np.asarray(poly, np.float64).reshape(-1, 2), c))
         return out
 
+    @_retry_out_of_memory
     def classify(self, model, images, *, imgsz):  # type: ignore[no-untyped-def]
         if not images:
             return []
@@ -259,6 +312,7 @@ class UltralyticsBackend:
             self._models[key] = m
         return m
 
+    @_retry_out_of_memory
     def segment_boxes(self, model, image, boxes):  # type: ignore[no-untyped-def]
         """One bool mask (image size) per box prompt; None when SAM returned nothing for that box. The image
         is BGR numpy, which ultralytics expects (it converts for the model itself)."""

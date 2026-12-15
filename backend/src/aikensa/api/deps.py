@@ -13,6 +13,7 @@ from aikensa.domain.station import StationConfig
 from aikensa.runtime.station import StationRuntime
 
 if TYPE_CHECKING:
+    from aikensa.assistant.local.service import LocalAi
     from aikensa.assistant.mcp_server import McpEndpoint
     from aikensa.assistant.service import AssistantService
 
@@ -26,6 +27,7 @@ class AppState:
     # commands for agents (off by default); set by create_app, they need this object themselves
     assistant: AssistantService = field(init=False)
     mcp: McpEndpoint = field(init=False)
+    local_ai: LocalAi = field(init=False)  # the AI assistant of this PC (off by default)
 
 
 def get_state(request: Request) -> AppState:
