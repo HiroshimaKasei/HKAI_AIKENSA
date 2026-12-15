@@ -49,8 +49,9 @@ What the trial showed, and what it means for the build:
 
 1. **Confirmation: yes.** It asks 「はい / いいえ」 before it presses 検査 or changes a number.
 2. **Customers: hide nothing, show all.** Customer mode sees the same data as the worker mode. No demo part is needed.
-3. **ずんだもん permission:** someone will read the zunko.jp terms before customers hear the voice. **Open check, not read yet**
-   (§11). Until then the voice is not used in front of customers. **The picture is never shown**: "dont show zundamon picture".
+3. **ずんだもん voice: allowed inside our company with the credit 「VOICEVOX:ずんだもん」**, per the summary of the terms the user
+   sent on 2026-12-15 (§11). A machine with this voice for another company needs a separate check first.
+   **The picture is never shown**: "dont show zundamon picture".
 4. **Microphones:** the user prepares them.
 5. Earlier the same day: the trial download, the model as a setting (§10.1), and no engineer topics in the local AI. So the local
    AI cannot change part settings at all.
@@ -567,16 +568,23 @@ Files go to `data/models/assistant/`, the choice to `data/settings/assistant.yam
 | llama.cpp, Whisper, faster-whisper, `mcp` | MIT | yes | Include the licences |
 | VOICEVOX core | MIT | yes | Include the licence |
 | VOICEVOX voice files and runtime | VOICEVOX terms | yes, may be built into an app | Credit; no reverse engineering; pass the terms on |
-| **ずんだもん voice** | VOICEVOX terms + zunko.jp terms | yes with credit, per the VOICEVOX terms | Show **「VOICEVOX:ずんだもん」** |
+| **ずんだもん voice** | VOICEVOX terms + zunko.jp terms | yes with credit inside our company; a machine for another company: check first | Show **「VOICEVOX:ずんだもん」**, also for internal use |
 | **ずんだもん picture** | Separate guideline | not used | **Never shown** (user, 2026-12-15); only the voice, with its credit line |
 | Supertonic 3 | Code MIT, model OpenRAIL-M | yes | Say that the voice is AI-made; pass on the use limits |
 
-- **Open check before customer use: zunko.jp.** Someone will read the terms (decided 2026-12-15); not done yet. The site could not be reached from here (connection reset, probably the company
-  network filter). What I know comes from the VOICEVOX terms and a fan wiki. Someone must read
-  `https://zunko.jp/con_ongen_kiyaku.html` and `https://zunko.jp/guideline.html`.
-- **Ask the rights holder:** Is the voice allowed in a machine demonstration for customers? On PCs delivered to other
-  companies? When an AI writes the text? What does the picture cost?
-- **The credit** is shown next to the voice name in the panel, on the customer page the whole time, and on the システム page.
+- **zunko.jp terms: summary received from the user on 2026-12-15.** The page itself (`https://zunko.jp/con_ongen_kiyaku.html`)
+  cannot be opened from this PC (connection dropped), so the original wording has not been compared. The summary says:
+  - **Voice only, without the picture: free**, also for companies outside Tohoku and for use inside the company.
+  - **The credit 「VOICEVOX:ずんだもん」 is required even for internal use**: on the screen, an "about" page, the manual or a
+    label. Leaving it out costs 400,000 yen + tax per character. We show it, so this does not apply.
+  - **Not allowed:** training an AI with the voice (so no Whisper training with it either), content against public order,
+    defamation, political or religious promotion.
+  - **Machines with this voice sold or delivered to other companies are product use and need a separate licence check.**
+  - It also names LGPL v3 for the VOICEVOX *engine*. We plan the VOICEVOX *core* (MIT), not the engine.
+- **Still open:** a machine with the voice for another company (ask the rights holder first, or use another voice there).
+  Visitors who hear it on a machine in our own factory are not named in the summary; text written by an AI is not named either.
+- **The credit** is shown next to the voice name in the panel, on the customer page the whole time, on the システム page and
+  in the manual.
 - **The voice list offers only voices without an approval step.** Good for customers: あいえるたん (terms name equipment and
   voice guidance), 冥鳴ひまり (companies explicitly allowed), 春日部つむぎ, VOICEVOX Nemo (neutral voices, separate small download).
   Left out because companies must ask first: 青山龍星, もち子さん, 後鬼, No.7, Voidoll, ぞん子, ユーレイちゃん.
