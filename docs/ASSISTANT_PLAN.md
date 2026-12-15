@@ -50,7 +50,7 @@ What the trial showed, and what it means for the build:
 1. **Confirmation: yes.** It asks 「はい / いいえ」 before it presses 検査 or changes a number.
 2. **Customers: hide nothing, show all.** Customer mode sees the same data as the worker mode. No demo part is needed.
 3. **ずんだもん permission:** someone will read the zunko.jp terms before customers hear the voice. **Open check, not read yet**
-   (§11). Until then the voice is not used in front of customers.
+   (§11). Until then the voice is not used in front of customers. **The picture is never shown**: "dont show zundamon picture".
 4. **Microphones:** the user prepares them.
 5. Earlier the same day: the trial download, the model as a setting (§10.1), and no engineer topics in the local AI. So the local
    AI cannot change part settings at all.
@@ -498,7 +498,7 @@ its sources, so it says 「担当者にお尋ねください」.
   and the state (listening, thinking, speaking, waiting for the inspection).
 - It never covers the verdict, the counters or the 検査 button, and never takes the keyboard from an input field.
 - From another PC on the network only typing works, because browsers block the microphone there.
-- It uses the AIKENSA eye as its picture. **No ずんだもん picture** until there is written permission.
+- It uses the AIKENSA eye as its picture. **No ずんだもん picture, ever** (user, 2026-12-15: "dont show zundamon picture").
 - Answers are in normal polite Japanese. The 「〜のだ」 style is a switch.
 - The sound files of OK / NG always come first: the assistant goes quiet while they play.
 
@@ -568,7 +568,7 @@ Files go to `data/models/assistant/`, the choice to `data/settings/assistant.yam
 | VOICEVOX core | MIT | yes | Include the licence |
 | VOICEVOX voice files and runtime | VOICEVOX terms | yes, may be built into an app | Credit; no reverse engineering; pass the terms on |
 | **ずんだもん voice** | VOICEVOX terms + zunko.jp terms | yes with credit, per the VOICEVOX terms | Show **「VOICEVOX:ずんだもん」** |
-| **ずんだもん picture** | Separate guideline | **assume permission is needed** | Do not show it |
+| **ずんだもん picture** | Separate guideline | not used | **Never shown** (user, 2026-12-15); only the voice, with its credit line |
 | Supertonic 3 | Code MIT, model OpenRAIL-M | yes | Say that the voice is AI-made; pass on the use limits |
 
 - **Open check before customer use: zunko.jp.** Someone will read the terms (decided 2026-12-15); not done yet. The site could not be reached from here (connection reset, probably the company
