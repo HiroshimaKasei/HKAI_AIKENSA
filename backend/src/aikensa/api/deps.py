@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from fastapi import Request, WebSocket
 
@@ -11,6 +12,10 @@ from aikensa.core.settings import Settings
 from aikensa.domain.station import StationConfig
 from aikensa.runtime.station import StationRuntime
 
+if TYPE_CHECKING:
+    from aikensa.assistant.mcp_server import McpEndpoint
+    from aikensa.assistant.service import AssistantService
+
 
 @dataclass
 class AppState:
@@ -18,6 +23,9 @@ class AppState:
     station: StationConfig
     bus: EventBus
     runtime: StationRuntime
+    # commands for agents (off by default); set by create_app, they need this object themselves
+    assistant: AssistantService = field(init=False)
+    mcp: McpEndpoint = field(init=False)
 
 
 def get_state(request: Request) -> AppState:
@@ -26,3 +34,11 @@ def get_state(request: Request) -> AppState:
 
 def get_ws_state(websocket: WebSocket) -> AppState:
     return websocket.app.state.aikensa  # type: ignore[no-any-return]
+
+
+LOCAL_HOSTS = {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}
+
+
+def is_local(request: Request) -> bool:
+    """Does the request come from the station PC itself (not from a PC on the LAN)?"""
+    return request.client is not None and request.client.host in LOCAL_HOSTS

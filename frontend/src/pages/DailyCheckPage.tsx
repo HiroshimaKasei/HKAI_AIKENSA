@@ -38,7 +38,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { localText, type Lang, uiLang } from "@/i18n";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   api,
   partImageUrl,
@@ -67,6 +67,8 @@ export function DailyCheckPage() {
   const fit = useFitScreen();
   const qc = useQueryClient();
   const { data: prod } = useProduction();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
   const dc = useQuery({ queryKey: ["daily-check"], queryFn: api.dailyCheck });
   const [notice, setNotice] = useState<string | null>(null);
   const [showResult, setShowResult] = useState(false);
@@ -82,7 +84,8 @@ export function DailyCheckPage() {
   dailyIds.current = ids;
   useEffect(() => {
     if (prod && dc.data && before.current === undefined) {
-      before.current = prod.part && !ids.has(prod.part.id) ? prod.part.id : null;
+      // ?before=… : an agent opened this page and the gauge position is already selected
+      before.current = prod.part && !ids.has(prod.part.id) ? prod.part.id : params.get("before");
     }
   });
   useEffect(
@@ -103,6 +106,10 @@ export function DailyCheckPage() {
       setShowResult(true);
       playSound(d.sound as string | null);
       void qc.invalidateQueries({ queryKey: ["daily-check"] });
+    } else if (ev.type === "assistant.select_part" && !ids.has(String(d.part))) {
+      // an agent selects a production part: this page would select its gauge position again, so leave it
+      before.current = String(d.part);
+      void navigate("/inspection");
     } else if (ev.type === "production.error") {
       setNotice(t("prod.error", { message: String(d.message ?? "") }));
     }
@@ -129,7 +136,8 @@ export function DailyCheckPage() {
   // the step on screen: the selected position, else the first one not passed today
   const firstOpen = positions.findIndex((p) => p.today?.status !== "OK");
   const selected = positions.findIndex((p) => p.recipe_id === prod?.part?.id);
-  const step = selected >= 0 ? selected : Math.max(0, firstOpen);
+  const asked = positions.findIndex((p) => p.recipe_id === params.get("position")); // opened by an agent
+  const step = selected >= 0 ? selected : asked >= 0 ? asked : Math.max(0, firstOpen);
   // the PLC button measures the step on screen: select it as the production part
   const stepId = positions[step]?.recipe_id;
   useEffect(() => {

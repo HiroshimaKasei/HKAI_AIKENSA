@@ -5,6 +5,12 @@ Last updated **2026-12-15**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-15, MCP server for agents, phase 1** (docs/ASSISTANT_PLAN.md §5, docs/DECISIONS.md): 46 commands that read,
+  test and operate, off by default, switched on in 設定 → エージェント (MCP); はい / いいえ question at the bottom left for
+  every operation; log in `data/logs/assistant/`; `aikensa mcp connect | tools | call`. Tested (tests/test_mcp.py: every
+  command, and refused when off / busy / いいえ / expired) and tried on a scratch server (station `devcalib`) with a
+  separate MCP client and a browser. **Not tested with a real PLC, real cameras or a real AI agent** (Claude Code).
+  No edit commands, no AI model, no voice: those are phases 2–6 and wait for the user.
 - **2026-12-15, detected item of a copied part** (docs/WORKFLOW_DESIGN.md §3.6): クリップ構成 → 検出するもの sets the
   detector class of every clip at once; classes the model does not have are named and can be removed (a copy of
   808387YA0A with an `item` model could not be published). The 公開 checklist names the classes.
@@ -336,8 +342,9 @@ Last updated **2026-12-15**. Read this first when you pick the work up again, th
 4. Real-hardware run on a production station (7号機 / 2・3号機): real SiO unit, real cameras, PLC button timing.
 5. Phase 1c: part / recipe editor (design: `docs/PROPOSALS_2026-12-09.md` §3). First the pitch tab: nominal values,
    TOTAL on / off, add / remove a clip, strip ends (none / keypoint / bbox).
-6. Long-press redo (§1) and the MCP server (§2), once the open questions are answered (13 b/c + the server
-   column choice, 14).
+6. Long-press redo (§1), once the open questions are answered (13 b/c + the server column choice).
+   Assistant: phase 2 (local AI, typed chat) of docs/ASSISTANT_PLAN.md after the user's OK; first connect Claude Code
+   to a station once.
 7. 日常点検: test with a real 100 mm gauge on a calibrated station; link `DAILY_CHECK/gauge@current` on each PC
    (Models page) and set the scale of each part from the gauge result.
 
@@ -350,7 +357,7 @@ Last updated **2026-12-15**. Read this first when you pick the work up again, th
 
 ## Open questions for the user (docs/DECISIONS.md "Open")
 
-- 13: long-press redo (b, c, and the optional server columns). 14: MCP details.
+- 13: long-press redo (b, c, and the optional server columns). 14: MCP edit commands and access from other PCs.
   17: 日常点検 model on 7号機.
 
 ## Local state on this PC (not in git)

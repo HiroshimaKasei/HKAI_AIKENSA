@@ -34,6 +34,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink as RouterLink, Outlet, useLocation } from "react-router-dom";
 import { StateBadge } from "./StateBadge";
+import { AgentScreen } from "@/components/AgentCard";
 import { AikensaLogo, CompanyLogo } from "@/components/Brand";
 import { QuitButton } from "@/components/QuitButton";
 import { CameraProblems } from "@/components/CameraProblems";
@@ -62,7 +63,7 @@ const HELP: [string, string][] = [
   ["/system", "engineer#system"],
 ];
 /** Tabs with a section of their own: settings tabs keep their name, part sections are parts-<ptab>. */
-const SETTINGS_TABS = ["pc", "cameras", "image", "plc", "display", "metrics", "storage", "mysql", "sam"];
+const SETTINGS_TABS = ["pc", "cameras", "image", "plc", "display", "metrics", "storage", "mysql", "sam", "agents"];
 const PART_TABS = ["basic", "area", "clips", "detect"];
 function helpLink(pathname: string, search: string): string {
   if (pathname.startsWith("/help")) return "/help";
@@ -256,6 +257,9 @@ export function AppLayout() {
           <CompanyLogo height={22} />
         </AppShell.Section>
       </AppShell.Navbar>
+
+      {/* an agent's question (はい / いいえ), over the menu; nothing while the MCP server is off */}
+      <AgentScreen />
 
       <AppShell.Main>
         <CameraProblems problems={status?.camera_problems ?? []} />

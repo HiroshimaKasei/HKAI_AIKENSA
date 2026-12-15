@@ -24,8 +24,9 @@ const args = Object.fromEntries(
   process.argv.slice(2).map((a, i, all) => (a.startsWith("--") ? [a.slice(2), all[i + 1]?.startsWith("--") ? true : (all[i + 1] ?? true)] : [])).filter((x) => x.length),
 );
 const BASE = String(args.base ?? "http://127.0.0.1:8015").replace(/\/$/, "");
-// --mask "<from>=<to>": replace a folder path shown on the pages (e.g. a scratch data folder) before each shot
-const MASK = typeof args.mask === "string" ? args.mask.split("=") : null;
+// --mask "<from>=<to>[;<from>=<to>...]": replace texts shown on the pages (a scratch data folder, its port) before
+// each shot
+const MASKS = typeof args.mask === "string" ? args.mask.split(";").map((m) => m.split("=")) : [];
 const LANGS = args.lang ? [String(args.lang)] : ["ja", "en", "id"];
 const ONLY = args.only ? new Set(String(args.only).split(",")) : null;
 
@@ -262,6 +263,10 @@ async function shoot(b, shot, lang) {
   await navigate(b, BASE + shot.url);
   await js(b, PAGE_HELPERS);
   await sleep(shot.settle ?? 1500);
+  if (shot.skipWithout && !(await js(b, `Boolean(document.querySelector(${JSON.stringify(shot.skipWithout)}))`))) {
+    console.warn(`  ! ${shot.name} (${lang}): kept the old picture (nothing matches ${shot.skipWithout} now)`);
+    return;
+  }
   for (const step of shot.steps ?? []) {
     await js(b, PAGE_HELPERS);
     if (step.click) {
@@ -291,8 +296,8 @@ async function shoot(b, shot, lang) {
     await sleep(step.sleep ?? 500);
   }
   await js(b, PAGE_HELPERS);
-  if (MASK) await js(b, `(() => {
-    const [from, to] = ${JSON.stringify(MASK)};
+  for (const mask of MASKS) await js(b, `(() => {
+    const [from, to] = ${JSON.stringify(mask)};
     // any case, \ or \\ or / between the folder names
     const re = new RegExp(from.split(/[\\\\/]+/).map((p) => p.replace(/[.*+?^\${}()|[\\]]/g, "\\\\$&")).join("[\\\\\\\\/]+"), "gi");
     const fix = (t) => t.replace(re, to);

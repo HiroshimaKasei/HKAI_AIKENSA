@@ -249,6 +249,37 @@ The SAM 2 model that outlines the daily-check gauge ([two-step detection](#gauge
 
 **Preview**: with a gauge in place, it runs the daily check on the live cameras with the values as typed (not saved) and shows the result image at the gauge (nothing is recorded). Choose the position (1 2 3) under the table. How to read the image: "Reading the result image" in [two-step detection](#gauge-sam). Save once the border sits a little outside both ends of the gauge.
 
+### Agents (MCP) {#agents}
+
+![Settings → Agents](img/e-settings-agents.jpg)
+
+The way in (MCP server) for AI agents on this PC, such as Claude Code. **Everything is off at first**, and while it is off AIKENSA works exactly as without it. AIKENSA itself contains no AI chat.
+
+1. Switch on the **MCP server**. Agents can then **read** the state, results, pictures, settings and this manual (R).
+2. **Test (T)**: test a part or run the detection. Nothing is stored or counted. Refused during an inspection.
+3. **Operate (O)**: select a part, the inspect button, employee number, PPMS, finished count, bundle / packing prompt, daily check, training pictures. Switch it on only when you need it.
+4. **Switch per area**: switch off the areas agents should not use. Commands that are off are not listed, and are refused when called.
+5. Copy a line under **How to connect** into the agent. The URL with `?access=read` gives a connection that can only read.
+
+![The question at the bottom left](img/e-agent-question.jpg)
+
+**Confirmation**: for every operation a question appears at the bottom left of the screen, such as "Change the part to …. Is that right?", with the name of the agent that asks. It is done only when someone presses **Yes**. After **No**, or 20 seconds without an answer, nothing happens. There is one question at a time. If the part or the counts changed while the question was open, nothing is done either. Only changing the screen language asks nothing.
+
+- Agents are refused in the same cases as the buttons on the screen (inspection running, no employee number, draft part …). Inspections started by an agent have the trigger `assistant` in the results.
+- **Never possible, whatever the switches say**: PLC outputs; deleting results, pictures, parts or models; changing a calibration; the MySQL login and address; the address of the SiO unit; camera roles; importing part packages; quitting. Logins and server addresses are never part of an answer.
+- Only programs on this PC can connect. The switches and Yes / No also work only on the screen of this PC.
+- **Log**: everything agents asked for, also what was not done, is kept in `data\logs\assistant` with time, agent and old → new value (one file per month). If it cannot be logged, it is not done.
+
+> [!WARNING]
+> When an agent opens a page, values typed on the page before and not saved are lost.
+
+You can also try commands by hand while AIKENSA runs. In PowerShell, pipe the inputs in as JSON:
+
+```
+backend\.venv\Scripts\python.exe -m aikensa mcp tools
+'{"part": "TP1"}' | backend\.venv\Scripts\python.exe -m aikensa mcp call select_part -
+```
+
 ## Calibration {#calibration}
 
 Calibration turns the two camera images into one undistorted canvas. Do it in this order: **lens → homography → check**.

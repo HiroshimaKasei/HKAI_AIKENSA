@@ -30,6 +30,7 @@ import { CameraControlsCard } from "@/components/CameraControlsCard";
 import { FitScreen, fillStyle, useFitScreen } from "@/components/FitScreen";
 import { FpsText } from "@/components/FpsText";
 import { LivePreview } from "@/components/LivePreview";
+import { AgentSettingsCard } from "@/components/AgentSettingsCard";
 import { SamSettingsPanel } from "@/components/SamSettingsCard";
 import { StateBadge } from "@/components/StateBadge";
 import { ThisPcForm } from "@/components/ThisPcCard";
@@ -380,6 +381,9 @@ export function SettingsPage() {
     refetchInterval: 5000,
   });
   const [tab, setTab] = useState<string | null>(params.get("tab") ?? "pc");
+  useEffect(() => {
+    if (params.get("tab")) setTab(params.get("tab")); // a link to another tab while this page is open
+  }, [params]);
   // 1920 x 1080: every tab fits the screen (long parts scroll in their own box)
   const fit = useFitScreen("75em");
   const panel = fit ? { flex: 1, minHeight: 0, overflowY: "auto" as const } : undefined;
@@ -408,6 +412,7 @@ export function SettingsPage() {
           <Tabs.Tab value="storage">{t("settings.tabStorage")}</Tabs.Tab>
           <Tabs.Tab value="mysql">{t("settings.tabMysql")}</Tabs.Tab>
           <Tabs.Tab value="sam">{t("settings.tabSam")}</Tabs.Tab>
+          <Tabs.Tab value="agents">{t("settings.tabAgents")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="pc" style={panel}>
           <Card withBorder maw={900}>
@@ -456,6 +461,9 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="sam" style={panel}>
           <SamSettingsPanel />
+        </Tabs.Panel>
+        <Tabs.Panel value="agents" style={panel}>
+          <AgentSettingsCard />
         </Tabs.Panel>
       </Tabs>
     </FitScreen>

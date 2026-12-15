@@ -14,6 +14,7 @@ from pathlib import Path
 import yaml
 
 from aikensa.core.paths import AppPaths
+from aikensa.domain.assistant import AssistantFile
 from aikensa.domain.station import (
     CameraAssignment,
     CameraControlsFile,
@@ -184,6 +185,27 @@ def load_display(paths: AppPaths, station_id: str) -> DisplayFile | None:
 def save_display(paths: AppPaths, station_id: str, display: DisplayFile) -> Path:
     body = display.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
     return _write_yaml(_display_file(paths, station_id), body.model_dump(mode="json"))
+
+
+def _assistant_file(paths: AppPaths, station_id: str) -> Path:
+    return settings_dir(paths, station_id) / "assistant.yaml"
+
+
+def load_assistant(paths: AppPaths, station_id: str) -> AssistantFile:
+    """Commands for agents (MCP server). A missing or damaged file = everything off."""
+    f = _assistant_file(paths, station_id)
+    if not f.is_file():
+        return AssistantFile()
+    try:
+        return AssistantFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+    except (ValueError, yaml.YAMLError) as exc:
+        log.error("ignoring %s (commands for agents stay off): %s", f, exc)
+        return AssistantFile()
+
+
+def save_assistant(paths: AppPaths, station_id: str, data: AssistantFile) -> Path:
+    body = data.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
+    return _write_yaml(_assistant_file(paths, station_id), body.model_dump(mode="json"))
 
 
 def _storage_file(paths: AppPaths, station_id: str) -> Path:

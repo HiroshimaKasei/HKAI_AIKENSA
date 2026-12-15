@@ -212,6 +212,9 @@ export const SHOTS = [
   { name: "e-settings-storage", url: "/settings?tab=storage" },
   { name: "e-settings-mysql", url: "/settings?tab=mysql" },
   { name: "e-settings-sam", url: "/settings?tab=sam" },
+  { name: "e-settings-agents", url: "/settings?tab=agents" },
+  // needs an open question: while this shot runs, let `aikensa mcp call select_part …` wait for an answer
+  { name: "e-agent-question", url: "/inspection", settle: 2500, clip: { css: "[role=alertdialog]" }, clipPad: 12, skipWithout: "[role=alertdialog]" },
   { name: "e-calib-lens", url: "/engineering/calibration?tab=intrinsics", settle: 3500 },
   {
     name: "e-calib-lens-quality",

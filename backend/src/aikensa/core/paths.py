@@ -79,6 +79,11 @@ class AppPaths:
         return self.home / "frontend" / "dist"
 
     @property
+    def manual_dir(self) -> Path:
+        """The in-app manual (Markdown, ja / en / id), also searched by the agents' ``search_manual``."""
+        return self.home / "frontend" / "src" / "help"
+
+    @property
     def logo_file(self) -> Path:
         """The AIKENSA mark (SVG master; the browser tab icon and assets/aikensa.ico are made from it)."""
         return self.home / "assets" / "aikensa-logo.svg"

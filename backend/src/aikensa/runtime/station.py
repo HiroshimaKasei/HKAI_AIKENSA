@@ -69,7 +69,7 @@ from aikensa.runtime.sam_models import SamModels
 
 log = logging.getLogger(__name__)
 
-TriggerSource = Literal["io", "ui", "api"]
+TriggerSource = Literal["io", "ui", "api", "assistant"]  # assistant = an agent, confirmed by a person
 
 
 class StationRuntime:

@@ -1,0 +1,484 @@
+"""Areas A-G: what a worker can see (docs/ASSISTANT_PLAN.md §5.3). Nothing here changes anything."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any, Literal
+from urllib.parse import urlencode
+
+from pydantic import Field
+
+from aikensa.api.routes.daily_check import daily_check
+from aikensa.api.routes.production import _live_plan
+from aikensa.assistant import analyze
+from aikensa.assistant.commands.common import (
+    Lang,
+    find_part,
+    infos,
+    need_part,
+    norm,
+    part_brief,
+    production,
+    reason,
+    side_of,
+    small_jpeg,
+)
+from aikensa.assistant.core import CommandError, Ctx, Inputs, NoInputs, Result, command
+from aikensa.assistant.manual import Section
+from aikensa.results.images import resolve
+from aikensa.runtime.setup_status import part_status
+
+_DAY = r"^\d{4}-\d{2}-\d{2}$"
+MAX_ROWS = 20_000  # results read for counts; more = "truncated"
+
+
+# -- A. knowledge and guide ----------------------------------------------------------------------
+class SearchManual(Inputs):
+    question: str = Field(min_length=1, max_length=300)
+    language: Lang = Field("ja", description="Language of the manual and of the question")
+    limit: int = Field(3, ge=1, le=8)
+
+
+def _section(s: Section, cut: int | None = None) -> dict[str, Any]:
+    text = s.text if cut is None or len(s.text) <= cut else s.text[:cut] + " …"
+    return {"section": s.id, "manual": s.doc, "title": s.title, "link": s.link, "text": text}
+
+
+@command("knowledge", "R")
+def search_manual(ctx: Ctx, p: SearchManual) -> dict[str, Any]:
+    """Search the AIKENSA manual (worker and engineer manual, 取扱説明書). Returns the best sections with
+    their text. Use it before explaining how something works."""
+    hits = ctx.service.manual.search(p.question, p.language, p.limit)
+    return {"sections": [_section(s, 2500) for s in hits]}
+
+
+class ReadSection(Inputs):
+    section: str = Field(description="Section id, e.g. 'daily-check' (from search_manual)")
+    manual: Literal["worker", "engineer"] | None = None
+    language: Lang = "ja"
+
+
+@command("knowledge", "R")
+def read_manual_section(ctx: Ctx, p: ReadSection) -> dict[str, Any]:
+    """Read one full section of the manual; a chapter comes with its sub-sections."""
+    s = ctx.service.manual.section(p.section.lstrip("#"), p.language, p.manual)
+    if s is None:
+        raise CommandError(
+            "not_found", f"no section '{p.section}'", sections=ctx.service.manual.ids(p.language)
+        )
+    return _section(s)
+
+
+class ExplainReason(Inputs):
+    reason: str = Field(min_length=1, max_length=120, description="NG reason code or its text")
+    language: Lang = "ja"
+
+
+@command("knowledge", "R")
+def explain_reason(ctx: Ctx, p: ExplainReason) -> dict[str, Any]:
+    """What an NG / RECHECK reason means, and the manual sections about what to do."""
+    cat = ctx.state.runtime.inspector.library.reasons
+    want = norm(p.reason)
+    found = [
+        c
+        for c, d in (cat.reasons if cat else {}).items()
+        if want in (norm(c), norm(d.ja), norm(d.en), norm(d.id or ""))
+    ]
+    if not found:
+        raise CommandError(
+            "not_found", f"no NG reason '{p.reason}'", reasons=sorted(cat.reasons) if cat else []
+        )
+    r = reason(ctx, found[0]) or {}
+    words = f"{r.get(p.language) or r.get('en') or ''} NG"
+    hits = ctx.service.manual.search(words, p.language, 2)
+    return {"reason": r, "manual": [_section(s, 1500) for s in hits]}
+
+
+@command("knowledge", "R")
+def get_screen_context(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
+    """Which page is open on the AIKENSA screen now, and the part selected for inspection."""
+    return {"screen": ctx.service.screen, "current_part": production(ctx).part}
+
+
+PAGES: dict[str, str] = {
+    "dashboard": "/",
+    "daily_check": "/daily-check",
+    "select_part": "/parts",
+    "inspection": "/inspection",
+    "results": "/results",
+    "setup": "/engineering/setup",
+    "part_editor": "/engineering/parts",
+    "models": "/engineering/models",
+    "detection": "/engineering/detection",
+    "acquisition": "/engineering/acquisition",
+    "calibration": "/engineering/calibration",
+    "io": "/io",
+    "settings": "/settings",
+    "system": "/system",
+    "manual": "/help",
+}
+TABS: dict[str, tuple[str, tuple[str, ...]]] = {  # page -> (query key, values)
+    "settings": (
+        "tab",
+        ("pc", "cameras", "image", "plc", "display", "metrics", "storage", "mysql", "sam", "agents"),
+    ),
+    "part_editor": ("ptab", ("basic", "area", "clips", "detect")),
+    "manual": ("doc", ("worker", "engineer")),
+}
+
+
+class ShowPage(Inputs):
+    page: Literal[
+        "dashboard", "daily_check", "select_part", "inspection", "results", "setup", "part_editor", "models",
+        "detection", "acquisition", "calibration", "io", "settings", "system", "manual",
+    ]  # fmt: skip
+    tab: str | None = Field(
+        None, description="; ".join(f"{page}: {', '.join(v)}" for page, (_, v) in TABS.items())
+    )
+    section: str | None = Field(None, pattern=r"^[\w-]+$", description="manual: section id to scroll to")
+    part: str | None = Field(None, description="part_editor: part id or number to open")
+
+
+@command("knowledge", "R")
+def show_page(ctx: Ctx, p: ShowPage) -> dict[str, Any]:
+    """Open a page on the AIKENSA screen, for example to show a person where something is. It only
+    navigates; text typed on the page before and not saved is lost."""
+    q: dict[str, str] = {}
+    if p.tab is not None:
+        key, values = TABS.get(p.page, ("", ()))
+        if p.tab not in values:
+            raise CommandError("bad_value", f"page {p.page} has no tab '{p.tab}' (has: {', '.join(values)})")
+        q[key] = p.tab
+    if p.part is not None:
+        if p.page != "part_editor":
+            raise CommandError("bad_value", "part is only for the page part_editor")
+        q["part"] = find_part(ctx, p.part).id
+    if p.section and p.page != "manual":
+        raise CommandError("bad_value", "section is only for the page manual")
+    path = PAGES[p.page] + (f"?{urlencode(q)}" if q else "") + (f"#{p.section}" if p.section else "")
+    ctx.state.bus.publish("assistant.show_page", path=path)
+    return {"opened": path}
+
+
+# -- B. dashboard --------------------------------------------------------------------------------
+@command("dashboard", "R")
+def get_status(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
+    """State of the station: cameras, PLC connection, MySQL transfer, problems."""
+    s = ctx.state.runtime.status()
+    io = s["io"]
+    my = ctx.state.runtime.mysql_status()
+    return {
+        "station": s["station"],
+        "running": s["running"],
+        "inspection": s["production"],
+        "cameras": [
+            {k: c.get(k) for k in ("camera_id", "state", "fps", "width", "height", "last_error")}
+            for c in s["cameras"]
+        ],
+        "plc": None if io is None else {k: io.get(k) for k in ("connected", "last_error")},
+        "mysql": {"state": my["state"], "waiting_to_be_sent": my["pending"]},
+        "camera_problems": s["camera_problems"],
+    }
+
+
+class Day(Inputs):
+    day: str | None = Field(None, pattern=_DAY, description="YYYY-MM-DD; default today")
+
+
+@command("dashboard", "R")
+def get_production_summary(ctx: Ctx, p: Day) -> dict[str, Any]:
+    """Production of one day: OK / NG / RECHECK, yield, running time, parts per hour, NG reasons, per part."""
+    try:
+        d = date.fromisoformat(p.day) if p.day else None
+    except ValueError as exc:
+        raise CommandError("bad_value", str(exc)) from None
+    return ctx.state.runtime.production_summary(d)
+
+
+class Count(Inputs):
+    count: int = Field(20, ge=1, le=200)
+
+
+@command("dashboard", "R")
+def get_recent_events(ctx: Ctx, p: Count) -> dict[str, Any]:
+    """The last events of the station (inspections, camera and PLC changes, problems), oldest first."""
+    return {"events": [e.to_dict() for e in ctx.state.bus.recent(p.count)]}
+
+
+# -- C. select part ------------------------------------------------------------------------------
+class ListParts(Inputs):
+    search: str | None = Field(None, description="Part of the number, name or vehicle; several words = all")
+    side: Literal["LH", "RH"] | None = None
+
+
+@command("select", "R")
+def list_parts(ctx: Ctx, p: ListParts) -> dict[str, Any]:
+    """Parts that can be selected for inspection on this station, and whether their AI models are ready."""
+    ready = {r["recipe_id"]: r["ready"] for r in part_status(ctx.state.runtime)}
+    words = [norm(w) for w in (p.search or "").split()]
+    out = []
+    for i in infos(ctx).values():
+        if i.kind != "part" or i.status == "draft" or not production(ctx).enabled(i.id):
+            continue
+        d = i.to_json()
+        keys = ("id", "part_number", "display_number", "vehicle_code", "vehicle", "customer")
+        hay = norm(" ".join(str(x or "") for x in (*(d.get(k) for k in keys), *i.name.values())))
+        if all(w in hay for w in words) and (p.side in (None, side_of(i))):
+            out.append({**part_brief(i), "ready": bool(ready.get(i.id)), "problem": i.error})
+    return {"count": len(out), "parts": out}
+
+
+@command("select", "R")
+def get_current_part(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
+    """The part selected for inspection, with its nominal pitches and tolerances."""
+    part = production(ctx).status()["part"]
+    if part is None:
+        return {"part": None}
+    return {"part": {k: v for k, v in part.items() if k not in ("profile", "result_hold_s")}}
+
+
+# -- D. inspection -------------------------------------------------------------------------------
+def result_view(ctx: Ctx, r: dict[str, Any]) -> dict[str, Any]:
+    """One result as an agent sees it: verdict, reason, every pitch."""
+    out = {k: r.get(k) for k in ("id", "ts", "recipe_id", "part_number", "status")}
+    out["reason"] = reason(ctx, r.get("reason"))
+    out["pitches"] = analyze.pitches(r.get("measurements"))
+    for k in ("inspector_id", "ppms", "input_status", "trigger", "duration_ms"):
+        if k in r:
+            out[k] = r[k]
+    return out
+
+
+@command("inspection", "R")
+def get_inspection_state(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
+    """State of the inspection screen: ready or running, part, counts (lot = the finished count on the
+    screen), employee number, PPMS, timer, and the bundle / packing prompt of the last result."""
+    s = production(ctx).status()
+    last = s["last"]
+    return {
+        "state": s["state"],
+        "part": s["part"]["id"] if s["part"] else None,
+        "employee_number": s["operator"]["inspector_id"],
+        "ppms": s["operator"]["ppms"],
+        "counts": s["counters"],
+        "timer": s["timer"],
+        "last_result": None if last is None else {k: last[k] for k in ("id", "ts", "status", "prompt")},
+    }
+
+
+@command("inspection", "R")
+def get_last_result(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
+    """The last result of the selected part: verdict, reason, every pitch against its tolerance."""
+    last = production(ctx).last
+    if last is None:
+        raise CommandError("no_result", "no result yet since the part was selected")
+    return {**result_view(ctx, last), "counts": last["counters"], "prompt": last["prompt"]}
+
+
+# -- E. daily check ------------------------------------------------------------------------------
+@command("daily", "R")
+def get_daily_check(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
+    """日常点検: the gauge positions and today's last result at each."""
+    d = daily_check(ctx.state)
+    rows = [
+        {
+            "position": n,
+            "recipe_id": x.recipe_id,
+            "name": x.name,
+            "nominal_mm": x.spec_mm,
+            "tolerance_mm": x.tol_mm,
+            "today": x.today.model_dump() if x.today else None,
+            "problem": x.error,
+        }
+        for n, x in enumerate(d.positions, 1)
+    ]
+    done = bool(rows) and all(x.today is not None and x.today.status == "OK" for x in d.positions)
+    return {"done_today": done, "positions": rows, "problem": d.problem}
+
+
+# -- F. results ----------------------------------------------------------------------------------
+class Filter(Inputs):
+    day_from: str | None = Field(None, pattern=_DAY, description="First day, YYYY-MM-DD")
+    day_to: str | None = Field(None, pattern=_DAY, description="Last day, YYYY-MM-DD")
+    part: str | None = Field(None, description="Part id or number")
+    verdict: Literal["OK", "NG", "RECHECK"] | None = None
+    text: str | None = Field(None, max_length=64, description="In part number, employee number or PPMS")
+
+    def query(self, ctx: Ctx) -> dict[str, Any]:
+        return {
+            "recipe_id": find_part(ctx, self.part).id if self.part else None,
+            "status": self.verdict,
+            "day_from": self.day_from,
+            "day_to": self.day_to,
+            "q": self.text,
+        }
+
+
+class SearchResults(Filter):
+    limit: int = Field(30, ge=1, le=200)
+    before_id: int | None = Field(None, ge=1, description="Next page: results older than this id")
+
+
+@command("results", "R")
+def search_results(ctx: Ctx, p: SearchResults) -> dict[str, Any]:
+    """Stored inspection results, newest first."""
+    rows = ctx.state.runtime.results.recent(p.limit, before_id=p.before_id, **p.query(ctx))
+    keys = ("id", "ts", "recipe_id", "part_number", "status", "reason", "inspector_id", "ppms")
+    return {"results": [{k: r[k] for k in keys} for r in rows], "more": len(rows) == p.limit}
+
+
+def _row(ctx: Ctx, rid: int) -> dict[str, Any]:
+    r = ctx.state.runtime.results.inspection(rid)
+    if r is None:
+        raise CommandError("not_found", f"there is no result {rid}")
+    return r
+
+
+class ResultId(Inputs):
+    id: int = Field(ge=1)
+
+
+def step_view(t: dict[str, Any]) -> dict[str, Any]:
+    o = t.get("output") or {}
+    items = o.get("items")
+    return {
+        "step": t["id"],
+        "type": t["step"],
+        "ms": t.get("ms"),
+        "error": t.get("error"),
+        **({"found": len(items)} if isinstance(items, list) else {}),
+        **({"ok": o["ok"]} if "ok" in o else {}),
+    }
+
+
+@command("results", "R")
+def get_result(ctx: Ctx, p: ResultId) -> dict[str, Any]:
+    """One stored result: verdict, every pitch, and what each inspection step found."""
+    r = _row(ctx, p.id)
+    return {**result_view(ctx, r), "steps": [step_view(t) for t in r.get("trace") or []]}
+
+
+class CountResults(Filter):
+    group_by: Literal["reason", "hour", "day", "pitch", "part", "verdict"]
+
+
+def _rows(ctx: Ctx, p: Filter) -> tuple[list[dict[str, Any]], bool]:
+    rows = ctx.state.runtime.results.recent(MAX_ROWS + 1, **p.query(ctx))
+    return rows[:MAX_ROWS], len(rows) > MAX_ROWS
+
+
+@command("results", "R")
+def count_results(ctx: Ctx, p: CountResults) -> dict[str, Any]:
+    """Count stored results by NG reason, hour, day, pitch (NG pitches), part or verdict."""
+    rows, cut = _rows(ctx, p)
+    return {"total": len(rows), "truncated": cut, "groups": analyze.count(rows, p.group_by)}
+
+
+class AnalyzeNg(Inputs):
+    result_id: int | None = Field(None, ge=1, description="Explain this one result")
+    day: str | None = Field(None, pattern=_DAY, description="Or: all results of this day (default today)")
+    part: str | None = Field(None, description="With day: only this part")
+
+
+def _rule(ctx: Ctx, recipe_id: str, code: str | None) -> str | None:
+    """The recipe's verdict rule with this reason (the recipe as it is now)."""
+    try:
+        rules = ctx.state.runtime.inspector.recipe(recipe_id).verdict
+    except Exception:  # the part was removed since
+        return None
+    return next((str(v.when) for v in rules if v.reason == code), None)
+
+
+@command("results", "R")
+def analyze_ng(ctx: Ctx, p: AnalyzeNg) -> dict[str, Any]:
+    """Facts about NG, worked out by the program: which pitch is off and by how much, whether it repeats at
+    the same pitch and in the same direction, since when, which step decided. Give result_id, or a day."""
+    store = ctx.state.runtime.results
+    if p.result_id is not None:
+        r = _row(ctx, p.result_id)
+        out = {**result_view(ctx, r), "analysis": None}
+        if r["status"] != "OK":
+            history = store.recent(20, before_id=p.result_id, recipe_id=r["recipe_id"])
+            out["analysis"] = analyze.explain_result(r, history, _rule(ctx, r["recipe_id"], r["reason"]))
+        return out
+    day = p.day or date.today().isoformat()
+    rows, cut = _rows(ctx, Filter(day_from=day, day_to=day, part=p.part))
+    out = analyze.explain_rows(rows)
+    for g in out["reasons"]:
+        g["reason"] = reason(ctx, g["reason"])
+    return {"day": day, "part": p.part, "truncated": cut, **out}
+
+
+class CsvFilter(Filter):
+    language: Lang = "ja"
+
+
+@command("results", "R")
+def download_results_csv(ctx: Ctx, p: CsvFilter) -> dict[str, Any]:
+    """Start the CSV download of these results in the browser that shows AIKENSA."""
+    q = {k: v for k, v in p.query(ctx).items() if v}
+    path = f"/api/results.csv?{urlencode({**q, 'lang': p.language})}"
+    ctx.state.bus.publish("assistant.download", path=path)
+    return {"started": True, "path": path}
+
+
+# -- G. pictures ---------------------------------------------------------------------------------
+@command("pictures", "R")
+def look_at_last_result(ctx: Ctx, p: NoInputs) -> Result:
+    """The picture of the last result with the AI's marks, and its stored verdict and values. The stored
+    values count; never judge from the picture."""
+    prod = production(ctx)
+    last, jpg = prod.last, prod.last_jpeg
+    if last is None or jpg is None:
+        raise CommandError("no_result", "no result yet since the part was selected")
+    return Result(result_view(ctx, last), small_jpeg(jpg))
+
+
+def result_picture(ctx: Ctx, r: dict[str, Any], raw: bool) -> bytes:
+    rel = r["image_raw" if raw else "image_result"]
+    f = resolve(ctx.state.runtime.images_root, rel) if rel else None
+    if f is None:
+        raise CommandError("not_found", f"result {r['id']} has no picture any more")
+    return f.read_bytes()
+
+
+class LookAtResult(ResultId):
+    picture: Literal["result", "raw"] = Field("result", description="result = with the AI's marks")
+
+
+@command("pictures", "R")
+def look_at_result(ctx: Ctx, p: LookAtResult) -> Result:
+    """The stored picture of a result and its verdict. Old pictures are deleted after some days."""
+    r = _row(ctx, p.id)
+    return Result(result_view(ctx, r), small_jpeg(result_picture(ctx, r, p.picture == "raw")))
+
+
+class LiveView(Inputs):
+    part: str | None = Field(None, description="Default: the selected part")
+    window: str | None = Field(None, description="Only this window (step id, from get_part_settings)")
+
+
+@command("pictures", "R")
+def look_at_live_view(ctx: Ctx, p: LiveView) -> Result:
+    """What the cameras see of the part right now (both cameras merged, cut to the part)."""
+    part = find_part(ctx, p.part).id if p.part else need_part(ctx)
+    profile, plane, scale = _live_plan(ctx.state, part, p.window, 1600, 1600)
+    img, missing = ctx.state.runtime.calibration.merge(profile, scale, False, part, None, plane)
+    data = {"part": part, "window": p.window, "cameras_without_picture": list(missing)}
+    return Result(data, small_jpeg(img))
+
+
+class CameraId(Inputs):
+    camera: str = Field(description="cam1 or cam2")
+
+
+@command("pictures", "R")
+def look_at_camera(ctx: Ctx, p: CameraId) -> Result:
+    """The picture of one camera right now."""
+    rt = ctx.state.runtime
+    if p.camera not in rt.cameras:
+        raise CommandError("not_found", f"no camera '{p.camera}' (cameras: {', '.join(rt.cameras)})")
+    img = rt.frame(p.camera, fresh=False)
+    if img is None:
+        raise CommandError("no_picture", f"{p.camera} gives no picture now")
+    return Result({"camera": p.camera, "size": [img.shape[1], img.shape[0]]}, small_jpeg(img))

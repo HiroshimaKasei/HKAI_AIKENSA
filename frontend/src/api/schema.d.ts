@@ -2593,6 +2593,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Assistant Settings
+         * @description The switches of the MCP server on this PC, and every command per area.
+         */
+        get: operations["get_assistant_settings_api_settings_assistant_get"];
+        /**
+         * Put Assistant Settings
+         * @description Save the switches on this PC; they apply at once. An open question is withdrawn.
+         */
+        put: operations["put_assistant_settings_api_settings_assistant_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pending
+         * @description The question an agent's command waits for (null = none).
+         */
+        get: operations["pending_api_assistant_pending_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer
+         * @description はい / いいえ on the confirmation card.
+         */
+        post: operations["answer_api_assistant_answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Command Log
+         * @description The last commands agents asked for, newest first, done or not.
+         */
+        get: operations["command_log_api_assistant_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/screen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Screen
+         * @description The open page, sent by the screen while the MCP server is on (for ``get_screen_context``).
+         */
+        post: operations["screen_api_assistant_screen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2901,6 +3005,161 @@ export interface components {
              * @default false
              */
             applied: boolean;
+        };
+        /** AssistantAnswerIn */
+        AssistantAnswerIn: {
+            /** Id */
+            id: string;
+            /** Yes */
+            yes: boolean;
+        };
+        /** AssistantAreaOut */
+        AssistantAreaOut: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "knowledge" | "dashboard" | "select" | "inspection" | "daily" | "results" | "pictures" | "recipes" | "models" | "detection" | "acquisition" | "calibration" | "system" | "screen";
+            /** On */
+            on: boolean;
+            /** Commands */
+            commands: components["schemas"]["AssistantCommandOut"][];
+        };
+        /** AssistantCardOut */
+        AssistantCardOut: {
+            /** Id */
+            id: string;
+            /** Command */
+            command: string;
+            /**
+             * Agent
+             * @description Name the agent gave itself
+             */
+            agent: string;
+            /** Text */
+            text: {
+                [key: string]: string | null;
+            };
+            /** Left S */
+            left_s: number;
+            /** Total S */
+            total_s: number;
+        };
+        /** AssistantCommandOut */
+        AssistantCommandOut: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @description R = read, T = test, O = operate
+             * @enum {string}
+             */
+            kind: "R" | "T" | "O";
+            /**
+             * Confirm
+             * @description A person answers はい / いいえ on the screen first
+             */
+            confirm: boolean;
+            /** Description */
+            description: string;
+        };
+        /** AssistantLogOut */
+        AssistantLogOut: {
+            /** Ts */
+            ts: string;
+            /** Agent */
+            agent: string;
+            /** Command */
+            command: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Args
+             * @default {}
+             */
+            args: {
+                [key: string]: string;
+            };
+            /**
+             * Result
+             * @description done, or why not: off, busy, declined, expired, bad_value ...
+             */
+            result: string;
+            /** Message */
+            message?: string | null;
+            /** Old */
+            old?: string | null;
+            /** New */
+            new?: string | null;
+        };
+        /** AssistantScreenIn */
+        AssistantScreenIn: {
+            /** Path */
+            path: string;
+            /**
+             * Query
+             * @default
+             */
+            query: string;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "ja" | "en" | "id";
+        };
+        /** AssistantSettingsIn */
+        AssistantSettingsIn: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Test
+             * @default true
+             */
+            test: boolean;
+            /**
+             * Operate
+             * @default false
+             */
+            operate: boolean;
+            /**
+             * Areas Off
+             * @default []
+             */
+            areas_off: ("knowledge" | "dashboard" | "select" | "inspection" | "daily" | "results" | "pictures" | "recipes" | "models" | "detection" | "acquisition" | "calibration" | "system" | "screen")[];
+        };
+        /** AssistantSettingsOut */
+        AssistantSettingsOut: {
+            /**
+             * Enabled
+             * @description The MCP server answers at /mcp, for programs on this PC
+             */
+            enabled: boolean;
+            /** Test */
+            test: boolean;
+            /** Operate */
+            operate: boolean;
+            /**
+             * Confirm S
+             * @description Seconds a question stays open
+             */
+            confirm_s: number;
+            /**
+             * Here
+             * @description This screen is on the station PC: it may switch and answer
+             */
+            here: boolean;
+            /**
+             * Url
+             * @description For agents that speak Streamable HTTP
+             */
+            url: string;
+            /**
+             * Connect
+             * @description Command for agents that start a program (stdio)
+             */
+            connect: string;
+            /** Areas */
+            areas: components["schemas"]["AssistantAreaOut"][];
         };
         /**
          * BoardRange
@@ -12631,6 +12890,172 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_assistant_settings_api_settings_assistant_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSettingsOut"];
+                };
+            };
+        };
+    };
+    put_assistant_settings_api_settings_assistant_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pending_api_assistant_pending_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantCardOut"] | null;
+                };
+            };
+        };
+    };
+    answer_api_assistant_answer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    command_log_api_assistant_log_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantLogOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    screen_api_assistant_screen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantScreenIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {

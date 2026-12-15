@@ -220,6 +220,9 @@ The screen for inspecting parts. You spend most of the working time on it.
 > [!NOTE] Inspection timer (only on parts where it is switched on)
 > The bar and the number above the image are the time left for one part. They start again with every result. After 0 they turn **red** and show the time over, e.g. "−3.2 s". The timer pauses during the inspection and until you press **OK** on a bundle or pack prompt. You can still inspect when the time is over, and the verdict does not change.
 
+> [!NOTE] When a question appears at the bottom left (only on PCs where an engineer switched it on)
+> An AI agent may ask something like "Change the part to …. Is that right?". Press **Yes** only when it is correct. If you are not sure, press **No** or just wait (it disappears after 20 seconds and nothing changes).
+
 ### Verdicts
 
 | Verdict | Colour | Meaning | What to do |

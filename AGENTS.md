@@ -13,12 +13,13 @@ configuration-driven platform:
 - **backend/** — Python 3.11 FastAPI service: cameras, I/O, geometry, inference, results, API.
 - **frontend/** — React + TypeScript web UI (operator + engineering screens), served by the backend.
 - **config/** — station files (one per machine) and, from Phase 1, one YAML recipe per part.
-- **MCP server** (Phase 5) — exposes the same service layer to agents.
+- **MCP server** (`/mcp`, off by default) — the same service layer for agents: read, test, operate (no edit commands yet).
 
 **Start here when resuming work:** [`docs/STATUS.md`](docs/STATUS.md) (state, next steps, what is not verified).
 Plan, rationale and roadmap: [`PROPOSAL.md`](PROPOSAL.md). Decisions taken since: [`docs/DECISIONS.md`](docs/DECISIONS.md).
 Engineering workflow (add part / pitch / detection + crop classifier) and the Settings page:
 [`docs/WORKFLOW_DESIGN.md`](docs/WORKFLOW_DESIGN.md).
+MCP server (done) and the local AI assistant (plan): [`docs/ASSISTANT_PLAN.md`](docs/ASSISTANT_PLAN.md).
 Legacy-compatible results / MySQL row format: [`docs/RESULTS_SCHEMA.md`](docs/RESULTS_SCHEMA.md).
 How the legacy apps work (parts, algorithms, calibration, PLC protocol, known bugs):
 [`docs/LEGACY_NOTES.md`](docs/LEGACY_NOTES.md) — read it before porting anything.
@@ -32,7 +33,7 @@ in docs/STATUS.md): real-camera inspection on `lab`, real MySQL check (user ente
 real-hardware run on a station, then Phase 1c (part editor). Done since: 検査結果 (results history + CSV) and
 part-image windows (§5.3), part values in the part file (§1.2), the クリップ構成 editor with checks per clip (§3.6) and markings (§3.9),
 and one part page for everything of a part: 領域・ウィンドウ (canvas crop incl. 4 corners, windows, window checks =
-extra detection / classification on a window; §5.6), which replaced 設定 → 検査領域 and the 切り出しツール; 新規 (a new part as a 下書き with a checklist and 公開; §3.4).**
+extra detection / classification on a window; §5.6), which replaced 設定 → 検査領域 and the 切り出しツール; 新規 (a new part as a 下書き with a checklist and 公開; §3.4), the MCP server (commands for agents; docs/ASSISTANT_PLAN.md §5).**
 
 ## 2. Glossary (Japanese terms used in code, UI and data)
 
@@ -60,6 +61,7 @@ backend/src/aikensa/
   api/              FastAPI app factory, routers (system, cameras, io, calibration, parts, settings, sounds,
                     production = operator screen + /api/results (+ .csv) + /ws/production/live, daily_check,
                     new_part = 新規 / 下書き (/api/part-templates, /api/part-files …/draft, publish),
+                    assistant = switches, はい / いいえ card and log of the MCP server,
                     acquisition = データ収集, setup = セットアップ checklist + /api/part-status,
                     uploads = big files in 8 MB pieces: the station window (WebView2) dies on a 1 GB request body),
                     schemas, deps, streams (every websocket stream ends as soon as its client goes:
@@ -103,6 +105,10 @@ backend/src/aikensa/
                     markings between clips or in windows, edited as operations; WORKFLOW_DESIGN.md §3.6–§3.9),
                     window_checks (ウィンドウ検査: a detector + count or a window classifier on one window; §5.6),
                     new_part (新規: a part file as a 下書き from a copy or a template, checklist, test, 公開; §3.4)
+  assistant/        commands for agents: core (registry: @command(area, kind); kinds R read / T test / O operate),
+                    commands/ (read, operate, engineer), service (switches, confirmation card, log, redaction: the
+                    only way to run a command), analyze (facts about NG), manual (search in frontend/src/help),
+                    mcp_server (/mcp, loopback only; imports `mcp` only while switched on), mcp_client (`aikensa mcp`)
   transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings)
   results/          store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer
@@ -167,6 +173,8 @@ backend\.venv\Scripts\python.exe -m aikensa parts run 828XXW0X0P_CLIPSOUNYUUKI/0
 backend\.venv\Scripts\python.exe -m aikensa parts replay 828XXW0X0P_CLIPSOUNYUUKI/090P <folder> -s 23go --legacy-db <db> --report r.csv
 backend\.venv\Scripts\python.exe -m aikensa parts export --out parts.zip -s lab      # parts + models + PC settings
 backend\.venv\Scripts\python.exe -m aikensa parts import parts.zip -s lab           # dry run; --apply [--overwrite]
+backend\.venv\Scripts\python.exe -m aikensa mcp tools                   # commands for agents of the running AIKENSA
+backend\.venv\Scripts\python.exe -m aikensa mcp connect                 # stdio bridge for an agent on this PC
 node scripts\manual.mjs --base http://127.0.0.1:8016 --mask "<data folder>=C:\AIKENSA"   # manual pictures + PDFs from a
                                            # running simulated server (--lang ja|en|id, --only a,b, --no-shots, --no-pdf);
                                            # then rebuild the UI so dist/ has them
@@ -230,6 +238,11 @@ array per `read()`), add a `*CameraConfig` to the discriminated union in `domain
 
 **Add an API endpoint:** router in `api/routes/`, typed `response_model` in `api/schemas.py`, test in
 `backend/tests/test_api.py`, run `check.ps1` to regenerate the TS types, use them via `api/client.ts`.
+
+**Add a command for agents (MCP):** a function with `@command(area, kind)` in `assistant/commands/` (the docstring is what the
+agent reads, an `Inputs` model its inputs). Call the same service function as the screen. An O command returns a `Plan`
+(card text ja / en / id + what はい does) and refuses everything it can before the question. Add it to `tests/test_mcp.py`
+(a test fails while one is missing). Never: PLC outputs, deleting, logins / addresses (ASSISTANT_PLAN.md §5.4).
 
 **Add a UI page:** `frontend/src/pages/XPage.tsx`, route in `main.tsx`, nav entry in
 `components/AppLayout.tsx`, strings in `i18n/ja.ts` + `en.ts` + `id.ts`, a section in the manual (`frontend/src/help/*.md`,

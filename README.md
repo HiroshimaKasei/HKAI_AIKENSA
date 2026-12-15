@@ -3,7 +3,7 @@
 Universal, configuration-driven visual inspection platform for weatherstrip / seal parts.
 Replaces the legacy AIKENSA 7号機 and 2号機・3号機 (`AIKENSA23_GO`) programs with one codebase:
 **Python backend** (cameras, PLC I/O, AI inference, results) + **web UI** (operator and engineering
-screens) + **MCP server** for AI agents (planned).
+screens) + **MCP server** for AI agents (off by default; 設定 → エージェント).
 
 > Status: **Phases 0, 1a and 1b done:** calibration wizard with the live two-camera merge, and the recipe engine with
 > legacy parity. **Phase 2 core done on simulated hardware:** the 品番選択 / 検査 screens, the inspection cycle and

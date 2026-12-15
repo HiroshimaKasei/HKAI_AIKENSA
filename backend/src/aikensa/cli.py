@@ -31,6 +31,8 @@ parts_app = typer.Typer(no_args_is_help=True, help="Part recipes: check, run, re
 app.add_typer(parts_app, name="parts")
 mysql_app = typer.Typer(no_args_is_help=True, help="Central MySQL table (login from Settings -> MySQL)")
 app.add_typer(mysql_app, name="mysql")
+mcp_app = typer.Typer(no_args_is_help=True, help="Commands for agents: the MCP server of the running AIKENSA")
+app.add_typer(mcp_app, name="mcp")
 
 StationOpt = Annotated[
     str | None, typer.Option("--station", "-s", help="Station id (config/stations/<id>.yaml)")
@@ -811,6 +813,77 @@ def mysql_add_columns(
     typer.echo(f"server {out['server']}; missing columns: {out['missing'] or 'none'}")
     if out["sql"]:
         typer.echo(("ran: " if out["applied"] else "would run (add --apply): ") + out["sql"])
+
+
+# -- commands for agents (MCP) --------------------------------------------------------------------
+ReadOnlyOpt = Annotated[bool, typer.Option("--read-only", help="Only commands that look, none that act")]
+UrlOpt = Annotated[str | None, typer.Option(help="Default: http://127.0.0.1:<port>/mcp of this PC")]
+
+
+def _mcp_url(url: str | None, read_only: bool = False) -> str:
+    from aikensa.core.settings import load_settings
+
+    return (url or f"http://127.0.0.1:{load_settings().port}/mcp") + ("?access=read" if read_only else "")
+
+
+@mcp_app.command("connect")
+def mcp_connect(url: UrlOpt = None, read_only: ReadOnlyOpt = False) -> None:
+    """Connect an agent on this PC (Claude Code, Claude Desktop ...) to the running AIKENSA, over stdio."""
+    from aikensa.assistant.mcp_client import bridge
+
+    bridge(_mcp_url(url, read_only))
+
+
+@mcp_app.command("tools")
+def mcp_tools(
+    area: Annotated[str | None, typer.Option(help="Only this area, e.g. inspection")] = None,
+    url: UrlOpt = None,
+    read_only: ReadOnlyOpt = False,
+) -> None:
+    """List the commands that are switched on, with their inputs."""
+    from aikensa.assistant.mcp_client import McpUnavailable, list_tools
+
+    try:
+        rows = list_tools(_mcp_url(url, read_only))
+    except McpUnavailable as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    for r in rows:
+        if area in (None, r["area"]):
+            typer.echo(f"[{r['area']}] {r['type']}  {r['name']}({', '.join(r['inputs'])})")
+            typer.echo(f"      {r['description']}")
+
+
+@mcp_app.command("call")
+def mcp_call(
+    name: Annotated[str, typer.Argument(help="Command name")],
+    inputs: Annotated[str, typer.Argument(help='Inputs as JSON, or "-" to read them from stdin')] = "{}",
+    url: UrlOpt = None,
+    image: Annotated[Path | None, typer.Option(help="Save the picture of the answer here (.jpg)")] = None,
+) -> None:
+    """Run one command by hand (a はい / いいえ question appears on the screen like for an agent)."""
+    from aikensa.assistant.mcp_client import McpUnavailable, call_tool
+
+    try:
+        if inputs == "-":  # bytes: PowerShell pipes UTF-8 with a BOM
+            inputs = sys.stdin.buffer.read().decode("utf-8-sig")
+        args = json.loads(inputs)
+        if not isinstance(args, dict):
+            raise ValueError("not an object")
+    except ValueError as exc:
+        typer.echo(f'inputs must be JSON such as {{"value": "12345"}}: {exc}', err=True)
+        raise typer.Exit(2) from None
+    try:
+        ok, text, jpg = call_tool(_mcp_url(url), name, args)
+    except McpUnavailable as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(text)
+    if jpg is not None and image is not None:
+        image.write_bytes(jpg)
+        typer.echo(f"picture saved: {image}", err=True)
+    if not ok:
+        raise typer.Exit(1)
 
 
 @app.command()

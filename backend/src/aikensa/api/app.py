@@ -10,11 +10,13 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.routing import Route
 
 from aikensa import __version__
 from aikensa.api.deps import AppState
 from aikensa.api.routes import (
     acquisition,
+    assistant,
     calibration,
     cameras,
     daily_check,
@@ -31,6 +33,8 @@ from aikensa.api.routes import (
     variants,
 )
 from aikensa.api.routes import settings as settings_routes
+from aikensa.assistant.mcp_server import McpEndpoint
+from aikensa.assistant.service import AssistantService
 from aikensa.core import startup_status
 from aikensa.core.events import EventBus
 from aikensa.core.log_setup import setup_logging
@@ -77,10 +81,14 @@ def create_app(
         try:
             yield
         finally:
+            await state.mcp.stop()
             runtime.stop()
 
     app = FastAPI(title="AIKENSA", version=__version__, lifespan=lifespan)
-    app.state.aikensa = AppState(settings=settings, station=station, bus=bus, runtime=runtime)
+    state = AppState(settings=settings, station=station, bus=bus, runtime=runtime)
+    state.assistant = AssistantService(state)
+    state.mcp = McpEndpoint(state.assistant)
+    app.state.aikensa = state
     app.include_router(system.router)
     app.include_router(cameras.router)
     app.include_router(io.router)
@@ -97,6 +105,8 @@ def create_app(
     app.include_router(setup.router)
     app.include_router(this_pc.router)
     app.include_router(uploads.router)
+    app.include_router(assistant.router)
+    app.router.routes.append(Route("/mcp", endpoint=state.mcp, include_in_schema=False))
     _mount_frontend(app, paths.frontend_dist)
     return app
 

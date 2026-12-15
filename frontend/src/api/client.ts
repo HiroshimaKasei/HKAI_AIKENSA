@@ -14,6 +14,10 @@ export type NewPartOut = Schemas["NewPartOut"];
 export type PartDraft = Schemas["DraftOut"];
 export type PartDraftItem = Schemas["DraftItemOut"];
 export type Status = Schemas["StatusOut"];
+export type AgentSettings = Schemas["AssistantSettingsOut"];
+export type AgentSettingsIn = Required<Schemas["AssistantSettingsIn"]>;
+export type AgentCard = Schemas["AssistantCardOut"];
+export type AgentLogRow = Schemas["AssistantLogOut"];
 export type CameraStatus = Schemas["CameraStatusOut"];
 export type IoStatus = Schemas["IoStatusOut"];
 export type SystemInfo = Schemas["SystemInfo"];
@@ -416,6 +420,15 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ keep_images_days }),
     }),
+  assistantSettings: () => request<AgentSettings>("/api/settings/assistant"),
+  setAssistantSettings: (body: AgentSettingsIn) =>
+    request<AgentSettings>("/api/settings/assistant", { method: "PUT", body: JSON.stringify(body) }),
+  assistantPending: () => request<AgentCard | null>("/api/assistant/pending"),
+  assistantAnswer: (id: string, yes: boolean) =>
+    request<void>("/api/assistant/answer", { method: "POST", body: JSON.stringify({ id, yes }) }),
+  assistantLog: () => request<AgentLogRow[]>("/api/assistant/log?limit=100"),
+  assistantScreen: (body: Schemas["AssistantScreenIn"]) =>
+    request<void>("/api/assistant/screen", { method: "POST", body: JSON.stringify(body) }),
   displaySettings: () => request<DisplaySettings>("/api/settings/display"),
   setDisplaySettings: (result_hold_s: number | null, result_line_width: number | null) =>
     request<DisplaySettings>("/api/settings/display", {

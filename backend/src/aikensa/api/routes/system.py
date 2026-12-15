@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from aikensa import __version__
-from aikensa.api.deps import AppState, get_state
+from aikensa.api.deps import AppState, get_state, is_local
 from aikensa.api.schemas import EventOut, StatusOut
 from aikensa.core import lifecycle
 
@@ -71,9 +71,6 @@ def recent_events(limit: int = 50, state: AppState = Depends(get_state)) -> list
     return [EventOut.model_validate(e.to_dict()) for e in state.bus.recent(min(max(limit, 1), 200))]
 
 
-_LOCAL_HOSTS = {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}
-
-
 class QuitInfo(BaseModel):
     """Can this screen quit AIKENSA? ``reason``: ok | remote (a PC on the LAN) | dev (serve --reload)."""
 
@@ -82,8 +79,7 @@ class QuitInfo(BaseModel):
 
 
 def _quit_info(request: Request) -> QuitInfo:
-    host = request.client.host if request.client else ""
-    if host not in _LOCAL_HOSTS:
+    if not is_local(request):
         return QuitInfo(available=False, reason="remote")
     if not lifecycle.can_quit():
         return QuitInfo(available=False, reason="dev")

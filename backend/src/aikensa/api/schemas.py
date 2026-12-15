@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from aikensa.domain.acquisition import AcquisitionSettings
+from aikensa.domain.assistant import Area
 from aikensa.domain.calibration import BoardSpec, CanvasSpec, HomographyCamera, IntrinsicsRecord, MergeAdjust
 from aikensa.domain.station import IO_HOST, CameraControls
 
@@ -1878,3 +1879,67 @@ class AcquisitionBrowseOut(BaseModel):
 class AcquisitionFolderOut(BaseModel):
     folder: str
     images: int
+
+
+# -- commands for agents (MCP server) --------------------------------------------------------------
+class AssistantCommandOut(BaseModel):
+    name: str
+    kind: Literal["R", "T", "O"] = Field(description="R = read, T = test, O = operate")
+    confirm: bool = Field(description="A person answers はい / いいえ on the screen first")
+    description: str
+
+
+class AssistantAreaOut(BaseModel):
+    id: Area
+    on: bool
+    commands: list[AssistantCommandOut]
+
+
+class AssistantSettingsOut(BaseModel):
+    enabled: bool = Field(description="The MCP server answers at /mcp, for programs on this PC")
+    test: bool
+    operate: bool
+    confirm_s: float = Field(description="Seconds a question stays open")
+    here: bool = Field(description="This screen is on the station PC: it may switch and answer")
+    url: str = Field(description="For agents that speak Streamable HTTP")
+    connect: str = Field(description="Command for agents that start a program (stdio)")
+    areas: list[AssistantAreaOut]
+
+
+class AssistantSettingsIn(BaseModel):
+    enabled: bool
+    test: bool = True
+    operate: bool = False
+    areas_off: list[Area] = []
+
+
+class AssistantCardOut(BaseModel):
+    id: str
+    command: str
+    agent: str = Field(description="Name the agent gave itself")
+    text: dict[str, str | None]
+    left_s: float
+    total_s: float
+
+
+class AssistantAnswerIn(BaseModel):
+    id: str
+    yes: bool
+
+
+class AssistantLogOut(BaseModel):
+    ts: str
+    agent: str
+    command: str
+    kind: str
+    args: dict[str, str] = {}
+    result: str = Field(description="done, or why not: off, busy, declined, expired, bad_value ...")
+    message: str | None = None
+    old: str | None = None
+    new: str | None = None
+
+
+class AssistantScreenIn(BaseModel):
+    path: str = Field(max_length=200)
+    query: str = Field("", max_length=500)
+    language: Literal["ja", "en", "id"]

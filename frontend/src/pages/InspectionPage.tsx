@@ -121,6 +121,9 @@ export function InspectionPage() {
         openPrompt(p, d.id as number);
         window.setTimeout(() => playSound(p.sound), 700);
       }
+    } else if (ev.type === "production.prompt_done") {
+      // confirmed by an agent (after a はい here): close the window, the server already knows
+      if (d.result_id === promptOf.current) setPrompt(null);
     } else if (ev.type === "production.error") {
       setNotice({
         color: "red",

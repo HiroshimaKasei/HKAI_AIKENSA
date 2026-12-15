@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS inspections (
     inspector_id TEXT,
     ppms TEXT,
     input_status TEXT NOT NULL,     -- complete / no_inspector / no_ppms / missing
-    trigger TEXT,                   -- io / ui / api
+    trigger TEXT,                   -- io / ui / api / assistant
     duration_ms REAL,
     measurements TEXT,              -- JSON: labels / values / results / spec / tol
     models TEXT,                    -- JSON: model name -> sha256

@@ -220,6 +220,9 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 > [!NOTE] Timer inspeksi (hanya pada part yang diaktifkan)
 > Bar dan angka di atas gambar adalah sisa waktu untuk satu part. Keduanya dimulai lagi pada setiap hasil. Setelah 0, warnanya menjadi **merah** dan menampilkan waktu yang terlewat, mis. "−3.2 s". Timer berhenti sementara saat inspeksi berjalan dan sampai Anda menekan **OK** pada perintah ikat atau kemas. Inspeksi tetap bisa dilakukan setelah waktu habis, dan keputusan tidak berubah.
 
+> [!NOTE] Jika muncul pertanyaan di kiri bawah layar (hanya di PC yang fiturnya dihidupkan teknisi)
+> Agen AI dapat bertanya, misalnya "Ganti part ke …. Apakah benar?". Tekan **Ya** hanya jika benar. Jika ragu, tekan **Tidak** atau tunggu saja (hilang setelah 20 detik dan tidak ada yang berubah).
+
 ### Keputusan
 
 | Keputusan | Warna | Arti | Yang harus dilakukan |

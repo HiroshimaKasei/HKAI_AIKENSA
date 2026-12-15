@@ -107,7 +107,7 @@ class ProductionController:
             self.operator = OperatorEntry(inspector_id=raw.get("inspector_id"), ppms=raw.get("ppms"))
             part = raw.get("part")
             if part:
-                self._check_part(part)
+                self.check_part(part)
                 self.part, self.state = part, "ready"
         except Exception as exc:  # a removed part / bad file: start without a part
             log.warning("production state not restored: %s", exc)
@@ -133,7 +133,7 @@ class ProductionController:
         enabled = self.rt.config.parts.enabled
         return enabled == "all" or recipe_id in enabled or recipe_id.partition("/")[0] in enabled
 
-    def _check_part(self, recipe_id: str) -> Recipe:
+    def check_part(self, recipe_id: str) -> Recipe:
         if not self.enabled(recipe_id):
             raise ProductionError(f"part {recipe_id} is not enabled on station {self.rt.config.id}")
         self.rt.inspector.compiled(recipe_id)  # raises for an unknown / invalid recipe
@@ -152,7 +152,7 @@ class ProductionController:
         with self._lock:
             if self.state == "busy":
                 raise ProductionError("an inspection is running")
-            recipe = None if recipe_id is None else self._check_part(recipe_id)
+            recipe = None if recipe_id is None else self.check_part(recipe_id)
             self.timer.restart(None if recipe is None else timer_seconds(recipe))
             self.part = recipe_id
             self.state = "ready" if recipe_id else "no_part"
@@ -168,19 +168,25 @@ class ProductionController:
             self._save_state()
         self._publish_state()
 
+    def why_not(self) -> str | None:
+        """Why an inspection would be refused now: no_part, busy, draft, no_inspector (None = ready)."""
+        if self.part is None:
+            return "no_part"
+        if self.state != "ready":
+            return self.state
+        if self._is_draft(self.part):  # put back to a draft (元に戻す) while selected: no results
+            return "draft"
+        if not self.operator.inspector_id:  # every result must say who inspected it
+            return "no_inspector"
+        return None
+
     def trigger(self, source: str) -> tuple[bool, str | None]:
         """Start one inspection cycle; returns (accepted, why not)."""
         with self._lock:
-            if self.state != "ready" or self.part is None:
-                why = "no_part" if self.part is None else self.state
+            why = self.why_not()
+            if why is not None or self.part is None:
                 self.rt.bus.publish("production.rejected", source=source, reason=why)
                 return False, why
-            if self._is_draft(self.part):  # put back to a draft (元に戻す) while selected: no results
-                self.rt.bus.publish("production.rejected", source=source, reason="draft")
-                return False, "draft"
-            if not self.operator.inspector_id:  # every result must say who inspected it
-                self.rt.bus.publish("production.rejected", source=source, reason="no_inspector")
-                return False, "no_inspector"
             self.state, self.busy_since = "busy", time.monotonic()
             part, op = self.part, self.operator
         self.timer.inspecting()

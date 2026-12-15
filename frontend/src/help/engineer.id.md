@@ -249,6 +249,37 @@ Model SAM 2 yang membuat garis tepi gauge pemeriksaan harian ([deteksi dua tahap
 
 **Pratinjau**: dengan gauge terpasang, pratinjau menjalankan pemeriksaan harian pada kamera langsung dengan nilai seperti yang diketik (belum disimpan) dan menampilkan gambar hasil pada posisi gauge (tidak ada yang dicatat). Pilih posisi (1 2 3) di bawah tabel. Cara membaca gambar: "Membaca gambar hasil" di [deteksi dua tahap](#gauge-sam). Simpan setelah garis batas berada sedikit di luar kedua ujung gauge.
 
+### Agen (MCP) {#agents}
+
+![Pengaturan → Agen](img/e-settings-agents.jpg)
+
+Pintu masuk (server MCP) bagi agen AI di PC ini, misalnya Claude Code. **Awalnya semua mati**, dan selama mati AIKENSA bekerja persis seperti biasa. AIKENSA sendiri tidak berisi obrolan AI.
+
+1. Hidupkan **Server MCP**. Agen dapat **membaca** keadaan, hasil, gambar, pengaturan, dan manual ini (R).
+2. **Uji (T)**: menguji part atau menjalankan deteksi. Tidak disimpan dan tidak dihitung. Ditolak selama inspeksi.
+3. **Operasi (O)**: pilih part, tombol inspeksi, nomor karyawan, PPMS, jumlah selesai, konfirmasi pengikatan / pengepakan, pemeriksaan harian, gambar latihan. Hidupkan hanya jika perlu.
+4. **Sakelar per bidang**: matikan bidang yang tidak boleh dipakai agen. Perintah yang mati tidak ditampilkan, dan ditolak jika dipanggil.
+5. Salin satu baris di **Cara menghubungkan** ke agen. URL dengan `?access=read` memberi koneksi yang hanya bisa membaca.
+
+![Pertanyaan di kiri bawah](img/e-agent-question.jpg)
+
+**Konfirmasi**: untuk setiap operasi muncul pertanyaan di kiri bawah layar, misalnya "Ganti part ke …. Apakah benar?", beserta nama agen yang meminta. Hanya dijalankan jika seseorang menekan **Ya**. Setelah **Tidak**, atau 20 detik tanpa jawaban, tidak terjadi apa-apa. Hanya satu pertanyaan pada satu waktu. Jika part atau jumlah berubah selama pertanyaan terbuka, operasi juga tidak dijalankan. Hanya mengganti bahasa layar yang tanpa pertanyaan.
+
+- Agen ditolak dalam keadaan yang sama seperti tombol di layar (inspeksi berjalan, tanpa nomor karyawan, part draf …). Inspeksi yang dimulai agen memiliki pemicu `assistant` di hasil.
+- **Tidak pernah bisa, apa pun sakelarnya**: output PLC; menghapus hasil, gambar, part, atau model; mengubah kalibrasi; login dan alamat MySQL; alamat unit SiO; peran kamera; impor paket part; keluar. Login dan alamat server tidak pernah ada dalam jawaban.
+- Hanya program di PC ini yang dapat terhubung. Sakelar dan Ya / Tidak juga hanya berfungsi di layar PC ini.
+- **Catatan**: semua permintaan agen, juga yang tidak dijalankan, disimpan di `data\logs\assistant` dengan waktu, agen, dan nilai lama → baru (satu file per bulan). Jika tidak dapat dicatat, operasi tidak dijalankan.
+
+> [!WARNING]
+> Ketika agen membuka sebuah halaman, nilai yang sudah diketik di halaman sebelumnya tetapi belum disimpan akan hilang.
+
+Perintah juga dapat dicoba sendiri selama AIKENSA berjalan. Di PowerShell, kirim masukannya sebagai JSON lewat pipa:
+
+```
+backend\.venv\Scripts\python.exe -m aikensa mcp tools
+'{"part": "TP1"}' | backend\.venv\Scripts\python.exe -m aikensa mcp call select_part -
+```
+
 ## Kalibrasi {#calibration}
 
 Kalibrasi mengubah dua gambar kamera menjadi satu kanvas tanpa distorsi. Lakukan dengan urutan ini: **lensa → homografi → pemeriksaan**.

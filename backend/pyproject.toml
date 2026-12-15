@@ -13,6 +13,8 @@ dependencies = [
   "opencv-python-headless>=4.9",
   "typer>=0.12",
   "ruamel-yaml>=0.18",
+  # MCP server for agents (off by default). Pinned: its server interface changes between releases.
+  "mcp==2.3.0",
 ]
 
 [project.optional-dependencies]
