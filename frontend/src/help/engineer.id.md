@@ -467,7 +467,9 @@ Bentuk jendela dan sekitarnya juga diubah di sini (file part tidak perlu diedit 
 **Rantai klip**: edit jumlah klip, jenisnya, nilai nominal pitch (jarak antarklip), dan pemeriksaan per klip.
 
 - **+** menambah klip, **×** menghapus klip. Menghapus klip menggabungkan dua segmen di sebelahnya (nominal = jumlah keduanya, toleransi = yang lebih besar). Nilai berwarna kuning harus diperiksa.
-- Dropdown jenis memilih jenis klip (sebuah kelas dari model deteksi).
+- **Yang dideteksi (semua klip)** memilih kelas model deteksi yang menjadi klip part ini. Semua klip berubah sekaligus.
+- Untuk mengubah satu klip saja, pakai dropdown jenis pada klip itu.
+- Salinan dari part lain bisa masih mencari kelas part asalnya (mis. CLIPWHITE): muncul peringatan merah **Ada kelas yang tidak dimiliki model**. Pilih **Yang dideteksi**, atau tekan **Hapus … dari part ini**, lalu simpan.
 - Ketik nilai nominal (mm) di setiap sel segmen. **Jangan ukur** mengeluarkan segmen tersebut dari tabel pitch.
 - Baris **Marking**: marking di antara klip dan marking di dalam jendela (katabu). Klik marking untuk membuka pengaturannya; **Tambah marking** menambah yang baru.
   - **Cara ditemukan**: **Di antara klip** = kelas yang ditemukan detektor klip (mis. MARKINGPINK), dicari di antara klip yang Anda pilih (ujung – C1, C2 – C3 …). **Detektor sendiri (jendela)** = seperti katabu, model sendiri hanya melihat jendela pada gambar part (pindahkan jendela di **2. Area & jendela**; tautkan model ke slotnya di halaman Model).

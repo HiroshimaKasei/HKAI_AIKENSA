@@ -5,6 +5,9 @@ Last updated **2026-12-15**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-15, detected item of a copied part** (docs/WORKFLOW_DESIGN.md §3.6): クリップ構成 → 検出するもの sets the
+  detector class of every clip at once; classes the model does not have are named and can be removed (a copy of
+  808387YA0A with an `item` model could not be published). The 公開 checklist names the classes.
 - **2026-12-15, 検査タイマー per part** (docs/WORKFLOW_DESIGN.md §3.10): 基本 tab → on / off + seconds (part file, off by
   default); 検査 shows a bar over the picture that counts down and goes on below 0 in red; paused while inspecting and
   while a 拘束 / 梱包 prompt is open. Tested (tests/test_production.py) and checked in a browser on a scratch server with

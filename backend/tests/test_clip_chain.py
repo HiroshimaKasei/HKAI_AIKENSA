@@ -600,3 +600,75 @@ def test_markings_in_the_test_view() -> None:
         load_part_file(PARTS / "NISSAN" / "M_J42U" / "808387YA0A.yaml").resolve("FR"), J42U_NAMES
     )
     assert plain is not None and _mark_views(plain, res, clips) == ([], None)
+
+
+def _bad_classes(f: Path, variant: str, names: dict[int, str]) -> list[tuple[str, str, Any]]:
+    """What the 公開 checklist would refuse for the clip detector: (step, field, class)."""
+    from aikensa.engine.model_check import check_classes, class_refs
+
+    refs = [r for r in class_refs(compile_recipe(load_part_file(f).resolve(variant))) if r.model == "clip"]
+    return [(c.step, c.field, c.key) for c in check_classes(refs, {"clip": names}) if c.status != "ok"]
+
+
+def test_a_copied_part_takes_the_class_of_its_own_model(env: tuple[Path, AppPaths, Any]) -> None:
+    """A part copied from 808387YA0A (clips CLIPWHITE) with a detector that only knows ``item``: changing the
+    clip types leaves nothing of the old classes, so the draft can be published."""
+    tmp, paths, reasons = env
+    src, item = PARTS / "NISSAN" / "M_J42U" / "808387YA0A.yaml", {0: "item"}
+    f = _copy(src, tmp / "808387YA0A.yaml")
+    rec = load_part_file(f).resolve("FR")
+    ch = cc.describe(rec, item)
+    assert ch is not None and cc.stale_classes(rec, ch, item) == [1, "CLIPWHITE"]
+    assert cc.stale_classes(rec, ch, J42U_NAMES) == [] and cc.stale_classes(rec, ch, None) == []
+    with pytest.raises(cc.ChainError, match="choose the clips' class"):
+        _edit(f, "FR", [{"op": "set_class"}], reasons, paths, item)
+
+    # every clip at once, or one by one: the same part
+    g = _copy(src, tmp / "one_by_one.yaml")
+    _edit(f, "FR", [{"op": "set_class", "type": 0}], reasons, paths, item)
+    _edit(g, "FR", [{"op": "set_type", "clip": k, "type": 0} for k in range(1, 9)], reasons, paths, item)
+    for x in (f, g):
+        fr = load_part_file(x).resolve("FR")
+        steps = {s.id: s.params for s in fr.pipeline}
+        assert fr.spec["clip_ids"] == [0] * 8
+        assert steps["clips"]["keep_classes"] == ["item"] and steps["wrong"]["drop_classes"] == ["item"]
+        assert _bad_classes(x, "FR", item) == []
+        rr = load_part_file(x).resolve("RR")  # the other variant keeps its own clips
+        assert next(s for s in rr.pipeline if s.id == "clips").params["keep_classes"] == ["CLIPBROWN"]
+
+
+def test_a_part_left_with_the_old_class_is_repaired(env: tuple[Path, AppPaths, Any]) -> None:
+    """Parts edited before 2026-12-15: the types are right, the filters still list the copied part's class."""
+    tmp, paths, reasons = env
+    f, item = tmp / "808387YA0A.yaml", {0: "item"}
+    _copy(PARTS / "NISSAN" / "M_J42U" / "808387YA0A.yaml", f)
+    t = f.read_bytes().decode("utf-8")
+    t = t.replace("_classes: [CLIPWHITE]", "_classes: [CLIPWHITE, item]")
+    f.write_bytes(
+        t.replace("clip_ids: [1, 1, 1, 1, 1, 1, 1, 1]", "clip_ids: [0, 0, 0, 0, 0, 0, 0, 0]").encode()
+    )
+    assert len(_bad_classes(f, "FR", item)) == 2  # what the checklist showed
+    _edit(f, "FR", [{"op": "set_class"}], reasons, paths, item)
+    assert _bad_classes(f, "FR", item) == []
+    assert load_part_file(f).resolve("FR").spec["clip_ids"] == [0] * 8
+
+
+def test_set_class_on_a_part_without_a_type_check(env: tuple[Path, AppPaths, Any]) -> None:
+    """Only a count check: the class is in the filter alone, and can be chosen too."""
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "SUZUKI" / "M_YT3" / "8462284S00.yaml", tmp / "8462284S00.yaml")
+    names = {0: "old", 1: "item"}
+    _edit(f, None, [{"op": "set_class", "type": 1}], reasons, paths, names)
+    rec = load_part_file(f).resolve(None)
+    assert next(s for s in rec.pipeline if s.id == "clips").params["keep_classes"] == [1]
+    with pytest.raises(cc.ChainError, match="no class 'BLUE'"):
+        _edit(f, None, [{"op": "set_class", "type": "BLUE"}], reasons, paths, names)
+
+
+def test_set_class_keeps_telling_known_types_apart(env: tuple[Path, AppPaths, Any]) -> None:
+    """Both colours in the model: the other colour becomes the wrong clip again."""
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "NISSAN" / "M_J42U" / "808387YA0A.yaml", tmp / "808387YA0A.yaml")
+    _edit(f, "FR", [{"op": "set_class", "type": 0}], reasons, paths)
+    steps = {s.id: s.params for s in load_part_file(f).resolve("FR").pipeline}
+    assert steps["clips"]["keep_classes"] == ["CLIPBROWN"] and steps["wrong"]["drop_classes"] == ["CLIPBROWN"]

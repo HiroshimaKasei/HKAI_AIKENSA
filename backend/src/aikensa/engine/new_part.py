@@ -54,7 +54,6 @@ IMAGE_EXT = (".png", ".jpg", ".jpeg", ".bmp")
 CAPTURE = re.compile(r"^(?P<prefix>.*?)\d{8}_\d{6}_\d{3}_(?P<suffix>.+)$")
 MAX_SCAN = 50_000  # files looked at under the dataset folder (a network share can be big)
 MAX_TEST = 40  # images one test runs on (newest first; OK and NG alike)
-_CLASS_FAIL = {"unknown_class", "model_unavailable"}
 
 
 # ------------------------------------------------------------------------------------------------
@@ -436,9 +435,14 @@ def checklist(insp: Inspector, file_id: str, dataset_root: Path) -> dict[str, An
         for r in reports:
             if r.status != "ok":
                 problems.append(f"{r.name}: {r.problem or r.status}")
-        n_cls = sum(1 for c in checks if c.status in _CLASS_FAIL)
-        if n_cls:
-            problems.append(f"{rid}: {n_cls} class id(s) / name(s) not in the models")
+        asked: dict[str, list[str]] = {}  # model -> the classes the part asks for that it does not have
+        for c in checks:
+            if c.status == "unknown_class":  # (a model that is not there is already in the list)
+                asked.setdefault(c.model or "?", []).append(str(c.key))
+        have = {r.name: ", ".join((r.info or {}).get("names", {}).values()) for r in reports}
+        for m, keys in asked.items():
+            want = ", ".join(dict.fromkeys(keys))
+            problems.append(f"{rid}: model '{m}' has no class {want} (it has: {have.get(m) or '-'})")
     problems = list(dict.fromkeys(problems))
     detail = "; ".join(problems) or None
     items.append({"key": "models", "status": "todo" if problems else "ok", "detail": detail})

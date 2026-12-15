@@ -1265,7 +1265,8 @@ def _chain_view(
     return ClipChainOut(
         **base, available=True, clips=ch.clips, columns=cols, exclude=[i + 1 for i in ch.exclude],
         has_start=ch.has_start, has_end=ch.has_end, types=ch.types, type_by=ch.type_by,  # type: ignore[arg-type]
-        keep=ch.keep, detector=det, checks=checks, classifiers=list(slots.values()),
+        keep=ch.keep, stale_classes=clip_chain.stale_classes(rec, ch, det.classes if det else None),
+        detector=det, checks=checks, classifiers=list(slots.values()),
         applies_to=[v or "" for v in scope], height=height, total_of=ch.total_of, ends=ends,
         markings=ClipMarkingsOut.model_validate(asdict(ch.markings)) if ch.markings else None,
         marks=[_mark_item(insp, rec, m) for m in ch.marks], image_size=part_image_size(rec),

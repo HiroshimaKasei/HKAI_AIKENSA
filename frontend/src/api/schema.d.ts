@@ -3318,7 +3318,8 @@ export interface components {
         /**
          * ClipChainEditIn
          * @description Operations applied in order, as one change of the part file (see engine/clip_chain.py):
-         *     add_clip {after}, remove_clip {clip}, set_type {clip, type}, exclude {segment, on, nominal?},
+         *     add_clip {after}, remove_clip {clip}, set_type {clip, type}, set_class {type?} (every clip is this class;
+         *     without type: take out classes the model does not have), exclude {segment, on, nominal?},
          *     nominal {column, value}, teach {clips?, types?, nominal{column: value}}, positions {check, clips|null},
          *     add_check {id, model, classes, crop_size, min_confidence, below, reason, after{check, outcome}?, clips?},
          *     remove_check {check}, enable_check {check, on}, set_classes {check, classes},
@@ -3393,6 +3394,12 @@ export interface components {
             type_by: "id" | "name";
             /** Keep */
             keep?: (number | string)[] | null;
+            /**
+             * Stale Classes
+             * @description Clip classes the part asks for that the detector model does not have
+             * @default []
+             */
+            stale_classes: (number | string)[];
             detector?: components["schemas"]["ClipModelOut"] | null;
             /**
              * Checks

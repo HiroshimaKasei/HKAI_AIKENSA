@@ -103,6 +103,7 @@ function pushOp(ops: ClipOp[], op: ClipOp): ClipOp[] {
       (op.op === "positions" && last.check === op.check) ||
       (op.op === "set_classes" && last.check === op.check) ||
       (op.op === "set_type" && last.clip === op.clip) ||
+      op.op === "set_class" ||
       op.op === "ends"
     )
       return [...ops.slice(0, -1), op];
@@ -251,6 +252,7 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
         {chain?.available && (
           <>
             <ChainInfo chain={chain} test={test} />
+            <ClassControl chain={chain} onOp={add} />
             {chain.ends && <EndsControl ends={chain.ends} onOp={add} />}
             <ChainGrid
               chain={chain}
@@ -541,6 +543,75 @@ function ChainInfo({
         </Badge>
       )}
     </Group>
+  );
+}
+
+/** 検出するもの: the class of the clip detector that this part's clips are, for every clip at once. A part copied
+ * from another one still asks for that part's classes: they are named here, with the way to take them out. */
+function ClassControl({
+  chain,
+  onOp,
+}: {
+  chain: ClipChain;
+  onOp: (op: ClipOp) => void;
+}) {
+  const { t } = useTranslation();
+  const classes = chain.detector?.classes;
+  const types = chain.types ?? chain.markings?.clip_types ?? null;
+  if (!classes || (!types && !chain.keep)) return null;
+  const idOf = (c: number | string) =>
+    Object.entries(classes).find(([id, name]) =>
+      typeof c === "number" ? id === String(c) : name === c,
+    )?.[0] ?? null;
+  const used = [...new Set((types ?? chain.keep ?? []).map(idOf))];
+  const stale = chain.stale_classes ?? []; // (a server started before this field existed)
+  return (
+    <Stack gap="xs">
+      <Group gap="sm" align="center" wrap="wrap">
+        <Text size="sm" fw={600}>
+          {t("clipChain.classTitle")}
+        </Text>
+        <Select
+          size="xs"
+          w={220}
+          aria-label={t("clipChain.classTitle")}
+          data={Object.entries(classes).map(([id, name]) => ({
+            value: id,
+            label: name,
+          }))}
+          value={used.length === 1 ? used[0] : null}
+          placeholder={
+            used.includes(null)
+              ? t("clipChain.classChoose")
+              : t("clipChain.classMixed")
+          }
+          allowDeselect={false}
+          onChange={(v) => v !== null && onOp({ op: "set_class", type: Number(v) })}
+        />
+        <Text size="xs" c="dimmed">
+          {t("clipChain.classHelp")}
+        </Text>
+      </Group>
+      {stale.length > 0 && (
+        <Alert color="red" title={t("clipChain.staleTitle")}>
+          <Stack gap={6} align="flex-start">
+            <Text size="sm">
+              {t("clipChain.staleText", {
+                old: stale.join(", "),
+                has: Object.values(classes).join(", "),
+              })}
+            </Text>
+            {used.includes(null) ? (
+              <Text size="sm">{t("clipChain.staleChoose")}</Text>
+            ) : (
+              <Button size="xs" color="red" onClick={() => onOp({ op: "set_class" })}>
+                {t("clipChain.staleClean", { old: stale.join(", ") })}
+              </Button>
+            )}
+          </Stack>
+        </Alert>
+      )}
+    </Stack>
   );
 }
 

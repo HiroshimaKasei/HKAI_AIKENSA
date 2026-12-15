@@ -251,6 +251,11 @@ Code: `engine/clip_chain.py` (reads the chain, applies operations to the part-fi
   table (nominal, − / + tolerances, displayed tolerances), `clip_ids`, `exclude_inner`, a numeric `count_check`
   expect and the check positions move together. A save is refused unless every variant still compiles and the
   variants outside the change are unchanged.
+* **Detected item (2026-12-15):** `set_class {type}` makes every clip one class of the detector: expected types,
+  the chain's `keep_classes`, the "anything else is a wrong clip" filter, and it takes classes the model does not
+  have out of the other filters on the detections. `set_class` without a type only takes those out. `set_type` (one
+  clip) removes them too; before, it only added the new class, so a copied part kept the source's class and could
+  not be published. `stale_classes` in the API lists them (red notice with the repair button).
 * **Where it is written:** the lists are edited where they live. The change applies to every variant that shares
   this variant's nominal list (else this variant only); the 「<V> だけに保存」 switch makes it this variant's own copy.
 * **Derived values are flagged:** a split segment gets half the nominal (tolerances copied), a joined one the sum

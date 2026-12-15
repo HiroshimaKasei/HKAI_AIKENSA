@@ -467,7 +467,9 @@ The window's shape and its surroundings are all changed here too (no hand edits 
 **Clip chain**: edit the number of clips, their types, the pitch nominals and the checks per clip.
 
 - **+** adds a clip, **×** removes one. Removing a clip joins the two segments next to it (nominal = sum, tolerance = the larger). Yellow values must be checked.
-- The type dropdown chooses the clip type (a class of the detection model).
+- **Detected item (all clips)** chooses which class of the detection model this part's clips are. It changes every clip at once.
+- To change a single clip, use the type dropdown on that clip.
+- A copy of another part can still ask for that part's classes (e.g. CLIPWHITE): a red **Classes the model does not have** appears. Choose the **Detected item**, or press **Remove … from this part**, then save.
 - Type the nominal (mm) in each segment cell. **Don't measure** takes that segment out of the pitch table.
 - The **Markings** row: markings between clips and markings in a window (katabu). Click a marking to open its settings; **Add a marking** adds a new one.
   - **How it is found**: **Between clips** = a class the clip detector finds (e.g. MARKINGPINK), looked for between the clips you choose (end – C1, C2 – C3 …). **Own detector (window)** = like the katabu, its own model looks only in a window of the part image (move the window on **2. Area & windows**; link the model to its slot on the Models page).

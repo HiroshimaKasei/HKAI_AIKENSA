@@ -1024,21 +1024,142 @@ def op_set_type(d: Draft, op: dict[str, Any]) -> None:
                 tp = _types_path(rec, ch)
                 assert tp is not None
                 writes[tp] = types
-        if ch.keep is not None and not _matches(t, ch.keep, d.names):
-            entry = t
-            if isinstance(t, int) and any(isinstance(x, str) for x in ch.keep):  # the filter lists names
-                if d.names is None or t not in d.names:
-                    raise ChainError("the detector model is not available: cannot tell the new type's name")
-                entry = d.names[t]
-            writes[("steps", ch.chain, "keep_classes")] = [*ch.keep, entry]
-            for s in rec.pipeline:  # the "anything else is a wrong clip" filter follows the chain
-                drop = s.params.get("drop_classes")
-                if (s.step == "filter_sort" and s.id != ch.chain and s.params.get("source") == ch.raw
-                        and drop and set(map(str, drop)) == set(map(str, ch.keep))):  # fmt: skip
-                    writes[("steps", s.id, "drop_classes")] = [*drop, entry]
+        if ch.keep is not None:
+            keep = [k for k in ch.keep if _known(k, d.names)]  # a class the model does not have: out
+            if not _matches(t, keep, d.names):
+                keep.append(_entry(t, ch.keep, d.names))
+            writes.update(_keep_writes(rec, ch, keep, d.names))
         return writes
 
     _per_variant(d, plan)
+
+
+def _known(k: Any, names: dict[int, str] | None) -> bool:
+    """The detector has class ``k`` (an id or a name); True while the model is not available (cannot tell)."""
+    return names is None or (k in names if isinstance(k, int) else k in names.values())
+
+
+def _entry(t: Any, like: list[Any], names: dict[int, str] | None) -> Any:
+    """Class ``t`` as the list ``like`` writes its classes: by name or by id."""
+    if isinstance(t, int) and any(isinstance(x, str) for x in like):  # the filter lists names
+        if names is None or t not in names:
+            raise ChainError("the detector model is not available: cannot tell the new type's name")
+        return names[t]
+    return t
+
+
+def _keep_writes(
+    rec: Recipe, ch: Chain, keep: list[Any], names: dict[int, str] | None
+) -> dict[tuple[str, ...], Any]:
+    """The chain's filter keeps ``keep``; the filters that go with it follow: "anything else is a wrong clip"
+    (drops the same classes) and the source of the clips + markings order (keeps them and the markings)."""
+    old = ch.keep or []
+    if keep == old:
+        return {}
+    writes: dict[tuple[str, ...], Any] = {("steps", ch.chain, "keep_classes"): keep}
+    for s in rec.pipeline:
+        if s.step != "filter_sort" or s.id == ch.chain or s.params.get("source") != ch.raw:
+            continue
+        drop = s.params.get("drop_classes")
+        if drop and set(map(str, drop)) == set(map(str, old)):
+            writes[("steps", s.id, "drop_classes")] = list(keep)
+        elif ch.markings is not None and s.id == ch.markings.source:
+            own = s.params.get("keep_classes") or []
+            marks = [k for k in own if not any(_same_class(k, x, names) or k == x for x in old)]
+            writes[("steps", s.id, "keep_classes")] = [*(_entry(k, own, names) for k in keep), *marks]
+    return writes
+
+
+def _wrong_filter(rec: Recipe, ch: Chain) -> bool:
+    """The part has an "anything else is a wrong clip" filter (drops exactly what the chain keeps)."""
+    old = set(map(str, ch.keep or []))
+    return any(
+        s.step == "filter_sort" and s.id != ch.chain and s.params.get("source") == ch.raw
+        and s.params.get("drop_classes") and set(map(str, s.params["drop_classes"])) == old
+        for s in rec.pipeline
+    )  # fmt: skip
+
+
+def stale_classes(rec: Recipe, ch: Chain, names: dict[int, str] | None) -> list[Any]:
+    """Classes the part asks for that the detector does not have (e.g. a copy of a part with other clips):
+    expected types, the filters on the detections, the clip types a check is limited to."""
+    if names is None:
+        return []
+    out: list[Any] = [*(_clip_types(ch) or []), *(ch.keep or [])]
+    for s in rec.pipeline:
+        if s.step == "filter_sort" and s.params.get("source") == ch.raw and s.enabled:
+            out += [*(s.params.get("keep_classes") or []), *(s.params.get("drop_classes") or [])]
+    for c in ch.checks:
+        if c.enabled:
+            out += c.class_filter or []
+    return [k for k in dict.fromkeys(out) if not _known(k, names)]
+
+
+def op_set_class(d: Draft, op: dict[str, Any]) -> None:
+    """What the detector finds as this part's clips. ``type`` = every clip is of this class (expected types,
+    the chain's filter, "anything else is a wrong clip", checks limited to a type the model does not have).
+    Without ``type``: only take out the classes the model does not have; the expected types stay."""
+    if d.names is None:
+        raise ChainError("the detector model is not available: its classes are not known")
+    names = d.names
+    given = op.get("type")
+
+    def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
+        rec = d.pf.resolve(v)
+        writes: dict[tuple[str, ...], Any] = {}
+        cur = _clip_types(ch)
+        if given is not None:
+            by_id = isinstance(given, int) and not isinstance(given, bool)
+            if not _known(given, names) or not (by_id or isinstance(given, str)):
+                raise ChainError(f"the detector has no class '{given}'")
+            if cur is None and ch.keep is None:
+                raise ChainError("this part takes every detection as a clip: there is no class to choose")
+            if cur is not None:
+                cur = [_class_key(ch, given, names)] * ch.clips
+                if ch.markings is not None:
+                    writes[_order_path(rec, ch.markings)] = _order(cur, ch.markings.marks)
+                else:
+                    tp = _types_path(rec, ch)
+                    assert tp is not None
+                    writes[tp] = cur
+            keep = [_entry(_id_of(given, names), ch.keep or [], names)]
+            others = [
+                k
+                for k in ch.keep or []
+                if _known(k, names) and not _matches(_id_of(given, names), [k], names)
+            ]
+            if cur is not None and not _wrong_filter(rec, ch):
+                keep += others  # the type check tells them apart: a clip of another type stays a wrong type
+        else:
+            if any(not _known(t, names) for t in cur or []):
+                raise ChainError("the expected clip types are not in the model: choose the clips' class")
+            keep = [k for k in ch.keep or [] if _known(k, names)]
+            for t in dict.fromkeys(cur or []):
+                if not _matches(t, keep, names):
+                    keep.append(_entry(t, ch.keep or [], names))
+            if ch.keep and not keep:
+                raise ChainError("none of the part's clip classes are in the model: choose the clips' class")
+        if ch.keep is not None:
+            writes.update(_keep_writes(rec, ch, keep, names))
+        for s in rec.pipeline:  # other filters on the same detections (e.g. HOLE = a wrong clip)
+            if s.step != "filter_sort" or s.params.get("source") != ch.raw:
+                continue
+            for f in ("keep_classes", "drop_classes"):
+                have = s.params.get(f)
+                if have and ("steps", s.id, f) not in writes and any(not _known(k, names) for k in have):
+                    writes[("steps", s.id, f)] = [k for k in have if _known(k, names)]
+        for c in ch.checks:
+            flt = c.class_filter
+            if flt and any(not _known(k, names) for k in flt):
+                left = [k for k in flt if _known(k, names)]
+                writes[("steps", c.id, "select", "classes")] = left or list(keep)
+        return writes
+
+    _per_variant(d, plan)
+
+
+def _id_of(t: Any, names: dict[int, str]) -> int:
+    return t if isinstance(t, int) else next(i for i, n in names.items() if n == t)
 
 
 def op_teach(d: Draft, op: dict[str, Any]) -> None:
@@ -2098,6 +2219,7 @@ _OPS: dict[str, Callable[[Draft, dict[str, Any]], None]] = {
     "add_clip": op_add_clip,
     "remove_clip": op_remove_clip,
     "set_type": op_set_type,
+    "set_class": op_set_class,
     "exclude": op_exclude,
     "nominal": op_nominal,
     "teach": op_teach,
