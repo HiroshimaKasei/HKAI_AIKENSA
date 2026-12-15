@@ -79,6 +79,8 @@ backend/src/aikensa/
                     setup_status.py: onboarding checklist (install → cameras → lens → homography → parts) and
                     which parts are ready (models registered, loadable, right task, class ids);
                     production.py: the inspection cycle (no_part / ready / busy), counters, prompts, PLC outputs;
+                    part_timer.py: 検査タイマー (part file operator.timer): counts down per part, paused while
+                    inspecting / while a 拘束 / 梱包 prompt is open; WORKFLOW_DESIGN.md §3.10;
                     acquisition.py: データ収集 = save images only (raw cameras / merged / part region) into a folder
                     for training; settings per PC in data/settings/<station>/acquisition.yaml, default folder
                     data/datasets; the page can lease the PLC button (captures instead of inspecting, 20 s lease);

@@ -65,6 +65,7 @@ more simple. The setting could be made only for the daily inspection."
 | 備考 (note) of an AI step | — | **part file** step `note:` (built; AIモデルの設定 table) |
 | Judging / displayed tolerance (−/+) | part file + per-PC override | **part file** `spec` / step `tol_minus`, `display_tol` (built) |
 | 拘束 / 梱包 interval, result time | part file + per-PC override | **part file** `operator:` (built; `every: 0` = off) |
+| 検査タイマー (on / off, seconds) | — | **part file** `operator.timer` (built 2026-12-15, off by default; §3.10) |
 | Nominal pitch, AI image size / confidence | part file | part file (unchanged) |
 | **日常点検**: crop, windows ① ② ③, scale | per PC | **per PC (unchanged)**: the gauge lies where each machine's jig leaves room |
 | Cameras, lens / homography, PLC timing, MySQL | per PC | per PC (unchanged) |
@@ -375,6 +376,29 @@ Everything is in クリップ構成 → マーキング row; every change is an 
 * **Tested** with a fake backend (tests/test_markings.py, test_clip_chain.py) and in a browser on scratch copies of
   828387YA1A / YA6A (order mark moved, gap marking added with 5 ± 2 then ± 1.5, 試す on a synthetic canvas). **Not run
   on real images** with linked models.
+
+### 3.10 検査タイマー (built 2026-12-15)
+
+`operator: { timer: { enabled: true, seconds: 30 } }` in the part file (every variant unless it has its own; off by
+default, the seconds stay when off; none on a 日常点検 gauge). 基本 → 拘束 / 梱包 のお知らせ has the switch and the
+seconds (`PUT /api/parts/{id}/timer`).
+
+* **検査 screen** (`PartTimerBar`): a thin bar over the picture that empties to the left, the seconds left beside it.
+  Below 0 the whole track turns red at once, the number goes on (−3.2) and the bar grows with the time over (full =
+  twice the time). Off = no element at all.
+* **The time is on the server** (`runtime/part_timer.py`, `timer` in `GET /api/production`): the same after a reload, on
+  another page and in a second window. The screen counts on between two answers.
+
+| Moment | Timer |
+|---|---|
+| Part selected; timer switched on or its seconds changed | full, running |
+| Inspection running (検査中) | paused |
+| Result OK / NG / RECHECK | full, running: the next part |
+| … with a 拘束 / 梱包 prompt | full, paused until 確認 (`POST /api/production/prompt-done`) or the next press |
+| No result (capture failed) | goes on where it was |
+| Program start with the remembered part | full, waits for the first result |
+
+A prompt that holds the timer is shown again when 検査 is opened anew (reload, back from another page).
 
 ## 4. Workflow B — pitch specs
 
@@ -750,7 +774,7 @@ everything in the part and recipes. It should be able to add extra detection or 
 
 | Section | Cards |
 |---|---|
-| 1. 基本 | バリエーション, picture on 品番選択, 拘束 / 梱包 prompts and result time |
+| 1. 基本 | バリエーション, picture on 品番選択, 拘束 / 梱包 prompts, result time and 検査タイマー (§3.10) |
 | 2. 領域・ウィンドウ | picture source (live / saved merged canvas) → **部品の切り出し範囲** (the part on the canvas: rectangle, or 4 corners) → **ウィンドウ** (every step's window on the part image, move / resize, テスト) → **ウィンドウ検査** (add a detection or classification on a window) |
 | 3. クリップ・ピッチ | スケール (mm/px), クリップ構成, ピッチ規格と公差 |
 | 4. 検出設定 | AI model image size / confidence per step |

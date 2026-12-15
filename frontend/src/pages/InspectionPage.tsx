@@ -40,6 +40,7 @@ import { spanText } from "@/components/pitchSpan";
 import { LivePreview } from "@/components/LivePreview";
 import { OperatorInputs, rejectedKey } from "@/components/OperatorInputs";
 import { PartLiveView } from "@/components/PartLiveView";
+import { PartTimerBar } from "@/components/PartTimerBar";
 import { PartRateLine, useRefreshOnResult } from "@/components/ProductionMetrics";
 import { playSound, useNewEvents, useProduction, useProductionSummary } from "@/hooks/useProduction";
 import { useStatus } from "@/hooks/useStatus";
@@ -66,7 +67,7 @@ export function InspectionPage() {
   const lang: Lang = uiLang(i18n.language);
   // wide enough for the three columns under the image: the page fits the window, the image takes the free height
   const fit = useFitScreen("75em");
-  const { data: prod } = useProduction();
+  const { data: prod, dataUpdatedAt } = useProduction();
   const partInfo = usePartInfo();
   const [view, setViewState] = useState<"result" | "live">("live");
   // after a result: back to the live view after the part's result time (0 = stay until switched)
@@ -88,6 +89,26 @@ export function InspectionPage() {
   const [notice, setNotice] = useState<{ color: string; text: string } | null>(null);
   const [adjusting, setAdjusting] = useState(false); // カメラ補正 window
   const qc = useQueryClient();
+  const promptOf = useRef<number | null>(null); // the result the open (or last confirmed) prompt belongs to
+  const openPrompt = (p: LastResult["prompt"], resultId: number) => {
+    promptOf.current = resultId;
+    setPrompt(p);
+  };
+  const closePrompt = () => {
+    setPrompt(null);
+    // the part timer waits for this; without a timer nothing else happens
+    if (prod?.timer && promptOf.current !== null) {
+      void api
+        .promptDone(promptOf.current)
+        .catch(() => undefined)
+        .then(() => qc.invalidateQueries({ queryKey: ["production"] }));
+    }
+  };
+  // the part timer is held by a prompt this page does not show (reload, back from another page): show it again
+  const held = prod?.timer?.pause === "bundle" || prod?.timer?.pause === "pack" ? prod.last : null;
+  useEffect(() => {
+    if (held?.prompt && promptOf.current !== held.id) openPrompt(held.prompt, held.id);
+  }, [held]);
 
   useNewEvents((ev: AikensaEvent) => {
     const d = ev.data as Record<string, unknown>;
@@ -97,7 +118,7 @@ export function InspectionPage() {
       playSound(d.sound as string | null);
       const p = d.prompt as LastResult["prompt"];
       if (p) {
-        setPrompt(p);
+        openPrompt(p, d.id as number);
         window.setTimeout(() => playSound(p.sound), 700);
       }
     } else if (ev.type === "production.error") {
@@ -214,6 +235,7 @@ export function InspectionPage() {
               </Text>
             )}
           </Group>
+          {prod.timer && <PartTimerBar timer={prod.timer} at={dataUpdatedAt} />}
           <Box pos="relative" style={fit ? fillStyle() : undefined}>
             {view === "live" ? (
               <LiveView profile={prod.part.profile ?? null} part={prod.part.id} areas={areas} fill={fit} />
@@ -264,7 +286,7 @@ export function InspectionPage() {
 
       <Modal
         opened={prompt !== null}
-        onClose={() => setPrompt(null)}
+        onClose={closePrompt}
         centered
         size="lg"
         withCloseButton={false}
@@ -279,7 +301,7 @@ export function InspectionPage() {
               {localText(prompt.text, lang) ??
                 t(prompt.kind === "pack" ? "prod.packDefault" : "prod.bundleDefault", { n: prompt.every })}
             </Text>
-            <Button size="xl" onClick={() => setPrompt(null)} data-autofocus>
+            <Button size="xl" onClick={closePrompt} data-autofocus>
               {t("prod.promptOk")}
             </Button>
           </Stack>

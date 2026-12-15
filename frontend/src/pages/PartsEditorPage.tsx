@@ -14,6 +14,7 @@ import {
   Select,
   SimpleGrid,
   Stack,
+  Switch,
   Tabs,
   Text,
   Title,
@@ -319,6 +320,7 @@ function PromptsCard({ recipeId }: { recipeId: string }) {
           </SimpleGrid>
         )}
         {q.data && <ResultHoldEditor recipeId={recipeId} data={q.data} />}
+        {q.data?.timer && <PartTimerEditor recipeId={recipeId} timer={q.data.timer} />}
       </Stack>
     </Card>
   );
@@ -395,6 +397,70 @@ function ResultHoldEditor({ recipeId, data }: { recipeId: string; data: PartOper
               ? t("parts.holdFile", { v: show(cur.recipe_seconds) })
               : t("parts.holdPc", { s: cur.pc_seconds })}
           </Text>
+        </Group>
+        {save.error && (
+          <Text size="sm" c="red">
+            {errText(save.error)}
+          </Text>
+        )}
+      </Stack>
+    </Card>
+  );
+}
+
+/** 検査 page: the timer bar over the live view (part file; off by default, the seconds stay when off). */
+function PartTimerEditor({ recipeId, timer }: { recipeId: string; timer: NonNullable<PartOperator["timer"]> }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [on, setOn] = useState(timer.enabled);
+  const [sec, setSec] = useState<number>(timer.seconds);
+  useEffect(() => {
+    setOn(timer.enabled);
+    setSec(timer.seconds);
+  }, [timer.enabled, timer.seconds]);
+  const save = useMutation({
+    mutationFn: () => api.setPartTimer(recipeId, { enabled: on, seconds: sec }),
+    onSuccess: (d) => {
+      qc.setQueryData(["part-operator", recipeId], d);
+      void qc.invalidateQueries({ queryKey: ["production"] });
+      void qc.invalidateQueries({ queryKey: ["part-pitch", recipeId] }); // undo count
+      void qc.invalidateQueries({ queryKey: ["part-geometry"] });
+    },
+  });
+  return (
+    <Card withBorder padding="sm">
+      <Stack gap="xs">
+        <Group gap="md" align="baseline" wrap="nowrap">
+          <Text fw={700} style={{ whiteSpace: "nowrap" }}>
+            {t("parts.timerTitle")}
+          </Text>
+          <Text size="xs" c="dimmed" style={{ flex: 1 }}>
+            {t("parts.timerHelp")}
+          </Text>
+        </Group>
+        <Group gap="md" align="center">
+          <Switch label={t("parts.timerShow")} checked={on} onChange={(e) => setOn(e.currentTarget.checked)} />
+          <NumberInput
+            aria-label={t("parts.timerSeconds")}
+            value={sec}
+            min={1}
+            max={3600}
+            step={1}
+            decimalScale={1}
+            suffix={t("settings.seconds")}
+            disabled={!on}
+            onChange={(v) => setSec(Number(v) || 0)}
+            w={150}
+          />
+          <Button
+            size="xs"
+            leftSection={<IconDeviceFloppy size={14} />}
+            disabled={(on === timer.enabled && sec === timer.seconds) || sec < 1}
+            loading={save.isPending}
+            onClick={() => save.mutate()}
+          >
+            {t("parts.savedFile")}
+          </Button>
         </Group>
         {save.error && (
           <Text size="sm" c="red">

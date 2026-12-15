@@ -1,0 +1,73 @@
+/* The part timer over the picture of the 検査 page: a thin bar that empties to the left, and the seconds left. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  margin-bottom: 6px;
+  --timer: var(--mantine-primary-color-filled);
+  --timer-text: var(--mantine-color-text);
+}
+
+.over {
+  --timer: var(--mantine-color-red-filled);
+  --timer-text: var(--mantine-color-red-text);
+}
+
+.track {
+  position: relative;
+  flex: 1;
+  height: 20px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+}
+
+/* over: the whole track turns red at once, so the change at 0 shows from a distance while the bar is still short */
+.over .track {
+  background: color-mix(in srgb, var(--timer) 30%, transparent);
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  background: var(--timer);
+  transform-origin: left; /* no transition: restarted at every tick it falls behind on a busy PC */
+}
+
+.held .fill {
+  opacity: 0.45;
+}
+
+.note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* fixed width: the bar keeps its length when the number changes */
+.value {
+  width: 8.2ch;
+  text-align: right;
+  white-space: nowrap;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--timer-text);
+}
+
+.held .value {
+  opacity: 0.6;
+}
+
+.unit {
+  font-size: 18px;
+  font-weight: 600;
+}

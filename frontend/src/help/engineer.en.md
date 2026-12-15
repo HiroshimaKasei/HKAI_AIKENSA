@@ -18,7 +18,7 @@ Settings live in two places: the part file and this PC. Always be aware which on
 
 | Stored in | What | To other PCs |
 |---|---|---|
-| Part file (`data/parts/<customer>/<vehicle>/<part>.yaml`) | Recipe, variants, crop area, windows, mm/px, nominals, tolerances, bundle / pack intervals, result display time, AI settings | Moved with a part package (.zip) |
+| Part file (`data/parts/<customer>/<vehicle>/<part>.yaml`) | Recipe, variants, crop area, windows, mm/px, nominals, tolerances, bundle / pack intervals, result display time, inspection timer, AI settings | Moved with a part package (.zip) |
 | This PC (`data/settings/<station id>/`) | Camera roles, image settings, PLC address and timing, display, running time, image retention, MySQL | Set on each PC |
 | Calibration (`data/calibration/<station id>/`) | Lens calibration, homographies, manual adjustment | Set on each PC (cannot be moved) |
 
@@ -416,6 +416,7 @@ The **checklist** is at the top of the Basics tab. "Set" opens the screen for th
 
 - **Bundle every**, **Pack every**, **Reset the lot count after packing**
 - **Result display time**: this part's own display time (0 = stays until switched). **Use each PC's default** follows the PC setting.
+- **Inspection timer**: switch **Show the timer** on, enter the seconds per part (1 to 3600) and save: the inspection screen then shows the time left as a bar above the image (off by default). It starts when the part is selected and again with every result (OK / NG / RECHECK); after 0 it goes on below zero in red. It pauses during the inspection and while a bundle / pack prompt is open. When a capture fails (no result) it goes on where it was. After a program start it waits for the first result. It never changes verdicts, records or the PLC.
 
 ### 2. Area & windows {#parts-area}
 

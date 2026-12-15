@@ -61,6 +61,7 @@ from aikensa.api.schemas import (
     PartPitchIn,
     PartPitchOut,
     PartRegionsOut,
+    PartTimerSettings,
     RecipeDetailOut,
     RecipeInfoOut,
     RegionIn,
@@ -77,7 +78,7 @@ from aikensa.api.schemas import (
     WindowShapeIn,
 )
 from aikensa.calibration.service import CalibrationError
-from aikensa.domain.recipe import PartFile, prompt_every
+from aikensa.domain.recipe import PartFile, PartTimerConfig, prompt_every
 from aikensa.engine import clip_chain, thumbnails, window_checks
 from aikensa.engine.annotate import annotate, height_crop
 from aikensa.engine.inference_settings import (
@@ -533,6 +534,8 @@ def _operator(state: AppState, recipe_id: str) -> PartOperatorOut:
         "pc_seconds": pc,
         "local": mine is not None,
     }
+    if eff.kind == "part":
+        out["timer"] = (eff.operator.timer or PartTimerConfig()).model_dump()
     path = regions_path(insp.paths, station, file_id)
     out["file"] = str(path) if path.is_file() else None
     out["part_file"] = _part_file_rel(insp, file_id)
@@ -746,6 +749,34 @@ async def set_part_result_hold(
         data = load_regions(insp.paths, station, file_id)
         if data.result_hold_s is not None:
             save_regions(insp.paths, station, file_id, data.model_copy(update={"result_hold_s": None}))
+        state.runtime.bus.publish("production.settings", part=recipe_id)
+        return _operator(state, recipe_id)
+
+    return await _call(work)
+
+
+@router.put("/api/parts/{recipe_id:path}/timer", response_model=PartOperatorOut)
+async def set_part_timer(
+    recipe_id: str, body: PartTimerSettings, state: AppState = Depends(get_state)
+) -> PartOperatorOut:
+    """Timer per part on the 検査 page, **saved in the part file** (every station). Off keeps the seconds. The
+    part selected on 検査 starts again with a full timer."""
+    insp = _insp(state)
+
+    def work() -> PartOperatorOut:
+        base = insp.recipe(recipe_id, local=False)  # KeyError for an unknown part
+        if base.kind != "part":
+            raise HTTPException(422, f"{recipe_id}: a daily-check gauge has no timer")
+        seconds = round(body.seconds, 1)
+        default = PartTimerConfig()
+        if base.operator.timer is not None or (body.enabled, seconds) != (default.enabled, default.seconds):
+            pf, variant = _part_file(state, recipe_id)
+            values = {
+                ("operator", "timer", "enabled"): body.enabled,
+                ("operator", "timer", "seconds"): seconds,
+            }
+            set_values(pf, variant, values, insp.library.reasons, insp.paths)
+            log.info("part file %s: timer %s, %s s from %s", pf.path, body.enabled, seconds, recipe_id)
         state.runtime.bus.publish("production.settings", part=recipe_id)
         return _operator(state, recipe_id)
 

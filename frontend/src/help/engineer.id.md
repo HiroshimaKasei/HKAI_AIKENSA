@@ -18,7 +18,7 @@ Pengaturan disimpan di dua tempat: file part dan PC ini. Selalu perhatikan mana 
 
 | Disimpan di | Isi | Ke PC lain |
 |---|---|---|
-| File part (`data/parts/<customer>/<vehicle>/<part>.yaml`) | Resep, varian, area crop, jendela, mm/px, nilai nominal, toleransi, interval pengikatan / pengemasan, waktu tampil hasil, pengaturan AI | Dipindahkan dengan paket part (.zip) |
+| File part (`data/parts/<customer>/<vehicle>/<part>.yaml`) | Resep, varian, area crop, jendela, mm/px, nilai nominal, toleransi, interval pengikatan / pengemasan, waktu tampil hasil, timer inspeksi, pengaturan AI | Dipindahkan dengan paket part (.zip) |
 | PC ini (`data/settings/<station id>/`) | Peran kamera, pengaturan gambar, alamat dan timing PLC, tampilan, waktu operasi, retensi gambar, MySQL | Diatur di setiap PC |
 | Kalibrasi (`data/calibration/<station id>/`) | Kalibrasi lensa, homografi, penyesuaian manual | Diatur di setiap PC (tidak dapat dipindahkan) |
 
@@ -416,6 +416,7 @@ Ada empat cara untuk menambah part.
 
 - **Ikat setiap**, **Kemas setiap**, **Reset hitungan lot setelah pengemasan**
 - **Waktu tampil hasil**: waktu tampil khusus part ini (0 = tetap tampil sampai diganti). **Pakai default tiap PC** mengikuti pengaturan PC.
+- **Timer inspeksi**: aktifkan **Tampilkan timer**, isi detik per part (1 sampai 3600), lalu simpan: layar inspeksi menampilkan sisa waktu sebagai bar di atas gambar (default nonaktif). Timer dimulai saat part dipilih dan lagi pada setiap hasil (OK / NG / RECHECK); setelah 0 berlanjut ke minus dengan warna merah. Timer berhenti sementara saat inspeksi berjalan dan saat pemberitahuan ikat / pengemasan terbuka. Jika pengambilan gambar gagal (tanpa hasil), hitungan dilanjutkan. Setelah program dimulai, timer menunggu hasil pertama. Keputusan, catatan, dan PLC tidak terpengaruh.
 
 ### 2. Area & jendela {#parts-area}
 

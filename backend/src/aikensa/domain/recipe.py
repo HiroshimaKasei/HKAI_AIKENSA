@@ -225,6 +225,14 @@ class SoundSettings(_Strict):
         return _sound_name(v)
 
 
+class PartTimerConfig(_Strict):
+    """Timer per part on the 検査 page (``aikensa.runtime.part_timer``): a bar that counts down to 0 and
+    then below. Display only: it never changes a verdict."""
+
+    enabled: bool = Field(False, description="Show the timer on the 検査 page (the seconds stay when off)")
+    seconds: float = Field(60, ge=1, le=3600, description="Time for one part, from one result to the next")
+
+
 class OperatorConfig(_Strict):
     """Operator prompts and sounds. Pack wins when both prompts are due on the same part (legacy)."""
 
@@ -237,6 +245,7 @@ class OperatorConfig(_Strict):
         description="検査 page: seconds the result stays on screen before the live view comes back "
         "(0 = until switched); None = this PC's default (Settings)",
     )
+    timer: PartTimerConfig | None = Field(None, description="Timer per part on the 検査 page; None = off")
     sounds: SoundSettings = SoundSettings()
 
 

@@ -1,10 +1,15 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-14**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-15**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
 
+- **2026-12-15, 検査タイマー per part** (docs/WORKFLOW_DESIGN.md §3.10): 基本 tab → on / off + seconds (part file, off by
+  default); 検査 shows a bar over the picture that counts down and goes on below 0 in red; paused while inspecting and
+  while a 拘束 / 梱包 prompt is open. Tested (tests/test_production.py) and checked in a browser on a scratch server with
+  a fake detector (running, over, paused, both prompts, reload, NG, failed capture, off; light / dark). **Not yet used
+  on a line.** Manual text updated, pictures not.
 - **2026-12-15, markings in the part workflow** (docs/WORKFLOW_DESIGN.md §3.9): クリップ構成 → マーキング adds /
   changes / removes markings between clips (a clip-detector class) or in a window (own detector, like the 型部):
   presence only, or a distance from the left / right clip with nominal ± tolerance (a pitch column, not in TOTAL),

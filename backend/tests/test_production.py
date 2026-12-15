@@ -721,6 +721,205 @@ def test_result_hold_time_pc_and_part(prod_home: Path) -> None:
         assert client.put("/api/settings/display", json={}).json()["result_hold_s"] == 3.0
 
 
+def test_part_timer_counts_and_pauses() -> None:
+    """Full at each restart, negative after the time, paused while inspecting / while a prompt waits."""
+    from aikensa.runtime.part_timer import PartTimer
+
+    now = [100.0]
+    t = PartTimer(clock=lambda: now[0])
+
+    def after(s: float) -> tuple[float, str, str | None]:
+        now[0] += s
+        snap = t.snapshot()
+        assert snap is not None
+        return snap["remaining_s"], snap["state"], snap["pause"]
+
+    assert t.snapshot() is None
+    t.sync(10)  # program start with a remembered part: full, waiting for the first result
+    assert after(500) == (10, "waiting", None)
+    t.inspecting()
+    assert after(5) == (10, "paused", "inspect")
+    t.inspected()  # no result (capture failed): still waiting
+    assert after(5) == (10, "waiting", None)
+
+    t.restart(10)
+    assert after(4) == (6, "running", None)
+    t.sync(10)  # nothing changed: goes on
+    t.inspecting()
+    assert after(3) == (6, "paused", "inspect")
+    t.inspected()  # no result: goes on where it was
+    assert after(7.5) == (-1.5, "running", None)  # over: below 0
+
+    t.inspecting()
+    t.restart(10, "pack")  # a result with a 梱包 prompt: full, held by the prompt
+    t.inspected()
+    assert after(60) == (10, "paused", "pack")
+    assert t.prompt_done() and not t.prompt_done()
+    assert after(1) == (9, "running", None)
+    t.restart(10, "bundle")
+    t.inspecting()  # PLC button instead of 確認: the prompt is over
+    t.inspected()
+    assert after(2) == (8, "running", None)
+
+    t.sync(20)  # seconds changed on the part page: full again
+    assert after(1) == (19, "running", None)
+    t.sync(None)
+    assert t.snapshot() is None
+    t.restart(None, "pack")  # off: a prompt leaves nothing behind
+    t.sync(20)
+    assert after(1) == (19, "running", None)
+
+
+def test_part_timer_saved_in_part_file(prod_home: Path) -> None:
+    """The timer of a part (検査 page): off by default, saved in the part file, seconds kept when off."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    part_file = prod_home / "data" / "parts" / "TEST" / "TP1.yaml"
+    before = part_file.read_text(encoding="utf-8")
+
+    def saved() -> Any:
+        return yaml.safe_load(part_file.read_text(encoding="utf-8"))["operator"].get("timer")
+
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+
+        def put(**body: Any) -> Any:
+            return client.put("/api/parts/TP1/timer", json=body)
+
+        assert client.get("/api/parts/TP1/operator").json()["timer"] == {"enabled": False, "seconds": 60}
+        assert put(enabled=False, seconds=60).status_code == 200  # nothing to save
+        assert part_file.read_text(encoding="utf-8") == before
+        client.put("/api/production/part", json={"recipe_id": "TP1"})
+        assert client.get("/api/production").json()["timer"] is None
+
+        o = put(enabled=True, seconds=12.5).json()
+        assert o["timer"] == {"enabled": True, "seconds": 12.5} and o["backups"] == 1
+        assert saved() == {"enabled": True, "seconds": 12.5}
+        t = client.get("/api/production").json()["timer"]
+        assert t["seconds"] == 12.5 and t["state"] == "running" and 11 < t["remaining_s"] <= 12.5
+        assert put(enabled=False, seconds=12.5).json()["timer"] == {"enabled": False, "seconds": 12.5}
+        assert saved() == {"enabled": False, "seconds": 12.5}
+        assert client.get("/api/production").json()["timer"] is None
+
+        for bad in (0, -5, 3601):
+            assert put(enabled=True, seconds=bad).status_code == 422
+        assert client.put("/api/parts/NOPE/timer", json={"enabled": True, "seconds": 5}).status_code == 404
+        for _ in range(2):
+            assert client.post("/api/parts/TP1/nominal/undo").status_code == 200
+        assert part_file.read_text(encoding="utf-8") == before
+        assert put(enabled=True, seconds=12.5).status_code == 200
+    # a program start with the remembered part: full until the first result
+    app2 = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app2) as client:
+        t = client.get("/api/production").json()["timer"]
+        assert t == {"seconds": 12.5, "remaining_s": 12.5, "state": "waiting", "pause": None}
+
+
+def test_part_timer_variants_and_gauge(prod_home: Path) -> None:
+    """Every variant gets the timer unless it has its own; a 日常点検 gauge has none."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    part_file = prod_home / "data" / "parts" / "TEST" / "TP1.yaml"
+    own = {"operator": {"timer": {"enabled": True, "seconds": 90}}}
+    part = {k: v for k, v in TEST_PART.items() if k != "operator"}
+    part_file.write_text(
+        yaml.safe_dump({**part, "variants": {"LH": {}, "RH": {}, "X": own}}, allow_unicode=True),
+        encoding="utf-8",
+    )
+    (part_file.parent / "GAUGE.yaml").write_text(
+        yaml.safe_dump({**part, "kind": "daily_check"}, allow_unicode=True), encoding="utf-8"
+    )
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+
+        def timer(rid: str) -> Any:
+            return client.get(f"/api/parts/{rid}/operator").json()["timer"]
+
+        assert client.put("/api/parts/TP1/LH/timer", json={"enabled": True, "seconds": 30}).status_code == 200
+        assert timer("TP1/LH") == timer("TP1/RH") == {"enabled": True, "seconds": 30}
+        assert timer("TP1/X") == {"enabled": True, "seconds": 90}
+        raw = yaml.safe_load(part_file.read_text(encoding="utf-8"))
+        assert raw["operator"] == {"timer": {"enabled": True, "seconds": 30}}
+        assert timer("GAUGE") is None
+        r = client.put("/api/parts/GAUGE/timer", json={"enabled": True, "seconds": 30})
+        assert r.status_code == 422
+
+
+def test_part_timer_in_the_inspection_cycle(prod_home: Path) -> None:
+    """Result = full again; paused while inspecting and by 拘束 / 梱包 until 確認 or the next inspection."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    d = prod_home / "data" / "parts" / "TEST" / "TP1.yaml"
+    op = {**TEST_PART["operator"], "timer": {"enabled": True, "seconds": 100}}
+    d.write_text(yaml.safe_dump({**TEST_PART, "operator": op}, allow_unicode=True), encoding="utf-8")
+    app = create_app(Settings(station="prod", home=prod_home), configure_logging=False)
+    with TestClient(app) as client:
+        rt = app.state.aikensa.runtime
+        prod = rt.production
+        now = [0.0]
+        prod.timer._clock = lambda: now[0]
+        gate = threading.Event()
+        gate.set()
+        fail = [False]
+
+        def capture(recipe: Any, part: str) -> Any:
+            assert gate.wait(10)
+            if fail[0]:
+                raise ProductionError("no frame from cam1")
+            return np.zeros((60, 200, 3), np.uint8)
+
+        prod._capture = capture
+        rt.inspector._backend = FakeBackend(detections={"clip": GOOD})
+
+        def timer() -> tuple[float, str, str | None]:
+            t = client.get("/api/production").json()["timer"]
+            return t["remaining_s"], t["state"], t["pause"]
+
+        def inspect() -> Any:
+            assert client.post("/api/production/trigger").json()["accepted"]
+            assert prod.wait_idle()
+            wait_for(lambda: prod.timer.snapshot()["pause"] != "inspect")
+            return client.get("/api/production").json()["last"]
+
+        client.put("/api/production/part", json={"recipe_id": "TP1"})
+        client.put("/api/production/operator", json={"inspector_id": "1", "ppms": None})
+        now[0] += 30
+        assert timer() == (70, "running", None)
+
+        gate.clear()  # the inspection is running: paused
+        assert client.post("/api/production/trigger").json()["accepted"]
+        now[0] += 5
+        assert timer() == (70, "paused", "inspect")
+        gate.set()
+        assert prod.wait_idle()
+        wait_for(lambda: timer() == (100, "running", None))  # OK result: the next part
+
+        now[0] += 10
+        fail[0] = True  # no picture, no result: the same part goes on
+        inspect()
+        assert timer() == (90, "running", None)
+        fail[0] = False
+
+        last = inspect()  # 2nd OK: 拘束
+        now[0] += 40
+        assert last["prompt"]["kind"] == "bundle" and timer() == (100, "paused", "bundle")
+        url = "/api/production/prompt-done"
+        assert client.post(url, json={"result_id": last["id"] + 1}).json()["timer"]["state"] == "paused"
+        assert client.post(url, json={"result_id": last["id"]}).json()["timer"]["state"] == "running"
+        now[0] += 101
+        assert timer() == (-1, "running", None)
+
+        last = inspect()  # 3rd OK: 梱包, not confirmed; the next press ends it
+        assert last["prompt"]["kind"] == "pack" and timer() == (100, "paused", "pack")
+        rt.inspector._backend = FakeBackend(detections={"clip": BAD})
+        assert inspect()["status"] == "NG"
+        now[0] += 1
+        assert timer() == (99, "running", None)  # NG starts again too
+
+
 def test_result_line_width_setting(prod_home: Path) -> None:
     """Settings → 検査画面: the result image's line width, per PC; text sizes stay."""
     from aikensa.api.app import create_app

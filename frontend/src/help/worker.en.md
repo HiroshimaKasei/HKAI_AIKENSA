@@ -217,6 +217,9 @@ The screen for inspecting parts. You spend most of the working time on it.
 > [!TIP] How long the result stays
 > After an inspection, the image shows the "Result" for a few seconds, then goes back to "Live" by itself. The verdict and the pitch values stay until the next inspection. You can switch "Result / Live" by hand at any time.
 
+> [!NOTE] Inspection timer (only on parts where it is switched on)
+> The bar and the number above the image are the time left for one part. They start again with every result. After 0 they turn **red** and show the time over, e.g. "−3.2 s". The timer pauses during the inspection and until you press **OK** on a bundle or pack prompt. You can still inspect when the time is over, and the verdict does not change.
+
 ### Verdicts
 
 | Verdict | Colour | Meaning | What to do |

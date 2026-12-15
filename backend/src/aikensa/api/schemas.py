@@ -610,11 +610,19 @@ class ResultHoldIn(BaseModel):
     pc_default: bool | None = Field(None, description="Remove it from the part file (PC default applies)")
 
 
+class PartTimerSettings(BaseModel):
+    """Timer per part on the 検査 page (part file, ``operator.timer``)."""
+
+    enabled: bool
+    seconds: float = Field(ge=1, le=3600, description="Time for one part; kept in the part file when off")
+
+
 class PartOperatorOut(BaseModel):
     recipe_id: str
     bundle: PromptSettingOut
     pack: PromptSettingOut
     result_hold: ResultHoldOut
+    timer: PartTimerSettings | None = Field(None, description="None = a 日常点検 gauge (has no timer)")
     file: str | None
     part_file: str | None = Field(None, description="The part file the values are saved in")
     backups: int = Field(0, description="Earlier versions of the part file kept for undo")
@@ -1455,12 +1463,28 @@ class MySqlStatusOut(BaseModel):
     oldest: str | None
 
 
+class PartTimerOut(BaseModel):
+    """The running timer of the selected part, at the moment of the answer."""
+
+    seconds: float = Field(description="Time for one part (part file)")
+    remaining_s: float = Field(description="Seconds left; negative = over")
+    state: Literal["waiting", "running", "paused"] = Field(
+        description="waiting = full until the first result after a program start"
+    )
+    pause: Literal["inspect", "bundle", "pack"] | None = Field(description="Why it is paused")
+
+
+class PromptDoneIn(BaseModel):
+    result_id: int = Field(description="The result whose 拘束 / 梱包 prompt was confirmed")
+
+
 class ProductionStatusOut(BaseModel):
     state: Literal["no_part", "ready", "busy"]
     part: ProductionPartOut | None
     operator: OperatorOut
     counters: CountersOut | None
     last: LastResultOut | None
+    timer: PartTimerOut | None = Field(None, description="Timer per part; None = off for this part")
     mysql: MySqlStatusOut
 
 

@@ -70,6 +70,7 @@ export type AssignIn = Schemas["AssignIn"];
 export type AssignOut = Schemas["AssignOut"];
 export type AliasDetail = Schemas["AliasDetailOut"];
 export type Production = Schemas["ProductionStatusOut"];
+export type PartTimer = Schemas["PartTimerOut"];
 export type LastResult = Schemas["LastResultOut"];
 export type Counters = Schemas["CountersOut"];
 export type ResultRow = Schemas["ResultRowOut"];
@@ -609,6 +610,11 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  setPartTimer: (recipeId: string, body: Schemas["PartTimerSettings"]) =>
+    request<PartOperator>(`/api/parts/${partPath(recipeId)}/timer`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   mergeSamples: (profile: string) =>
     request<MergedSample[]>(`/api/merge/${enc(profile)}/samples`),
   mergeCapture: (profile: string) =>
@@ -636,6 +642,11 @@ export const api = {
   inspect: () =>
     request<Schemas["TriggerOut"]>("/api/production/trigger", {
       method: "POST",
+    }),
+  promptDone: (result_id: number) =>
+    request<Production>("/api/production/prompt-done", {
+      method: "POST",
+      body: JSON.stringify({ result_id }),
     }),
   adjustCounters: (ok_delta: number, ng_delta: number) =>
     request<Counters>("/api/production/counters", {

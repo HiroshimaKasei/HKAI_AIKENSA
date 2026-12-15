@@ -19,6 +19,7 @@ from aikensa.api.schemas import (
     OperatorIn,
     ProductionStatusOut,
     ProductionSummaryOut,
+    PromptDoneIn,
     RateOut,
     RecipeInfoOut,
     ResultDetailOut,
@@ -166,6 +167,14 @@ def trigger(state: AppState = Depends(get_state)) -> TriggerOut:
     event and in ``GET /api/production``."""
     _, accepted, why = state.runtime.trigger("ui")
     return TriggerOut(accepted=accepted, reason=why)
+
+
+@router.post("/api/production/prompt-done", response_model=ProductionStatusOut)
+def prompt_done(body: PromptDoneIn, state: AppState = Depends(get_state)) -> dict[str, Any]:
+    """確認 on the 拘束 / 梱包 prompt of a result: the part timer, paused by it, goes on. Nothing else
+    changes; a prompt that is not the current one is ignored."""
+    state.runtime.production.prompt_done(body.result_id)
+    return _status(state)
 
 
 @router.post("/api/production/counters", response_model=CountersOut)

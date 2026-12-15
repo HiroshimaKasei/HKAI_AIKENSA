@@ -50,6 +50,7 @@ from aikensa.results.mysql_legacy import (
     total_length,
 )
 from aikensa.results.store import Counters, Counts, InspectionRow, ResultStore
+from aikensa.runtime.part_timer import PartTimer
 
 if TYPE_CHECKING:
     from aikensa.runtime.station import StationRuntime
@@ -62,6 +63,12 @@ RESULT_JPEG_WIDTH = 2400  # the operator screen's result image (the full one is 
 
 class ProductionError(RuntimeError):
     pass
+
+
+def timer_seconds(recipe: Recipe) -> float | None:
+    """Seconds of the part's timer on the 検査 page; None = off (a 日常点検 gauge has none)."""
+    t = recipe.operator.timer
+    return t.seconds if t is not None and t.enabled and recipe.kind == "part" else None
 
 
 def _jsonable(v: Any) -> Any:
@@ -82,6 +89,7 @@ class ProductionController:
         self.last: dict[str, Any] | None = None
         self.last_jpeg: bytes | None = None
         self.busy_since: float | None = None
+        self.timer = PartTimer()
         self._sounds: SoundLibrary | None = self._load_sounds()
         self._load_state()
 
@@ -144,8 +152,8 @@ class ProductionController:
         with self._lock:
             if self.state == "busy":
                 raise ProductionError("an inspection is running")
-            if recipe_id is not None:
-                self._check_part(recipe_id)
+            recipe = None if recipe_id is None else self._check_part(recipe_id)
+            self.timer.restart(None if recipe is None else timer_seconds(recipe))
             self.part = recipe_id
             self.state = "ready" if recipe_id else "no_part"
             self.last, self.last_jpeg = None, None
@@ -175,10 +183,16 @@ class ProductionController:
                 return False, "no_inspector"
             self.state, self.busy_since = "busy", time.monotonic()
             part, op = self.part, self.operator
+        self.timer.inspecting()
         self._outputs(busy=True)
         self._publish_state()
         self._worker.submit(self._cycle, part, op, source)
         return True, None
+
+    def prompt_done(self, result_id: int) -> None:
+        """The operator confirmed the 拘束 / 梱包 prompt of this result: the part timer goes on."""
+        if self.last is not None and self.last["id"] == result_id and self.timer.prompt_done():
+            self._publish_state()
 
     def wait_idle(self, timeout: float = 30.0) -> bool:
         deadline = time.monotonic() + timeout
@@ -262,11 +276,13 @@ class ProductionController:
 
     # -- status ----------------------------------------------------------------------------------
     def status(self) -> dict[str, Any]:
-        part = None
+        part, timer = None, None
         if self.part:
             try:
                 r = self.rt.inspector.recipe(self.part)
                 op = r.operator
+                self.timer.sync(timer_seconds(r))
+                timer = self.timer.snapshot()
                 part = {
                     "id": self.part,
                     "part_number": r.part_number,
@@ -294,6 +310,7 @@ class ProductionController:
             "operator": self.operator.model_dump(),
             "counters": c.to_json() if c else None,
             "last": self.last,
+            "timer": timer,
             "mysql": self.rt.mysql_status(),
         }
 
@@ -333,6 +350,7 @@ class ProductionController:
                 if self.state == "busy":
                     self.state = "ready" if self.part else "no_part"
                 self.busy_since = None
+            self.timer.inspected()
             self._outputs(busy=False)
             self._publish_state()
 
@@ -422,6 +440,7 @@ class ProductionController:
             "sound": sounds.get("ok" if is_ok else "ng"),
             "input_status": op.input_status,
         }
+        self.timer.restart(timer_seconds(recipe), prompt)  # the next part begins (after its prompt)
         self._outputs(result=res.status)
         self.rt.bus.publish("inspection.result", **self.last)
         if prompt_info is not None and getattr(recipe.operator, prompt or "").reset_count:

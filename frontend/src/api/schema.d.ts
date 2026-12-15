@@ -895,6 +895,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/timer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Part Timer
+         * @description Timer per part on the 検査 page, **saved in the part file** (every station). Off keeps the seconds. The
+         *     part selected on 検査 starts again with a full timer.
+         */
+        put: operations["set_part_timer_api_parts__recipe_id__timer_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/nominal": {
         parameters: {
             query?: never;
@@ -2135,6 +2156,27 @@ export interface paths {
          *     event and in ``GET /api/production``.
          */
         post: operations["trigger_api_production_trigger_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/production/prompt-done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prompt Done
+         * @description 確認 on the 拘束 / 梱包 prompt of a result: the part timer, paused by it, goes on. Nothing else
+         *     changes; a prompt that is not the current one is ignored.
+         */
+        post: operations["prompt_done_api_production_prompt_done_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6085,6 +6127,8 @@ export interface components {
             bundle: components["schemas"]["PromptSettingOut"];
             pack: components["schemas"]["PromptSettingOut"];
             result_hold: components["schemas"]["ResultHoldOut"];
+            /** @description None = a 日常点検 gauge (has no timer) */
+            timer?: components["schemas"]["PartTimerSettings"] | null;
             /** File */
             file: string | null;
             /**
@@ -6404,6 +6448,46 @@ export interface components {
             } | null;
         };
         /**
+         * PartTimerOut
+         * @description The running timer of the selected part, at the moment of the answer.
+         */
+        PartTimerOut: {
+            /**
+             * Seconds
+             * @description Time for one part (part file)
+             */
+            seconds: number;
+            /**
+             * Remaining S
+             * @description Seconds left; negative = over
+             */
+            remaining_s: number;
+            /**
+             * State
+             * @description waiting = full until the first result after a program start
+             * @enum {string}
+             */
+            state: "waiting" | "running" | "paused";
+            /**
+             * Pause
+             * @description Why it is paused
+             */
+            pause: ("inspect" | "bundle" | "pack") | null;
+        };
+        /**
+         * PartTimerSettings
+         * @description Timer per part on the 検査 page (part file, ``operator.timer``).
+         */
+        PartTimerSettings: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Seconds
+             * @description Time for one part; kept in the part file when off
+             */
+            seconds: number;
+        };
+        /**
          * PitchSpecOut
          * @description The operator's pitch table of a part before any inspection.
          */
@@ -6494,6 +6578,8 @@ export interface components {
             operator: components["schemas"]["OperatorOut"];
             counters: components["schemas"]["CountersOut"] | null;
             last: components["schemas"]["LastResultOut"] | null;
+            /** @description Timer per part; None = off for this part */
+            timer?: components["schemas"]["PartTimerOut"] | null;
             mysql: components["schemas"]["MySqlStatusOut"];
         };
         /**
@@ -6613,6 +6699,14 @@ export interface components {
             };
             /** Ready */
             ready: boolean;
+        };
+        /** PromptDoneIn */
+        PromptDoneIn: {
+            /**
+             * Result Id
+             * @description The result whose 拘束 / 梱包 prompt was confirmed
+             */
+            result_id: number;
         };
         /** PromptOut */
         PromptOut: {
@@ -9505,6 +9599,41 @@ export interface operations {
             };
         };
     };
+    set_part_timer_api_parts__recipe_id__timer_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartTimerSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartOperatorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_part_nominal_api_parts__recipe_id__nominal_put: {
         parameters: {
             query?: never;
@@ -11832,6 +11961,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TriggerOut"];
+                };
+            };
+        };
+    };
+    prompt_done_api_production_prompt_done_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptDoneIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -217,6 +217,9 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 > [!TIP] Berapa lama hasil ditampilkan
 > Setelah inspeksi, gambar menampilkan "Hasil" selama beberapa detik, lalu otomatis kembali ke "Langsung". Keputusan dan nilai pitch tetap ditampilkan sampai inspeksi berikutnya. Anda dapat mengganti "Hasil / Langsung" secara manual kapan saja.
 
+> [!NOTE] Timer inspeksi (hanya pada part yang diaktifkan)
+> Bar dan angka di atas gambar adalah sisa waktu untuk satu part. Keduanya dimulai lagi pada setiap hasil. Setelah 0, warnanya menjadi **merah** dan menampilkan waktu yang terlewat, mis. "−3.2 s". Timer berhenti sementara saat inspeksi berjalan dan sampai Anda menekan **OK** pada perintah ikat atau kemas. Inspeksi tetap bisa dilakukan setelah waktu habis, dan keputusan tidak berubah.
+
 ### Keputusan
 
 | Keputusan | Warna | Arti | Yang harus dilakukan |
