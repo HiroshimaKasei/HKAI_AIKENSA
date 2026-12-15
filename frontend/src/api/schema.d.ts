@@ -785,6 +785,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/parts/{recipe_id}/regions/{step_id}/shape": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Window Shape
+         * @description Which part of the part image a step looks at: the whole image, a left / right strip, a rectangle, or
+         *     the crop around each detection (size / margin). Saved in the part file (backup + undo); padding kept.
+         */
+        put: operations["set_window_shape_api_parts__recipe_id__regions__step_id__shape_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/parts/{recipe_id}/regions/{step_id}/padding": {
         parameters: {
             query?: never;
@@ -6686,6 +6707,8 @@ export interface components {
                 number,
                 number
             ] | null;
+            /** @description Try another window shape (not saved): whole image, strip, rectangle, around */
+            shape?: components["schemas"]["WindowShapeIn"] | null;
             /**
              * Pad
              * @description Try this padding (not saved); null = in use
@@ -6710,8 +6733,19 @@ export interface components {
                 number,
                 number
             ];
-            /** Image Size */
+            /**
+             * Image Size
+             * @description the part image [w, h]
+             */
             image_size: [
+                number,
+                number
+            ];
+            /**
+             * Model Size
+             * @description the image the model was given [w, h]: the window plus its padding (= the picture)
+             */
+            model_size: [
                 number,
                 number
             ];
@@ -7670,6 +7704,33 @@ export interface components {
                 number
             ];
         };
+        /** WindowShapeIn */
+        WindowShapeIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "rect" | "strip" | "around" | "full";
+            /** Strip */
+            strip?: ("left" | "right") | null;
+            /**
+             * Px
+             * @description strip: width; around: crop size (size) or margin (pad)
+             */
+            px?: number | null;
+            /** Rect */
+            rect?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
+            /**
+             * Expand
+             * @description around (expand): margin as a fraction of the box
+             */
+            expand?: number | null;
+        };
         /**
          * WindowStepOut
          * @description A step that looks at the part image with a model or a window (切り出しツール).
@@ -7685,10 +7746,29 @@ export interface components {
             enabled: boolean;
             /**
              * Kind
-             * @description rect: window [x, y, w, h] (editable); strip: left / right strip; around: a crop around each detection of `source` (crop_classify, px = crop size); full: whole image
+             * @description rect: window [x, y, w, h]; strip: left / right strip `px` wide; around: a crop around each detection of `source` (`around` says which value sizes it); full: whole image
              * @enum {string}
              */
             kind: "rect" | "strip" | "around" | "full";
+            /**
+             * Shapes
+             * @description what the window can be set to (PUT …/regions/{step}/shape); [] = not adjustable
+             * @default []
+             */
+            shapes: ("rect" | "strip" | "around" | "full")[];
+            /**
+             * Around
+             * @description around: size = square crop of `px` (crop_classify fixed), expand = box + `expand` x its size (crop_classify bbox_expand), pad = box + `px` on each side (clip_keypoint_offset)
+             */
+            around?: ("size" | "expand" | "pad") | null;
+            /** Expand */
+            expand?: number | null;
+            /**
+             * Applies To
+             * @description Variants a change of this window applies to ('' = a part without variants)
+             * @default []
+             */
+            applies_to: string[];
             /**
              * Rect
              * @description in use on this station
@@ -8953,6 +9033,42 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartRegionsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_window_shape_api_parts__recipe_id__regions__step_id__shape_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+                step_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WindowShapeIn"];
             };
         };
         responses: {

@@ -57,6 +57,7 @@ export type TestSource =
   | { kind: "upload"; file: File; is: "part" | "canvas" };
 export type PartRegions = Schemas["PartRegionsOut"];
 export type WindowStep = Schemas["WindowStepOut"];
+export type WindowShape = Schemas["WindowShapeIn"];
 export type RegionTest = Schemas["RegionTestOut"];
 export type Rect4 = [number, number, number, number];
 export type WindowChecks = Schemas["WindowChecksOut"];
@@ -336,16 +337,23 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ pad, pad_value: padValue }),
     }),
+  /** Which part of the part image a step looks at (whole / strip / rectangle / around); part file. */
+  setWindowShape: (id: string, step: string, shape: WindowShape) =>
+    request<PartRegions>(`/api/parts/${partPath(id)}/regions/${enc(step)}/shape`, {
+      method: "PUT",
+      body: JSON.stringify(shape),
+    }),
   testRegion: (
     id: string,
     step: string,
     rect: Rect4 | null,
     sample?: string | null,
     pad?: { pad: number; pad_value: number } | null,
+    shape?: WindowShape | null,
   ) =>
     request<RegionTest>(
       `/api/parts/${partPath(id)}/regions/${enc(step)}/test${sample ? `?sample=${enc(sample)}` : ""}`,
-      { method: "POST", body: JSON.stringify({ rect, ...(pad ?? {}) }) },
+      { method: "POST", body: JSON.stringify({ rect, ...(shape ? { shape } : {}), ...(pad ?? {}) }) },
     ),
   models: () => request<ModelAlias[]>("/api/models"),
   modelDetail: (alias: string) =>

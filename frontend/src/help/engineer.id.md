@@ -444,6 +444,12 @@ Atur dengan urutan berikut: ① area part pada kanvas → ② periksa dan uji je
 3. **Uji jendela ini (belum disimpan)** menjalankan deteksi di jendela tersebut (tidak ada yang disimpan, diputuskan, atau dikirim ke PLC).
 4. Jika sudah benar, tekan **Simpan di file part**.
 
+Bentuk jendela dan sekitarnya juga diubah di sini (file part tidak perlu diedit dengan tangan):
+
+- **Bentuk jendela**: **Seluruh gambar** / **Strip kiri** / **Strip kanan** (lebar strip dalam px) / **Persegi panjang** (x, y, w, h). Pilihan ditampilkan kuning pada gambar dan dapat dicoba dengan **Uji jendela ini (belum disimpan)** sebelum disimpan. Padding tetap saat bentuk diubah.
+- **Padding**: bingkai (putih / hitam) di sekitar jendela sebelum dilihat model; juga untuk langkah yang melihat seluruh gambar. Samakan dengan saat pelatihan.
+- **Potongan di sekitar setiap deteksi**: langkah yang melihat sekitar setiap deteksi dari langkah lain (mis. klasifikasi klip setengah masuk) mengubah ukuran potongan atau margin di sekitar kotak.
+
 **Pemeriksaan jendela (deteksi / klasifikasi tambahan)**: tambahkan deteksi (pemeriksaan jumlah) atau klasifikasi (kelas OK / NG) di dalam sebuah jendela.
 
 1. Tekan **Tambah pemeriksaan** dan pilih "Deteksi dan hitung" atau "Potong dan klasifikasi".

@@ -552,8 +552,20 @@ class WindowStepOut(BaseModel):
     model: str | None
     enabled: bool
     kind: Literal["rect", "strip", "around", "full"] = Field(
-        description="rect: window [x, y, w, h] (editable); strip: left / right strip; around: a crop around "
-        "each detection of `source` (crop_classify, px = crop size); full: whole image"
+        description="rect: window [x, y, w, h]; strip: left / right strip `px` wide; around: a crop around "
+        "each detection of `source` (`around` says which value sizes it); full: whole image"
+    )
+    shapes: list[Literal["rect", "strip", "around", "full"]] = Field(
+        [], description="what the window can be set to (PUT …/regions/{step}/shape); [] = not adjustable"
+    )
+    around: Literal["size", "expand", "pad"] | None = Field(
+        None,
+        description="around: size = square crop of `px` (crop_classify fixed), expand = box + `expand` x its "
+        "size (crop_classify bbox_expand), pad = box + `px` on each side (clip_keypoint_offset)",
+    )
+    expand: float | None = None
+    applies_to: list[str] = Field(
+        [], description="Variants a change of this window applies to ('' = a part without variants)"
     )
     rect: tuple[int, int, int, int] | None = Field(None, description="in use on this station")
     strip: Literal["left", "right"] | None = None
@@ -1059,9 +1071,20 @@ class PartPitchIn(BaseModel):
     display_tol_minus: list[float] | None = Field(None, description="Displayed - side when different")
 
 
+class WindowShapeIn(BaseModel):
+    kind: Literal["rect", "strip", "around", "full"]
+    strip: Literal["left", "right"] | None = None
+    px: int | None = Field(None, description="strip: width; around: crop size (size) or margin (pad)")
+    rect: tuple[int, int, int, int] | None = None
+    expand: float | None = Field(None, description="around (expand): margin as a fraction of the box")
+
+
 class RegionTestIn(BaseModel):
     rect: tuple[int, int, int, int] | None = Field(
         None, description="Try this window [x, y, w, h] (not saved); null = the one in use"
+    )
+    shape: WindowShapeIn | None = Field(
+        None, description="Try another window shape (not saved): whole image, strip, rectangle, around"
     )
     pad: int | None = Field(None, ge=0, le=2048, description="Try this padding (not saved); null = in use")
     pad_value: int | None = Field(None, ge=0, le=255)
@@ -1086,7 +1109,10 @@ class RegionTestOut(BaseModel):
     step: str
     step_type: str
     region: tuple[int, int, int, int] = Field(description="the window in part-image px [x, y, w, h]")
-    image_size: tuple[int, int]
+    image_size: tuple[int, int] = Field(description="the part image [w, h]")
+    model_size: tuple[int, int] = Field(
+        description="the image the model was given [w, h]: the window plus its padding (= the picture)"
+    )
     detections: list[RegionDetectionOut]
     error: str | None = Field(description="first step error up to this step (model missing, …)")
     ms: float

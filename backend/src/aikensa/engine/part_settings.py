@@ -212,10 +212,31 @@ def rect_steps(recipe: Recipe) -> list[dict[str, Any]]:
     return out
 
 
+# steps that look at a crop around each detection of another step, and the value that sizes the crop
+_AROUND = {"crop_classify", "clip_keypoint_offset"}
+
+
+def window_shapes(step_type: str) -> list[str]:
+    """The window shapes a step type can be given on the part page: ``full`` (whole part image; only when
+    its ``roi`` may be left out), ``strip`` (left / right, ``px`` wide), ``rect`` ([x, y, w, h]); ``around``
+    for a crop around each detection (its size / margin); [] = no window to set."""
+    from aikensa.engine import steps  # noqa: F401  (registers the core steps)
+    from aikensa.engine.registry import STEPS
+
+    if step_type in _AROUND:
+        return ["around"]
+    st = STEPS.get(step_type)
+    field = st.params.model_fields.get("roi") if st else None
+    if field is None:
+        return []
+    return (["full"] if not field.is_required() else []) + ["strip", "rect"]
+
+
 def window_steps(recipe: Recipe) -> list[dict[str, Any]]:
     """Every step that looks at the part image with a model or a window, and which part of the image:
-    ``rect`` (a window [x, y, w, h], editable), ``strip`` (a left / right strip ``px`` wide), ``around``
-    (a small crop around each detection of another step: ``crop_classify``) or ``full``."""
+    ``rect`` (a window [x, y, w, h]), ``strip`` (a left / right strip ``px`` wide), ``around`` (a crop
+    around each detection of another step: ``crop_classify`` size / expand, ``clip_keypoint_offset`` margin)
+    or ``full``; ``shapes`` = what it can be changed to (``window_shape_values``)."""
     out = []
     for s in recipe.pipeline:
         roi = s.params.get("roi")
@@ -224,7 +245,7 @@ def window_steps(recipe: Recipe) -> list[dict[str, Any]]:
             continue
         item: dict[str, Any] = {"step": s.id, "step_type": s.step, "model": model, "enabled": s.enabled,
                                 "kind": "full", "rect": None, "strip": None, "px": None,
-                                "source": None}  # fmt: skip
+                                "source": None, "shapes": window_shapes(s.step)}  # fmt: skip
         if isinstance(roi, dict):
             item.update(pad=int(roi.get("pad") or 0), pad_value=int(roi.get("pad_value", 255)))
         if isinstance(roi, dict) and roi.get("rect") is not None:
@@ -233,9 +254,100 @@ def window_steps(recipe: Recipe) -> list[dict[str, Any]]:
             item.update(kind="strip", strip=roi["strip"], px=int(roi.get("px") or 0))
         elif s.step == "crop_classify":
             crop = s.params.get("crop") or {}
-            item.update(kind="around", px=crop.get("size"), source=s.params.get("source"))
+            if crop.get("mode", "fixed") == "bbox_expand":
+                item.update(kind="around", around="expand", expand=float(crop.get("expand", 0.25)))
+            else:
+                item.update(kind="around", around="size", px=int(crop.get("size", 128)))
+            item.update(source=s.params.get("source"))
+        elif s.step == "clip_keypoint_offset":
+            item.update(kind="around", around="pad", px=int(s.params.get("pad", 84)),
+                        source=s.params.get("source"))  # fmt: skip
         out.append(item)
     return out
+
+
+def with_window_shape(recipe: Recipe, step_id: str, kind: str, **kw: Any) -> Recipe:
+    """The recipe with another window on one step (a test, nothing saved); same checks as a save."""
+    values = window_shape_values(recipe, step_id, kind, **kw)
+    steps = []
+    for s in recipe.pipeline:
+        if s.id != step_id:
+            steps.append(s)
+            continue
+        data = s.model_dump()
+        for path, value in values.items():
+            node, *rest = path[2:]
+            keys = [node, *rest]
+            cur = data
+            for k in keys[:-1]:
+                if not isinstance(cur.get(k), dict):
+                    cur[k] = {}
+                cur = cur[k]
+            if value is None:
+                cur.pop(keys[-1], None)
+            else:
+                cur[keys[-1]] = value
+        steps.append(type(s).model_validate(data))
+    return recipe.model_copy(update={"pipeline": steps})
+
+
+def window_shape_values(
+    recipe: Recipe,
+    step_id: str,
+    kind: str,
+    *,
+    strip: str | None = None,
+    px: int | None = None,
+    rect: Rect | None = None,
+    expand: float | None = None,
+) -> dict[tuple[str, ...], Any]:
+    """The part-file values (``part_edit.set_values``) that give a step this window: the whole part image, a
+    left / right strip ``px`` wide, a rectangle, or (``around``) the crop size / margin around each detection.
+    The window's padding is kept."""
+    step = next((s for s in recipe.pipeline if s.id == step_id), None)
+    if step is None:
+        raise KeyError(f"step '{step_id}' not found in {recipe.id}")
+    shapes = window_shapes(step.step)
+    if kind not in shapes:
+        allowed = ", ".join(shapes) or "none"
+        raise ValueError(
+            f"step '{step_id}' ({step.step}) cannot have a '{kind}' window (possible: {allowed})"
+        )
+    base: tuple[str, ...] = ("steps", step_id)
+    if kind == "around":
+        if step.step == "clip_keypoint_offset":
+            if px is None or not 0 <= px <= 2048:
+                raise ValueError("the margin around each detection is 0 .. 2048 px")
+            return {(*base, "pad"): int(px)}
+        crop = step.params.get("crop") or {}
+        if crop.get("mode", "fixed") == "bbox_expand":
+            if expand is None or not 0 <= expand <= 3:
+                raise ValueError("the margin around each box is 0 .. 3 (fraction of the box)")
+            return {(*base, "crop", "expand"): float(expand)}
+        if px is None or not 8 <= px <= 2048:
+            raise ValueError("the crop around each detection is 8 .. 2048 px")
+        return {(*base, "crop", "size"): int(px)}
+    roi = step.params.get("roi")
+    # the padding stays; the whole roi is written at once (shape keys first, as in a hand-written file)
+    keep = {k: roi[k] for k in ("pad", "pad_value") if isinstance(roi, dict) and k in roi}
+    r = (*base, "roi")
+    size = part_image_size(recipe)
+    if kind == "full":  # an roi with only its padding = the whole image, padded
+        return {r: keep or None}
+    if kind == "strip":
+        if strip not in ("left", "right"):
+            raise ValueError("a strip is 'left' or 'right'")
+        if px is None or px <= 0 or (size and px > size[0]):
+            raise ValueError(f"strip width {px}: 1 .. {size[0] if size else '?'} px (the part image width)")
+        return {r: {"strip": strip, "px": int(px), **keep}}
+    if rect is None:
+        raise ValueError("a rectangle needs [x, y, w, h]")
+    x, y, w, h = rect
+    if w <= 0 or h <= 0 or x < 0 or y < 0:
+        raise ValueError(f"window {list(rect)}: x, y must be >= 0 and width, height > 0")
+    if size and (x + w > size[0] or y + h > size[1]):
+        raise ValueError(f"window {list(rect)} goes outside the {size[0]}x{size[1]} part image")
+    return {r: {"rect": [int(v) for v in rect], **keep}}
 
 
 def check_rect(recipe: Recipe, step_id: str, rect: Rect) -> None:

@@ -69,6 +69,7 @@ from aikensa.api.schemas import (
     WindowCheckOut,
     WindowChecksOut,
     WindowFitOut,
+    WindowShapeIn,
 )
 from aikensa.calibration.service import CalibrationError
 from aikensa.domain.recipe import PartFile, prompt_every
@@ -117,8 +118,11 @@ from aikensa.engine.part_settings import (
     save_regions,
     variant_key,
     warp_quad,
+    window_shape_values,
+    window_shapes,
     window_steps,
     windows_outside,
+    with_window_shape,
 )
 from aikensa.engine.registry import catalogue
 from aikensa.engine.runner import RecipeError, chain_segments, compile_recipe, main_check, pitch_spec
@@ -381,7 +385,15 @@ def _regions(state: AppState, recipe_id: str) -> PartRegionsOut:
             "recipe_id": recipe_id,
             "image_size": part_image_size(here),
             "steps": steps,
-            "windows": window_steps(insp.recipe(recipe_id)),
+            "windows": [
+                {
+                    **w,
+                    "applies_to": [variant or ""]
+                    if daily
+                    else where_written(pf, variant, ("steps", w["step"], "roi")),
+                }
+                for w in window_steps(insp.recipe(recipe_id))
+            ],
             "siblings": siblings,
             "file": str(path) if path.is_file() else None,
             "storage": "pc" if daily else "part_file",
@@ -433,6 +445,29 @@ async def set_part_region(
     return await _call(work)
 
 
+@router.put("/api/parts/{recipe_id:path}/regions/{step_id}/shape", response_model=PartRegionsOut)
+async def set_window_shape(
+    recipe_id: str, step_id: str, body: WindowShapeIn, state: AppState = Depends(get_state)
+) -> PartRegionsOut:
+    """Which part of the part image a step looks at: the whole image, a left / right strip, a rectangle, or
+    the crop around each detection (size / margin). Saved in the part file (backup + undo); padding kept."""
+    insp = _insp(state)
+
+    def work() -> PartRegionsOut:
+        base = insp.recipe(recipe_id)  # this PC's part image: a window must fit it
+        if base.kind == "daily_check":
+            raise ValueError("the 日常点検 gauge windows are set as rectangles on this PC")
+        values = window_shape_values(
+            base, step_id, body.kind, strip=body.strip, px=body.px, rect=body.rect, expand=body.expand
+        )
+        pf, v = _part_file(state, recipe_id)
+        set_values(pf, v, values, insp.library.reasons, insp.paths)
+        state.runtime.bus.publish("production.settings", part=recipe_id)
+        return _regions(state, recipe_id)
+
+    return await _call(work)
+
+
 @router.put("/api/parts/{recipe_id:path}/regions/{step_id}/padding", response_model=PartRegionsOut)
 async def set_region_padding(
     recipe_id: str, step_id: str, body: RegionPadIn, state: AppState = Depends(get_state)
@@ -446,7 +481,7 @@ async def set_region_padding(
         if base.kind == "daily_check":
             raise ValueError("the 日常点検 gauge windows have no padding setting")
         step = next((s for s in base.pipeline if s.id == step_id), None)
-        if step is None or not isinstance(step.params.get("roi"), dict):
+        if step is None or "rect" not in window_shapes(step.step):  # whole image too: padded
             raise KeyError(f"step '{step_id}' has no window in {recipe_id}")
         pf, v = _part_file(state, recipe_id)
         values: dict[tuple[str, ...], Any] = {
@@ -510,8 +545,8 @@ def _with_padding(recipe: Any, step_id: str, pad: int | None, pad_value: int | N
     steps = []
     for s in recipe.pipeline:
         roi = s.params.get("roi")
-        if s.id == step_id and isinstance(roi, dict):
-            new = dict(roi)
+        if s.id == step_id and (isinstance(roi, dict) or "rect" in window_shapes(s.step)):
+            new = dict(roi or {})  # a whole-image window gets an roi with only its padding
             if pad is not None:
                 new["pad"] = pad
             if pad_value is not None:
@@ -585,7 +620,12 @@ async def test_region(
 
     def work() -> RegionTestOut:
         recipe = insp.recipe(recipe_id)
-        if body.rect is not None:
+        if body.shape is not None:
+            sh = body.shape
+            recipe = with_window_shape(
+                recipe, step_id, sh.kind, strip=sh.strip, px=sh.px, rect=sh.rect, expand=sh.expand
+            )
+        elif body.rect is not None:
             check_rect(recipe, step_id, body.rect)
             recipe = apply_regions(recipe, {step_id: body.rect})
         if body.pad is not None or body.pad_value is not None:
@@ -648,12 +688,14 @@ async def test_region(
             crop = cv2.resize(crop, (2400, max(1, round(crop.shape[0] * f))), interpolation=cv2.INTER_AREA)
         err = next((f"{e.id}: {e.error}" for e in res.trace if e.error), None)
         h, w = win.image.shape[:2]
+        p = int(roi.get("pad") or 0) if isinstance(roi, dict) else 0
         return RegionTestOut.model_validate(
             {
                 "step": step_id,
                 "step_type": step.step,
-                "region": (x0, y0, w, h),
+                "region": (x0 + p, y0 + p, w - 2 * p, h - 2 * p),
                 "image_size": (img.shape[1], img.shape[0]),
+                "model_size": (w, h),
                 "detections": dets,
                 "error": err,
                 "ms": res.duration_ms,

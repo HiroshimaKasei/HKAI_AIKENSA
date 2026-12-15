@@ -509,8 +509,22 @@ image (rect, strips, "around each detection"), click / type to move or resize a 
 the recipe runs up to that step on the window being tried (`POST /api/parts/{id}/regions/{step}/test`,
 `runner.run(until=…)`, nothing stored) and the window comes back with the model's boxes / points and
 confidences. Then **品番ファイルに保存**, or copy the `roi:` line shown for the part file (all variants or one
-variant). A new window with its own detection or classification is added as a window check (§5.6); editing
-strips is done in the part file.
+variant). A new window with its own detection or classification is added as a window check (§5.6).
+
+**Every window can be changed there (2026-12-15)** — a new part needs no hand edits of `roi:`:
+
+* **窓の形** (steps with an `roi`): 画像全体 (no `roi`; only for steps whose `roi` is optional, not
+  `region_classify`) / 左の帯 / 右の帯 (`strip` + 帯の幅 px, 1 .. image width) / 矩形 (`rect`, x / y / w / h or
+  click). Switching keeps the step's padding (`pad` / `pad_value`): a padded whole image is `roi: { pad: 512 }`.
+  A rectangle starts from the strip's area, a strip from the rectangle's far edge. The draft (yellow) can be
+  tested before saving (`POST …/regions/{step}/test` with `shape`; the model gets the draft window + padding,
+  nothing stored); 品番ファイルに保存 writes the whole `roi` (`PUT /api/parts/{id}/regions/{step}/shape`,
+  backup + undo; variants: SaveTargetBadge = where it is written). 日常点検 windows stay rectangles (per PC).
+* **余白 (パディング)** also on whole-image steps (e.g. a segmentation model trained on padded images).
+* **検出の周りの切り出し** (steps that look around each detection of another step): `crop_classify` → `crop.size`
+  (8 .. 2048 px square) or `crop.expand` (bbox × factor, 0 .. 3); `clip_keypoint_offset` → `pad` (px around
+  each clip box). Code: `engine/part_settings.window_shapes / window_shape_values`, tests
+  `tests/test_part_windows.py`.
 
 ### 5.4 Checks per clip, at chosen positions, compounded (proposed 2026-12-10)
 

@@ -552,9 +552,12 @@ def _replace_list(txt: _Text, m: CommentedMap, key: str, vt: str) -> None:
 
 
 def _replace_map(txt: _Text, m: CommentedMap, key: str, vt: str) -> None:
-    """A small map of plain values (``classes: { OK: OK, NG: NG }``, or as a block) -> ``vt`` (flow)."""
+    """A small map (``classes: { OK: OK, NG: NG }``, ``roi: { rect: [0, 0, 512, 512], pad: 512 }``, or as a
+    block whose nested values are one-line flow lists / maps) -> ``vt`` (flow)."""
     cur = m[key]
-    if any(isinstance(v, (dict, list)) for v in cur.values()):
+    if not cur.fa.flow_style() and any(
+        not v.fa.flow_style() for v in cur.values() if isinstance(v, (dict, list))
+    ):  # a block list / map inside: its end is not known here (a result that does not parse is refused)
         raise PartEditError(f"'{key}' has another form in the file: edit it there")
     if cur.fa.flow_style():
         full = txt.text()

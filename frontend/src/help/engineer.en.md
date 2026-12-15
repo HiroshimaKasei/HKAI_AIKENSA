@@ -444,6 +444,12 @@ Set them in this order: ① the part's area on the canvas → ② check and test
 3. **Test this window (unsaved)** runs the detection in that window (nothing is saved, judged or sent to the PLC).
 4. If it is right, press **Save in the part file**.
 
+The window's shape and its surroundings are all changed here too (no hand edits of the part file):
+
+- **Window shape**: **Whole image** / **Left strip** / **Right strip** (strip width in px) / **Rectangle** (x, y, w, h). The choice shows in yellow on the image and can be tried with **Test this window (unsaved)** before saving. The padding stays when the shape changes.
+- **Padding**: a border (white / black) put around the window before the model sees it; also for steps that look at the whole image. Use the same as in training.
+- **Crop around each detection**: steps that look around each detection of another step (e.g. the half-inserted classifier) change the crop size or the margin around the box.
+
 **Window checks (extra detection / classification)**: add a detection (count check) or classification (OK / NG classes) inside a window.
 
 1. Press **Add check** and choose "Detect and count" or "Cut out and classify".

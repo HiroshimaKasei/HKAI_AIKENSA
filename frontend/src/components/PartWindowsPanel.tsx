@@ -33,10 +33,13 @@ import {
   IconRefresh,
 } from "@tabler/icons-react";
 
-import { api, partImageUrl, type RegionTest, type WindowStep } from "@/api/client";
+import { api, partImageUrl, type RegionTest, type WindowShape, type WindowStep } from "@/api/client";
 import { SaveTargetBadge, usePartRefresh } from "@/components/PartFileNote";
 
 type Rect4 = [number, number, number, number];
+type ShapeKey = "full" | "left" | "right" | "rect";
+const shapeKey = (s: { kind: string; strip?: string | null } | null): ShapeKey | null =>
+  s == null ? null : s.kind === "strip" ? (s.strip === "right" ? "right" : "left") : s.kind === "rect" ? "rect" : s.kind === "full" ? "full" : null;
 const COLORS = ["#22b8cf", "#fab005", "#40c057", "#e64980", "#7950f2", "#fd7e14"];
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -80,9 +83,41 @@ export function PartWindowsPanel({
 
   const [draft, setDraft] = useState<Rect4 | null>(null);
   useEffect(() => setDraft(null), [part, stepId, sel?.rect?.join(",")]);
-  const rect = draft ?? ((sel?.rect ?? null) as Rect4 | null);
+  // another window shape being tried (whole image / strip / rectangle / crop around each detection)
+  const [shapeDraft, setShapeDraft] = useState<WindowShape | null>(null);
+  useEffect(() => setShapeDraft(null), [part, stepId, sel?.kind, sel?.strip, sel?.px, sel?.expand, sel?.rect?.join(",")]);
+  const shapeRect = shapeDraft?.kind === "rect" ? (shapeDraft.rect as Rect4) : null;
+  const rect = shapeRect ?? draft ?? ((sel?.rect ?? null) as Rect4 | null);
   const dirty = draft != null && sel?.rect != null && draft.join(",") !== sel.rect.join(",");
   const [iw, ih] = (data?.image_size ?? [1, 1]) as [number, number];
+  const editRect = sel?.kind === "rect" || shapeRect != null; // the x / y / w / h editor is open
+  const canShape = fileMode && (sel?.shapes ?? []).some((s) => s !== "around");
+  const canAround = fileMode && sel?.kind === "around" && (sel?.shapes ?? []).includes("around");
+  const stripArea = (side: string | null | undefined, px: number): Rect4 =>
+    side === "right" ? [Math.max(0, iw - px), 0, Math.min(px, iw), ih] : [0, 0, Math.min(px, iw), ih];
+  const chooseShape = (k: ShapeKey) => {
+    if (!sel) return;
+    if (k === shapeKey(sel)) return setShapeDraft(null); // back to what is saved
+    if (k === "full") return setShapeDraft({ kind: "full" });
+    if (k === "left" || k === "right") {
+      // the width the step has now; from a rectangle: up to its far edge
+      const r = (shapeRect ?? (sel.kind === "rect" ? sel.rect : null)) as Rect4 | null;
+      const px =
+        shapeDraft?.kind === "strip"
+          ? (shapeDraft.px ?? 0)
+          : sel.kind === "strip"
+            ? (sel.px ?? 0)
+            : r
+              ? k === "left"
+                ? r[0] + r[2]
+                : iw - r[0]
+              : 0;
+      return setShapeDraft({ kind: "strip", strip: k, px: Math.min(iw, px || Math.round(iw / 4)) });
+    }
+    // a rectangle starts as the area the step looks at now
+    const a = sel.kind === "strip" && sel.px ? stripArea(sel.strip, sel.px) : ([0, 0, iw, ih] as Rect4);
+    setShapeDraft({ kind: "rect", rect: a });
+  };
 
   const imgUrl = useMemo(() => (part ? partImageUrl(part, 2400, sample) : null), [part, sample, stamp]);
   const [imgError, setImgError] = useState(false);
@@ -106,8 +141,23 @@ export function PartWindowsPanel({
   useEffect(() => setResult(null), [part, stepId, sample]);
   const test = useMutation({
     mutationFn: () =>
-      api.testRegion(part ?? "", stepId ?? "", dirty ? rect : null, sample, padDirty ? pad : null),
+      api.testRegion(
+        part ?? "",
+        stepId ?? "",
+        !shapeDraft && dirty ? rect : null,
+        sample,
+        padDirty ? pad : null,
+        shapeDraft,
+      ),
     onSuccess: setResult,
+  });
+  const saveShape = useMutation({
+    mutationFn: (s: WindowShape) => api.setWindowShape(part ?? "", stepId ?? "", s),
+    onSuccess: (d) => {
+      qc.setQueryData(["part-regions", part], d);
+      refresh();
+      setShapeDraft(null);
+    },
   });
   const save = useMutation({
     mutationFn: (r: Rect4 | null) => api.setPartRegion(part ?? "", stepId ?? "", r),
@@ -123,18 +173,19 @@ export function PartWindowsPanel({
     const h = Math.max(8, Math.min(Math.round(r[3]), ih));
     return [Math.max(0, Math.min(Math.round(r[0]), iw - w)), Math.max(0, Math.min(Math.round(r[1]), ih - h)), w, h];
   };
+  const setRect = (r: Rect4) => (shapeRect ? setShapeDraft({ kind: "rect", rect: r }) : setDraft(r));
   const set = (i: number, v: number | string) => {
     if (!rect) return;
     const r = [...rect] as Rect4;
     r[i] = Number(v) || 0;
-    setDraft(clamp(r));
+    setRect(clamp(r));
   };
   const moveTo = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!rect || sel?.kind !== "rect") return;
+    if (!rect || !editRect) return;
     const box = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - box.left) / box.width) * iw;
     const y = ((e.clientY - box.top) / box.height) * ih;
-    setDraft(clamp([x - rect[2] / 2, y - rect[3] / 2, rect[2], rect[3]]));
+    setRect(clamp([x - rect[2] / 2, y - rect[3] / 2, rect[2], rect[3]]));
   };
 
   const variant = part?.includes("/") ? part.split("/")[1] : null;
@@ -144,9 +195,10 @@ export function PartWindowsPanel({
 
   const u = Math.max(iw, ih) / 120; // drawing unit in part-image px
   const area = (w: WindowStep): Rect4 | null => {
-    if (w.kind === "rect") return (w.step === stepId ? rect : (w.rect as Rect4 | null)) ?? null;
-    if (w.kind === "strip" && w.px)
-      return w.strip === "left" ? [0, 0, Math.min(w.px, iw), ih] : [Math.max(0, iw - w.px), 0, Math.min(w.px, iw), ih];
+    const s = w.step === stepId && shapeDraft ? shapeDraft : w;
+    if (s.kind === "rect") return (w.step === stepId ? rect : (w.rect as Rect4 | null)) ?? null;
+    if (s.kind === "strip" && s.px) return stripArea(s.strip, s.px);
+    if (s.kind === "full" && w.step === stepId && shapeDraft) return [0, 0, iw, ih];
     return null;
   };
 
@@ -162,7 +214,8 @@ export function PartWindowsPanel({
       drawn.slice(0, k).filter(({ a: b }) => Math.abs(b[0] - a[0]) < iw * 0.06 && Math.abs(b[1] - a[1]) < ih * 0.2)
         .length,
   );
-  const colorOf = (step: string, i: number) => (step === stepId && dirty ? "#fab005" : COLORS[i % COLORS.length]);
+  const colorOf = (step: string, i: number) =>
+    step === stepId && (dirty || shapeDraft) ? "#fab005" : COLORS[i % COLORS.length];
 
   return (
     <Stack id="part-windows">
@@ -229,7 +282,7 @@ export function PartWindowsPanel({
                     inset: 0,
                     width: "100%",
                     height: "100%",
-                    cursor: sel?.kind === "rect" ? "crosshair" : "default",
+                    cursor: editRect ? "crosshair" : "default",
                   }}
                 >
                   {drawn.map(({ w, i, a: a0 }, k) => {
@@ -256,12 +309,14 @@ export function PartWindowsPanel({
                           fill={on ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.0001)"}
                           stroke={color}
                           strokeWidth={on ? u * 0.5 : u * 0.25}
-                          strokeDasharray={w.kind === "strip" ? `${u} ${u * 0.6}` : undefined}
+                          strokeDasharray={
+                            (on && shapeDraft ? shapeDraft.kind : w.kind) === "strip" ? `${u} ${u * 0.6}` : undefined
+                          }
                         />
                       </g>
                     );
                   })}
-                  {sel?.kind === "rect" && fileRect && rect && fileRect.join(",") !== rect.join(",") && (
+                  {sel?.kind === "rect" && !shapeDraft && fileRect && rect && fileRect.join(",") !== rect.join(",") && (
                     <rect
                       x={fileRect[0]}
                       y={fileRect[1]}
@@ -365,10 +420,9 @@ export function PartWindowsPanel({
                                     px: w.px,
                                   })
                                 : w.kind === "around"
-                                  ? t("crop.around", {
-                                      source: w.source ?? "?",
-                                      px: w.px ?? "?",
-                                    })
+                                  ? w.around === "expand"
+                                    ? t("crop.aroundX", { source: w.source ?? "?", x: w.expand ?? "?" })
+                                    : t("crop.around", { source: w.source ?? "?", px: w.px ?? "?" })
                                   : t("crop.full")}
                           </Text>
                         </Table.Td>
@@ -377,7 +431,135 @@ export function PartWindowsPanel({
                   </Table.Tbody>
                 </Table>
 
-                {sel?.kind === "rect" && rect && (
+                {sel && canShape && (
+                  <Stack gap={4} mt="xs">
+                    <Text size="sm" fw={500}>
+                      {t("crop.shapeTitle")}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {t("crop.shapeHelp")}
+                    </Text>
+                    <Group gap="xs" align="flex-end">
+                      <SegmentedControl
+                        value={shapeKey(shapeDraft ?? sel) ?? "full"}
+                        onChange={(v) => chooseShape(v as ShapeKey)}
+                        data={[
+                          ...(sel.shapes.includes("full") ? [{ value: "full", label: t("crop.shapeFull") }] : []),
+                          { value: "left", label: t("crop.shapeLeft") },
+                          { value: "right", label: t("crop.shapeRight") },
+                          { value: "rect", label: t("crop.shapeRect") },
+                        ]}
+                      />
+                      {(shapeDraft ?? sel).kind === "strip" && (
+                        <NumberInput
+                          w={170}
+                          label={t("crop.stripWidth")}
+                          value={(shapeDraft ?? sel).px ?? 0}
+                          min={1}
+                          max={iw}
+                          step={64}
+                          allowDecimal={false}
+                          onChange={(v) => {
+                            const px = Math.max(1, Math.min(iw, Number(v) || 1));
+                            const side = (shapeDraft ?? sel).strip ?? "left";
+                            setShapeDraft(sel.kind === "strip" && sel.strip === side && sel.px === px ? null : { kind: "strip", strip: side, px });
+                          }}
+                        />
+                      )}
+                      {shapeDraft && shapeDraft.kind !== "rect" && (
+                        <>
+                          <Button
+                            leftSection={<IconDeviceFloppy size={16} />}
+                            loading={saveShape.isPending}
+                            onClick={() => saveShape.mutate(shapeDraft)}
+                          >
+                            {t("crop.saveFile")}
+                          </Button>
+                          <Button variant="default" onClick={() => setShapeDraft(null)}>
+                            {t("parts.discard")}
+                          </Button>
+                        </>
+                      )}
+                      <SaveTargetBadge storage="part_file" appliesTo={sel.applies_to ?? []} local={false} />
+                    </Group>
+                    {saveShape.error && <Alert color="red">{errText(saveShape.error)}</Alert>}
+                  </Stack>
+                )}
+                {sel && canAround && (
+                  <Stack gap={4} mt="xs">
+                    <Text size="sm" fw={500}>
+                      {t("crop.aroundTitle")}
+                    </Text>
+                    <Group gap="xs" align="flex-end">
+                      {sel.around === "expand" ? (
+                        <NumberInput
+                          w={260}
+                          label={t("crop.aroundExpand")}
+                          value={shapeDraft?.expand ?? sel.expand ?? 0}
+                          min={0}
+                          max={3}
+                          step={0.05}
+                          decimalScale={2}
+                          onChange={(v) => {
+                            const x = Math.max(0, Math.min(3, Number(v) || 0));
+                            setShapeDraft(x === sel.expand ? null : { kind: "around", expand: x });
+                          }}
+                        />
+                      ) : (
+                        <NumberInput
+                          w={260}
+                          label={sel.around === "pad" ? t("crop.aroundPad") : t("crop.aroundSize")}
+                          value={shapeDraft?.px ?? sel.px ?? 0}
+                          min={sel.around === "pad" ? 0 : 8}
+                          max={2048}
+                          step={sel.around === "pad" ? 4 : 8}
+                          allowDecimal={false}
+                          onChange={(v) => {
+                            const px = Math.max(0, Math.min(2048, Number(v) || 0));
+                            setShapeDraft(px === sel.px ? null : { kind: "around", px });
+                          }}
+                        />
+                      )}
+                      <Button
+                        leftSection={<IconDeviceFloppy size={16} />}
+                        disabled={!shapeDraft}
+                        loading={saveShape.isPending}
+                        onClick={() => shapeDraft && saveShape.mutate(shapeDraft)}
+                      >
+                        {t("crop.saveFile")}
+                      </Button>
+                      {shapeDraft && (
+                        <Button variant="default" onClick={() => setShapeDraft(null)}>
+                          {t("parts.discard")}
+                        </Button>
+                      )}
+                      <SaveTargetBadge storage="part_file" appliesTo={sel.applies_to ?? []} local={false} />
+                    </Group>
+                    {saveShape.error && <Alert color="red">{errText(saveShape.error)}</Alert>}
+                  </Stack>
+                )}
+                {shapeRect && (
+                  <>
+                    <SimpleGrid cols={4} spacing="xs">
+                      {(["x", "y", "w", "h"] as const).map((n, i) => (
+                        <NumberInput key={n} label={n} value={shapeRect[i]} min={0} step={i < 2 ? 10 : 20} onChange={(v) => set(i, v)} />
+                      ))}
+                    </SimpleGrid>
+                    <Group gap="xs">
+                      <Button
+                        leftSection={<IconDeviceFloppy size={16} />}
+                        loading={saveShape.isPending}
+                        onClick={() => shapeDraft && saveShape.mutate(shapeDraft)}
+                      >
+                        {t("crop.saveFile")}
+                      </Button>
+                      <Button variant="default" onClick={() => setShapeDraft(null)}>
+                        {t("parts.discard")}
+                      </Button>
+                    </Group>
+                  </>
+                )}
+                {sel?.kind === "rect" && !shapeDraft && rect && (
                   <>
                     <SimpleGrid cols={4} spacing="xs">
                       {(["x", "y", "w", "h"] as const).map((n, i) => (
@@ -457,7 +639,7 @@ export function PartWindowsPanel({
                     ))}
                   </>
                 )}
-                {sel && fileMode && (sel.kind === "rect" || sel.kind === "strip") && (
+                {sel && fileMode && (sel.shapes ?? []).includes("rect") && (
                   <Stack gap={4} mt="xs">
                     <Text size="sm" fw={500}>
                       {t("crop.padTitle")}
@@ -506,13 +688,15 @@ export function PartWindowsPanel({
                     {savePad.error && <Alert color="red">{errText(savePad.error)}</Alert>}
                   </Stack>
                 )}
-                {sel && sel.kind !== "rect" && (
+                {sel && sel.kind !== "rect" && !shapeDraft && (
                   <Text size="sm" c="dimmed">
-                    {sel.kind === "strip"
-                      ? t("crop.stripHelp")
-                      : sel.kind === "around"
-                        ? t("crop.aroundHelp")
-                        : t("crop.fullHelp")}
+                    {sel.kind === "around"
+                      ? t("crop.aroundHelp")
+                      : (sel.shapes ?? []).length === 0
+                        ? t("crop.noShapeHelp")
+                        : sel.kind === "strip"
+                          ? t("crop.stripHelp")
+                          : t("crop.fullHelp")}
                   </Text>
                 )}
               </Stack>
@@ -528,7 +712,7 @@ export function PartWindowsPanel({
                     disabled={!sel}
                     onClick={() => test.mutate()}
                   >
-                    {dirty || padDirty ? t("crop.testDraft") : t("crop.test")}
+                    {dirty || padDirty || shapeDraft ? t("crop.testDraft") : t("crop.test")}
                   </Button>
                 </Group>
                 <Text size="xs" c="dimmed">
@@ -558,8 +742,8 @@ export function PartWindowsPanel({
                         r: result.region.join(", "),
                         ms: Math.round(result.ms),
                       })}
-                      {result.image_size.join("x") !== `${result.region[2]}x${result.region[3]}` &&
-                        ` · ${t("crop.testPadded", { w: result.image_size[0], h: result.image_size[1] })}`}
+                      {result.model_size.join("x") !== `${result.region[2]}x${result.region[3]}` &&
+                        ` · ${t("crop.testPadded", { w: result.model_size[0], h: result.model_size[1] })}`}
                     </Text>
                     {result.detections.some((d) => d.below) && (
                       <Text size="xs" c="dimmed">

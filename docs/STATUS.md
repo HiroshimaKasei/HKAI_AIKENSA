@@ -5,6 +5,11 @@ Last updated **2026-12-14**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-15, every window adjustable**: 領域・ウィンドウ now changes the shape of any step's window (whole image /
+  left or right strip + width / rectangle), padding on whole-image steps too, and the crop around each detection
+  (半入れ crop size, clip-height pad). Tested (tests/test_part_windows.py) and checked in a browser on scratch copies of
+  P13C 658207LE0A (end_l strip → rectangle 1800 → test → save → strip 2200 again: file as before) and JC2D 6582X7UX0A
+  (padded segmentation windows). Not run on a station with linked models.
 - **2026-12-15, bigger text**: every font size is two steps over Mantine's default (xs 16 … xl 24 px, headings and
   badges with it; `frontend/src/main.tsx` theme + `theme.css`), the sidebar is 280 px. Checked in a browser at
   1920×1080 in ja / en / id on every page and tab with a script that finds cut-off or wrapped labels (simulated
