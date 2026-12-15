@@ -40,6 +40,7 @@ log = logging.getLogger(__name__)
 
 CONFIRM_S = 20.0
 HIDDEN = "[hidden]"
+WHERE = "a person can switch them on in 設定 → エージェント (MCP)"
 _SECRET_KEYS = re.compile(r"(^|_)(host|user|password|passwd|token|database|table|address)($|_)", re.I)
 
 
@@ -93,14 +94,27 @@ class AssistantService:
         if not s.enabled:
             return "commands for agents are switched off on this PC"
         if cmd.kind not in caller.kinds:
-            return "this connection may only use " + "/".join(sorted(caller.kinds)) + " commands"
+            return (
+                f"'{cmd.name}' exists, but this connection may only use {'/'.join(sorted(caller.kinds))} "
+                "commands (its address says access=read)"
+            )
         if cmd.kind == "T" and not s.test:
-            return "test commands are switched off on this PC"
+            return f"'{cmd.name}' exists, but test commands are switched off on this PC; {WHERE}"
         if cmd.kind == "O" and not s.operate:
-            return "operating commands are switched off on this PC"
+            return f"'{cmd.name}' exists, but operating commands are switched off on this PC; {WHERE}"
         if cmd.area in s.areas_off:
-            return f"the area '{cmd.area}' is switched off on this PC"
+            return f"'{cmd.name}' exists, but its area '{cmd.area}' is switched off on this PC; {WHERE}"
         return None
+
+    def off_note(self, caller: Caller) -> str | None:
+        """What exists but is not listed for this caller, and where a person switches it on."""
+        off = [c for c in COMMANDS.values() if self.why_off(c, caller)]
+        if not off:
+            return None
+        what = {"R": "reading", "T": "testing", "O": "operating"}
+        parts = [f"{n} {w}" for k, w in what.items() if (n := sum(c.kind == k for c in off))]
+        where = WHERE if caller.kinds >= {c.kind for c in off} else "this connection may only read"
+        return f"not listed because they are switched off: {', '.join(parts)} command(s); {where}"
 
     def available(self, caller: Caller) -> list[Command]:
         return [c for c in COMMANDS.values() if self.why_off(c, caller) is None]

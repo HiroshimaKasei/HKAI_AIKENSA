@@ -9,7 +9,12 @@ Last updated **2026-12-15**. Read this first when you pick the work up again, th
   test and operate, off by default, switched on in 設定 → エージェント (MCP); はい / いいえ question at the bottom left for
   every operation; log in `data/logs/assistant/`; `aikensa mcp connect | tools | call`. Tested (tests/test_mcp.py: every
   command, and refused when off / busy / いいえ / expired) and tried on a scratch server (station `devcalib`) with a
-  separate MCP client and a browser. **Not tested with a real PLC, real cameras or a real AI agent** (Claude Code).
+  separate MCP client and a browser. **Not tested with a real PLC or real cameras**; connecting Claude Code to a station
+  was skipped (user).
+  The answers were corrected the same day after a trial by a Claude agent on a simulated station: not measured is never
+  "out of tolerance", 日常点検 is told apart from production, "nothing was detected" and repeating reasons are stated,
+  `get_status` lists what needs attention, shorter answers (docs/ASSISTANT_PLAN.md §5.3). **The manual PDFs are older than
+  this**: one new line in エージェント (MCP) (engineer manual); make them again when the user agrees.
   No edit commands, no AI model, no voice: those are phases 2–6 and wait for the user.
 - **2026-12-15, detected item of a copied part** (docs/WORKFLOW_DESIGN.md §3.6): クリップ構成 → 検出するもの sets the
   detector class of every clip at once; classes the model does not have are named and can be removed (a copy of

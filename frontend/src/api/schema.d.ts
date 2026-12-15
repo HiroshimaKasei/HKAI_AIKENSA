@@ -12330,6 +12330,10 @@ export interface operations {
                 day_to?: string | null;
                 /** @description Part number, inspector or PPMS contains */
                 q?: string | null;
+                /** @description NG / RECHECK reason code */
+                reason?: string | null;
+                /** @description Only production, or only 日常点検 gauge measurements (default: both) */
+                kind?: string | null;
             };
             header?: never;
             path?: never;
@@ -12370,6 +12374,10 @@ export interface operations {
                 day_to?: string | null;
                 /** @description Part number, inspector or PPMS contains */
                 q?: string | null;
+                /** @description NG / RECHECK reason code */
+                reason?: string | null;
+                /** @description Only production, or only 日常点検 gauge measurements (default: both) */
+                kind?: string | null;
             };
             header?: never;
             path?: never;

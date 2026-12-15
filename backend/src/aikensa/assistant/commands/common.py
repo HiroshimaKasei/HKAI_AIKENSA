@@ -43,6 +43,11 @@ def norm(text: str) -> str:
     return "".join(unicodedata.normalize("NFKC", text).casefold().split())
 
 
+def file_id(i: RecipeInfo) -> str:
+    """The part file's id, the same for all its variants."""
+    return i.id.partition("/")[0]
+
+
 def side_of(i: RecipeInfo) -> str | None:
     """LH / RH: the recipe's ``side:``, else the variant's name ("RH", "KATABU_NASHI_RH")."""
     m = re.search(r"(?:^|[_\-. ])(RH|LH)$", i.id.partition("/")[2], re.IGNORECASE)
@@ -54,20 +59,53 @@ def part_brief(i: RecipeInfo) -> dict[str, Any]:
     return {k: d.get(k) for k in ("id", "part_number", "vehicle_code", "name")} | {"side": side_of(i)}
 
 
+def no_paths(ctx: Ctx, v: Any) -> Any:
+    """Without the folder of AIKENSA on this PC (it holds the Windows user name): what stays is relative."""
+    paths = ctx.state.runtime.paths
+    roots = sorted({str(paths.data_dir), str(paths.home)}, key=len, reverse=True)
+    pat = re.compile("|".join(re.escape(r).replace(r"\\", r"[\\/]") + r"[\\/]?" for r in roots), re.I)
+
+    def walk(x: Any) -> Any:
+        if isinstance(x, str):
+            return pat.sub("", x)
+        if isinstance(x, dict):
+            return {k: walk(y) for k, y in x.items()}
+        return [walk(y) for y in x] if isinstance(x, (list, tuple)) else x
+
+    return walk(v)
+
+
+MODELS_PAGE = "モデル管理 (Models) page"
+
+
+def part_problems(row: dict[str, Any]) -> list[str]:
+    """Why a part is not ready, from a row of ``part_status``; what is missing and where to put it right."""
+    if not row["valid"]:
+        return [f"the part file has an error: {row['error']}"]
+    out = []
+    none = [m["name"] for m in row["models"] if m["status"] == "not_registered"]
+    if none:
+        out.append(f"no AI model linked to: {', '.join(none)} (link one on the {MODELS_PAGE})")
+    out += [f"AI model {m['name']}: {m['problem']}" for m in row["models"] if m["status"] == "error"]
+    return out + row["class_messages"]
+
+
 def find_part(ctx: Ctx, text: str, *, kind: str | None = None) -> RecipeInfo:
     """The one part with this id or part number. Never guesses: several = ``ambiguous`` with the list, only
-    similar ones = ``not_found`` with them."""
+    similar ones = ``not_found`` with them. A file name (``GAUGE_100MM``) means all its variants."""
     want = norm(text)
     rows = [i for i in infos(ctx).values() if kind is None or i.kind == kind]
     hits = [i for i in rows if norm(i.id) == want]
     if not hits:
         hits = [i for i in rows if want in (norm(i.part_number), norm(str(i.to_json()["display_number"])))]
+    if not hits:
+        hits = [i for i in rows if norm(file_id(i)) == want]
     if len(hits) == 1:
         return hits[0]
     if hits:
         raise CommandError(
             "ambiguous",
-            f"{len(hits)} parts have the number '{text}': ask which one, then use its id",
+            f"{len(hits)} parts or positions belong to '{text}': ask which one, then use its id",
             parts=[part_brief(i) for i in hits],
         )
     near = [i for i in rows if want and (want in norm(i.id) or want in norm(i.part_number))]
@@ -92,6 +130,55 @@ def labels(ctx: Ctx, i: RecipeInfo) -> dict[str, str]:
         return {"ja": me, "en": me, "id": me}
     ja, en = i.name.get("ja") or i.id, i.name.get("en") or i.name.get("ja") or i.id
     return {"ja": f"{me} {ja}", "en": f"{me} {en}", "id": f"{me} {i.name.get('id') or en}"}
+
+
+TOLERANCE_NOTE = (
+    "allowed_plus_mm / allowed_minus_mm: the tolerance used for OK / NG; screen_plus_mm / screen_minus_mm: "
+    "the tolerance shown on the screen, only where it is another one"
+)
+
+
+def pitch_table(spec: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Nominal values and tolerances, one row per pitch (``engine.runner.pitch_spec``)."""
+    if not spec:
+        return []
+    spans = spec.get("spans") or []
+    rows = []
+    for i, label in enumerate(spec["labels"]):
+        plus, minus = spec["judge_tol"][i], spec["judge_tol_minus"][i]
+        row = {
+            "pitch": label,
+            "nominal_mm": spec["spec"][i],
+            "allowed_plus_mm": plus,
+            "allowed_minus_mm": minus,
+        }
+        if i < len(spans) and spans[i][1]:  # C1 = the leftmost clip, L / R = the ends of the part
+            row["from"], row["to"] = spans[i]
+        elif i < len(spans) and spans[i][0] != "TOTAL":  # not between two clips, e.g. the katabu mark
+            row["measured_by_step"] = spans[i][0]
+        shown = spec["tol"][i], spec["tol_minus"][i]
+        if shown != (plus, minus):
+            row["screen_plus_mm"], row["screen_minus_mm"] = shown
+        rows.append(row)
+    return rows
+
+
+def find_reason(ctx: Ctx, text: str) -> str | None:
+    """The code of an NG / RECHECK reason given as its code or as its text in any language."""
+    cat = ctx.state.runtime.inspector.library.reasons
+    want = norm(text)
+    for c, d in (cat.reasons if cat else {}).items():
+        if want in (norm(c), norm(d.ja), norm(d.en), norm(d.id or "")):
+            return c
+    return None
+
+
+def need_reason(ctx: Ctx, text: str) -> str:
+    code = find_reason(ctx, text)
+    if code is None:
+        cat = ctx.state.runtime.inspector.library.reasons
+        raise CommandError("not_found", f"no NG reason '{text}'", reasons=sorted(cat.reasons) if cat else [])
+    return code
 
 
 def reason(ctx: Ctx, code: str | None) -> dict[str, Any] | None:

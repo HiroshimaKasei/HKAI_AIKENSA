@@ -186,13 +186,23 @@ local AI does not even see that they exist.
 of phase 2) and `set_voice`, `set_speech_speed`, `stop_talking` (need the voice of phase 3). **No E command exists yet** (phase 6).
 The `look_at_…` commands take no question: the agent gets the picture and looks itself.
 
+**What every answer keeps to** (2026-12-15; a small local model repeats an answer as it is, so it must not be misread):
+
+- `"ok": null` = not measured, or not comparable because the number of distances is wrong (`pitch_note` says which). Only a measured
+  value outside its tolerance is `false`. The stored `results` list says `false` for both, so never use it directly.
+- **Production and 日常点検 are told apart**: result commands take `kind` (default production; the gauge as `part` means the daily
+  check) and say how many gauge measurements they left out. The dashboard counts the same way; the 検査結果 page lists both.
+- The program states facts, with a possibility worded as one: "nothing was detected: the part may not be in view".
+- Short first: problems before details, only pitches out of tolerance next to a picture, one row per pitch, no file paths.
+- A filter says what it matched (part and side), a refusal says where a person switches the command on.
+
 **A. Knowledge and guide**
 
 | Command | Input | Returns | Uses | Type |
 |---|---|---|---|---|
 | `search_manual` | question, language | best sections with text and link | *new* search over the manual | R |
 | `read_manual_section` | section id | the full section | `frontend/src/help/*.md` | R |
-| `explain_reason` | NG code or text | meaning, cause, what to do | `/api/reasons` + manual | R |
+| `explain_reason` | NG code or text | meaning, cause, what a worker does (worker manual only) | `/api/reasons` + manual | R |
 | `get_screen_context` | – | open page, tab, selected part | *new*, sent by the UI | R |
 | `show_page` | page, tab, section | opens it on the screen | *new* UI event | R |
 
@@ -200,7 +210,7 @@ The `look_at_…` commands take no question: the agent gets the picture and look
 
 | Command | Input | Returns | Uses | Type |
 |---|---|---|---|---|
-| `get_status` | – | cameras, PLC, MySQL state, problems | `/api/status` | R |
+| `get_status` | – | what needs attention (daily check, parts not ready, NG in a row), cameras, PLC, MySQL state, commands switched off | `/api/status` | R |
 | `get_production_summary` | day | OK / NG / RECHECK, yield, output, NG reasons | `/api/production/summary` | R |
 | `get_recent_events` | count | last events | `/api/events/recent` | R |
 
@@ -208,7 +218,7 @@ The `look_at_…` commands take no question: the agent gets the picture and look
 
 | Command | Input | Returns | Uses | Type |
 |---|---|---|---|---|
-| `list_parts` | search text, side | matching parts, ready or not | `/api/production/parts`, `/api/part-status` | R |
+| `list_parts` | search text, side | matching parts, ready or why not | `/api/production/parts`, `/api/part-status` | R |
 | `get_current_part` | – | part, side, nominals, tolerances | `/api/production` | R |
 | `select_part` | part id | new current part | `PUT /api/production/part` | O ✔ |
 
@@ -243,10 +253,10 @@ Numbers are read back digit by digit before はい.
 
 | Command | Input | Returns | Uses | Type |
 |---|---|---|---|---|
-| `search_results` | days, part, verdict, text | rows | `/api/results` | R |
+| `search_results` | days, part, verdict, reason, kind, text | rows, total, what was left out | `/api/results` | R |
 | `get_result` | id | verdict, pitches, steps | `/api/results/{id}` | R |
-| `count_results` | days, part, group by reason / hour / pitch | counts | *new*, from the results store | R |
-| `analyze_ng` | result id, or day + part | facts worked out by code: which pitch is off and by how much, whether it repeats at the same clip or side, since when, which step decided | *new*, from the results store | R |
+| `count_results` | same filters, group by reason / hour / day / pitch / part / verdict | counts, what was left out | *new*, from the results store | R |
+| `analyze_ng` | result id, or day + part | facts worked out by code: which pitch is off and by how much, whether nothing was detected, whether the reason or the pitch repeats, how often in a row and since when, which step decided | *new*, from the results store | R |
 | `download_results_csv` | same filters | starts the download on the screen | `/api/results.csv` | R |
 
 **G. Pictures**
@@ -284,7 +294,7 @@ All of area H is for outside agents only.
 
 | Command | Input | Returns | Uses | Type |
 |---|---|---|---|---|
-| `get_model_status` | part | linked, loadable, right classes | `/api/part-status`, `/api/parts/{id}/models` | R |
+| `get_model_status` | part or none | without part: what is wrong with the parts that are not ready; with part: every model | `/api/part-status`, `/api/parts/{id}/models` | R |
 | `list_models` | – | models and history | `/api/models/all` | R |
 | `assign_model` | part, slot, model | check first, then linked (older versions stay in the history) | `POST /api/models/assign` | E ✔ |
 

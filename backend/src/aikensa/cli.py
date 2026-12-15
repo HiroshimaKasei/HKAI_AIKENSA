@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import codecs
+import io
 import json
 import os
 import sys
@@ -826,6 +828,21 @@ def _mcp_url(url: str | None, read_only: bool = False) -> str:
     return (url or f"http://127.0.0.1:{load_settings().port}/mcp") + ("?access=read" if read_only else "")
 
 
+def _json_escape(exc: UnicodeError) -> tuple[str, int]:
+    """A character the console cannot show (– on a Japanese console, cp932) as JSON writes it: \\u2013."""
+    if not isinstance(exc, UnicodeEncodeError):
+        raise exc
+    return "".join(json.dumps(c)[1:-1] for c in exc.object[exc.start : exc.end]), exc.end
+
+
+@mcp_app.callback()
+def _mcp_output() -> None:
+    codecs.register_error("json_escape", _json_escape)
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="json_escape")
+
+
 @mcp_app.command("connect")
 def mcp_connect(url: UrlOpt = None, read_only: ReadOnlyOpt = False) -> None:
     """Connect an agent on this PC (Claude Code, Claude Desktop ...) to the running AIKENSA, over stdio."""
@@ -840,11 +857,12 @@ def mcp_tools(
     url: UrlOpt = None,
     read_only: ReadOnlyOpt = False,
 ) -> None:
-    """List the commands that are switched on, with their inputs."""
+    """List the commands that are switched on, with their inputs ([x] = may be left out, x=a|b = the allowed
+    values), and say what is switched off."""
     from aikensa.assistant.mcp_client import McpUnavailable, list_tools
 
     try:
-        rows = list_tools(_mcp_url(url, read_only))
+        rows, off = list_tools(_mcp_url(url, read_only))
     except McpUnavailable as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
@@ -852,6 +870,8 @@ def mcp_tools(
         if area in (None, r["area"]):
             typer.echo(f"[{r['area']}] {r['type']}  {r['name']}({', '.join(r['inputs'])})")
             typer.echo(f"      {r['description']}")
+    if off:
+        typer.echo(off)
 
 
 @mcp_app.command("call")

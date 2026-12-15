@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import socket
+import subprocess
 import sys
 import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,13 +33,14 @@ from typer.testing import CliRunner
 
 from aikensa import cli
 from aikensa.assistant import analyze, service
-from aikensa.assistant.commands.common import labels
+from aikensa.assistant.commands.common import labels, no_paths, pitch_table
 from aikensa.assistant.core import COMMANDS, Caller, Ctx
 from aikensa.assistant.manual import Manual
-from aikensa.assistant.mcp_client import McpUnavailable, call_tool, list_tools
+from aikensa.assistant.mcp_client import McpUnavailable, call_tool, list_tools, pretty
 from aikensa.core.settings import Settings
 from aikensa.domain.assistant import AREAS
 from aikensa.inference.backend import FakeBackend
+from aikensa.results.store import InspectionRow
 
 from .test_production import BAD, GOOD, PROD_STATION, REPO_ROOT, TEST_PART, prod_home  # noqa: F401
 
@@ -181,7 +184,7 @@ def test_off_by_default(st: Station) -> None:
 
 def test_switches(st: Station) -> None:
     def names(query: str = "") -> set[str]:
-        return {t["name"] for t in list_tools(st.url + query)}
+        return {t["name"] for t in list_tools(st.url + query)[0]}
 
     kinds = {k: {c.name for c in COMMANDS.values() if c.kind == k} for k in "RTO"}
     st.http.put("/api/settings/assistant", json={"enabled": True})
@@ -238,7 +241,7 @@ def test_every_read_and_test_command(st: Station) -> None:
     assert call("search_manual", question="日常点検のやり方")["sections"][0]["manual"] == "worker"
     assert call("read_manual_section", section="sam", language="en")["text"]
     r = call("explain_reason", reason="クリップピッチ不良")
-    assert r["reason"]["code"] == "CLIP_PITCH_NG" and r["manual"]
+    assert r["reason"]["code"] == "CLIP_PITCH_NG" and r["manual_says"]
     st.http.post("/api/assistant/screen", json={"path": "/results", "language": "ja"})
     assert call("get_screen_context")["screen"]["path"] == "/results"
     path = call("show_page", page="settings", tab="agents")["opened"]
@@ -249,7 +252,7 @@ def test_every_read_and_test_command(st: Station) -> None:
     assert [p["id"] for p in call("list_parts", search="tp", side="LH")["parts"]] == ["TP2/LH"]
     assert [p["id"] for p in call("list_parts", side="RH")["parts"]] == ["TP2/RH"]
     assert call("list_parts")["count"] == 3  # the gauge is not a part
-    assert call("get_current_part")["part"]["pitch"]["spec"] == [20.0, 20.0]
+    assert [x["nominal_mm"] for x in call("get_current_part")["part"]["pitches"]] == [20.0, 20.0]
     s = call("get_inspection_state")
     assert (s["state"], s["employee_number"], s["counts"]["lot"]["ng"]) == ("ready", "123", 1)
     last = call("get_last_result")
@@ -262,7 +265,9 @@ def test_every_read_and_test_command(st: Station) -> None:
     one = call("analyze_ng", result_id=ng["id"])["analysis"]
     assert one["decided_by_rule"] == "fail(pitch_ok)" and one["last_ok"]["id"] == ok["id"]
     assert call("analyze_ng", day=today, part="TP1")["reasons"][0]["reason"]["code"] == "CLIP_PITCH_NG"
-    assert call("download_results_csv", verdict="NG")["path"] == "/api/results.csv?status=NG&lang=ja"
+    assert call("download_results_csv", verdict="NG")["path"] == (
+        "/api/results.csv?status=NG&kind=production&lang=ja"
+    )
     for name, args in (
         ("look_at_last_result", {}),
         ("look_at_result", {"id": ng["id"], "picture": "raw"}),
@@ -277,7 +282,7 @@ def test_every_read_and_test_command(st: Station) -> None:
     assert len(st.rt.results.recent()) == n == 2  # a test is never stored
     for section in ("summary", "pitch", "area", "windows", "clips", "window_checks", "prompts", "ai"):
         assert call("get_part_settings", part="TP1", section=section)["settings"], section
-    assert call("get_model_status", part="TP1")["parts"][0]["recipe_id"] == "TP1"
+    assert call("get_model_status", part="TP1")["recipe_id"] == "TP1"
     assert "models" in call("list_models")
     assert call("get_acquisition")["folder"]
     assert [c["camera_id"] for c in call("get_calibration_status")["cameras"]] == ["cam1"]
@@ -617,8 +622,8 @@ def test_analysis_facts() -> None:
     rows = [result(4, [20, 32.5], "NG"), result(3, [20, 31.5], "NG"), result(2, [20, 30], "OK"),
             result(1, [18, 30], "NG")]  # fmt: skip
     day = analyze.explain_rows(rows)
-    assert (day["ok"], day["ng"], day["not_ok_in_a_row_now"]) == (1, 3, 2)
-    assert day["not_ok_since"]["id"] == 3
+    assert (day["ok"], day["ng"], day["now"]["not_ok_in_a_row"]) == (1, 3, 2)
+    assert day["now"]["not_ok_since"]["id"] == 3 and day["longest_run_not_ok"] == 2
     p2 = day["pitches"][0]
     assert (p2["pitch"], p2["count"], p2["direction"], p2["average_difference_mm"]) == (
         "P2",
@@ -629,7 +634,7 @@ def test_analysis_facts() -> None:
     one = analyze.explain_result(rows[0], rows[1:], "fail(x)")
     assert one["off_pitches"][0]["over_by_mm"] == 1.5  # the judging tolerance, not the displayed one
     assert one["not_ok_in_a_row"] == 2 and one["last_ok"]["id"] == 2
-    assert one["repeats"] == [
+    assert one["repeats_per_pitch"] == [
         {"pitch": "P2", "also_ng_in": 1, "of_previous_results": 3, "direction": "too long"}
     ]
     assert analyze.count(rows, "hour")[0]["group"] == "2026-12-15 01:00"
@@ -645,3 +650,261 @@ def test_analysis_facts() -> None:
     }
     bad = analyze.explain_result({**rows[0], "trace": [names, clips]}, [], None)
     assert bad["wrong_clips"] == [{"clip": 2, "expected": "RED", "found": "WHITE"}]
+
+
+# -- answers a small local AI would repeat as they are (2026-12-15) --------------------------------
+def store(st: Station, part: str, reason: str | None, **kw: Any) -> int:
+    """One stored result without running an inspection."""
+    info = next(i for i in st.rt.inspector.library.infos() if i.id == part)
+    row = {
+        "ts": datetime.now(), "station": "prod", "recipe_id": part, "part_number": info.part_number,
+        "status": "OK" if reason is None else "NG", "reason": reason, "inspector_id": "1", "ppms": None,
+        "input_status": "NOT_CHECKED", "trigger": "api", "duration_ms": 5.0, "measurements": {},
+        "models": {}, "trace": [], "image_raw": None, "image_result": None,
+    }  # fmt: skip
+    return st.rt.results.add_inspection(InspectionRow(**{**row, **kw}))
+
+
+UNMEASURED = {"labels": ["P1", "P2"], "spec": [20.0, 30.0], "tol": [1.0, 1.0], "judge_tol": [1.0, 1.0],
+              "values": [], "results": [False, False], "count_ok": False}  # fmt: skip
+NOTHING_TRACE = [
+    {"id": "clips", "step": "detect_yolo", "output": {"type": "detections", "count": 0, "items": []}},
+    {"id": "end", "step": "keypoint_point", "output": {"type": "point", "point": None}},
+    {"id": "pitch_ok", "step": "tolerance_check",
+     "output": {"type": "check", "ok": False, "count_ok": False, "actual": []}},
+]  # fmt: skip
+
+
+def test_not_measured_is_not_out_of_tolerance(st: Station) -> None:
+    st.switch()
+    rid = store(st, "TP1", "KATABU_NOT_FOUND", measurements=UNMEASURED, trace=NOTHING_TRACE)
+    r = st.call("get_result", {"id": rid})
+    assert [p["ok"] for p in r["pitches"]] == [None, None] and "no pitch was measured" in r["pitch_note"]
+    assert r["steps"][2]["ok"] is None and r["reason"]["code"] == "KATABU_NOT_FOUND"
+    brief = analyze_view(st, rid)
+    assert brief["pitches_out_of_tolerance"] == [] and "pitches" not in brief
+    assert brief["pitch_count"] == {"ok": 0, "out_of_tolerance": 0, "not_measured_or_not_judged": 2}
+    assert st.call("count_results", {"group_by": "pitch"})["groups"] == []
+    # 1 value for 2 pitches: measured, but nobody knows which pitch it is
+    part = analyze.pitches({**UNMEASURED, "values": [49.0]})
+    assert (part[0]["measured_mm"], part[0]["difference_mm"], part[0]["ok"]) == (49.0, None, None)
+    assert "1 distances were measured but 2" in (analyze.pitch_note({**UNMEASURED, "values": [49.0]}) or "")
+    # one pitch without a value beside a bad one
+    mixed = {**UNMEASURED, "values": [25.0, None], "count_ok": True}
+    assert [p["ok"] for p in analyze.pitches(mixed)] == [False, None]
+
+
+def analyze_view(st: Station, rid: int) -> dict[str, Any]:
+    from aikensa.assistant.commands.read import result_view
+
+    row = st.rt.results.inspection(rid)
+    assert row is not None
+    return result_view(Ctx(st.state, Caller("x"), st.state.assistant), row, brief=True)
+
+
+def test_nothing_detected_and_repeating_reason(st: Station) -> None:
+    st.switch()
+    store(st, "TP1", None)
+    ids = [store(st, "TP1", "CLIP_PITCH_NG")]
+    ids += [store(st, "TP1", "KATABU_NOT_FOUND", measurements=UNMEASURED, trace=NOTHING_TRACE) for _ in "123"]
+    a = st.call("analyze_ng", {"result_id": ids[-1]})["analysis"]
+    assert a["nothing_detected"] is True and "may not be in view" in a["possible_cause"]
+    assert (a["not_ok_in_a_row"], a["not_ok_since"]["id"], a["or_more"]) == (4, ids[0], False)
+    same = a["same_reason_in_a_row"]
+    assert (same["reason"], same["count"], same["since"]["id"]) == ("KATABU_NOT_FOUND", 3, ids[1])
+    assert a["same_reason_before"] == {"count": 2, "of_previous_results": 5 - 1}
+    assert (
+        "repeats_per_pitch" not in a and a["failed_steps"] == [] and a["not_compared_steps"] == ["pitch_ok"]
+    )
+    day = st.call("analyze_ng")
+    assert day["nothing_detected"]["results"] == 3 and day["ng_without_any_measured_pitch"] == 3
+    assert day["now"]["same_reason_in_a_row"]["reason"]["code"] == "KATABU_NOT_FOUND"
+    # something was found, or a step failed: not "nothing"
+    found = copy.deepcopy(NOTHING_TRACE)
+    found[0]["output"]["count"] = 1
+    broken = copy.deepcopy(NOTHING_TRACE)
+    broken[0]["error"] = "no model"
+    assert not analyze.nothing_detected({"trace": found}) and not analyze.nothing_detected({"trace": broken})
+    assert not analyze.nothing_detected({"trace": []})
+    assert analyze.streak([], False)["not_ok_in_a_row"] == 0
+    bad = [{"id": 2, "ts": "b", "status": "NG", "reason": "X"}]
+    assert analyze.streak(bad, limited=True)["or_more"] is True
+
+
+def test_production_and_daily_check_are_told_apart(st: Station) -> None:
+    st.switch()
+    ok, ng = store(st, "TP1", None), store(st, "TP2/LH", "CLIP_NOT_FOUND")
+    gauge = [store(st, "DC/1", "GAUGE_NOT_FOUND"), store(st, "DC/2", None), store(st, "DC/2", None)]
+    every = {r["id"] for r in st.http.get("/api/results").json()}  # the 検査結果 page: both
+    assert every == {ok, ng, *gauge}
+    r = st.call("search_results")
+    assert [x["id"] for x in r["results"]] == [ng, ok] and (r["kind"], r["total"]) == ("production", 2)
+    assert r["left_out"]["daily_check_measurements"] == 3 and f"({len(every)})" in r["left_out"]["note"]
+    c = st.call("count_results", {"group_by": "reason"})
+    assert [g["group"] for g in c["groups"]] == ["CLIP_NOT_FOUND"] and c["left_out"]
+    both = st.call("count_results", {"group_by": "verdict", "kind": "all"})
+    assert both["total"] == 5 and "left_out" not in both
+    assert st.call("search_results", {"kind": "daily_check"})["total"] == 3
+    assert st.call("analyze_ng")["inspected"] == 2 and st.call("analyze_ng", {"part": "DC"})["inspected"] == 3
+    # the dashboard counts production only, and so does the summary for an agent
+    s = st.call("get_production_summary")
+    dash = st.http.get("/api/production/summary").json()
+    assert (s["total"], s["ok"], s["ng"]) == (dash["total"], dash["ok"], dash["ng"]) == (2, 1, 1)
+    assert s["daily_check_not_counted"]["measurements"] == 3 and len(s["hours"]) == 1
+    # the file an agent asks for has the rows it was told about
+    csv = st.call("download_results_csv")
+    assert st.http.get(csv["path"]).text.count("\n") == 1 + csv["total"] == 3
+    gauge_csv = st.call("download_results_csv", {"part": "DC"})
+    assert st.http.get(gauge_csv["path"]).text.count("\n") == 1 + 3
+
+
+def test_filters_say_what_they_matched(st: Station) -> None:
+    st.switch()
+    a = store(st, "TP2/RH", "CLIP_NOT_FOUND")
+    store(st, "TP1", "CLIP_PITCH_NG")
+    for text in ("CLIP_NOT_FOUND", "クリップ未検出", "No clips detected"):
+        assert [r["id"] for r in st.call("search_results", {"reason": text})["results"]] == [a]
+    assert "CLIP_NOT_FOUND" in st.call("search_results", {"reason": "NO_SUCH"})["reasons"]
+    none = st.call("search_results", {"text": "CLIP_NOT_FOUND"})
+    assert none["total"] == 0 and none["hint"].endswith("use reason = CLIP_NOT_FOUND")
+    csv = st.call("download_results_csv", {"reason": "CLIP_NOT_FOUND"})["path"]
+    assert st.http.get(csv).text.count("\n") == 1 + 1
+    other = st.call("search_results", {"part": "TP2/LH"})
+    assert other["total"] == 0 and other["parts"][0]["side"] == "LH"
+    assert [(v["id"], v["results"]) for v in other["results_of_its_other_variants"]] == [("TP2/RH", 1)]
+    # the gauge by its file name: one part is asked for -> which position; results -> all positions
+    asked = st.call("test_part", {"part": "DC"})
+    assert asked["code"] == "ambiguous" and {p["id"] for p in asked["parts"]} == {"DC/1", "DC/2"}
+    assert len(st.call("search_results", {"part": "DC"})["parts"]) == 2
+    last = st.call("get_last_result")
+    assert (last["code"], last["newest_stored"]["id"]) == ("no_result", a + 1)
+    assert st.call("look_at_last_result")["newest_stored"]["reason"] == "CLIP_PITCH_NG"
+
+
+def test_status_says_what_needs_attention(st: Station, monkeypatch: pytest.MonkeyPatch) -> None:
+    st.switch(operate=False)
+    for _ in "123":
+        store(st, "TP1", "CLIP_PITCH_NG")
+    store(st, "DC/1", None)  # a gauge measurement does not end the run of NG
+    s = st.call("get_status")
+    what = {a["what"]: a for a in s["attention"]}
+    assert "position 2 not OK yet" in what["daily_check_not_done"]["text"]
+    assert "last 3 production results" in what["ng_in_a_row"]["text"]
+    assert s["ng_in_a_row"]["same_reason_in_a_row"]["reason"]["code"] == "CLIP_PITCH_NG"
+    assert what["parts_not_ready"]["count"] == 5 and what["parts_not_ready"]["parts"][0]["name"]
+    assert "operating" in s["commands_switched_off"] and "設定 → エージェント" in s["commands_switched_off"]
+    store(st, "DC/2", None)
+    store(st, "TP1", None)
+    what = {a["what"]: a for a in st.call("get_status")["attention"]}
+    assert not {"daily_check_not_done", "ng_in_a_row"} & set(what)
+
+
+def test_parts_that_are_not_ready_say_why(st: Station) -> None:
+    from aikensa.assistant.commands.common import part_problems
+
+    st.switch()
+    p = next(x for x in st.call("list_parts")["parts"] if x["id"] == "TP1")
+    assert p["ready"] is False and "AI model clip: " in p["problem"]
+    m = st.call("get_model_status")
+    assert (m["parts"], m["ready"], len(m["not_ready"])) == (5, 0, 5)
+    assert "aikensa models" not in json.dumps(m)
+    one = st.call("get_model_status", {"part": "TP1"})
+    assert one["models"][0]["status"] == "error" and one["problems"] == m["not_ready"][-3]["problems"]
+    none = {"valid": True, "models": [{"name": n, "status": "not_registered"} for n in "ab"]}
+    none["class_messages"] = []
+    assert part_problems(none) == ["no AI model linked to: a, b (link one on the モデル管理 (Models) page)"]
+    row = {"valid": True, "models": [{"name": "clip", "status": "error", "problem": "wrong task"}],
+           "class_messages": ["step colors, expect: model 'clip' has no class id 7"]}  # fmt: skip
+    assert part_problems(row) == ["AI model clip: wrong task", row["class_messages"][0]]
+
+
+def test_part_settings_have_rows_and_no_paths(st: Station) -> None:
+    st.switch()
+    home = str(st.rt.paths.home)
+    (st.rt.paths.settings_dir / "prod" / "parts").mkdir(parents=True, exist_ok=True)
+    for section in ("pitch", "clips", "windows", "area", "summary"):
+        d = st.call("get_part_settings", {"part": "TP1", "section": section})["settings"]
+        text = json.dumps(d, ensure_ascii=False)
+        assert json.dumps(home)[1:-1] not in text and "file" not in d, section
+    p = st.call("get_part_settings", {"part": "TP1", "section": "pitch"})["settings"]
+    assert p["pitches"][0]["nominal_mm"] == 20.0 and "allowed_plus_mm" in p["note"]
+    ctx = Ctx(st.state, Caller("x"), st.state.assistant)
+    assert no_paths(ctx, {"a": [f"cannot read {home}\\data\\x.yaml"]}) == {"a": ["cannot read x.yaml"]}
+    shown = {"labels": ["P1"], "spec": [20.0], "judge_tol": [1.0], "judge_tol_minus": [1.0], "tol": [3.0],
+             "tol_minus": [3.0], "spans": [("C1", "C2")]}  # fmt: skip
+    assert pitch_table(shown) == [
+        {"pitch": "P1", "nominal_mm": 20.0, "allowed_plus_mm": 1.0, "allowed_minus_mm": 1.0, "from": "C1",
+         "to": "C2", "screen_plus_mm": 3.0, "screen_minus_mm": 3.0}
+    ]  # fmt: skip
+    assert pitch_table({**shown, "spans": [("katabu", "")]})[0]["measured_by_step"] == "katabu"
+
+
+def test_explain_reason_says_what_to_do(st: Station) -> None:
+    st.switch()
+    for lang, word in (("ja", "もう一度測定"), ("en", "measure again"), ("id", "ukur lagi")):
+        g = st.call("explain_reason", {"reason": "GAUGE_LENGTH_NG", "language": lang})
+        assert any(word in v for v in g["manual_says"].values()) and g["section"] == "daily-ng"
+        assert len(json.dumps(g, ensure_ascii=False)) < 1500
+        k = st.call("explain_reason", {"reason": "KATABU_NOT_FOUND", "language": lang})
+        assert k["section"] == "ng-reasons" and "LH / RH" in k["if_it_keeps_coming"]
+    assert st.call("explain_reason", {"reason": "MARKING_NOT_FOUND"})["if_it_keeps_coming"]
+
+
+def test_found_sections_can_be_read(st: Station) -> None:
+    st.switch()
+    for q in ("検査ボタンが効かない", "起動する", "サーバー: 切断"):
+        for s in st.call("search_manual", {"question": q, "limit": 8})["sections"]:
+            assert s["section"], s["title"]
+            assert st.call("read_manual_section", {"section": s["section"], "manual": s["manual"]})["ok"]
+
+
+def test_events_have_readable_times(st: Station) -> None:
+    st.switch()
+    st.ready()
+    ts = st.call("get_recent_events", {"count": 1})["events"][0]["ts"]
+    assert abs((datetime.now() - datetime.fromisoformat(ts)).total_seconds()) < 60
+
+
+def test_refusal_and_list_tell_what_is_switched_off(st: Station) -> None:
+    st.switch(operate=False, areas_off=["daily"])
+    no = st.call("select_part", {"part": "TP1"})
+    assert "exists" in no["message"] and "設定 → エージェント" in no["message"]
+    assert "area 'daily'" in st.call("get_daily_check")["message"]
+    rows, off = list_tools(st.url)
+    assert off is not None and "operating" in off and "設定 → エージェント" in off
+    inputs = {r["name"]: r["inputs"] for r in rows}
+    assert "group_by=reason|hour|day|pitch|part|verdict" in inputs["count_results"]
+    assert "[verdict=OK|NG|RECHECK]" in inputs["count_results"]
+    assert "[language=ja|en|id]" in inputs["search_manual"]
+    st.switch()
+    assert list_tools(st.url)[1] is None
+    out = CliRunner().invoke(cli.app, ["mcp", "tools", "--url", st.url + "?access=read"]).output
+    assert "switched off" in out and "may only read" in out
+
+
+def test_command_line_on_a_japanese_console(st: Station) -> None:
+    """A console or pipe in cp932 cannot write U+2013 (–), which is in the manual."""
+    st.switch()
+    env = {**os.environ, "PYTHONIOENCODING": "cp932"}
+    args = [sys.executable, "-m", "aikensa", "mcp", "call", "read_manual_section", "-", "--url", st.url]
+    ask = {"section": "io", "manual": "engineer", "language": "en"}
+    r = subprocess.run(args, input=json.dumps(ask).encode(), capture_output=True, env=env, timeout=60)
+    assert r.returncode == 0, r.stderr.decode("cp932", "replace")
+    assert b"\\u2013" in r.stdout and "IN0–IN15" in json.loads(r.stdout.decode("cp932"))["text"]
+    tools = [sys.executable, "-m", "aikensa", "mcp", "tools", "--url", st.url]
+    assert subprocess.run(tools, capture_output=True, env=env, timeout=60).returncode == 0
+
+    async def agent() -> Any:  # the bridge always speaks UTF-8
+        cmd = StdioServerParameters(command=sys.executable, args=["-m", "aikensa", "mcp", "connect",
+                                    "--url", st.url], env=env)  # fmt: skip
+        async with Client(cmd) as c:
+            return await c.call_tool("read_manual_section", ask)
+
+    assert "IN0–IN15" in json.loads(anyio.run(agent).content[0].text)["text"]
+
+
+def test_readable_json() -> None:
+    data = {"pitches": [{"pitch": f"P{i}", "ok": None} for i in range(9)], "n": [], "t": "–"}
+    text = pretty(data)
+    assert json.loads(text) == data and text.count("\n") == 14
+    assert pretty([1.0] * 12) == json.dumps([1.0] * 12)

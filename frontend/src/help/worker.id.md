@@ -138,7 +138,7 @@ Warna bingkai:
 > - Anda boleh mengukur ulang suatu posisi sesering yang Anda mau. Hasil terakhir pada hari itu yang berlaku.
 > - Selama layar pemeriksaan harian terbuka, tombol inspeksi juga mengukur gauge. Saat Anda meninggalkan layar ini, part sebelumnya dipilih kembali.
 
-### Jika NG
+### Jika NG {#daily-ng}
 
 Pada gambar di atas, tidak ada gauge yang diletakkan di posisi 1, sehingga hasilnya NG dengan "**Gauge tidak ditemukan**". Lakukan hal berikut sesuai alasannya:
 
@@ -234,7 +234,7 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 - **RECHECK** tidak dihitung sebagai NG maupun OK, tetapi dihitung tersendiri (beberapa layar menyebutnya "Periksa ulang").
 - Pada gambar hasil, hal-hal yang tidak diyakini AI diberi bingkai putus-putus oranye.
 
-### Alasan NG utama
+### Alasan NG utama {#ng-reasons}
 
 | Tampilan | Arti |
 |---|---|
@@ -392,7 +392,7 @@ Tekan **Muat ulang**. Jika terus terjadi, foto teks tersebut dan kirimkan ke eng
 
 Ini harus ditangani oleh engineer. Panggil engineer.
 
-### NG terus muncul
+### NG terus muncul {#ng-repeats}
 
 - Periksa cara peletakan part (benar dan sepenuhnya di jig).
 - Pastikan nomor part dan sisi (LH / RH) sesuai dengan part.

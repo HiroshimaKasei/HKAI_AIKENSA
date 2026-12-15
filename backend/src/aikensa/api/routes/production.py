@@ -207,6 +207,14 @@ _CSV_HEADER = [
 ]  # fmt: skip
 
 
+def results_of_kind(state: AppState, kind: str | None) -> dict[str, list[str]]:
+    """Store filter for ``production`` / ``daily_check`` (日常点検 gauge) results; None = both."""
+    if kind is None:
+        return {}
+    gauges = [i.id for i in state.runtime.inspector.library.infos() if i.kind == "daily_check"]
+    return {"recipes" if kind == "daily_check" else "not_recipes": gauges}
+
+
 class _ResultQuery:
     """Filters shared by the list and the CSV export."""
 
@@ -218,10 +226,18 @@ class _ResultQuery:
         day_from: str | None = Query(None, pattern=_DAY, description="First day (YYYY-MM-DD), inclusive"),
         day_to: str | None = Query(None, pattern=_DAY, description="Last day (YYYY-MM-DD), inclusive"),
         q: str | None = Query(None, max_length=64, description="Part number, inspector or PPMS contains"),
+        reason: str | None = Query(None, max_length=64, description="NG / RECHECK reason code"),
+        kind: str | None = Query(
+            None,
+            pattern="^(production|daily_check)$",
+            description="Only production, or only 日常点検 gauge measurements (default: both)",
+        ),
+        state: AppState = Depends(get_state),
     ) -> None:
         self.kw: dict[str, Any] = {
             "recipe_id": recipe_id, "day": day, "status": status,
-            "day_from": day_from, "day_to": day_to, "q": q,
+            "day_from": day_from, "day_to": day_to, "q": q, "reason": reason,
+            **results_of_kind(state, kind),
         }  # fmt: skip
 
 

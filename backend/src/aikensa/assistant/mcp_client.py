@@ -36,24 +36,48 @@ async def _with(url: str, name: str, fn: Callable[[Client], Awaitable[T]]) -> T:
         raise McpUnavailable(OFF.format(url=url.partition("?")[0])) from exc
 
 
-def list_tools(url: str, name: str = "aikensa-cli") -> list[dict[str, Any]]:
-    async def get(c: Client) -> list[types.Tool]:
-        return (await c.list_tools()).tools
+def _input(name: str, schema: dict[str, Any], required: bool) -> str:
+    """``group_by=reason|hour|...``; ``[name]`` = may be left out."""
+    values = next((s["enum"] for s in (schema, *schema.get("anyOf", ())) if "enum" in s), None)
+    text = name + (f"={'|'.join(map(str, values))}" if values else "")
+    return text if required else f"[{text}]"
 
-    tools = anyio.run(_with, url, name, get)
-    return [
+
+def list_tools(url: str, name: str = "aikensa-cli") -> tuple[list[dict[str, Any]], str | None]:
+    """(the commands that are on, what else exists but is switched off)."""
+
+    async def get(c: Client) -> types.ListToolsResult:
+        return await c.list_tools()
+
+    res = anyio.run(_with, url, name, get)
+    rows = [
         {
             "name": t.name,
             "area": (t.meta or {}).get("aikensa/area"),
             "type": (t.meta or {}).get("aikensa/type"),
             "inputs": [
-                k if k in (t.input_schema.get("required") or []) else f"[{k}]"
-                for k in t.input_schema.get("properties") or {}
+                _input(k, v, k in (t.input_schema.get("required") or []))
+                for k, v in (t.input_schema.get("properties") or {}).items()
             ],
             "description": t.description,
         }
-        for t in tools
+        for t in res.tools
     ]
+    return rows, (res.meta or {}).get("aikensa/switched_off")
+
+
+def pretty(v: Any, pad: str = "") -> str:
+    """Readable JSON: what fits on one line stays on one line (a pitch, a list of numbers)."""
+    line = json.dumps(v, ensure_ascii=False)
+    if not isinstance(v, (dict, list)) or not v or len(pad) + len(line) <= 150:
+        return line
+    inner = pad + "  "
+    if isinstance(v, dict):
+        rows = [f"{inner}{json.dumps(k, ensure_ascii=False)}: {pretty(x, inner)}" for k, x in v.items()]
+    else:
+        rows = [inner + pretty(x, inner) for x in v]
+    a, b = "{}" if isinstance(v, dict) else "[]"
+    return f"{a}\n" + ",\n".join(rows) + f"\n{pad}{b}"
 
 
 def call_tool(
@@ -68,7 +92,7 @@ def call_tool(
         elif isinstance(c, types.ImageContent):
             jpg = base64.b64decode(c.data)
     with contextlib.suppress(ValueError):
-        text = json.dumps(json.loads(text), ensure_ascii=False, indent=2)
+        text = pretty(json.loads(text))
     return not r.is_error, text, jpg
 
 

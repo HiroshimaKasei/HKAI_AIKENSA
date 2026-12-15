@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -296,15 +296,51 @@ class ResultStore:
         day_from: str | None = None,
         day_to: str | None = None,
         q: str | None = None,
+        reason: str | None = None,
+        recipes: Collection[str] | None = None,
+        not_recipes: Collection[str] | None = None,
+        trace: bool = False,
     ) -> list[dict[str, Any]]:
         """Newest first. ``before_id`` pages back; ``day_from`` / ``day_to`` (YYYY-MM-DD, inclusive) a range;
-        ``q`` matches part number, inspector or PPMS (substring, case ignored)."""
+        ``q`` matches part number, inspector or PPMS (substring, case ignored); ``recipes`` / ``not_recipes``
+        only / without these recipe ids; ``trace`` adds what each step found (large)."""
+        where, args = self._where(
+            recipe_id=recipe_id, day=day, status=status, before_id=before_id, day_from=day_from,
+            day_to=day_to, q=q, reason=reason, recipes=recipes, not_recipes=not_recipes,
+        )  # fmt: skip
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT * FROM inspections{where} ORDER BY id DESC LIMIT ?", (*args, int(limit))
+            ).fetchall()
+        return [_row(r, with_trace=trace) for r in rows]
+
+    def count(self, **filters: Any) -> int:
+        """Number of inspections with the filters of :meth:`recent`."""
+        where, args = self._where(**filters)
+        with self._lock:
+            return int(self._db.execute(f"SELECT COUNT(*) FROM inspections{where}", args).fetchone()[0])
+
+    @staticmethod
+    def _where(
+        *,
+        recipe_id: str | None = None,
+        day: str | None = None,
+        status: str | None = None,
+        before_id: int | None = None,
+        day_from: str | None = None,
+        day_to: str | None = None,
+        q: str | None = None,
+        reason: str | None = None,
+        recipes: Collection[str] | None = None,
+        not_recipes: Collection[str] | None = None,
+    ) -> tuple[str, list[Any]]:
         where: list[str] = []
         args: list[Any] = []
         for col, op, val in (
             ("recipe_id", "=", recipe_id),
             ("day", "=", day),
             ("status", "=", status),
+            ("reason", "=", reason),
             ("id", "<", before_id),
             ("day", ">=", day_from),
             ("day", "<=", day_to),
@@ -319,11 +355,11 @@ class ResultStore:
                 "(part_number LIKE ? ESCAPE '!' OR inspector_id LIKE ? ESCAPE '!' OR ppms LIKE ? ESCAPE '!')"
             )
             args += [like, like, like]
-        sql = "SELECT * FROM inspections" + (f" WHERE {' AND '.join(where)}" if where else "")
-        sql += " ORDER BY id DESC LIMIT ?"
-        with self._lock:
-            rows = self._db.execute(sql, (*args, int(limit))).fetchall()
-        return [_row(r, with_trace=False) for r in rows]
+        for op, ids in (("IN", recipes), ("NOT IN", not_recipes)):
+            if ids is not None:
+                where.append(f"recipe_id {op} ({', '.join('?' * len(ids))})")
+                args += list(ids)
+        return (f" WHERE {' AND '.join(where)}" if where else ""), args
 
     # -- outbox ----------------------------------------------------------------------------------
     def pending(self, limit: int = 50) -> list[tuple[int, dict[str, Any]]]:

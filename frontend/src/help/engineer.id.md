@@ -267,6 +267,7 @@ Pintu masuk (server MCP) bagi agen AI di PC ini, misalnya Claude Code. **Awalnya
 
 - Agen ditolak dalam keadaan yang sama seperti tombol di layar (inspeksi berjalan, tanpa nomor karyawan, part draf …). Inspeksi yang dimulai agen memiliki pemicu `assistant` di hasil.
 - **Tidak pernah bisa, apa pun sakelarnya**: output PLC; menghapus hasil, gambar, part, atau model; mengubah kalibrasi; login dan alamat MySQL; alamat unit SiO; peran kamera; impor paket part; keluar. Login dan alamat server tidak pernah ada dalam jawaban.
+- **Angka dalam jawaban**: pengukuran gauge pada pemeriksaan harian tidak dihitung sebagai produksi (sama seperti dasbor). Halaman hasil menampilkan keduanya, jadi agen juga menyebutkan berapa yang tidak dihitung. Pitch yang tidak dapat diukur dijawab sebagai "tidak terukur", bukan di luar toleransi.
 - Hanya program di PC ini yang dapat terhubung. Sakelar dan Ya / Tidak juga hanya berfungsi di layar PC ini.
 - **Catatan**: semua permintaan agen, juga yang tidak dijalankan, disimpan di `data\logs\assistant` dengan waktu, agen, dan nilai lama → baru (satu file per bulan). Jika tidak dapat dicatat, operasi tidak dijalankan.
 

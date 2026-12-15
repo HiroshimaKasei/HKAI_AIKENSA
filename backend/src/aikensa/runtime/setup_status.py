@@ -41,6 +41,7 @@ def part_status(rt: StationRuntime) -> list[dict[str, Any]]:
             "profile": info.profile,
             "models": [],
             "class_problems": 0,
+            "class_messages": [],  # the wrong classes by name (not the ones whose model is missing)
             "ready": False,
             "local_crop": False,
         }
@@ -52,6 +53,9 @@ def part_status(rt: StationRuntime) -> list[dict[str, Any]]:
                     for r in reports
                 ]
                 row["class_problems"] = sum(1 for c in checks if c.status in _CLASS_FAIL)
+                row["class_messages"] = [
+                    f"step {c.step}, {c.field}: {c.message}" for c in checks if c.status == "unknown_class"
+                ]
                 row["ready"] = all(r.status == "ok" for r in reports) and row["class_problems"] == 0
                 regions = load_regions(insp.paths, insp.station, info.id.partition("/")[0])
                 vk = variant_key(info.id)  # a part's crop is in its part file; values left on this PC

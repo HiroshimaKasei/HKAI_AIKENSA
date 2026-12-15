@@ -33,6 +33,7 @@ log = logging.getLogger(__name__)
 
 _HOSTS = ["127.0.0.1:*", "localhost:*", "[::1]:*", "127.0.0.1", "localhost", "[::1]"]
 MAX_SESSIONS = 32
+OFF_NOTE = "aikensa/switched_off"  # _meta of the tool list: what exists but is switched off
 
 INSTRUCTIONS = """\
 AIKENSA is an inspection system on a production line. These commands read its state and, when switched on,
@@ -40,6 +41,9 @@ operate it. Operating commands open a question on the AIKENSA screen; a person t
 within 20 seconds. If a command answers "not done", nothing happened: say so, and do not repeat it unless the
 person asks. Never guess a part: when several match, ask which one. Verdicts and measured values come from the
 stored results, never from looking at a picture.
+Commands can be missing from the list because they are switched off: get_status says which kinds exist and
+where a person switches them on. 日常点検 (daily check of the gauge) is not production: result commands leave
+it out and say how many. "ok": null means not measured, never out of tolerance.
 PLC outputs, changing a calibration, logins and deleting are not available."""
 
 
@@ -76,7 +80,10 @@ def build_server(service: AssistantService) -> Server[Any]:
         )
 
     async def list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
-        return types.ListToolsResult(tools=[tool(c) for c in service.available(caller(ctx))])
+        who = caller(ctx)
+        return types.ListToolsResult(
+            tools=[tool(c) for c in service.available(who)], _meta={OFF_NOTE: service.off_note(who)}
+        )
 
     async def call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
         try:

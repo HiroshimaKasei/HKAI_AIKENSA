@@ -138,7 +138,7 @@ Frame colours:
 > - You may measure a position again as often as you like. The last result of the day counts.
 > - While the daily check screen is open, the inspect button measures the gauge too. When you leave the screen, the previous part is selected again.
 
-### When it is NG
+### When it is NG {#daily-ng}
 
 In the picture above, no gauge was placed at position 1, so it is NG with "**Gauge not found**". Do this for each reason:
 
@@ -234,7 +234,7 @@ The screen for inspecting parts. You spend most of the working time on it.
 - **RECHECK** is counted neither as NG nor as OK, but on its own (some screens call it "Recheck").
 - In the result image, things the AI was not sure about have orange dashed frames.
 
-### Main NG reasons
+### Main NG reasons {#ng-reasons}
 
 | Shown | Meaning |
 |---|---|
@@ -392,7 +392,7 @@ Press **Reload**. If it keeps happening, take a photo of the text and send it to
 
 An engineer has to do this. Call an engineer.
 
-### NG keeps coming
+### NG keeps coming {#ng-repeats}
 
 - Check how the part is placed (correctly and fully on the jig).
 - Check that the part number and the side (LH / RH) match the part.

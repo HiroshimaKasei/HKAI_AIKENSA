@@ -268,6 +268,7 @@ The way in (MCP server) for AI agents on this PC, such as Claude Code. **Everyth
 - Agents are refused in the same cases as the buttons on the screen (inspection running, no employee number, draft part …). Inspections started by an agent have the trigger `assistant` in the results.
 - **Never possible, whatever the switches say**: PLC outputs; deleting results, pictures, parts or models; changing a calibration; the MySQL login and address; the address of the SiO unit; camera roles; importing part packages; quitting. Logins and server addresses are never part of an answer.
 - Only programs on this PC can connect. The switches and Yes / No also work only on the screen of this PC.
+- **Numbers in the answers**: gauge measurements of the daily check are not counted as production (like the dashboard). The Results page shows both, so the agent also says how many it left out. A pitch that could not be measured is answered as "not measured", never as out of tolerance.
 - **Log**: everything agents asked for, also what was not done, is kept in `data\logs\assistant` with time, agent and old → new value (one file per month). If it cannot be logged, it is not done.
 
 > [!WARNING]

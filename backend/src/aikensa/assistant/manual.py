@@ -5,6 +5,7 @@ SQLite full-text search in memory; Japanese is split into pairs of characters be
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import sqlite3
 import threading
@@ -38,30 +39,48 @@ def _tokens(text: str, query: bool = False) -> list[str]:
 @dataclass(frozen=True)
 class Section:
     doc: str
-    id: str
+    id: str  # "" = a sub-section without an id of its own
     level: int
     title: str
     text: str
     link: str
+    chapter: str  # id of the chapter it belongs to: what to read when ``id`` is empty
 
 
 def _parse(doc: str, text: str) -> list[Section]:
     out: list[Section] = []
-    parent = ""
+    parent = chapter = ""
     for part in re.split(r"(?m)^(?=#{2,3} )", text)[1:]:
         head, _, body = part.partition("\n")
         level = 3 if head.startswith("###") else 2
         m = re.search(r"\{#([\w-]+)\}", head)
         title = re.sub(r"^#+ |\{#.*?\}", "", head).strip()
+        sid = m.group(1) if m else ""
         if level == 2:
-            parent = title
+            parent, chapter = title, sid
         body = re.sub(r"!\[.*?\]\(.*?\)", "", body)  # pictures
         body = re.sub(r"\[([^\]]*)\]\(#[^)]*\)", r"\1", body)  # links inside the manual
         body = re.sub(r"\n{3,}", "\n\n", body).strip()
-        sid = m.group(1) if m else ""
+        anchor = sid or chapter
         full = f"{parent} > {title}" if level == 3 else title
-        out.append(Section(doc, sid, level, full, body, f"/help?doc={doc}" + (f"#{sid}" if sid else "")))
+        link = f"/help?doc={doc}" + (f"#{anchor}" if anchor else "")
+        out.append(Section(doc, sid, level, full, body, link, chapter))
     return out
+
+
+# worker manual: the tables "NG reason -> meaning / cause / what to do", and what to do when NG keeps coming
+REASON_TABLES = ("daily-ng", "ng-reasons")
+NG_REPEATS = "ng-repeats"
+
+
+def _table(text: str) -> list[list[str]]:
+    """The first Markdown table of a section: header row, then the rows."""
+    rows = [
+        [c.strip() for c in ln.strip().strip("|").split("|")]
+        for ln in text.splitlines()
+        if ln.lstrip().startswith("|")
+    ]
+    return [r for r in rows if not all(set(c) <= set("-: ") for c in r)]
 
 
 class Manual:
@@ -121,7 +140,21 @@ class Manual:
                         if t.level == 2 or t.doc != s.doc:
                             break
                         text += f"\n\n### {t.title.split(' > ', 1)[-1]} (#{t.id})\n{t.text}"
-                return Section(s.doc, s.id, s.level, s.title, text.strip(), s.link)
+                return dataclasses.replace(s, text=text.strip())
+        return None
+
+    def reason_row(self, text_ja: str, lang: str = "ja") -> tuple[Section, dict[str, str]] | None:
+        """The row of the worker manual's NG tables about a reason (its Japanese text), in ``lang``: the
+        section and {column: cell}. The tables have the same rows in every language, but only the Japanese
+        manual is sure to use the exact texts of the screen."""
+        for sid in REASON_TABLES:
+            ja, here = self.section(sid, "ja", "worker"), self.section(sid, lang, "worker")
+            if ja is None or here is None:
+                continue
+            for n, cells in enumerate(_table(ja.text)[1:], 1):
+                if cells[0] == text_ja:
+                    rows = _table(here.text)
+                    return here, dict(zip(rows[0], rows[n], strict=False))
         return None
 
     def ids(self, lang: str = "ja") -> list[str]:

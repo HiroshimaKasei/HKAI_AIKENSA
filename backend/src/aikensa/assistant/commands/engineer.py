@@ -16,8 +16,18 @@ from pydantic import BaseModel, Field
 from aikensa import __version__
 from aikensa.api.routes import parts as part_routes
 from aikensa.api.routes.settings import camera_settings
-from aikensa.assistant.analyze import pitches
-from aikensa.assistant.commands.common import find_part, infos, need_idle, reason, small_jpeg
+from aikensa.assistant.analyze import pitch_note, pitches
+from aikensa.assistant.commands.common import (
+    TOLERANCE_NOTE,
+    find_part,
+    infos,
+    need_idle,
+    no_paths,
+    part_problems,
+    pitch_table,
+    reason,
+    small_jpeg,
+)
 from aikensa.assistant.commands.read import result_picture, step_view
 from aikensa.assistant.core import CommandError, Ctx, Inputs, NoInputs, Result, command
 from aikensa.inference.environment import ml_report
@@ -67,7 +77,23 @@ def get_part_settings(ctx: Ctx, p: PartSettings) -> dict[str, Any]:
             "ai": part_routes._inference,
         }[p.section]
         data = _dump(fn(st, rid))
-    return {"part": rid, "section": p.section, "settings": data}
+        if p.section == "pitch":
+            data = _pitch_settings(data)
+    data.pop("file", None)  # where this PC keeps its own values: a path, of no use to an agent
+    return {"part": rid, "section": p.section, "settings": no_paths(ctx, data)}
+
+
+def _pitch_settings(d: dict[str, Any]) -> dict[str, Any]:
+    """The pitch card as one row per pitch. The part file's own tolerances only where this PC uses others."""
+    out = {
+        "pitches": pitch_table(d["table"]),
+        "note": TOLERANCE_NOTE,
+        "this_pc_uses_its_own_tolerances": d["local_judge_tol"] or d["local_display_tol"],
+        **{k: d[k] for k in ("part_file", "applies_to", "nominal_backups")},
+    }
+    if out["this_pc_uses_its_own_tolerances"]:
+        out |= {k: v for k, v in d.items() if k.startswith("file_")}
+    return out
 
 
 class TestPart(Inputs):
@@ -106,6 +132,7 @@ def test_part(ctx: Ctx, p: TestPart) -> Result:
         "status": d["status"],
         "reason": reason(ctx, d["reason"]),
         "pitches": pitches(d["measurements"]),
+        "pitch_note": pitch_note(d["measurements"]),
         "steps": [step_view(t) for t in d["trace"]],
         "duration_ms": d["duration_ms"],
     }
@@ -119,11 +146,30 @@ class OptionalPart(Inputs):
 
 @command("models", "R")
 def get_model_status(ctx: Ctx, p: OptionalPart) -> dict[str, Any]:
-    """Are the AI models of a part (or of every part) linked, loadable and of the right classes?"""
-    want = find_part(ctx, p.part).id if p.part else None
-    keys = ("recipe_id", "part_number", "ready", "models", "class_problems", "error")
-    rows = [r for r in part_status(ctx.state.runtime) if want is None or r["recipe_id"] == want]
-    return {"parts": [{k: r[k] for k in keys} for r in rows]}
+    """Are the AI models linked, loadable and of the right classes? Without part: how many parts are ready and
+    what is wrong with the others. With part: every model of that part."""
+    rows = part_status(ctx.state.runtime)
+    if p.part is None:
+        bad = [r for r in rows if not r["ready"]]
+        return {
+            "parts": len(rows),
+            "ready": len(rows) - len(bad),
+            "not_ready": [_model_row(ctx, r) for r in bad],
+            "note": "give part to see every model of one part",
+        }
+    want = find_part(ctx, p.part).id
+    row = next(r for r in rows if r["recipe_id"] == want)
+    models = [{k: m[k] for k in ("name", "alias", "task", "status")} for m in row["models"]]
+    return {"ready": row["ready"], **_model_row(ctx, row), "models": models}
+
+
+def _model_row(ctx: Ctx, r: dict[str, Any]) -> dict[str, Any]:
+    out = {"recipe_id": r["recipe_id"], "part_number": r["part_number"], "name": r["name"]}
+    if r["draft"]:
+        out["draft"] = True  # a new part still being set up
+    if not r["enabled"]:
+        out["used_on_this_station"] = False
+    return {**out, "problems": no_paths(ctx, part_problems(r))}
 
 
 @command("models", "R")
