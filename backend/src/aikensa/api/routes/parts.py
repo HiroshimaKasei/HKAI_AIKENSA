@@ -8,6 +8,7 @@ import logging
 import re
 import uuid
 from collections.abc import Callable
+from dataclasses import asdict
 from typing import Any, Literal, TypeVar
 
 import cv2
@@ -32,6 +33,8 @@ from aikensa.api.schemas import (
     ClipEndsOut,
     ClipHeightOut,
     ClipHeightTestOut,
+    ClipMarkFoundOut,
+    ClipMarkingsOut,
     ClipModelOut,
     ClipResultOut,
     ClipStageOut,
@@ -1222,6 +1225,7 @@ def _chain_view(
         has_start=ch.has_start, has_end=ch.has_end, types=ch.types, type_by=ch.type_by,  # type: ignore[arg-type]
         keep=ch.keep, detector=det, checks=checks, classifiers=list(slots.values()),
         applies_to=[v or "" for v in scope], height=height, total_of=ch.total_of, ends=ends,
+        markings=ClipMarkingsOut.model_validate(asdict(ch.markings)) if ch.markings else None,
     )  # fmt: skip
 
 
@@ -1517,6 +1521,7 @@ async def test_clip_chain(
         if isinstance(m, Measurements) and segs is not None and len(segs) == len(m.values):
             measured = {clip_chain.col_key(s): v for s, v in zip(segs, m.values, strict=True)}
         heights = _height_views(ch, res, img, segs, image) if ch.height is not None else []
+        marks, order_ok = _mark_views(ch, res, dets)
         out = InspectionOut.model_validate(res.to_json())
         if image:
             out.image_jpeg_b64 = base64.b64encode(
@@ -1525,9 +1530,31 @@ async def test_clip_chain(
         return ClipChainTestOut(
             inspection=out, detected=len(dets), clips=clips, measured=measured, skipped=skipped,
             heights=heights,
+            marks=marks, order_ok=order_ok,
         )  # fmt: skip
 
     return await _call(work)
+
+
+def _mark_views(
+    ch: clip_chain.Chain, res: Any, clips: list[Any]
+) -> tuple[list[ClipMarkFoundOut], bool | None]:
+    """試す: the markings found (detections of the order filter that are not clips) and the order check."""
+    mk = ch.markings
+    if mk is None:
+        return [], None
+    found = res.outputs.get(mk.source)
+    items = found.items if isinstance(found, Detections) else []
+    cxs = [x.cx for x in clips]
+    marks = [
+        ClipMarkFoundOut(
+            cls=x.cls, name=x.name, conf=round(x.conf, 4), x=round(x.cx, 1), gap=sum(c < x.cx for c in cxs)
+        )
+        for x in items
+        if x.cls in mk.classes or x.name in mk.classes
+    ]
+    chk = res.outputs.get(mk.step)
+    return marks, (chk.ok if isinstance(chk, Check) else None)
 
 
 def _height_views(

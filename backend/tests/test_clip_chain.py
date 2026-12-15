@@ -534,3 +534,66 @@ def test_a_check_waits_for_its_model(env: tuple[Path, AppPaths, Any]) -> None:
         cc.apply_ops(draft(None), [{"op": "set_classes", "check": "hanire", "classes": {"x": "maybe"}}])
     undo_last(load_part_file(f), reasons, paths)
     assert f.read_bytes() == before
+
+
+# ------------------------------------------------------------------------------------------------
+# Markings between clips (828387YA1A RH pink / LH yellow): shown with the chain, read only
+# ------------------------------------------------------------------------------------------------
+J42U_MARK_NAMES = {0: "CLIPBLACK", 1: "MARKINGYELLOW", 2: "MARKINGPINK", 3: "CLIPWHITE", 4: "CLIPYELLOW",
+                   5: "CLIPORANGE", 6: "HOLES"}  # fmt: skip
+
+
+def test_markings_are_described_with_the_chain(env: tuple[Path, AppPaths, Any]) -> None:
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "NISSAN" / "M_J42U" / "828387YA1A.yaml", tmp / "828387YA1A.yaml")
+    pf = load_part_file(f)
+    rh = cc.describe(pf.resolve("RH"), J42U_MARK_NAMES)
+    assert rh is not None and rh.clips == 5 and rh.types is None and rh.markings is not None
+    m = rh.markings
+    assert (m.step, m.source, m.enabled) == ("sequence", "sequence_dets", True)
+    assert m.clip_types == [0] * 5 and [(x.gap, x.type) for x in m.marks] == [(1, 2)]  # pink: C1-C2
+    assert m.classes == ["MARKINGYELLOW", "MARKINGPINK"]
+    assert [r.reason for r in m.rules] == ["CLIP_COLOR_MISMATCH"]
+    assert m.color_steps == ["mark_expected", "mark_opposite"]
+    assert [r.reason for r in m.color_rules] == ["MARKING_COLOR_MISMATCH"]
+    lh = cc.describe(pf.resolve("LH"), J42U_MARK_NAMES)
+    assert lh is not None and lh.markings is not None
+    assert [(x.gap, x.type) for x in lh.markings.marks] == [(4, 1)]  # yellow: C4-C5
+    # without the detector's class names the clip entries of the order cannot be told apart: nothing shown
+    assert cc.describe(pf.resolve("RH")).markings is None  # type: ignore[union-attr]
+
+    # a clip added / removed here would no longer match the order: refused, nothing saved
+    before = f.read_bytes()
+    d = cc.start_draft(pf, "RH", False, J42U_MARK_NAMES)
+    cc.apply_ops(d, [{"op": "add_clip", "after": 2}])
+    with pytest.raises(cc.ChainError, match="clips and markings are checked in one order"):
+        cc.verify(d, reasons)
+    assert f.read_bytes() == before
+    # a nominal pitch still saves
+    _edit(f, "RH", [{"op": "nominal", "column": "C1-C2", "value": 127.5}], reasons, paths, J42U_MARK_NAMES)
+    assert load_part_file(f).resolve("RH").spec["pitch"][1] == 127.5
+
+
+def test_markings_in_the_test_view() -> None:
+    from types import SimpleNamespace
+
+    from aikensa.api.routes.parts import _mark_views
+    from aikensa.engine.types import Check, Detections
+
+    from .test_recipe_engine import det
+
+    pf = load_part_file(PARTS / "NISSAN" / "M_J42U" / "828387YA1A.yaml")
+    ch = cc.describe(pf.resolve("RH"), J42U_MARK_NAMES)
+    assert ch is not None
+    clips = [det(100 + 200 * k, 50, 0, "CLIPBLACK") for k in range(5)]
+    pink = det(150, 50, 2, "MARKINGPINK", conf=0.8)
+    seq = sorted([*clips, pink], key=lambda d: d.x1)
+    res = SimpleNamespace(
+        outputs={"sequence_dets": Detections(seq), "sequence": Check(True, [True] * 6, True, [], [])}
+    )
+    marks, ok = _mark_views(ch, res, clips)
+    assert ok is True and [(m.name, m.gap, m.conf) for m in marks] == [("MARKINGPINK", 1, 0.8)]
+    plain = cc.describe(
+        load_part_file(PARTS / "NISSAN" / "M_J42U" / "808387YA0A.yaml").resolve("FR"), J42U_NAMES
+    )
+    assert plain is not None and _mark_views(plain, res, clips) == ([], None)

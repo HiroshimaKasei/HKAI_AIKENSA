@@ -3369,6 +3369,8 @@ export interface components {
              * @default all
              */
             total_of: string;
+            /** @description Clip types + markings checked in one order (None = none; types is None then) */
+            markings?: components["schemas"]["ClipMarkingsOut"] | null;
             /**
              * Applies To
              * @description Variants a chain edit changes ('' = no variants)
@@ -3446,6 +3448,17 @@ export interface components {
              * @default []
              */
             heights: components["schemas"]["ClipHeightTestOut"][];
+            /**
+             * Marks
+             * @description Markings found (parts with markings)
+             * @default []
+             */
+            marks: components["schemas"]["ClipMarkFoundOut"][];
+            /**
+             * Order Ok
+             * @description The clip + marking order check passed (None = none)
+             */
+            order_ok?: boolean | null;
         };
         /**
          * ClipCheckOut
@@ -3652,6 +3665,83 @@ export interface components {
             image_jpeg_b64?: string | null;
         };
         /**
+         * ClipMarkFoundOut
+         * @description 試す: a marking found (a detection of a marking class), and between which clips it lies.
+         */
+        ClipMarkFoundOut: {
+            /** Cls */
+            cls: number;
+            /** Name */
+            name: string;
+            /** Conf */
+            conf: number;
+            /** X */
+            x: number;
+            /**
+             * Gap
+             * @description Clips found left of it (0 = before C1)
+             */
+            gap: number;
+        };
+        /** ClipMarkOut */
+        ClipMarkOut: {
+            /**
+             * Gap
+             * @description 0 = before C1, k = between Ck and Ck+1, clips = after the last clip
+             */
+            gap: number;
+            /**
+             * Type
+             * @description Expected class (id or name, as the order check lists it)
+             */
+            type: number | string;
+        };
+        /**
+         * ClipMarkingsOut
+         * @description Markings between the clips, checked in one order with the clip types (read only on the page).
+         */
+        ClipMarkingsOut: {
+            /**
+             * Step
+             * @description The order check (class_sequence_check)
+             */
+            step: string;
+            /**
+             * Source
+             * @description Its filter (clip + marking classes, sorted by x)
+             */
+            source: string;
+            /**
+             * Clip Types
+             * @description Expected type per clip
+             */
+            clip_types: (number | string)[];
+            /** Marks */
+            marks: components["schemas"]["ClipMarkOut"][];
+            /**
+             * Classes
+             * @description Marking classes
+             */
+            classes: (number | string)[];
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Rules
+             * @description Verdict rules on the order check
+             */
+            rules: components["schemas"]["ClipRuleOut"][];
+            /**
+             * Color Steps
+             * @description Filters that keep only marking classes
+             */
+            color_steps: string[];
+            /**
+             * Color Rules
+             * @description Verdict rules on those filters (marking colour)
+             */
+            color_rules: components["schemas"]["ClipRuleOut"][];
+        };
+        /**
          * ClipModelOut
          * @description A model slot of the part (detector of the chain, or a classifier for checks).
          */
@@ -3721,6 +3811,13 @@ export interface components {
              * @default []
              */
             checks: components["schemas"]["ClipStageOut"][];
+        };
+        /** ClipRuleOut */
+        ClipRuleOut: {
+            /** Reason */
+            reason: string;
+            /** When */
+            when: string;
         };
         /** ClipStageOut */
         ClipStageOut: {

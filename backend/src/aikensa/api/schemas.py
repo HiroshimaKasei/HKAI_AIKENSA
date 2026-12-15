@@ -812,6 +812,40 @@ class ClipCheckOut(BaseModel):
     unmapped: list[str] = Field([], description="Classes of the model that have no OK / NG in this check")
 
 
+class ClipMarkOut(BaseModel):
+    gap: int = Field(description="0 = before C1, k = between Ck and Ck+1, clips = after the last clip")
+    type: int | str = Field(description="Expected class (id or name, as the order check lists it)")
+
+
+class ClipRuleOut(BaseModel):
+    reason: str
+    when: str
+
+
+class ClipMarkingsOut(BaseModel):
+    """Markings between the clips, checked in one order with the clip types (read only on the page)."""
+
+    step: str = Field(description="The order check (class_sequence_check)")
+    source: str = Field(description="Its filter (clip + marking classes, sorted by x)")
+    clip_types: list[int | str] = Field(description="Expected type per clip")
+    marks: list[ClipMarkOut]
+    classes: list[int | str] = Field(description="Marking classes")
+    enabled: bool
+    rules: list[ClipRuleOut] = Field(description="Verdict rules on the order check")
+    color_steps: list[str] = Field(description="Filters that keep only marking classes")
+    color_rules: list[ClipRuleOut] = Field(description="Verdict rules on those filters (marking colour)")
+
+
+class ClipMarkFoundOut(BaseModel):
+    """試す: a marking found (a detection of a marking class), and between which clips it lies."""
+
+    cls: int
+    name: str
+    conf: float
+    x: float
+    gap: int = Field(description="Clips found left of it (0 = before C1)")
+
+
 class ClipChainOut(BaseModel):
     """クリップ構成 of one variant: clips, their expected types, pitch columns and checks per clip."""
 
@@ -834,6 +868,9 @@ class ClipChainOut(BaseModel):
     height: ClipHeightOut | None = Field(None, description="Clip heights (None = not measured)")
     ends: ClipEndsOut | None = Field(None, description="How both part ends are found (None = no ends)")
     total_of: str = Field("all", description="What TOTAL sums: all / chain / no_tables (heights left out)")
+    markings: ClipMarkingsOut | None = Field(
+        None, description="Clip types + markings checked in one order (None = none; types is None then)"
+    )
     applies_to: list[str] = Field([], description="Variants a chain edit changes ('' = no variants)")
     variants: list[str] = []
     part_file: str | None = None
@@ -904,6 +941,8 @@ class ClipChainTestOut(BaseModel):
     )
     skipped: list[str] = Field([], description="Checks skipped: the chain has the wrong clip count")
     heights: list[ClipHeightTestOut] = Field([], description="Clip heights: one crop per detected clip")
+    marks: list[ClipMarkFoundOut] = Field([], description="Markings found (parts with markings)")
+    order_ok: bool | None = Field(None, description="The clip + marking order check passed (None = none)")
 
 
 class WindowFitOut(BaseModel):

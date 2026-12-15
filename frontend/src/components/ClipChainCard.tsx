@@ -69,6 +69,7 @@ import {
   type ClipHeight,
   type ClipModel,
   type ClipEnds,
+  type ClipMarkings,
   type ClipOp,
   type TestSource,
 } from "@/api/client";
@@ -478,7 +479,10 @@ function ChainInfo({
       )}
       {!chain.types && (
         <Text size="xs" c="dimmed">
-          · {t("clipChain.noTypes")}
+          ·{" "}
+          {chain.markings
+            ? t("clipChain.marksTypes")
+            : t("clipChain.noTypes")}
         </Text>
       )}
       {test && test.detected !== chain.clips && (
@@ -674,6 +678,9 @@ function ChainGrid({
     borderTop: "1px solid var(--mantine-color-default-border)",
   };
   const classes = chain.detector?.classes;
+  // clips and markings checked in one order: a clip added / removed here would no longer match it
+  const marks = chain.markings;
+  const locked = !!marks;
   const typeData = classes
     ? Object.entries(classes).map(([id, name]) => ({
         value: chain.type_by === "id" ? id : name,
@@ -702,15 +709,18 @@ function ChainGrid({
         <Box key={i} style={{ alignSelf: "center", textAlign: "center" }}>
           <Tooltip
             label={
-              e.after === 0
-                ? t("clipChain.addFirst")
-                : t("clipChain.addAfter", { k: e.after })
+              locked
+                ? t("clipChain.marksLocked")
+                : e.after === 0
+                  ? t("clipChain.addFirst")
+                  : t("clipChain.addAfter", { k: e.after })
             }
           >
             <Button
               size="compact-xs"
               variant="subtle"
               px={2}
+              disabled={locked}
               onClick={() => onOp({ op: "add_clip", after: e.after })}
             >
               <IconPlus size={12} />
@@ -786,13 +796,19 @@ function ChainGrid({
               <Text fw={700} size="sm">
                 C{k}
               </Text>
-              <Tooltip label={t("clipChain.removeClip", { k })}>
+              <Tooltip
+                label={
+                  locked
+                    ? t("clipChain.marksLocked")
+                    : t("clipChain.removeClip", { k })
+                }
+              >
                 <Button
                   size="compact-xs"
                   variant="subtle"
                   color="red"
                   px={2}
-                  disabled={n < 2}
+                  disabled={n < 2 || locked}
                   onClick={() => {
                     if (window.confirm(t("clipChain.removeConfirm", { k })))
                       onOp({ op: "remove_clip", clip: k });
@@ -882,6 +898,87 @@ function ChainGrid({
     );
   };
 
+  // markings row: the expected clip type under each clip, the expected marking in its gap (0 = before C1,
+  // k = between Ck and Ck+1), and the markings 試す found there
+  const gapOf = (e: El): number | null =>
+    e.kind === "plus"
+      ? e.after
+      : e.kind !== "seg"
+        ? null
+        : e.inner !== null
+          ? e.inner
+          : e.key.startsWith("L-")
+            ? 0
+            : n;
+  const hasSeg = (g: number) =>
+    els.some((x) => x.kind === "seg" && gapOf(x) === g);
+  const markFound = found ? (test?.marks ?? []) : null;
+  const markCell = (m: ClipMarkings, e: El, i: number): ReactNode => {
+    if (e.kind === "clip")
+      return (
+        <Stack
+          key={`m-${i}`}
+          gap={0}
+          align="center"
+          justify="center"
+          style={rowLine}
+        >
+          <Text size="xs" ff="monospace" c="dimmed" truncate maw={CLIP_W - 8}>
+            {typeName(chain, m.clip_types[e.k - 1])}
+          </Text>
+        </Stack>
+      );
+    const g = gapOf(e);
+    if (g === null || (e.kind === "plus" && hasSeg(g)))
+      return <Box key={`m-${i}`} style={rowLine} />;
+    const want = m.marks.filter((x) => x.gap === g);
+    const got = markFound?.filter((x) => x.gap === g) ?? [];
+    const wantNames = want.map((x) => typeName(chain, x.type));
+    return (
+      <Stack
+        key={`m-${i}`}
+        gap={2}
+        align="center"
+        justify="center"
+        style={rowLine}
+        py={4}
+      >
+        {wantNames.map((w, j) => (
+          <Text
+            key={j}
+            size="xs"
+            fw={700}
+            ta="center"
+            c="grape.3"
+            bg="var(--mantine-color-grape-light)"
+            px={4}
+            maw={SEG_W - 4}
+            style={{ borderRadius: 4, overflowWrap: "anywhere" }}
+          >
+            {w}
+          </Text>
+        ))}
+        {got.map((x, j) => (
+          <Text
+            key={`f-${j}`}
+            size="xs"
+            ta="center"
+            maw={SEG_W - 4}
+            style={{ overflowWrap: "anywhere" }}
+            c={wantNames.includes(x.name) ? "teal" : "red"}
+          >
+            {x.name} {x.conf.toFixed(2)}
+          </Text>
+        ))}
+        {markFound && want.length > 0 && got.length === 0 && (
+          <Text size="xs" c="red">
+            {t("clipChain.marksNone")}
+          </Text>
+        )}
+      </Stack>
+    );
+  };
+
   const checkCell = (row: ClipCheck, e: El, i: number): ReactNode => {
     if (e.kind !== "clip") return <Box key={i} style={rowLine} />;
     const k = e.k;
@@ -953,6 +1050,71 @@ function ChainGrid({
             </Text>
           </Stack>
           {els.map(chainCell)}
+          {/* markings: clip types + markings checked in one order (read only) */}
+          {marks && [
+            <Stack
+              key="l-marks"
+              gap={2}
+              p={6}
+              style={{
+                ...sticky,
+                ...rowLine,
+                opacity: marks.enabled ? 1 : 0.65,
+              }}
+            >
+              <Group gap={6} wrap="nowrap">
+                <Text size="sm" fw={700}>
+                  {t("clipChain.marksRow")}
+                </Text>
+                {!marks.enabled && (
+                  <Badge size="xs" color="gray" variant="filled">
+                    {t("clipChain.off")}
+                  </Badge>
+                )}
+                {found && test?.order_ok != null && (
+                  <Badge
+                    size="xs"
+                    color={test.order_ok ? "teal" : "red"}
+                    variant="light"
+                  >
+                    {test.order_ok
+                      ? t("clipChain.marksOrderOk")
+                      : t("clipChain.marksOrderNg")}
+                  </Badge>
+                )}
+              </Group>
+              <Text size="xs" c="dimmed">
+                {t("clipChain.marksRowHelp")}
+              </Text>
+              {marks.rules.length > 0 && (
+                <Tooltip
+                  label={marks.rules.map((r) => r.when).join(" / ")}
+                >
+                  <Text size="xs" c="red.4" lineClamp={2}>
+                    NG →{" "}
+                    {[...new Set(marks.rules.map((r) => r.reason))]
+                      .map(reasonText)
+                      .join(" / ")}
+                  </Text>
+                </Tooltip>
+              )}
+              {marks.color_rules.length > 0 && (
+                <Tooltip
+                  multiline
+                  w={360}
+                  label={marks.color_rules.map((r) => r.when).join(" / ")}
+                >
+                  <Text size="xs" c="red.4" lineClamp={2}>
+                    {t("clipChain.marksColor")}: NG →{" "}
+                    {[...new Set(marks.color_rules.map((r) => r.reason))]
+                      .map(reasonText)
+                      .join(" / ")}
+                  </Text>
+                </Tooltip>
+              )}
+            </Stack>,
+            ...els.map((e, i) => markCell(marks, e, i)),
+          ]}
           {/* clip heights: one nominal per clip, under the clip */}
           {height && [
             <UnstyledButton

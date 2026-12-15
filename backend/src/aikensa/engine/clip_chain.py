@@ -106,6 +106,34 @@ class EndsRow:
 
 
 @dataclass
+class MarkRow:
+    gap: int  # where the marking is expected: 0 = before C1, k = between Ck and Ck+1, clips = after the last
+    type: Any  # its class (id or name, as the order check lists it)
+
+
+@dataclass
+class MarkRule:
+    reason: str
+    when: str
+
+
+@dataclass
+class Markings:
+    """Markings (painted marks between clips, e.g. 828387YA1A pink / yellow) checked with the clips: one
+    class_sequence_check over a filter that keeps the clip classes and the marking classes. Read only."""
+
+    step: str  # the order check (class_sequence_check)
+    source: str  # its filter_sort step (clips + markings, sorted by x)
+    clip_types: list[Any]  # expected type per clip
+    marks: list[MarkRow]
+    classes: list[Any]  # marking classes: kept by the order filter, not by the chain filter
+    enabled: bool
+    rules: list[MarkRule]  # verdict rules on the order check
+    color_steps: list[str]  # filters that keep only marking classes
+    color_rules: list[MarkRule]  # verdict rules on those filters (e.g. MARKING_COLOR_MISMATCH)
+
+
+@dataclass
 class Chain:
     chain: str  # the sorted clip detections
     raw: str  # the detection step the chain is filtered from
@@ -127,6 +155,7 @@ class Chain:
     height: HeightRow | None = None  # clip heights measured as a per-clip table of the pitch table
     total_of: str = "all"
     ends: EndsRow | None = None  # both ends measured: how they are found
+    markings: Markings | None = None  # clip types + markings checked in one order (types is None then)
 
     @property
     def columns(self) -> list[str]:
@@ -180,6 +209,8 @@ def describe(rec: Recipe, names: dict[int, str] | None = None) -> Chain | None:
         detector=detector, total_of=getattr(p, "total_of", "all"),
     )  # fmt: skip
     ch.checks = _checks(rec, c, ch, names)
+    if seq is None:
+        ch.markings = _markings(rec, c, ch, names)
     if p.start is not None and p.end is not None:
         ch.ends = _ends(rec, p.start, p.end)
     for tid in p.append_tables:
@@ -252,6 +283,67 @@ def _root(steps: dict[str, Any], sid: str, depth: int = 0) -> str | None:
 
 def _matches(t: Any, keys: list[Any], names: dict[int, str] | None) -> bool:
     return any(t == k or (names and isinstance(t, int) and names.get(t) == k) for k in keys)
+
+
+def _same_class(a: Any, b: Any, names: dict[int, str] | None) -> bool:
+    """One detector class, whether each side names it by id or by name."""
+    if a == b:
+        return True
+    if not names:
+        return False
+    na = names.get(a) if isinstance(a, int) else a
+    nb = names.get(b) if isinstance(b, int) else b
+    return na is not None and na == nb
+
+
+def _rules_on(rec: Recipe, sid: str) -> list[MarkRule]:
+    pat = re.compile(r"\b\w+\(\s*" + re.escape(sid) + r"\s*\)")
+    return [MarkRule(r.reason, r.when) for r in rec.verdict if pat.search(r.when)]
+
+
+def _markings(rec: Recipe, c: Any, ch: Chain, names: dict[int, str] | None) -> Markings | None:
+    """The order check over the clips and markings between them (None = the part has none). The clip entries
+    of its list are the chain's classes; it must list exactly one per clip."""
+    if ch.keep is None:
+        return None
+    steps = {s.cfg.id: s for s in c.steps}
+    for s in c.steps:
+        if s.cfg.step != "class_sequence_check":
+            continue
+        sp: Any = s.params
+        src = steps.get(sp.source)
+        if src is None or src.cfg.step != "filter_sort" or src.params.source != ch.raw:  # type: ignore[attr-defined]
+            continue
+        kept = src.params.keep_classes  # type: ignore[attr-defined]
+        if not kept:
+            continue
+        order = [int(t) if sp.by == "id" else t for t in _spec_or_list(rec, sp.expect)]
+        is_clip = [any(_same_class(t, k, names) for k in ch.keep) for t in order]
+        if sum(is_clip) != ch.clips or all(is_clip):
+            continue
+        marks, clip_types, n = [], [], 0
+        for t, clip in zip(order, is_clip, strict=True):
+            if clip:
+                clip_types.append(t)
+                n += 1
+            else:
+                marks.append(MarkRow(gap=n, type=t))
+        classes = [k for k in kept if not any(_same_class(k, x, names) for x in ch.keep)]
+        color = [
+            x.cfg.id
+            for x in c.steps
+            if x.cfg.step == "filter_sort"
+            and x.cfg.id != src.cfg.id
+            and x.params.source == ch.raw  # type: ignore[attr-defined]
+            and x.params.keep_classes  # type: ignore[attr-defined]
+            and all(any(_same_class(k, m, names) for m in classes) for k in x.params.keep_classes)  # type: ignore[attr-defined]
+        ]
+        return Markings(
+            step=s.cfg.id, source=src.cfg.id, clip_types=clip_types, marks=marks, classes=list(classes),
+            enabled=s.cfg.enabled, rules=_rules_on(rec, s.cfg.id), color_steps=color,
+            color_rules=list({(r.reason, r.when): r for sid in color for r in _rules_on(rec, sid)}.values()),
+        )  # fmt: skip
+    return None
 
 
 def _checks(rec: Recipe, c: Any, ch: Chain, names: dict[int, str] | None) -> list[CheckRow]:
@@ -399,8 +491,16 @@ def verify(d: Draft, reasons: Any) -> PartFile:
     scope = {_names_of(v) for v in d.scope}
     for v in d.original.variants or [None]:
         if _names_of(v) in scope:
-            if describe(new.resolve(v)) is None:
+            after = describe(new.resolve(v), d.names)
+            if after is None:
                 raise ChainError(f"{v or new.file_id}: the pitch table no longer matches the clip chain")
+            before = describe(d.original.resolve(v), d.names)
+            if before is not None and before.markings is not None and after.markings is None:
+                raise ChainError(
+                    f"{v or new.file_id}: clips and markings are checked in one order "
+                    f"({before.markings.step}); this edit would no longer match it - "
+                    "change that order in the part file"
+                )
             continue
         if _normal(d.original.resolve(v), d) != _normal(new.resolve(v), d):
             raise ChainError(f"internal check failed: variant {v} would change too (nothing saved)")

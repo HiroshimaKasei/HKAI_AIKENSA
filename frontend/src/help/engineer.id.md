@@ -468,6 +468,7 @@ Bentuk jendela dan sekitarnya juga diubah di sini (file part tidak perlu diedit 
 - **+** menambah klip, **×** menghapus klip. Menghapus klip menggabungkan dua segmen di sebelahnya (nominal = jumlah keduanya, toleransi = yang lebih besar). Nilai berwarna kuning harus diperiksa.
 - Dropdown jenis memilih jenis klip (sebuah kelas dari model deteksi).
 - Ketik nilai nominal (mm) di setiap sel segmen. **Jangan ukur** mengeluarkan segmen tersebut dari tabel pitch.
+- Baris **Marking** (part dengan marking, mis. 828387YA1A): marking yang diharapkan di antara dua klip (mis. MARKINGPINK) dan jenis setiap klip. Inspeksi memeriksa urutan klip dan marking (NG → Warna / urutan klip salah) dan warna marking (NG → Warna marking salah). Setelah **Coba**, marking yang ditemukan muncul di segmennya (hijau = sesuai, merah = warna lain / tidak ada). Tidak diubah di halaman ini, dan klip tidak bisa ditambah atau dihapus di sana (ubah di file part).
 - Baris di bawahnya adalah pemeriksaan per klip (mis. klip setengah masuk). Klik nama pemeriksaan untuk membuka pengaturannya: model, klip yang dilihat, alasan NG, dan lainnya.
 - Setiap perubahan masih berupa draf. **Coba** menjalankannya pada sebuah gambar; periksa dengan **Perbedaan**, lalu **Simpan di file part**.
 - **Ajarkan dari gambar**: memasukkan jumlah, jenis, dan nilai terukur yang ditemukan pada gambar yang dicoba ke dalam draf sebagai nilai nominal.

@@ -468,6 +468,7 @@ The window's shape and its surroundings are all changed here too (no hand edits 
 - **+** adds a clip, **×** removes one. Removing a clip joins the two segments next to it (nominal = sum, tolerance = the larger). Yellow values must be checked.
 - The type dropdown chooses the clip type (a class of the detection model).
 - Type the nominal (mm) in each segment cell. **Don't measure** takes that segment out of the pitch table.
+- The **Markings** row (parts with markings, e.g. 828387YA1A): the marking expected between two clips (e.g. MARKINGPINK) and the type of each clip. Inspection checks the order of clips and markings (NG → Wrong clip colour / order) and the marking colour (NG → Wrong marking colour). After **Try**, the markings found appear in their segment (green = as expected, red = other colour / none). Not changed on this page, and clips cannot be added or removed there (change the part file).
 - The rows below are the checks per clip (e.g. half-inserted). Click a check's name to open its settings: model, clips it looks at, NG reason and more.
 - Every edit is a draft. **Try** runs it on an image; check with **Diff**, then **Save in the part file**.
 - **Teach from image**: puts the count, types and measured values found on the tried image into the draft as nominals.

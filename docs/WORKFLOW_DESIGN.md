@@ -272,6 +272,13 @@ Code: `engine/clip_chain.py` (reads the chain, applies operations to the part-fi
   `parts check` refuses one before its parent or before the parent's `.uncertain` stages.
 * **Per-PC leftovers:** an old per-PC tolerance list that no longer has the file's length (a clip was added) is
   ignored and logged.
+* **Markings (2026-12-15, read only):** a part whose `class_sequence_check` runs on a filter of the chain's detections
+  that keeps the clip classes **and** other classes (828387YA1A: CLIPBLACK + MARKINGPINK / MARKINGYELLOW) gets a
+  マーキング row: the expected type under each clip, the expected marking in its gap, the reasons of the rules on the
+  order check and on the filters that keep only marking classes (MARKING_COLOR_MISMATCH), and after 試す the
+  markings found per gap (`marks`, `order_ok`). Needs the detector's class names (the order lists ids, the filter
+  names). Not editable here; add / remove clip is disabled, and a save that would leave the order unreadable is
+  refused (change the order in the part file).
 
 ### 3.7 Clip heights (built 2026-12-14)
 
