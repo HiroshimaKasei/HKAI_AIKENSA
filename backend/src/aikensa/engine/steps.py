@@ -897,6 +897,7 @@ def gap_marking(ctx: RunContext, p: GapMarkingParams) -> MarkingFound:
     left_pt: Point | None = None
     right_pt: Point | None = None
     gap: int | None = None
+    area: tuple[float, float, float, float] | None = None
     if p.chain is not None:
         chain = _detections(ctx, p.chain)
         n = len(chain)
@@ -913,15 +914,21 @@ def gap_marking(ctx: RunContext, p: GapMarkingParams) -> MarkingFound:
             right_pt = Point(rnd(chain[gap].cx), rnd(chain[gap].cy))
         elif p.end is not None:
             right_pt = _point(ctx, p.end)
+        if n:  # the place looked in: between the neighbour clip centres (or ends / image border), clip height
+            x0 = left_pt.x if left_pt is not None else 0.0
+            x1 = right_pt.x if right_pt is not None else float(ctx.image.shape[1])
+            area = (x0, min(d.y1 for d in chain), x1, max(d.y2 for d in chain))
     want.sort(key=lambda d: d.x1)
+    bad.sort(key=lambda d: d.x1)
     names = [d.name for d in sorted(want + bad, key=lambda d: d.x1)]
+    seen = {"gap": gap, "names": names, "items": want, "wrong_items": bad, "area": area}
     if not want:
-        return MarkingFound(None, found=False, wrong=bool(bad), gap=gap, names=names)
+        return MarkingFound(None, found=False, wrong=bool(bad), **seen)  # type: ignore[arg-type]
     m = want[0]
     mx = m.x1 if p.mark_point == "left_edge" else m.x2 if p.mark_point == "right_edge" else m.cx
     mp = Point(rnd(mx), rnd(m.cy))
     if p.measure == "none":
-        return MarkingFound(None, None, (mp, mp), found=True, wrong=bool(bad), gap=gap, names=names)
+        return MarkingFound(None, None, (mp, mp), found=True, wrong=bool(bad), **seen)  # type: ignore[arg-type]
     if p.chain is None:  # the nearest reference detection on that side
         refs = [d for d in dets if p.ref_classes and _matches(d, p.ref_classes)]
         side = [d for d in refs if (d.cx < m.cx if p.measure == "left" else d.cx > m.cx)]
@@ -933,10 +940,10 @@ def gap_marking(ctx: RunContext, p: GapMarkingParams) -> MarkingFound:
     else:
         ref = left_pt if p.measure == "left" else right_pt
     if ref is None:  # nothing to measure from: the value is missing (the pitch table is short -> NG)
-        return MarkingFound(None, None, (mp, mp), found=True, wrong=bool(bad), gap=gap, names=names)
+        return MarkingFound(None, None, (mp, mp), found=True, wrong=bool(bad), **seen)  # type: ignore[arg-type]
     raw = _dist((ref.x, ref.y), (mp.x, mp.y), p.distance) * ctx.mm_per_px(p.mm_per_px)
     value = round(raw, p.decimals) if p.decimals is not None else raw
-    return MarkingFound(value, raw, (ref, mp), found=True, wrong=bool(bad), gap=gap, names=names)
+    return MarkingFound(value, raw, (ref, mp), found=True, wrong=bool(bad), **seen)  # type: ignore[arg-type]
 
 
 class SpanParams(StepParams):

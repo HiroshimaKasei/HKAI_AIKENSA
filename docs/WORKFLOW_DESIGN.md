@@ -368,6 +368,10 @@ Everything is in クリップ構成 → マーキング row; every change is an 
 * **UI:** gap markings are chips in their gap (class, `nominal ± tol` or presence, and after 試す 見つかった値 / なし /
   違う色); window markings under the row's label; purple chips = the order's markings; 「マーキングを追加」 under the
   checks. A window marking's window is moved on 領域・ウィンドウ (link in its dialog).
+* **Result image (kekka: 検査 screen, 検査結果, 試す; `engine/annotate.py`):** a found marking = a purple (`mark`)
+  box with its class name; a wrong colour = a red box tagged class + reason; a missing one = a red dashed box over
+  the gap it was looked in (between the neighbour clip centres, clip height) with the reason. The markings of a
+  clip / marking order (828387YA1A) are drawn as purple boxes too (before 2026-12-15 only the clips were boxed).
 * **Tested** with a fake backend (tests/test_markings.py, test_clip_chain.py) and in a browser on scratch copies of
   828387YA1A / YA6A (order mark moved, gap marking added with 5 ± 2 then ± 1.5, 試す on a synthetic canvas). **Not run
   on real images** with linked models.

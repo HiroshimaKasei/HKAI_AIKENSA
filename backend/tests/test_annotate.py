@@ -179,3 +179,144 @@ def test_long_thin_part_gets_readable_text() -> None:
     assert z.unit > Sizes.for_image(W * 3, H // 2).unit * 1.2
     assert out.shape[1] == W * 3 and out.shape[0] > H // 2 + z.banner  # banner + lane + part + lane
     assert near(out[: z.banner], PALETTE.ng) > 100
+
+
+# ------------------------------------------------------------------------------------------------
+# Markings (between clips, in a clip / marking order)
+# ------------------------------------------------------------------------------------------------
+PINK = "MARKINGPINK"
+YELLOW = "MARKINGYELLOW"
+
+
+def mdet(cx: float, name: str) -> Detection:
+    return Detection(cx - 15, 105, cx + 15, 135, 1 if name == PINK else 2, name, 0.9, cx, 120.0)
+
+
+def marking_part(measure: str = "none") -> Recipe:
+    return Recipe.model_validate(
+        {
+            "part_number": "T-200",
+            "name": {"ja": "マーキング部品", "en": "Marking part"},
+            "image": {"rect": [0, 0, W, H]},
+            "mm_per_px": K,
+            "models": {"clip": {"file": "c.pt", "task": "detect"}},
+            "spec": {"pitch": [100.0, 100.0, 100.0, 300.0], "tol": [1.0, 1.0, 1.0, 2.0]},
+            "pipeline": [
+                {"id": "dets", "step": "detect_yolo", "model": "clip"},
+                {
+                    "id": "clips",
+                    "step": "filter_sort",
+                    "source": "dets",
+                    "keep_classes": ["CLIP"],
+                    "sort": "x",
+                },
+                {
+                    "id": "mark",
+                    "step": "gap_marking",
+                    "source": "dets",
+                    "classes": [PINK],
+                    "wrong_classes": [YELLOW],
+                    "chain": "clips",
+                    "gap": 2,
+                    "measure": measure,
+                },
+                {"id": "pitch", "step": "pitch_chain", "chain": "clips", "total": True},
+                {
+                    "id": "pitch_ok",
+                    "step": "tolerance_check",
+                    "source": "pitch",
+                    "spec": "pitch",
+                    "tol": "tol",
+                },
+            ],
+            "verdict": [
+                {
+                    "when": "wrong(mark)",
+                    "reason": "MARKING_COLOR_MISMATCH",
+                    "msg": {"ja": "マーキング色不良"},
+                },
+                {"when": "missing(mark)", "reason": "MARKING_NOT_FOUND", "msg": {"ja": "マーキング認識不良"}},
+                {"when": "fail(pitch_ok)", "reason": "CLIP_PITCH_NG", "msg": {"ja": "クリップピッチ不良"}},
+            ],
+            "annotate": {"result_scale": 1.0},
+        }
+    )
+
+
+def inspect_marks(marks: list[Detection], recipe: Recipe | None = None) -> tuple[Any, np.ndarray]:
+    r = recipe or marking_part()
+    c = compile_recipe(r)
+    img = np.full((H, W, 3), 128, np.uint8)
+    fake = FakeBackend(detections={"clip": [det(x) for x in OK_XS] + marks})
+    models = {n: ModelHandle(n, Path(f"{n}.pt"), "sha", m.task, False) for n, m in r.models.items()}
+    res = run(c, img, fake, models)
+    return res, annotate(c, res, img)
+
+
+def gap2(out: np.ndarray) -> np.ndarray:
+    """The image between clip 2 (x 350) and clip 3 (x 550), below the banner."""
+    body = out[Sizes.for_image(W, H).banner :]
+    return body[:, 370:530]
+
+
+def test_a_found_marking_is_boxed_in_the_mark_colour() -> None:
+    res, out = inspect_marks([mdet(450, PINK)])
+    assert res.status == "OK"
+    g = gap2(out)
+    assert near(g, PALETTE.mark) > 100 and near(g, PALETTE.ng, 0) == 0
+
+
+def test_a_missing_marking_shows_where_it_was_looked_for() -> None:
+    res, out = inspect_marks([])
+    assert res.status == "NG" and res.reason == "MARKING_NOT_FOUND"
+    assert near(gap2(out), PALETTE.ng) > 100  # dashed box over the gap + its reason
+
+
+def test_a_wrong_colour_marking_is_boxed_ng() -> None:
+    res, out = inspect_marks([mdet(450, YELLOW)])
+    assert res.status == "NG" and res.reason == "MARKING_COLOR_MISMATCH"
+    g = gap2(out)
+    assert near(g, PALETTE.ng) > 100 and near(g, PALETTE.mark, 0) == 0
+
+
+def test_markings_of_a_clip_and_marking_order_are_drawn() -> None:
+    r = Recipe.model_validate(
+        {
+            "part_number": "T-300",
+            "name": {"ja": "順番", "en": "Order"},
+            "image": {"rect": [0, 0, W, H]},
+            "mm_per_px": K,
+            "models": {"clip": {"file": "c.pt", "task": "detect"}},
+            "spec": {
+                "pitch": [100.0, 100.0, 100.0, 300.0],
+                "tol": [1.0, 1.0, 1.0, 2.0],
+                "seq": [0, 0, 1, 0, 0],
+            },
+            "pipeline": [
+                {"id": "dets", "step": "detect_yolo", "model": "clip"},
+                {
+                    "id": "clips",
+                    "step": "filter_sort",
+                    "source": "dets",
+                    "keep_classes": ["CLIP"],
+                    "sort": "x",
+                },
+                {
+                    "id": "seq_dets",
+                    "step": "filter_sort",
+                    "source": "dets",
+                    "keep_classes": ["CLIP", PINK],
+                    "sort": "x",
+                },
+                {"id": "sequence", "step": "class_sequence_check", "source": "seq_dets", "expect": "seq"},
+                {"id": "pitch", "step": "pitch_chain", "chain": "clips", "total": True},
+            ],
+            "verdict": [{"when": "fail(sequence)", "reason": "CLIP_COLOR_MISMATCH", "msg": {"ja": "順番"}}],
+            "annotate": {"result_scale": 1.0},
+        }
+    )
+    res, out = inspect_marks([mdet(450, PINK)], r)
+    assert res.status == "OK"
+    assert near(gap2(out), PALETTE.mark) > 100
+    body = out[Sizes.for_image(W, H).banner :]
+    assert near(body[:, 130:170], PALETTE.mark, 0) == 0  # the clips themselves stay neutral

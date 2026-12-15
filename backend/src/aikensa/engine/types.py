@@ -144,6 +144,11 @@ class MarkingFound(Scalar):
     wrong: bool = False
     gap: int | None = None  # where it was looked for (0 = before C1, k = between Ck and Ck+1)
     names: list[str] = field(default_factory=list)  # classes found there (expected and wrong)
+    # for the result image only (not stored): the right-colour / wrong-colour detections in the place, and the
+    # place looked in (x1, y1, x2, y2; a gap of the clip chain), drawn when the marking is missing
+    items: list[Detection] = field(default_factory=list)
+    wrong_items: list[Detection] = field(default_factory=list)
+    area: tuple[float, float, float, float] | None = None
 
     @property
     def missing(self) -> bool:

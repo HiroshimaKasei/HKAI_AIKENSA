@@ -8,7 +8,9 @@ such as TOTAL) above the part image. On the image, by output type:
   an NG rule) - thick ``ng`` box / dashed ``recheck`` box with the rule's reason text as a tag;
 * pitch tables - dimension lines with end ticks, ``ok`` / ``ng`` by the tolerance check, labels ``P3 97.8``
   (NG labels filled, with the spec ``98±1.8``);
-* part ends (points) - ``end`` crosshair; side marking (型部) - ``mark`` boxes and diamond points.
+* part ends (points) - ``end`` crosshair; side marking (型部) - ``mark`` boxes and diamond points;
+* markings (between clips, in a clip / marking order, ``gap_marking``) - ``mark`` boxes with the class name; a
+  wrong-colour one ``ng`` with the reason; a missing one a dashed ``ng`` box over the place it was looked in.
 
 The input is never drawn on (it is resized or copied first). Colours and sizes: ``annotate_style``.
 """
@@ -35,7 +37,16 @@ from aikensa.engine.annotate_style import (
     text_renderer,
 )
 from aikensa.engine.runner import CompiledRecipe, InspectionResult, final_outcomes
-from aikensa.engine.types import Check, Classified, Detection, Detections, Measurements, PointValue, Scalar
+from aikensa.engine.types import (
+    Check,
+    Classified,
+    Detection,
+    Detections,
+    MarkingFound,
+    Measurements,
+    PointValue,
+    Scalar,
+)
 
 _SEVERITY = {"recheck": 1, "NG": 2}
 HEIGHT_VIEW_MIN = 240  # px: a clip-height crop smaller than this is enlarged for the 試す view
@@ -123,6 +134,7 @@ def annotate(
         rect(body, p0, p1, colour, z.box_flag, z.halo, dashed=f.severity != "NG")
     labels, extras = _measurements(x, body, outs, cfg.labels)
     labels.extend(sam_tags)
+    labels.extend(_markings(x, body, outs, {_key(f.det) for f in flags}))
     _points(x, body, outs, labels)
     for f in flags:
         if f.tags:
@@ -156,6 +168,69 @@ def _detections(x: _Ctx, img: np.ndarray, outs: dict[str, Any]) -> None:
         if isinstance(o, Detections):
             for d in o.items:
                 rect(img, x.p(d.x1, d.y1), x.p(d.x2, d.y2), colour, z.box, z.halo)
+
+
+def _key(d: Detection) -> tuple[float, float, float, float]:
+    return d.x1, d.y1, d.x2, d.y2
+
+
+def _markings(
+    x: _Ctx, img: np.ndarray, outs: dict[str, Any], flagged: set[tuple[float, float, float, float]]
+) -> list[_Label]:
+    """Markings: the ones a ``gap_marking`` step found (right colour = mark box, wrong colour = NG box with
+    its reason, none = a dashed NG box over the place looked in, with the reason), and the markings of a
+    clip / marking order (``class_sequence_check``: the items of its source that are not clips of a pitch
+    chain). Items already flagged NG elsewhere (e.g. a wrong colour by a rule) keep that box and tag only."""
+    z, tags = x.z, []
+    clips = {
+        _key(d)
+        for step in x.c.steps
+        if step.cfg.step == "pitch_chain"
+        and isinstance(o := outs.get(getattr(step.params, "chain", "")), Detections)
+        for d in o.items
+    }
+    done: set[tuple[float, float, float, float]] = set()
+
+    def box(d: Detection, colour: BGR, thick: int, text: str, fill: BGR | None = None) -> None:
+        k = _key(d)
+        if k in done:
+            return
+        done.add(k)
+        if k in flagged:  # its NG box and reason tag are drawn already
+            return
+        rect(img, x.p(d.x1, d.y1), x.p(d.x2, d.y2), colour, thick, z.halo)
+        ax, ay = x.p(d.cx, d.y1)
+        fg = PALETTE.on_status("NG") if fill is not None else colour
+        tags.append(_Label(ax, ay, [(text, z.font_small)], fg, fill, border=None if fill else colour))
+
+    for step in x.c.steps:
+        sid = step.cfg.id
+        o = outs.get(sid)
+        if not step.cfg.enabled:
+            continue
+        if isinstance(o, MarkingFound):
+            for d in o.items:
+                box(d, PALETTE.mark, z.box_flag, d.name)
+            rt = x.rule_text("wrong", sid)
+            for d in o.wrong_items:
+                box(d, PALETTE.ng, z.box_flag, f"{d.name} · {rt[0]}" if rt else d.name, PALETTE.ng)
+            if not o.found and not o.wrong_items and o.area is not None:
+                x1, y1, x2, y2 = o.area
+                p0, p1 = x.p(x1, y1), x.p(x2, y2)
+                p0, p1 = (p0[0] + z.margin, p0[1] - z.margin), (p1[0] - z.margin, p1[1] + z.margin)
+                rect(img, p0, p1, PALETTE.ng, z.box_flag, z.halo, dashed=True)
+                rt = x.rule_text("missing", sid)
+                tags.append(
+                    _Label((p0[0] + p1[0]) // 2, p1[1], [(rt[0] if rt else x.step_text(sid), z.font_small)],
+                           PALETTE.on_status("NG"), PALETTE.ng, below=True)
+                )  # fmt: skip
+        elif step.cfg.step == "class_sequence_check" and isinstance(o, Check):
+            src = outs.get(o.source or "")
+            if isinstance(src, Detections):
+                for d in src.items:
+                    if _key(d) not in clips:
+                        box(d, PALETTE.mark, z.box_flag, d.name)
+    return tags
 
 
 def _sam(x: _Ctx, img: np.ndarray, outs: dict[str, Any]) -> list[_Label]:

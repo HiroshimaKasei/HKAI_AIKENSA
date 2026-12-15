@@ -10,7 +10,10 @@ Last updated **2026-12-14**. Read this first when you pick the work up again, th
   presence only, or a distance from the left / right clip with nominal ± tolerance (a pitch column, not in TOTAL),
   wrong colour = MARKING_COLOR_MISMATCH, not found = MARKING_NOT_FOUND (new); RH / LH mirrored. The 828387YA1A order
   markings can be moved / recoloured, and add / remove clip works on that part now. Tested with fake models and in a
-  browser on scratch copies; **not run on real images**. Manual text updated, pictures not.
+  browser on scratch copies; **not run on real images**. Manual text updated, pictures not. The result image
+  (検査 screen / 検査結果 / 試す) draws the markings: found (purple box + class), missing (red dashed box over the
+  gap + reason), wrong colour (red box + reason), and the 828387YA1A order markings (tests/test_annotate.py; no
+  828387YA1A photo on this PC to try it on).
 - **2026-12-15, every window adjustable**: 領域・ウィンドウ now changes the shape of any step's window (whole image /
   left or right strip + width / rectangle), padding on whole-image steps too, and the crop around each detection
   (半入れ crop size, clip-height pad). Tested (tests/test_part_windows.py) and checked in a browser on scratch copies of
