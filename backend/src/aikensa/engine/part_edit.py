@@ -881,13 +881,22 @@ def insert_step(text: str, after: str, step: dict[str, Any]) -> str:
 
 
 def remove_step(text: str, sid: str) -> str:
-    """Remove a step from the base pipeline and every variant's ``steps: {<sid>: …}`` patch."""
-    doc = _yaml().load(text)
-    for v, patch in (doc.get("variants") or {}).items():
-        steps = patch.get("steps") if isinstance(patch, dict) else None
-        if isinstance(steps, dict) and sid in steps:
-            text = _remove_map_entry(text, steps, sid, f"variants.{v}.steps")
-            doc = _yaml().load(text)
+    """Remove a step from the base pipeline and every variant's ``steps: {<sid>: …}`` patch (a ``steps:``
+    left empty goes too). The file is read again after each removal: line positions move."""
+    while True:
+        doc = _yaml().load(text)
+        hit = next(
+            ((v, patch) for v, patch in (doc.get("variants") or {}).items()
+             if isinstance(patch, dict) and isinstance(patch.get("steps"), dict) and sid in patch["steps"]),
+            None,
+        )  # fmt: skip
+        if hit is None:
+            break
+        v, patch = hit
+        if len(patch["steps"]) == 1:  # its only patched step: the whole `steps:` goes
+            text = _remove_map_entry(text, patch, "steps", f"variants.{v}")
+        else:
+            text = _remove_map_entry(text, patch["steps"], sid, f"variants.{v}.steps")
     lines = text.split("\n")
     ids = [s.get("id") for s in doc.get("pipeline") or []]
     if sid not in ids:

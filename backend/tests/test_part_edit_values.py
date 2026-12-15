@@ -113,3 +113,68 @@ def test_warp_matrix_block_list_and_flow_image(env: tuple[Path, AppPaths, object
     # a list cannot take a value of another form
     with pytest.raises(PartEditError):
         set_values(pf, v, {("image", "warp"): 3.0}, reasons, paths)
+
+
+def test_remove_step_clears_the_patches_of_every_variant() -> None:
+    """A step patched in several variants (flow and block style): every patch goes, a `steps:` left empty
+    too, the other patched steps stay."""
+    from aikensa.engine.part_edit import remove_step
+
+    text = "\n".join(
+        [
+            "pipeline:",
+            "  - { id: a, step: x }",
+            "  - { id: b, step: y }",
+            "variants:",
+            "  L: { steps: { b: { enabled: false } } }",
+            "  R:",
+            "    side: RH",
+            "    steps:",
+            "      a: { conf: 0.6 }",
+            "      b: { enabled: false }",
+            "  S:",
+            "    steps:",
+            "      b: { conf: 0.2 }",
+            "    side: LH",
+            "",
+        ]
+    )
+    out = remove_step(text, "b")
+    import yaml
+
+    doc = yaml.safe_load(out)
+    assert [s["id"] for s in doc["pipeline"]] == ["a"]
+    assert doc["variants"]["L"] == {}
+    assert doc["variants"]["R"] == {"side": "RH", "steps": {"a": {"conf": 0.6}}}
+    assert doc["variants"]["S"] == {"side": "LH"}
+
+
+def test_remove_a_check_patched_in_several_variants(env: tuple[Path, AppPaths, object]) -> None:
+    """クリップ構成: a check whose clips were chosen per variant (この品番だけ) in several variants can be
+    removed (before: only the first variant's patch went and the file would not load)."""
+    from aikensa.engine import clip_chain as cc
+
+    tmp, paths, reasons = env
+    f = _copy(PARTS / "NISSAN" / "M_JC2D" / "6582X7UX0A.yaml", tmp / "6582X7UX0A.yaml")
+    names = {0: "CLIPORANGE", 1: "CLIPWHITE", 2: "HOLE"}
+
+    def edit(v: str, ops: list[dict[str, object]], only: bool) -> None:
+        d = cc.start_draft(load_part_file(f), v, only, names)
+        cc.apply_ops(d, ops)
+        cc.save(d, reasons, paths)
+
+    add = {"op": "add_check", "id": "flip", "model": "hanire", "classes": {"OK": "OK", "NG": "NG"},
+           "reason": "CLIP_HALF_INSERTED"}  # fmt: skip
+    edit("UA0A_LH", [add], False)
+    for v, clips in (("UA0A_RH", [1, 2]), ("UJ0A_LH", [2, 3]), ("UJ0A_RH", [4])):
+        edit(v, [{"op": "positions", "check": "flip", "clips": clips}], True)
+    patched = [
+        v for v, p in load_part_file(f).raw["variants"].items() if "flip" in ((p or {}).get("steps") or {})
+    ]
+    assert len(patched) >= 2
+    edit("UA0A_LH", [{"op": "remove_check", "check": "flip"}], False)
+    pf = load_part_file(f)
+    for v in pf.variants:
+        rec = pf.resolve(v)
+        assert not any(s.id == "flip" for s in rec.pipeline)
+        assert "flip" not in ((pf.raw["variants"][v] or {}).get("steps") or {})
