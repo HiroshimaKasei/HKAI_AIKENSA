@@ -18,6 +18,9 @@ dependencies = [
   # Model updates: signed releases (cryptography) and publishing to Hugging Face (huggingface_hub).
   "cryptography>=43",
   "huggingface_hub>=1.0,<2",
+  # Downloads: check server certificates the way Windows does, else against the public roots.
+  "truststore>=0.10",
+  "certifi",
 ]
 
 [project.optional-dependencies]

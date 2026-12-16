@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from aikensa.core.fetch import NO_NETWORK_ENV
+from aikensa.core.fetch import NO_NETWORK_ENV, open_request
 from aikensa.inference.sam import ARCH_FILES, weights_arch
 
 log = logging.getLogger(__name__)
@@ -95,7 +95,7 @@ def fetch(
     tmp = dest.with_name(dest.name + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r, tmp.open("wb") as f:
+        with open_request(req, timeout) as r, tmp.open("wb") as f:
             length = r.headers.get("Content-Length")
             total = int(length) if length and length.isdigit() else None
             got = 0

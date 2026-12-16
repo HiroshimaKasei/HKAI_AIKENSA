@@ -24,6 +24,7 @@ from aikensa.core.fetch import (
     allowed,
     fetch,
     need_disk,
+    open_request,
     sha256_of,
     why,
 )
@@ -65,7 +66,7 @@ def _api(path: str) -> Any:
     url = f"{HF}/api/{path}"
     allowed(url)
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=20) as r:
+        with open_request(urllib.request.Request(url, headers=HEADERS), timeout=20) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403, 404):

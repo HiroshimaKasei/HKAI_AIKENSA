@@ -26,6 +26,7 @@ name = "aikensa"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "certifi" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "huggingface-hub" },
@@ -37,6 +38,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pyyaml" },
     { name = "ruamel-yaml" },
+    { name = "truststore" },
     { name = "typer" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -81,6 +83,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "certifi" },
     { name = "cryptography", specifier = ">=43" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "huggingface-hub", specifier = ">=1.0,<2" },
@@ -103,6 +106,7 @@ requires-dist = [
     { name = "torchvision", marker = "extra == 'torch-cu118'", specifier = ">=0.21,<0.23", index = "https://download.pytorch.org/whl/cu118", conflict = { package = "aikensa", extra = "torch-cu118" } },
     { name = "torchvision", marker = "extra == 'torch-cu126'", specifier = ">=0.21", index = "https://download.pytorch.org/whl/cu126", conflict = { package = "aikensa", extra = "torch-cu126" } },
     { name = "torchvision", marker = "extra == 'torch-cu128'", specifier = ">=0.22", index = "https://download.pytorch.org/whl/cu128", conflict = { package = "aikensa", extra = "torch-cu128" } },
+    { name = "truststore", specifier = ">=0.10" },
     { name = "typer", specifier = ">=0.12" },
     { name = "ultralytics", marker = "extra == 'ml'", specifier = ">=8.4.28,<8.5" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },

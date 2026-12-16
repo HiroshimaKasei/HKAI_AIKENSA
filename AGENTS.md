@@ -70,7 +70,8 @@ backend/src/aikensa/
                     schemas, deps, streams (every websocket stream ends as soon as its client goes:
                     stream_until_closed; otherwise 終了 waited 15 s for /ws/events)
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
-                    fetch (downloads: resume, SHA-256, an access key never follows a redirect),
+                    fetch (downloads: resume, SHA-256, an access key never follows a redirect; certificates are
+                    checked by Windows, then against certifi: use open_request / open_url, never plain urlopen),
                     secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
                     single_instance (one server / supervisor / station window per PC: named mutexes),
                     startup_status (start-up steps in data/logs/startup.json: update / install / server, written by

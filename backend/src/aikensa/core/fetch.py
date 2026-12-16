@@ -3,6 +3,10 @@
 A download that was interrupted goes on where it stopped; a file whose checksum differs is deleted. An access
 key (``token``) is sent only to the server it belongs to: Hugging Face forwards a download to another host,
 and plain ``urllib`` would pass the ``Authorization`` header on to it.
+
+Server certificates are always verified: first by Windows itself (``truststore``: it fetches a missing root
+certificate and knows those of a company firewall), then against the public roots of ``certifi``. Python's own
+check sees only the roots Windows happens to have stored already, which fails on a fresh PC.
 """
 
 from __future__ import annotations
@@ -11,14 +15,19 @@ import hashlib
 import logging
 import os
 import shutil
+import ssl
 import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from functools import cache
 from http.client import HTTPMessage
 from pathlib import Path
 from typing import IO, Any, Protocol
 from urllib.parse import urlparse
+
+import certifi
+import truststore
 
 log = logging.getLogger(__name__)
 
@@ -54,9 +63,18 @@ class RemoteFile(Protocol):
     def size(self) -> int: ...
 
 
+def _untrusted(exc: BaseException) -> bool:
+    return isinstance(getattr(exc, "reason", exc), ssl.SSLCertVerificationError)
+
+
 def why(exc: Exception) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         return f"HTTP {exc.code} {exc.reason}"
+    if _untrusted(exc):
+        return (
+            "the server's certificate is not trusted on this PC: check the date and time of Windows; if a "
+            f"company firewall inspects the traffic, its certificate has to be installed in Windows ({exc})"
+        )
     if isinstance(exc, urllib.error.URLError):
         return f"cannot connect ({exc.reason})"
     if isinstance(exc, TimeoutError):
@@ -109,7 +127,28 @@ class _KeyStaysHome(urllib.request.HTTPRedirectHandler):
         return new
 
 
-_opener = urllib.request.build_opener(_KeyStaysHome)
+def _windows() -> ssl.SSLContext:
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
+def _public_roots() -> ssl.SSLContext:
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+@cache
+def _opener(context: Callable[[], ssl.SSLContext]) -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_KeyStaysHome, urllib.request.HTTPSHandler(context=context()))
+
+
+def open_request(req: urllib.request.Request, timeout: float = TIMEOUT_S) -> Any:
+    """``urlopen`` with the certificate checks above; a certificate neither of them accepts is refused."""
+    try:
+        return _opener(_windows).open(req, timeout=timeout)
+    except urllib.error.URLError as exc:
+        if not _untrusted(exc):
+            raise
+        log.info("Windows does not trust the certificate of %s, trying the public roots", req.host)
+    return _opener(_public_roots).open(req, timeout=timeout)
 
 
 def open_url(url: str, token: str | None = None, start: int = 0, timeout: float = TIMEOUT_S) -> Any:
@@ -123,7 +162,7 @@ def open_url(url: str, token: str | None = None, start: int = 0, timeout: float 
         if u.scheme != "https" and u.hostname != LOOPBACK:
             raise DownloadError("the access key is only sent over https")
         headers["Authorization"] = f"Bearer {token}"
-    return _opener.open(urllib.request.Request(url, headers=headers), timeout=timeout)
+    return open_request(urllib.request.Request(url, headers=headers), timeout)
 
 
 def fetch(

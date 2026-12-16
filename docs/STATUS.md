@@ -5,6 +5,10 @@ Last updated **2026-12-16**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-16, downloads failed on a client PC with CERTIFICATE_VERIFY_FAILED** (the AI assistant's model): Python only knows the root
+  certificates Windows has already stored. All downloads now let Windows check the certificate (it fetches missing roots), then try
+  the public roots of `certifi`; never unchecked (tests/test_fetch_tls.py; both ways tried with the real servers here). **Not yet
+  confirmed on that PC.**
 - **2026-12-16, setup on a client PC failed with WinError 1114 on c10.dll**: an old Visual C++ runtime (reproduced here with
   msvcp140.dll 14.25 – 14.34; 14.38 and newer work). Setup now names it and no longer offers the NVIDIA / CPU advice for it.
   **Not yet confirmed on that PC**, and the new setup was tried with stand-ins, not as a full run.
