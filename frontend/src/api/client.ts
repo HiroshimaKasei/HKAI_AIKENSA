@@ -91,6 +91,8 @@ export type MetricsSettings = Schemas["MetricsSettingsOut"];
 export type DisplaySettings = Schemas["DisplaySettingsOut"];
 export type ImageSettings = Schemas["ImageSettingsOut"];
 export type SamSettings = Schemas["SamSettingsOut"];
+export type ModelUpdates = Schemas["ModelUpdatesOut"];
+export type ModelUpdateSlot = Schemas["ModelSlotOut"];
 export type SamPartStep = Schemas["SamPartStepOut"];
 export type ProductionSummary = Schemas["ProductionSummaryOut"];
 export type PartRate = Schemas["PartRateOut"];
@@ -147,6 +149,7 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code?: string, // a problem the page explains in its own words
   ) {
     super(message);
   }
@@ -159,17 +162,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     let detail = res.statusText;
+    let code: string | undefined;
     try {
       const body = (await res.json()) as { detail?: unknown };
-      if (body.detail)
-        detail =
-          typeof body.detail === "string"
-            ? body.detail
-            : JSON.stringify(body.detail);
+      const d = body.detail as { code?: unknown; message?: unknown } | string | undefined;
+      if (d && typeof d === "object" && typeof d.code === "string" && typeof d.message === "string") {
+        code = d.code;
+        detail = d.message;
+      } else if (d) detail = typeof d === "string" ? d : JSON.stringify(d);
     } catch {
       /* not JSON */
     }
-    throw new ApiError(res.status, detail);
+    throw new ApiError(res.status, detail, code);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
@@ -459,6 +463,23 @@ export const api = {
       body: JSON.stringify({ model: model ?? null }),
     }),
   cancelSam: () => request<SamSettings>("/api/settings/sam/cancel", { method: "POST" }),
+  modelUpdates: () => request<ModelUpdates>("/api/model-updates"),
+  setModelUpdates: (body: { source: string | null; auto_update: boolean; token?: string | null }) =>
+    request<ModelUpdates>("/api/model-updates/settings", { method: "PUT", body: JSON.stringify(body) }),
+  connectModelUpdates: (code: string) =>
+    request<ModelUpdates>("/api/model-updates/connect", { method: "POST", body: JSON.stringify({ code }) }),
+  becomePublisher: (name: string) =>
+    request<ModelUpdates>("/api/model-updates/publisher", { method: "POST", body: JSON.stringify({ name }) }),
+  testModelUpdates: () => request<Schemas["TestOut"]>("/api/model-updates/test", { method: "POST" }),
+  checkModelUpdates: () => request<ModelUpdates>("/api/model-updates/check", { method: "POST" }),
+  installModelUpdates: (aliases: string[] = []) =>
+    request<ModelUpdates>("/api/model-updates/install", { method: "POST", body: JSON.stringify({ aliases }) }),
+  cancelModelUpdates: () => request<ModelUpdates>("/api/model-updates/cancel", { method: "POST" }),
+  modelGoBack: (aliases: string[]) =>
+    request<ModelUpdates>("/api/model-updates/back", { method: "POST", body: JSON.stringify({ aliases }) }),
+  publishableModels: () => request<Schemas["PublishRowOut"][]>("/api/model-updates/publishable"),
+  publishModels: (aliases: string[], note: string) =>
+    request<ModelUpdates>("/api/model-updates/publish", { method: "POST", body: JSON.stringify({ aliases, note }) }),
   imageSettings: () => request<ImageSettings>("/api/settings/images"),
   setImageSettings: (keep_images_days: number | null) =>
     request<ImageSettings>("/api/settings/images", {

@@ -18,6 +18,7 @@ import {
   ReasonsCard,
   useRefreshOnResult,
 } from "@/components/ProductionMetrics";
+import { ModelUpdateNotice } from "@/components/ModelUpdateParts";
 import { StateBadge } from "@/components/StateBadge";
 import { useProduction, useProductionSummary } from "@/hooks/useProduction";
 import { useStatus } from "@/hooks/useStatus";
@@ -89,6 +90,7 @@ export function DashboardPage() {
           {error instanceof Error ? error.message : String(error)}
         </Text>
       )}
+      <ModelUpdateNotice />
       {sum && isToday && <CurrentPartBar prod={prod} sum={sum} lang={lang} />}
       {sum && <KpiRow sum={sum} />}
 

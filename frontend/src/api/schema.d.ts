@@ -2593,6 +2593,223 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/model-updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Updates
+         * @description This PC's model repository, the newest release seen and every model slot compared with it.
+         */
+        get: operations["get_updates_api_model_updates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-updates/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Settings
+         * @description Save the repository, 自動更新 and the access key (encrypted, this PC only).
+         */
+        put: operations["put_settings_api_model_updates_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-updates/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect
+         * @description Take over the connection code of the publishing PC.
+         */
+        post: operations["connect_api_model_updates_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-updates/publisher": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make Publisher
+         * @description This PC may publish: make its signing key (once) and name it.
+         */
+        post: operations["make_publisher_api_model_updates_publisher_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-updates/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Connection
+         * @description Read the newest release once (a publishing PC: also the right to write). Changes nothing.
+         */
+        post: operations["test_connection_api_model_updates_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-updates/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check
+         * @description Look for a new release now (with 自動更新 also install it).
+         */
+        post: operations["check_api_model_updates_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-updates/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install
+         * @description Install what is waiting. ``aliases``: take the released model there too (another was chosen).
+         */
+        post: operations["install_api_model_updates_install_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-updates/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel */
+        post: operations["cancel_api_model_updates_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-updates/back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go Back
+         * @description Link the models from before the last update again (kept until a newer release).
+         */
+        post: operations["go_back_api_model_updates_back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-updates/publishable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Publishable
+         * @description This PC's models compared with the newest release, for the 公開 page.
+         */
+        get: operations["publishable_api_model_updates_publishable_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-updates/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish
+         * @description Publish these slots' models as a new release. Every station gets them at its next start.
+         */
+        post: operations["publish_api_model_updates_publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/assistant": {
         parameters: {
             query?: never;
@@ -3189,6 +3406,14 @@ export interface components {
             status: "new" | "same" | "changed";
             /** Current */
             current?: string | null;
+        };
+        /** AliasesIn */
+        AliasesIn: {
+            /**
+             * Aliases
+             * @default []
+             */
+            aliases: string[];
         };
         /** AssignIn */
         AssignIn: {
@@ -4528,6 +4753,11 @@ export interface components {
             /** Conf */
             conf?: number | null;
         };
+        /** CodeIn */
+        CodeIn: {
+            /** Code */
+            code: string;
+        };
         /** CounterActionIn */
         CounterActionIn: {
             /**
@@ -4923,6 +5153,11 @@ export interface components {
             total_bytes: number;
             /** File Name */
             file_name: string;
+            /**
+             * Model Repo
+             * @description Model repository that goes with the package
+             */
+            model_repo?: string | null;
         };
         /** ExportModelOut */
         ExportModelOut: {
@@ -5207,6 +5442,12 @@ export interface components {
              * @default false
              */
             settings: boolean;
+            /**
+             * Model Repo
+             * @description Use the package's model repository on this PC
+             * @default false
+             */
+            model_repo: boolean;
         };
         /** ImportPlan */
         ImportPlan: {
@@ -5228,6 +5469,16 @@ export interface components {
             sounds: components["schemas"]["NamedPlan"][];
             /** Warnings */
             warnings: string[];
+            /**
+             * Model Repo
+             * @description Model repository in the package
+             */
+            model_repo?: string | null;
+            /**
+             * Model Repo Status
+             * @description ... compared with this PC's
+             */
+            model_repo_status?: ("new" | "same" | "changed") | null;
         };
         /** ImportResult */
         ImportResult: {
@@ -5269,6 +5520,17 @@ export interface components {
              * @default []
              */
             settings_written: string[];
+            /**
+             * Model Repo
+             * @description Model repository this PC uses now (set by the import)
+             */
+            model_repo?: string | null;
+            /**
+             * Models Online
+             * @description Model slots waiting for the model repository
+             * @default []
+             */
+            models_online: string[];
             /**
              * Backup
              * @description Folder with the files that were replaced
@@ -6485,6 +6747,76 @@ export interface components {
             /** Problem */
             problem?: string | null;
         };
+        /** ModelSlotOut */
+        ModelSlotOut: {
+            /** Alias */
+            alias: string;
+            /** Task */
+            task: string;
+            /**
+             * Files
+             * @description Part files that use the slot
+             */
+            files: string[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unpublished" | "new" | "same" | "kept" | "update" | "local";
+            /** Local Name */
+            local_name: string | null;
+            /** Local Sha256 */
+            local_sha256: string | null;
+            /** Released Name */
+            released_name: string | null;
+            /** Released Sha256 */
+            released_sha256: string | null;
+            /** Size */
+            size: number | null;
+            /**
+             * Number
+             * @description Release the checkpoint came with
+             */
+            number: number | null;
+            /** Note */
+            note: string;
+            /** @description Why the released model is not used here */
+            problem: components["schemas"]["ProblemOut"] | null;
+            /** Can Go Back */
+            can_go_back: boolean;
+        };
+        /** ModelUpdatesOut */
+        ModelUpdatesOut: {
+            /** Source */
+            source: string | null;
+            /** Kind */
+            kind: ("hf" | "folder") | null;
+            /** Configured */
+            configured: boolean;
+            /** Auto Update */
+            auto_update: boolean;
+            /** Has Token */
+            has_token: boolean;
+            /**
+             * Publisher
+             * @description Name of this PC when it may publish
+             */
+            publisher: string | null;
+            /**
+             * Connection Code
+             * @description For another PC: where the models are, whom to trust
+             */
+            connection_code: string | null;
+            release: components["schemas"]["ReleaseOut"] | null;
+            /** Checked At */
+            checked_at: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            problem: components["schemas"]["ProblemOut"] | null;
+            job: components["schemas"]["UpdateJobOut"];
+            /** Slots */
+            slots: components["schemas"]["ModelSlotOut"][];
+        };
         /**
          * MySqlCheckIn
          * @description Values typed on the page but not saved yet (empty = the saved value).
@@ -7333,6 +7665,16 @@ export interface components {
                 string
             ][];
         };
+        /** ProblemOut */
+        ProblemOut: {
+            /**
+             * Code
+             * @description i18n modelUpdates.err.<code>
+             */
+            code: string;
+            /** Message */
+            message: string;
+        };
         /** ProductionPartOut */
         ProductionPartOut: {
             /** Id */
@@ -7542,6 +7884,67 @@ export interface components {
              * @description This PC still has its own value from before (a leftover: it applies)
              */
             local: boolean;
+        };
+        /** PublishIn */
+        PublishIn: {
+            /**
+             * Aliases
+             * @default []
+             */
+            aliases: string[];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** PublishRowOut */
+        PublishRowOut: {
+            /** Alias */
+            alias: string;
+            /** Task */
+            task: string;
+            /**
+             * Files
+             * @description Part files that use the slot
+             */
+            files: string[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "unpublished" | "new" | "same" | "kept" | "update" | "local";
+            /** Local Name */
+            local_name: string | null;
+            /** Local Sha256 */
+            local_sha256: string | null;
+            /** Released Name */
+            released_name: string | null;
+            /** Released Sha256 */
+            released_sha256: string | null;
+            /** Size */
+            size: number | null;
+            /**
+             * Number
+             * @description Release the checkpoint came with
+             */
+            number: number | null;
+            /** Note */
+            note: string;
+            /** @description Why the released model is not used here */
+            problem: components["schemas"]["ProblemOut"] | null;
+            /** Can Go Back */
+            can_go_back: boolean;
+            /**
+             * Changed
+             * @description Differs from the newest release
+             */
+            changed: boolean;
+        };
+        /** PublisherIn */
+        PublisherIn: {
+            /** Name */
+            name: string;
         };
         /**
          * QuitInfo
@@ -7891,6 +8294,17 @@ export interface components {
              * @description the window with what the step found drawn on it
              */
             image_jpeg_b64: string;
+        };
+        /** ReleaseOut */
+        ReleaseOut: {
+            /** Number */
+            number: number;
+            /** Created At */
+            created_at: string;
+            /** Publisher */
+            publisher: string;
+            /** Note */
+            note: string;
         };
         /** ResultDetailOut */
         ResultDetailOut: {
@@ -8415,6 +8829,16 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** TestOut */
+        TestOut: {
+            /**
+             * Number
+             * @description Newest release (None = nothing published yet)
+             */
+            number: number | null;
+            /** Can Publish */
+            can_publish: boolean;
+        };
         /** ThisPcIn */
         ThisPcIn: {
             /**
@@ -8536,6 +8960,48 @@ export interface components {
             accepted: boolean;
             /** Reason */
             reason?: string | null;
+        };
+        /** UpdateJobOut */
+        UpdateJobOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running" | "done" | "cancelled" | "error";
+            /** Kind */
+            kind?: ("check" | "install" | "publish") | null;
+            /**
+             * Bytes
+             * @default 0
+             */
+            bytes: number;
+            /** Total */
+            total?: number | null;
+            /**
+             * Done
+             * @description Model slots updated / published by the job
+             * @default []
+             */
+            done: string[];
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+        };
+        /** UpdateSettingsIn */
+        UpdateSettingsIn: {
+            /** Source */
+            source?: string | null;
+            /**
+             * Auto Update
+             * @default true
+             */
+            auto_update: boolean;
+            /**
+             * Token
+             * @description None = keep, "" = remove
+             */
+            token?: string | null;
         };
         /** UploadOut */
         UploadOut: {
@@ -13480,6 +13946,304 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_updates_api_model_updates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpdatesOut"];
+                };
+            };
+        };
+    };
+    put_settings_api_model_updates_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpdatesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connect_api_model_updates_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpdatesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_publisher_api_model_updates_publisher_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublisherIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpdatesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_connection_api_model_updates_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestOut"];
+                };
+            };
+        };
+    };
+    check_api_model_updates_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpdatesOut"];
+                };
+            };
+        };
+    };
+    install_api_model_updates_install_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AliasesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpdatesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_api_model_updates_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpdatesOut"];
+                };
+            };
+        };
+    };
+    go_back_api_model_updates_back_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AliasesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpdatesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publishable_api_model_updates_publishable_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishRowOut"][];
+                };
+            };
+        };
+    };
+    publish_api_model_updates_publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpdatesOut"];
+                };
             };
             /** @description Validation Error */
             422: {

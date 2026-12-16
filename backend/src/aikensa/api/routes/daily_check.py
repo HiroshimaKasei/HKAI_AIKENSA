@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends
 from aikensa.api.deps import AppState, get_state
 from aikensa.api.routes.parts import _call, _geometry, _insp
 from aikensa.api.schemas import DailyCheckOut, DailyLastOut, DailyPositionOut
+from aikensa.engine.library import Inspector
 from aikensa.engine.part_settings import rect_windows
 from aikensa.engine.runner import pitch_spec
 
@@ -39,6 +40,17 @@ def _zone_on_canvas(crop: tuple[int, int, int, int], zone: tuple[int, int, int, 
 
 
 router = APIRouter(tags=["daily-check"])
+
+
+def _other_models(insp: Inspector, recipe_id: str, used: dict[str, str] | None) -> bool:
+    """Was the measurement made with other checkpoints than the gauge has now?"""
+    if not used:
+        return False
+    try:
+        now = {n: h.sha256 for n, h in insp.models_for(insp.compiled(recipe_id)).items()}
+    except Exception:  # a model is missing: shown elsewhere
+        return False
+    return any(now.get(n, sha) != sha for n, sha in used.items())
 
 
 def daily_check(state: AppState) -> DailyCheckOut:
@@ -80,6 +92,8 @@ def daily_check(state: AppState) -> DailyCheckOut:
         spec = pitch_spec(insp.compiled(info.id))
         rows = prod.store.recent(limit=1, recipe_id=info.id, day=today)
         last = None
+        if rows and _other_models(insp, info.id, rows[0].get("models")):
+            rows = []  # the gauge's model changed since (update): the check has to be done again
         if rows:
             row = rows[0]
             values = (row.get("measurements") or {}).get("values") or []

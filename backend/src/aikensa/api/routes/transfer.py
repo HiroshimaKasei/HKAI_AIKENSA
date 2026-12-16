@@ -6,6 +6,7 @@ package (it is checked and extracted, and the plan says what would change), then
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shutil
 import time
@@ -23,6 +24,7 @@ from starlette.background import BackgroundTask
 
 from aikensa.api.deps import AppState, get_state
 from aikensa.api.routes.uploads import take_upload
+from aikensa.model_updates.release import UpdateError
 from aikensa.transfer.package import (
     ImportChoice,
     ImportPlan,
@@ -67,6 +69,7 @@ class ExportContentsOut(BaseModel):
     warnings: list[str]
     total_bytes: int
     file_name: str
+    model_repo: str | None = Field(None, description="Model repository that goes with the package")
 
 
 class ImportUploadOut(BaseModel):
@@ -101,7 +104,7 @@ async def _run(fn: Callable[[], T]) -> T:
         return await run_in_threadpool(fn)
     except KeyError as exc:
         raise HTTPException(404, str(exc.args[0]) if exc.args else "not found") from None
-    except (PackageError, ValueError) as exc:
+    except (PackageError, UpdateError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from None
 
 
@@ -142,6 +145,7 @@ async def export_contents(
             warnings=m.warnings,
             total_bytes=plan.total_bytes,
             file_name=default_name(station),
+            model_repo=m.model_repo.source if m.model_repo else None,
         )
 
     return await _run(work)
@@ -258,6 +262,9 @@ async def apply_package(token: str, body: ImportChoice, state: AppState = Depend
         return res
 
     res = await _run(work)
+    if res.model_repo or res.models_online:  # get the models now (自動更新 off: only look)
+        with contextlib.suppress(UpdateError):  # an update runs already
+            rt.model_updates.check()
     rt.bus.publish("parts.changed", imported=res.imported)
     rt.bus.publish("production.settings", part=None)
     return res

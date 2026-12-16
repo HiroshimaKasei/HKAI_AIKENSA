@@ -479,6 +479,14 @@ def test_daily_check_rows_go_to_mysql(prod_home: Path) -> None:
         assert payload["PPMS"] != "LOT-77" and rt.results.recent()[0]["ppms"] is None
         assert client.get("/api/production").json()["operator"]["ppms"] == "LOT-77"  # kept for production
 
+        def today() -> Any:
+            rows = client.get("/api/daily-check").json()["positions"]
+            return next(p["today"] for p in rows if p["recipe_id"] == "GAUGE/1_LEFT")
+
+        assert today() is not None
+        (prod_home / "data" / "models" / "clip.pt").write_bytes(b"another model")  # e.g. a model update
+        assert today() is None  # measured with another model: the check has to be done again
+
 
 # -- Settings page: PLC timing, MySQL connection, test partName -----------------------------------
 def test_io_timing_setting(prod_home: Path) -> None:

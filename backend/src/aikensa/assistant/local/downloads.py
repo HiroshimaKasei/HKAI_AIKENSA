@@ -1,140 +1,46 @@
-"""Downloads of the local AI: files with a known SHA-256, and the Hugging Face search.
+"""Downloads of the local AI: files with a known SHA-256 (``core.fetch``), and the Hugging Face search.
 
-Only the search word or the model's name is sent, never anything about this PC. A download that was
-interrupted goes on where it stopped. A file whose checksum differs is deleted.
+Only the search word or the model's name is sent, never anything about this PC.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
-import logging
-import os
 import re
 import shutil
-import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 import zipfile
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlparse
+from urllib.parse import quote
 
-from aikensa.assistant.local.catalog import FileRef
-from aikensa.inference.sam_download import NO_NETWORK_ENV
+from aikensa.core.fetch import (
+    CHUNK,
+    HEADERS,
+    Cancelled,
+    DownloadError,
+    allowed,
+    fetch,
+    need_disk,
+    sha256_of,
+    why,
+)
 
-log = logging.getLogger(__name__)
+__all__ = [
+    "Cancelled",
+    "DownloadError",
+    "fetch",
+    "files",
+    "need_disk",
+    "now",
+    "search",
+    "sha256_of",
+    "unpack",
+]
 
 HF = "https://huggingface.co"
-CHUNK = 1 << 20
-TIMEOUT_S = 60.0
-TRIES = 5
-HEADERS = {"User-Agent": "python-urllib"}
-SPARE_DISK = 2 * 1024**3
-
-Progress = Callable[[int], None]  # bytes added
-
-
-class DownloadError(RuntimeError):
-    pass
-
-
-class Cancelled(DownloadError):
-    pass
-
-
-def _why(exc: Exception) -> str:
-    if isinstance(exc, urllib.error.HTTPError):
-        return f"HTTP {exc.code} {exc.reason}"
-    if isinstance(exc, urllib.error.URLError):
-        return f"cannot connect ({exc.reason})"
-    if isinstance(exc, TimeoutError):
-        return "no answer (timed out)"
-    return str(exc) or type(exc).__name__
-
-
-def _allowed(url: str) -> None:
-    if os.environ.get(NO_NETWORK_ENV) == "1" and urlparse(url).hostname not in (None, "127.0.0.1"):
-        raise DownloadError(f"network downloads are off ({NO_NETWORK_ENV}=1)")
-
-
-def need_disk(folder: Path, size: int) -> None:
-    folder.mkdir(parents=True, exist_ok=True)
-    free = shutil.disk_usage(folder).free
-    if free < size + SPARE_DISK:
-        raise DownloadError(
-            f"not enough disk space: {size / 1e9:.1f} GB needed and 2 GB kept free, {free / 1e9:.1f} GB free"
-        )
-
-
-def sha256_of(path: Path, cancel: threading.Event | None = None) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while chunk := f.read(CHUNK * 4):
-            if cancel is not None and cancel.is_set():
-                raise Cancelled("cancelled")
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def fetch(ref: FileRef, dest: Path, progress: Progress, cancel: threading.Event) -> None:
-    """Download ``ref`` to ``dest``. The part that is already there (``dest.part``) is used again."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(dest.name + ".part")
-    have = tmp.stat().st_size if tmp.is_file() else 0
-    if have > ref.size:
-        tmp.unlink()
-        have = 0
-    progress(have)
-    if have < ref.size:
-        _allowed(ref.url)
-    tries = 0
-    while have < ref.size:
-        got = 0
-        try:
-            got = _piece(ref, tmp, have, progress, cancel)
-            if have + got < ref.size:
-                raise DownloadError(f"the connection ended at {have + got} of {ref.size} bytes")
-        except Cancelled:
-            raise
-        except (OSError, DownloadError) as exc:
-            if isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403, 404):
-                raise DownloadError(_why(exc)) from None
-            now = tmp.stat().st_size if tmp.is_file() else 0
-            tries = 0 if now > have else tries + 1
-            log.warning("download of %s: %s", dest.name, _why(exc))
-            if tries >= TRIES:
-                raise DownloadError(_why(exc)) from None
-            if cancel.wait(min(2.0 * tries, 10.0)):
-                raise Cancelled("cancelled") from None
-        have = tmp.stat().st_size if tmp.is_file() else 0
-    if sha256_of(tmp, cancel) != ref.sha256:
-        tmp.unlink()
-        raise DownloadError(f"{dest.name}: the checksum is wrong, the file was deleted")
-    os.replace(tmp, dest)
-
-
-def _piece(ref: FileRef, tmp: Path, have: int, progress: Progress, cancel: threading.Event) -> int:
-    req = urllib.request.Request(
-        ref.url, headers={**HEADERS, **({"Range": f"bytes={have}-"} if have else {})}
-    )
-    got = 0
-    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
-        if have and getattr(r, "status", None) != 206:  # it starts again from the beginning
-            progress(-have)
-            tmp.unlink()
-            have = 0
-        with tmp.open("ab") as f:
-            while have + got < ref.size and (chunk := r.read(min(CHUNK, ref.size - have - got))):
-                if cancel.is_set():
-                    raise Cancelled("cancelled")
-                f.write(chunk)
-                got += len(chunk)
-                progress(len(chunk))
-    return got
 
 
 def unpack(archive: Path, dest: Path) -> None:
@@ -157,16 +63,16 @@ FREE_LICENSES = {"apache-2.0", "mit", "bsd-3-clause", "bsd-2-clause", "cc0-1.0",
 
 def _api(path: str) -> Any:
     url = f"{HF}/api/{path}"
-    _allowed(url)
+    allowed(url)
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=20) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403, 404):
             raise DownloadError("not found, or it needs a Hugging Face login (not supported)") from None
-        raise DownloadError(f"Hugging Face: {_why(exc)}") from None
+        raise DownloadError(f"Hugging Face: {why(exc)}") from None
     except (OSError, ValueError) as exc:
-        raise DownloadError(f"Hugging Face: {_why(exc)}") from None
+        raise DownloadError(f"Hugging Face: {why(exc)}") from None
 
 
 def repo_name(text: str) -> str | None:

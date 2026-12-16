@@ -15,6 +15,9 @@ dependencies = [
   "ruamel-yaml>=0.18",
   # MCP server for agents (off by default). Pinned: its server interface changes between releases.
   "mcp==2.3.0",
+  # Model updates: signed releases (cryptography) and publishing to Hugging Face (huggingface_hub).
+  "cryptography>=43",
+  "huggingface_hub>=1.0,<2",
 ]
 
 [project.optional-dependencies]

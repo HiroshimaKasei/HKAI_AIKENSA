@@ -53,6 +53,7 @@ Settings live in two places: the part file and this PC. Always be aware which on
 - Git, Node.js LTS, Python 3.11 (64-bit, only to install uv)
 - The Imaging Source "IC4 GenTL Driver for USB3Vision Devices"
 - WebView2 (part of Windows 11)
+- Microsoft Visual C++ runtime (x64) 14.40 or newer (https://aka.ms/vs/17/release/vc_redist.x64.exe)
 
 ### Install
 
@@ -112,7 +113,7 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 2. When "Give this PC a station name" appears, enter the name on Setup → 1. This PC.
 3. Assign the cameras ([Cameras](#cameras)).
 4. Do the lens calibration and the homography ([Calibration](#calibration)).
-5. Export a part package on the source PC and import it on this PC ([Export / import](#transfer)).
+5. Export a part package on the source PC and import it on this PC ([Export / import](#transfer)). If the models are published, a small package without AI models is enough: enter an access key for this PC on [Settings → Model updates](#updates) and the models are downloaded automatically.
 6. On [Models](#models), check that every part is "Ready".
 7. On [Parts & recipes → Area & windows](#parts-area), check the crops with this PC's images.
 8. Try a few parts on the [Detection viewer](#detection) and press **Check again** on Setup.
@@ -120,7 +121,7 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 
 ## Settings {#settings}
 
-Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, MySQL, SAM 2.
+Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, MySQL, Model updates, SAM 2.
 
 Common behaviour of most cards:
 
@@ -227,6 +228,48 @@ Sends the results to the central MySQL server (`AIKENSAresults.inspection_result
 
 > [!IMPORTANT]
 > Do not copy the login from the legacy `mysql/id.yaml`. The person in charge types the login on this screen.
+
+### Model updates {#updates}
+
+Lets this PC take published AI models automatically. Update a model on one PC (the publishing PC) and [publish](#publish) it: the other PCs take it at their next start.
+
+**Only the models change.** Part settings such as crop, mm/px, resolution, thresholds and tolerances stay as they are. Those move with the part package (.zip).
+
+**Connect a new PC**:
+
+1. On the publishing PC copy "Connection code for other PCs", paste it into **Connection code** here and press **Connect**. Not needed if a part package was imported with "Get the models from …".
+2. For Hugging Face: open **Make a read-only key for this PC**, create the key there, enter it in **Access key** and press **Save**. A shared folder needs no key.
+3. Press **Test connection**.
+4. Press **Check now** to download the missing models.
+
+**Update automatically** (on by default): about 20 seconds after the start AIKENSA looks for new models, downloads them and switches between two inspections. Off: the dashboard only tells you, and **Update** takes them. Without internet, inspection goes on with the models on this PC (it looks again every 10 minutes).
+
+| State | Meaning |
+|---|---|
+| up to date | Same as the published model |
+| update waiting | There is a newer model |
+| went back | A person went back to the earlier model. It stays until the next release |
+| only on this PC | A model linked on this PC. Never changed automatically; **Use the published model** switches |
+| not published | Not published yet |
+
+- **Go back** returns to the model from before the update.
+- A new model without a class this part uses is not used. Inspection goes on with the earlier model and the reason is shown.
+- All models of one part change together.
+- When the daily-check model changes, that day's daily check has to be done again.
+- SAM 2 and the assistant's model are not updated here.
+
+> [!IMPORTANT]
+> Make one access key per PC and never send keys by chat or e-mail. The key is stored encrypted on this PC; it is not in packages or connection codes. If a PC is lost, delete its key on Hugging Face.
+
+**Prepare the publishing PC (once)**:
+
+1. On Hugging Face turn on two-factor authentication, then create an organization and a **private** model repository (e.g. `company/aikensa-models`). Leave it empty.
+2. On the publishing PC enter `company/aikensa-models` in **Hugging Face repository or folder** and press **Save**.
+3. Under **Publish from this PC** enter a name and press **Make this a publishing PC**.
+4. Open **Make this PC's publishing key (write)**, create the key, enter it and save. **Test connection** must say "This PC may publish".
+5. Publish all models on [Models → Publish](#publish).
+
+If the company network is filtered, allow `huggingface.co` and `*.hf.co`.
 
 ### SAM 2 (daily check) {#sam}
 
@@ -573,15 +616,15 @@ Make part packages (.zip) to move parts to other PCs, and import them. Parts are
 **Export**:
 
 1. Tick the part files (**Select all** / **Select none**).
-2. Choose **Include AI models** (normally on) and **Include this PC's part settings**.
+2. Choose **Include AI models** (normally on; may be off when the models are published and the other PC has internet) and **Include this PC's part settings**.
 3. Press **Export (.zip)** (it can take some tens of seconds).
 
-Calibration is not included (each PC needs its own). "Warnings" lists missing models, sounds and similar.
+The place the models come from ([Model updates](#updates)) goes along, without the access key. Calibration is not included (each PC needs its own). "Warnings" lists missing models, sounds and similar.
 
 **Import**:
 
 1. Press **Choose .zip** and pick the package. It is checked first and the changes are listed; nothing changes yet.
-2. Check the states: new / same / changed / different. Rows with missing models cannot be ticked.
+2. Check the states: new / same / changed / different. Rows with missing models can only be ticked while **Get the models from …** is on (the models are downloaded after the import).
 3. If needed, turn on **Replace parts marked "changed"**. Turn on **Also import PC settings** only for the same jig and calibration.
 4. Press **Import n**. The backup folder of replaced files is shown.
 
@@ -609,6 +652,21 @@ Check AI models (.pt) and link them to a part's model slots. Recipes refer to mo
 
 > [!TIP]
 > Models of clip checks and window checks can also be linked from that check's settings ("Link model"), together with the OK / NG classes.
+
+### Publish {#publish}
+
+Sends a retrained model to every PC. Only on the publishing PC ([preparation](#updates)).
+
+1. On **Import & link**, link the new model to the part on this PC.
+2. Try it in the [detection viewer](#detection) with OK and NG parts.
+3. Open the **Publish** tab. Only models that differ from the published ones are shown.
+4. Tick the models, write **What changed** and press **Publish**.
+
+- PCs with automatic updates use the model from their next start.
+- If it was not good: restore the earlier model under **3. History** and publish again. Every PC then goes back to it.
+
+> [!WARNING]
+> A .pt file uploaded directly on the Hugging Face website is not used by other PCs. Always publish from this page. For safety, models without the publishing PC's signature are refused.
 
 ### Daily-check gauge: YOLO + SAM 2 (two-step detection) {#gauge-sam}
 
@@ -725,6 +783,14 @@ Logs are in `data\logs\`:
 - The bottom line of the dashboard shows "Cameras 2/2 running", "PLC connected", "MySQL unsent 0".
 - The workers do the daily check.
 - Check the amount of stored images on Settings → Image storage.
+
+### Setup stops with "WinError 1114 … c10.dll"
+
+Not a GPU or driver problem: PyTorch cannot start because the Microsoft Visual C++ runtime is too old.
+
+1. Download https://aka.ms/vs/17/release/vc_redist.x64.exe and run it (administrator rights needed).
+2. Restart Windows.
+3. Run `bat\setup.bat` again. If it asks "Install the CPU-only build instead?", answer **N**.
 
 ### A camera drops out
 

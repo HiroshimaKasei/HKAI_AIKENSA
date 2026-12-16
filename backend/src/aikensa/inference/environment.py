@@ -36,9 +36,13 @@ def _version(module: str) -> str | None:
         return None
 
 
-# torch >= 2.8 on Windows needs the MSVC runtime 14.40+; an older msvcp140.dll next to python.exe (e.g. a 2020
-# Anaconda / Miniconda base interpreter ships 14.27) is loaded first and c10.dll fails with WinError 1114.
+# The Windows builds of torch 2.9 - 2.14 (our cu128 and cu126 builds) are made with MSVC 14.42 and use its
+# constexpr std::mutex: with an older msvcp140.dll the first lock crashes while c10.dll starts, reported as
+# WinError 1114 (pytorch issue 169429; documented minimum 14.40). The copy beside python.exe is loaded first
+# (a 2020 Anaconda / Miniconda has 14.27), else the one in System32 (Visual C++ Redistributable).
+# scripts\_common.ps1 has the same number ($MsvcRuntimeMin).
 MIN_MSVC_RUNTIME = (14, 40)
+VC_REDIST_URL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
 
 
 def _file_version(path: Path) -> tuple[int, ...] | None:
@@ -62,17 +66,48 @@ def _file_version(path: Path) -> tuple[int, ...] | None:
         return None
 
 
+def _system_runtime() -> Path:
+    return Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "msvcp140.dll"
+
+
+def _runtime_dll() -> Path:
+    """The msvcp140.dll torch uses: the one this process has loaded, else the one Windows would load."""
+    if sys.platform == "win32":
+        try:
+            k32 = ctypes.WinDLL("kernel32")
+            k32.GetModuleHandleW.restype = ctypes.c_void_p
+            k32.GetModuleFileNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
+            handle = k32.GetModuleHandleW("msvcp140.dll")
+            buf = ctypes.create_unicode_buffer(32768)
+            if handle and k32.GetModuleFileNameW(handle, buf, len(buf)):
+                return Path(buf.value)
+        except Exception:
+            pass
+    beside = Path(sys.base_prefix) / "msvcp140.dll"
+    return beside if beside.is_file() else _system_runtime()
+
+
 def runtime_problem() -> str | None:
-    """An outdated MSVC runtime beside the Python interpreter that torch would load (Windows), or None."""
-    dll = Path(sys.base_prefix) / "msvcp140.dll"
-    v = _file_version(dll)
-    if v is None or v[:2] >= MIN_MSVC_RUNTIME:
+    """A missing / outdated Visual C++ runtime (msvcp140.dll) that stops torch (Windows), or None."""
+    if sys.platform != "win32":
         return None
+    dll = _runtime_dll()
+    v = _file_version(dll)
+    if v is not None and v[:2] >= MIN_MSVC_RUNTIME:
+        return None
+    need = ".".join(map(str, MIN_MSVC_RUNTIME))
+    if v is None:
+        found = f"the Microsoft Visual C++ runtime is missing or damaged ({dll})"
+    else:
+        found = f"{dll} is version {'.'.join(map(str, v))}, torch needs {need} or newer"
+    if v is not None and dll.parent != _system_runtime().parent:
+        return (
+            f"{found}: Windows loads this copy instead of the one in System32. Rebuild the venv on uv's own "
+            r"Python 3.11: scripts\setup.ps1 (default -Python managed)"
+        )
     return (
-        f"{dll} is version {'.'.join(map(str, v))} (older than "
-        f"{'.'.join(map(str, MIN_MSVC_RUNTIME))}): Windows loads it instead of the up-to-date one in "
-        "System32 and torch cannot start. Rebuild the venv on uv's own Python 3.11: "
-        r"scripts\setup.ps1 (default -Python managed)"
+        f"{found}. Install the Microsoft Visual C++ Redistributable (x64) from {VC_REDIST_URL}, "
+        "restart Windows, then run setup again"
     )
 
 
@@ -82,9 +117,16 @@ def _ver(s: object) -> tuple[int, ...]:
 
 def _hint(rep: dict[str, Any]) -> str | None:
     err = rep.get("error") or ""
-    if "1114" in err or "c10.dll" in err:
-        fallback = "torch DLLs failed to load: update the Microsoft Visual C++ 2015-2022 runtime"
-        return runtime_problem() or fallback
+    if "WinError 1455" in err:
+        return (
+            "Windows has too little virtual memory to load torch: make the paging file larger, then restart"
+        )
+    if "WinError" in err or "c10.dll" in err:  # torch cannot even load: not a GPU / driver problem
+        return runtime_problem() or (
+            "torch DLLs failed to load, but the Microsoft Visual C++ runtime (msvcp140.dll) is new enough: "
+            "restart Windows; check that the antivirus did not block a file in backend\\.venv; then delete "
+            "backend\\.venv and run setup again"
+        )
     cap, cuda = rep.get("capability"), rep.get("cuda_build")
     if cap and cuda and _ver(cap) >= (12, 0) and _ver(cuda) < (12, 8):
         return r"RTX 50xx (Blackwell) needs the cu128 PyTorch build: scripts\setup.ps1 -Torch cu128"

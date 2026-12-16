@@ -21,6 +21,7 @@ import { IconDownload, IconFileImport, IconX } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { api, exportPackageUrl, type ImportResult, type ImportUpload } from "@/api/client";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -92,6 +93,12 @@ function ExportCard() {
             })}
           </Text>
         )}
+        {c?.model_repo && sel.length > 0 && (
+          <Text size="sm">
+            {t("transfer.repoIncluded", { repo: c.model_repo })}
+            {!models && ` ${t("transfer.repoInstead")}`}
+          </Text>
+        )}
         {c?.warnings.length ? (
           <Alert color="yellow" variant="light" title={t("transfer.warnings")}>
             <Stack gap={2}>
@@ -130,6 +137,7 @@ function ImportCard() {
   const [chosen, setChosen] = useState<string[]>([]);
   const [overwrite, setOverwrite] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [repo, setRepo] = useState(false);
   const [sent, setSent] = useState(0);
   const send = useMutation({
     mutationFn: (f: File) => {
@@ -143,10 +151,13 @@ function ImportCard() {
   });
   const plan = upload?.plan;
   useEffect(() => {
-    if (plan) setChosen(plan.parts.filter((p) => p.valid && p.status !== "same").map((p) => p.file_id));
+    if (plan) {
+      setChosen(plan.parts.filter((p) => p.valid && p.status !== "same").map((p) => p.file_id));
+      setRepo(plan.model_repo_status === "new"); // a new PC takes it; another repository is kept unless asked
+    }
   }, [plan]);
   const apply = useMutation({
-    mutationFn: () => api.applyPackage(upload!.token, { parts: chosen, overwrite, settings }),
+    mutationFn: () => api.applyPackage(upload!.token, { parts: chosen, overwrite, settings, model_repo: repo }),
     onSuccess: (r) => {
       setResult(r);
       setUpload(null);
@@ -202,7 +213,8 @@ function ImportCard() {
               </Table.Thead>
               <Table.Tbody>
                 {plan.parts.map((p) => {
-                  const ok = p.valid && p.models_missing.length === 0;
+                  const online = repo || (plan.model_repo_status != null && plan.model_repo_status !== "new");
+                  const ok = p.valid && (p.models_missing.length === 0 || online);
                   return (
                     <Table.Tr key={p.file_id}>
                       <Table.Td>
@@ -224,8 +236,10 @@ function ImportCard() {
                         <Stack gap={0}>
                           {p.error && <Text size="xs" c="red">{p.error}</Text>}
                           {p.models_missing.length > 0 && (
-                            <Text size="xs" c="red">
-                              {t("transfer.modelsMissing", { list: p.models_missing.join(", ") })}
+                            <Text size="xs" c={online ? "dimmed" : "red"}>
+                              {t(online ? "transfer.modelsOnline" : "transfer.modelsMissing", {
+                                list: p.models_missing.join(", "),
+                              })}
                             </Text>
                           )}
                           {p.changed_files.length > 0 && (
@@ -275,6 +289,14 @@ function ImportCard() {
                 {w}
               </Text>
             ))}
+            {plan.model_repo && plan.model_repo_status !== "same" && (
+              <Switch
+                checked={repo}
+                onChange={(e) => setRepo(e.currentTarget.checked)}
+                label={t("transfer.useRepo", { repo: plan.model_repo })}
+                description={t(plan.model_repo_status === "changed" ? "transfer.useRepoOther" : "transfer.useRepoHelp")}
+              />
+            )}
             <Switch checked={overwrite} onChange={(e) => setOverwrite(e.currentTarget.checked)} label={t("transfer.overwrite")} />
             <Switch checked={settings} onChange={(e) => setSettings(e.currentTarget.checked)} label={t("transfer.importSettings")} />
             {changedChosen && !overwrite && (
@@ -310,6 +332,15 @@ function ImportCard() {
               ))}
               {result.models_added.length > 0 && (
                 <Text size="xs">{t("transfer.modelsAdded", { list: result.models_added.join(", ") })}</Text>
+              )}
+              {(result.models_online ?? []).length > 0 && (
+                <Text size="xs">{t("transfer.modelsComing", { list: result.models_online!.join(", ") })}</Text>
+              )}
+              {result.model_repo && (
+                <Text size="xs">
+                  {t("transfer.repoSet", { repo: result.model_repo })}{" "}
+                  <Link to="/settings?tab=updates">{t("settings.tabUpdates")}</Link>
+                </Text>
               )}
               {result.settings_written.length > 0 && (
                 <Text size="xs">{t("transfer.settingsWritten", { list: result.settings_written.join(", ") })}</Text>

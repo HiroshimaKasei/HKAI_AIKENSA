@@ -32,6 +32,7 @@ import { FpsText } from "@/components/FpsText";
 import { LivePreview } from "@/components/LivePreview";
 import { AgentSettingsCard } from "@/components/AgentSettingsCard";
 import { AssistantSettingsPanel } from "@/components/AssistantSettingsCard";
+import { ModelUpdatesPanel } from "@/components/ModelUpdatesPanel";
 import { SamSettingsPanel } from "@/components/SamSettingsCard";
 import { StateBadge } from "@/components/StateBadge";
 import { ThisPcForm } from "@/components/ThisPcCard";
@@ -412,6 +413,7 @@ export function SettingsPage() {
           <Tabs.Tab value="metrics">{t("settings.tabMetrics")}</Tabs.Tab>
           <Tabs.Tab value="storage">{t("settings.tabStorage")}</Tabs.Tab>
           <Tabs.Tab value="mysql">{t("settings.tabMysql")}</Tabs.Tab>
+          <Tabs.Tab value="updates">{t("settings.tabUpdates")}</Tabs.Tab>
           <Tabs.Tab value="sam">{t("settings.tabSam")}</Tabs.Tab>
           <Tabs.Tab value="assistant">{t("settings.tabAssistant")}</Tabs.Tab>
           <Tabs.Tab value="agents">{t("settings.tabAgents")}</Tabs.Tab>
@@ -460,6 +462,9 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="mysql" style={panel}>
           <MySqlSettingsCard />
+        </Tabs.Panel>
+        <Tabs.Panel value="updates" style={panel}>
+          <ModelUpdatesPanel />
         </Tabs.Panel>
         <Tabs.Panel value="sam" style={panel}>
           <SamSettingsPanel />

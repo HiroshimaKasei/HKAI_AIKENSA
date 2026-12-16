@@ -65,7 +65,7 @@ const HELP: [string, string][] = [
   ["/system", "engineer#system"],
 ];
 /** Tabs with a section of their own: settings tabs keep their name, part sections are parts-<ptab>. */
-const SETTINGS_TABS = ["pc", "cameras", "image", "plc", "display", "metrics", "storage", "mysql", "sam", "assistant", "agents"];
+const SETTINGS_TABS = ["pc", "cameras", "image", "plc", "display", "metrics", "storage", "mysql", "updates", "sam", "assistant", "agents"];
 const PART_TABS = ["basic", "area", "clips", "detect"];
 function helpLink(pathname: string, search: string): string {
   if (pathname.startsWith("/help")) return "/help";
@@ -80,6 +80,7 @@ function helpLink(pathname: string, search: string): string {
     if (tab === "transfer") section = "transfer";
     else if (PART_TABS.includes(ptab)) section = `parts-${ptab}`;
   }
+  if (pathname === "/engineering/models" && tab === "publish") section = "publish";
   return `/help?doc=${doc}${section ? `#${section}` : ""}`;
 }
 

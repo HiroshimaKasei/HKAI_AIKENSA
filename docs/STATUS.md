@@ -1,10 +1,19 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-15**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-16**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
 
+- **2026-12-16, setup on a client PC failed with WinError 1114 on c10.dll**: an old Visual C++ runtime (reproduced here with
+  msvcp140.dll 14.25 – 14.34; 14.38 and newer work). Setup now names it and no longer offers the NVIDIA / CPU advice for it.
+  **Not yet confirmed on that PC**, and the new setup was tried with stand-ins, not as a full run.
+- **2026-12-16, model updates** (docs/MODEL_UPDATE_PLAN.md §0, docs/DECISIONS.md): モデル管理 → 公開 on one PC, 設定 → モデル更新 on every
+  PC (automatic by default), the repository goes along in the part package. Tested (tests/test_model_updates.py) and tried with two
+  simulated PCs, a shared folder and the real checkpoints. **Not tried with a real Hugging Face repository or on a station**: the user
+  creates the repository and the keys (engineer manual → モデル更新). Open: does a customer forbid an outside cloud, which PC publishes.
+  Manual text updated, **no pictures of the new screens, PDFs older than this**. Phases 3 (part files online) and 4 (test pictures)
+  wait for the user.
 - **2026-12-15, local AI assistant, phase 2: typed chat** (docs/ASSISTANT_PLAN.md §14, docs/DECISIONS.md): off by default, switched
   on in 設定 → アシスタント after a model was downloaded there. Answers worker questions in ja / en / id from the worker manual,
   looks up results, explains why a part was NG; never operates. Frozen during every inspection. Tested: tests/test_local_ai.py with

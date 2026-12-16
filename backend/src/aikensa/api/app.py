@@ -22,6 +22,7 @@ from aikensa.api.routes import (
     daily_check,
     io,
     local_ai,
+    model_updates,
     new_part,
     parts,
     production,
@@ -110,6 +111,7 @@ def create_app(
     app.include_router(setup.router)
     app.include_router(this_pc.router)
     app.include_router(uploads.router)
+    app.include_router(model_updates.router)
     app.include_router(assistant.router)
     app.include_router(local_ai.router)
     app.router.routes.append(Route("/mcp", endpoint=state.mcp, include_in_schema=False))

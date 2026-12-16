@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from aikensa.core.fetch import NO_NETWORK_ENV
 from aikensa.inference.sam import ARCH_FILES, weights_arch
 
 log = logging.getLogger(__name__)
@@ -29,7 +30,6 @@ CHUNK = 1 << 20
 MIN_BYTES = 1_000_000  # an error page is never a model
 TIMEOUT_S = 60.0  # per network read (not for the whole file)
 USER_AGENT = "AIKENSA"
-NO_NETWORK_ENV = "AIKENSA_NO_DOWNLOAD"  # "1" = only file:// sources (the tests set it: they never download)
 
 Progress = Callable[[int, int | None, str], None]  # (bytes so far, total or None, url)
 

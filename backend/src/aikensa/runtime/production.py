@@ -26,6 +26,7 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -208,6 +209,14 @@ class ProductionController:
                 return True
             time.sleep(0.01)
         return False
+
+    def when_idle(self, fn: Callable[[], None]) -> bool:
+        """Run ``fn`` (short) while no inspection runs and none can start; False = one is running now."""
+        with self._lock:
+            if self.state == "busy":
+                return False
+            fn()
+            return True
 
     def counters(self) -> Counters | None:
         return self.store.counters(self.part) if self.part else None

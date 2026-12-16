@@ -8,7 +8,10 @@ aikensa-parts-<station>-<YYYYMMDD-HHMM>.zip
   sounds/<name>.wav                      sounds the parts choose (operator:)
   settings/parts/<PART>.yaml             the exporting station's crops / tolerances / prompts (optional)
 ```
-The manifest also carries the model aliases (alias -> SHA-256) and the NG reason texts the parts use.
+The manifest also carries the model aliases (alias -> SHA-256), the NG reason texts the parts use and,
+when this PC has one, the model repository (where the released models are + whose releases to trust; never an
+access key). A package without ``models/`` is small: the new PC gets its models from that
+repository (``model_updates``).
 
 **Import** never deletes anything and never changes what it was not asked to:
 
@@ -47,6 +50,8 @@ from aikensa.engine.library import PartLibrary
 from aikensa.engine.part_settings import PartRegions, regions_path, save_regions
 from aikensa.engine.runner import compile_recipe
 from aikensa.inference.registry import ModelRegistry, sha256_file
+from aikensa.model_updates import settings as repo_settings
+from aikensa.model_updates.settings import Connection
 
 FORMAT = "aikensa-parts"
 MANIFEST = "manifest.yaml"
@@ -102,6 +107,7 @@ class Manifest(_M):
     reasons: dict[str, ManifestReason] = {}
     sounds: dict[str, str] = Field({}, description="sound name -> path in the package")
     files: dict[str, str] = Field({}, description="path in the package -> SHA-256 (every file)")
+    model_repo: Connection | None = Field(None, description="Where the released models are (no key in it)")
     warnings: list[str] = []
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
@@ -143,6 +149,7 @@ def plan_export(
     *,
     models: bool = True,
     settings: bool = True,
+    repo: bool = True,
 ) -> ExportPlan:
     """What a package of these part files (None = all) would contain; nothing is written."""
     try:
@@ -163,6 +170,7 @@ def plan_export(
         app_version=__version__,
         station=station,
         parts=[],
+        model_repo=repo_settings.load(paths).connection() if repo else None,
     )
     plan = ExportPlan(m)
     for fid in wanted:
@@ -252,9 +260,10 @@ def write_package(plan: ExportPlan, dest: Path) -> Manifest:
                 kind = zipfile.ZIP_STORED if src.suffix.lower() in _STORED else zipfile.ZIP_DEFLATED
                 z.write(src, zp, compress_type=kind)
             manifest = plan.manifest.model_copy(update={"files": files})
-            body = yaml.safe_dump(
-                manifest.model_dump(mode="json", by_alias=True), allow_unicode=True, sort_keys=False
-            )
+            raw = manifest.model_dump(mode="json", by_alias=True)
+            if raw["model_repo"] is None:
+                del raw["model_repo"]  # an older AIKENSA refuses fields it does not know
+            body = yaml.safe_dump(raw, allow_unicode=True, sort_keys=False)
             z.writestr(MANIFEST, body, compress_type=zipfile.ZIP_DEFLATED)
         tmp.replace(dest)
     finally:
@@ -392,6 +401,8 @@ class ImportPlan(_M):
     reasons: list[NamedPlan]
     sounds: list[NamedPlan]
     warnings: list[str]
+    model_repo: str | None = Field(None, description="Model repository in the package")
+    model_repo_status: Status | None = Field(None, description="... compared with this PC's")
 
 
 def _same_file(a: Path, b: Path) -> bool:
@@ -483,7 +494,10 @@ def plan_import(
         old = catalog.reasons.get(code) if catalog else None
         st = "new" if old is None else ("same" if (old.ja, old.en) == (d.ja, d.en) else "different")
         reasons.append(NamedPlan(name=code, status=st))  # type: ignore[arg-type]
+    mine = repo_settings.load(paths).connection()
     return ImportPlan(
+        model_repo=m.model_repo.source if m.model_repo else None,
+        model_repo_status=_status(mine is None, _other_repo(m.model_repo, mine)) if m.model_repo else None,
         created_at=m.created_at,
         station=m.station,
         app_version=m.app_version,
@@ -507,10 +521,15 @@ def plan_import(
     )
 
 
+def _other_repo(theirs: Connection, mine: Connection | None) -> bool:
+    return mine is None or mine.source != theirs.source or not set(theirs.publishers) <= set(mine.publishers)
+
+
 class ImportChoice(_M):
     parts: list[str] | None = Field(None, description="Part files to import (None = all)")
     overwrite: bool = Field(False, description="Replace parts that differ from this machine's")
     settings: bool = Field(False, description="Also write the exported station settings for this station")
+    model_repo: bool = Field(False, description="Use the package's model repository on this PC")
 
 
 class ImportResult(_M):
@@ -521,6 +540,8 @@ class ImportResult(_M):
     reasons_added: list[str] = []
     sounds_added: list[str] = []
     settings_written: list[str] = []
+    model_repo: str | None = Field(None, description="Model repository this PC uses now (set by the import)")
+    models_online: list[str] = Field([], description="Model slots waiting for the model repository")
     backup: str | None = Field(None, description="Folder with the files that were replaced")
 
 
@@ -591,6 +612,9 @@ def apply_import(
     if unknown:
         raise KeyError(f"not in the package: {', '.join(sorted(unknown))}")
     res = ImportResult()
+    use_repo = choice.model_repo and m.model_repo is not None
+    # parts whose models are not in the package may come when the models can be had from the repository
+    online = use_repo or repo_settings.load(paths).connection() is not None
     todo: list[tuple[PartPlan, ManifestPart]] = []
     by_id = {p.file_id: p for p in m.parts}
     for pp in plan.parts:
@@ -598,13 +622,16 @@ def apply_import(
             continue
         if not pp.valid:
             res.skipped[pp.file_id] = f"invalid: {pp.error}"
-        elif pp.models_missing and not pp.builtin:  # a built-in part: take the models there are
+        elif pp.models_missing and not pp.builtin and not online:  # a built-in part: take what there is
             res.skipped[pp.file_id] = f"models missing: {', '.join(pp.models_missing)}"
         elif pp.status == "changed" and not choice.overwrite:
             res.skipped[pp.file_id] = "differs from this machine's part (choose overwrite)"
         else:
             todo.append((pp, by_id[pp.file_id]))
+            res.models_online += [a for a in pp.models_missing if online and a not in res.models_online]
     backup = _Backup(paths)
+    if use_repo and m.model_repo is not None:  # no backup copy: the old file holds this PC's (encrypted) keys
+        res.model_repo = repo_settings.connect(paths, m.model_repo).source
     reg = ModelRegistry(paths.models_dir)
     models = {x.sha256: x for x in m.models}
 

@@ -226,6 +226,58 @@ function Select-TorchBuild($Gpu) {
     return $null
 }
 
+# Microsoft Visual C++ runtime: PyTorch 2.9 - 2.14 (the cu128 and cu126 builds) is made with MSVC 14.42. With an older
+# System32\msvcp140.dll its c10.dll fails with WinError 1114, which says nothing about the GPU or the driver.
+# Documented minimum: 14.40, the same numbers as backend\src\aikensa\inference\environment.py. Tried with torch 2.11:
+# 14.34 and older fail, 14.38 works. So only below 14.38 setup stops before the download; between, the torch test decides.
+$MsvcRuntimeMin = [version]'14.40'
+$MsvcRuntimeFails = [version]'14.38'
+$VcRedistUrl = 'https://aka.ms/vs/17/release/vc_redist.x64.exe'
+
+function Get-MsvcRuntime {
+    # @{ File ([version] of System32\msvcp140.dll, $null = missing); Registry ([version] the installer wrote, or $null) }
+    $sys = 'System32'
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) { $sys = 'Sysnative' }
+    $file = $null; $reg = $null
+    $dll = Join-Path $env:SystemRoot "$sys\msvcp140.dll"
+    if (Test-Path -LiteralPath $dll) {
+        $i = (Get-Item -LiteralPath $dll).VersionInfo
+        $file = New-Object version $i.FileMajorPart, $i.FileMinorPart, $i.FileBuildPart, $i.FilePrivatePart
+    }
+    try {
+        $r = Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\x64' -ErrorAction Stop
+        if ($r.Installed -eq 1) { $reg = New-Object version $r.Major, $r.Minor, $r.Bld }
+    } catch { }
+    return @{ File = $file; Registry = $reg }
+}
+
+function Format-MsvcRuntime($Runtime) {
+    $f = 'missing'; if ($Runtime.File) { $f = "$($Runtime.File)" }
+    $r = 'not installed'; if ($Runtime.Registry) { $r = "$($Runtime.Registry)" }
+    return "Microsoft Visual C++ runtime: msvcp140.dll $f (installed package: $r)"
+}
+
+function Write-MsvcRuntimeHelp($Runtime) {
+    # What to do about a missing / old runtime. No NVIDIA or CPU advice: neither is the cause.
+    Write-Host ''
+    Write-Host 'PyTorch cannot start: the Microsoft Visual C++ runtime of this PC is missing or too old.' -ForegroundColor Yellow
+    Write-Host 'PyTorch が起動できません: この PC の Microsoft Visual C++ ランタイムが無いか、古すぎます。' -ForegroundColor Yellow
+    Write-Host "  $(Format-MsvcRuntime $Runtime)"
+    Write-Host "  Needed / 必要: $MsvcRuntimeMin or newer / 以上"
+    Write-Host '  This is not a GPU or NVIDIA driver problem. / GPU や NVIDIA ドライバーの問題ではありません。'
+    if ($Runtime.Registry -and $Runtime.Registry -ge $MsvcRuntimeMin) {
+        Write-Host '  The new package is installed, but Windows still has the old file:' -ForegroundColor Yellow
+        Write-Host '  1. Restart Windows, then run setup again. / Windows を再起動し、もう一度セットアップを実行してください。'
+        Write-Host '  2. If this message comes again: run the file below and choose Repair. / 直らない場合は下のファイルで「修復」を選んでください。'
+        Write-Host "     $VcRedistUrl" -ForegroundColor Cyan
+        return
+    }
+    Write-Host '  1. Download this file from Microsoft and run it (administrator) / Microsoft から入手して実行 (管理者):'
+    Write-Host "     $VcRedistUrl" -ForegroundColor Cyan
+    Write-Host '  2. Restart Windows. / Windows を再起動してください。'
+    Write-Host '  3. Run setup again. / もう一度セットアップを実行してください。'
+}
+
 function Confirm-CpuTorch([string]$Reason) {
     # Ask before falling back to the slow CPU build; never decide it silently.
     Write-Host ''

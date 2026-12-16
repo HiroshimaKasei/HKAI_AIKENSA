@@ -53,6 +53,7 @@ Pengaturan disimpan di dua tempat: file part dan PC ini. Selalu perhatikan mana 
 - Git, Node.js LTS, Python 3.11 (64-bit, hanya untuk memasang uv)
 - The Imaging Source "IC4 GenTL Driver for USB3Vision Devices"
 - WebView2 (bagian dari Windows 11)
+- Runtime Microsoft Visual C++ (x64) 14.40 atau lebih baru (https://aka.ms/vs/17/release/vc_redist.x64.exe)
 
 ### Instalasi
 
@@ -112,7 +113,7 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 2. Bila muncul "Beri nama stasiun untuk PC ini", masukkan nama di Penyiapan → 1. PC ini.
 3. Tetapkan kamera ([Kamera](#cameras)).
 4. Lakukan kalibrasi lensa dan homografi ([Kalibrasi](#calibration)).
-5. Ekspor paket part di PC sumber dan impor di PC ini ([Ekspor / impor](#transfer)).
+5. Ekspor paket part di PC sumber dan impor di PC ini ([Ekspor / impor](#transfer)). Jika model sudah diterbitkan, paket kecil tanpa model AI sudah cukup: masukkan kunci akses PC ini di [Pengaturan → Pembaruan model](#updates), lalu model diunduh otomatis.
 6. Di [Model](#models), pastikan setiap part berstatus "Siap".
 7. Di [Part & resep → Area & jendela](#parts-area), periksa crop dengan gambar dari PC ini.
 8. Coba beberapa part di [Penampil deteksi](#detection) lalu tekan **Periksa lagi** di Penyiapan.
@@ -120,7 +121,7 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 
 ## Pengaturan {#settings}
 
-Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, Input PLC, Layar inspeksi, Waktu operasi, Penyimpanan gambar, MySQL, SAM 2.
+Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, Input PLC, Layar inspeksi, Waktu operasi, Penyimpanan gambar, MySQL, Pembaruan model, SAM 2.
 
 Perilaku umum sebagian besar kartu:
 
@@ -227,6 +228,48 @@ Mengirim hasil ke server MySQL pusat (`AIKENSAresults.inspection_results`).
 
 > [!IMPORTANT]
 > Jangan menyalin login dari `mysql/id.yaml` sistem lama. Penanggung jawab mengetik login di layar ini.
+
+### Pembaruan model {#updates}
+
+Membuat PC ini mengambil model AI terbitan secara otomatis. Perbarui model di satu PC (PC penerbit) lalu [terbitkan](#publish): PC lain mengambilnya saat dinyalakan berikutnya.
+
+**Hanya model yang berubah.** Pengaturan part seperti crop, mm/px, resolusi, ambang batas, dan toleransi tetap. Pengaturan itu dipindahkan dengan paket part (.zip).
+
+**Menghubungkan PC baru**:
+
+1. Di PC penerbit salin "Kode koneksi untuk PC lain", tempel di **Kode koneksi** di sini, lalu tekan **Hubungkan**. Tidak perlu jika paket part diimpor dengan "Ambil model dari …".
+2. Untuk Hugging Face: buka **Buat kunci hanya-baca untuk PC ini**, buat kuncinya di sana, masukkan di **Kunci akses**, lalu tekan **Simpan**. Folder bersama tidak memerlukan kunci.
+3. Tekan **Uji koneksi**.
+4. Tekan **Periksa sekarang** untuk mengunduh model yang belum ada.
+
+**Perbarui otomatis** (aktif secara bawaan): sekitar 20 detik setelah mulai, AIKENSA mencari model baru, mengunduhnya, dan menggantinya di antara dua inspeksi. Jika mati, dasbor hanya memberi tahu dan **Perbarui** mengambilnya. Tanpa internet, inspeksi berlanjut dengan model di PC ini (diperiksa lagi setiap 10 menit).
+
+| Status | Arti |
+|---|---|
+| terbaru | Sama dengan model terbitan |
+| pembaruan menunggu | Ada model yang lebih baru |
+| dikembalikan | Seseorang kembali ke model sebelumnya. Dipakai sampai rilis berikutnya |
+| hanya di PC ini | Model yang ditautkan di PC ini. Tidak pernah diganti otomatis; **Pakai model terbitan** untuk mengganti |
+| belum diterbitkan | Belum diterbitkan |
+
+- **Kembalikan** mengembalikan model sebelum pembaruan.
+- Model baru tanpa kelas yang dipakai part ini tidak dipakai. Inspeksi berlanjut dengan model sebelumnya dan alasannya ditampilkan.
+- Semua model dari satu part berganti bersama.
+- Jika model pemeriksaan harian berubah, pemeriksaan harian hari itu harus diulang.
+- SAM 2 dan model asisten tidak diperbarui di sini.
+
+> [!IMPORTANT]
+> Buat satu kunci akses per PC dan jangan kirim kunci lewat chat atau e-mail. Kunci disimpan terenkripsi di PC ini; tidak ada di paket atau kode koneksi. Jika sebuah PC hilang, hapus kuncinya di Hugging Face.
+
+**Menyiapkan PC penerbit (sekali)**:
+
+1. Di Hugging Face aktifkan autentikasi dua faktor, lalu buat organisasi dan repositori model **privat** (mis. `perusahaan/aikensa-models`). Biarkan kosong.
+2. Di PC penerbit isi `perusahaan/aikensa-models` di **Repositori Hugging Face atau folder** lalu tekan **Simpan**.
+3. Di **Terbitkan dari PC ini** masukkan nama lalu tekan **Jadikan PC penerbit**.
+4. Buka **Buat kunci penerbitan (tulis) untuk PC ini**, buat kuncinya, masukkan, dan simpan. **Uji koneksi** harus menampilkan "PC ini dapat menerbitkan".
+5. Terbitkan semua model di [Model → Terbitkan](#publish).
+
+Jika jaringan perusahaan dibatasi, izinkan `huggingface.co` dan `*.hf.co`.
 
 ### SAM 2 (pemeriksaan harian) {#sam}
 
@@ -573,15 +616,15 @@ Buat paket part (.zip) untuk memindahkan part ke PC lain, dan impor paket terseb
 **Ekspor**:
 
 1. Centang file part (**Pilih semua** / **Hapus pilihan**).
-2. Pilih **Sertakan model AI** (biasanya aktif) dan **Sertakan pengaturan part PC ini**.
+2. Pilih **Sertakan model AI** (biasanya aktif; boleh mati jika model sudah diterbitkan dan PC lain punya internet) dan **Sertakan pengaturan part PC ini**.
 3. Tekan **Ekspor (.zip)** (dapat memakan waktu beberapa puluh detik).
 
-Kalibrasi tidak disertakan (setiap PC memerlukan kalibrasinya sendiri). "Peringatan" menampilkan model, suara, dan sejenisnya yang tidak ditemukan.
+Sumber model ([Pembaruan model](#updates)) ikut disertakan, tanpa kunci akses. Kalibrasi tidak disertakan (setiap PC memerlukan kalibrasinya sendiri). "Peringatan" menampilkan model, suara, dan sejenisnya yang tidak ditemukan.
 
 **Impor**:
 
 1. Tekan **Pilih .zip** dan pilih paketnya. Paket diperiksa terlebih dahulu dan perubahannya ditampilkan; belum ada yang berubah.
-2. Periksa statusnya: baru / sama / berubah / berbeda. Baris dengan model yang hilang tidak dapat dicentang.
+2. Periksa statusnya: baru / sama / berubah / berbeda. Baris dengan model yang hilang hanya dapat dicentang saat **Ambil model dari …** aktif (model diunduh setelah impor).
 3. Jika perlu, aktifkan **Ganti part bertanda "berubah"**. Aktifkan **Impor juga pengaturan PC** hanya jika jig dan kalibrasinya sama.
 4. Tekan **Impor n**. Folder cadangan dari file yang diganti akan ditampilkan.
 
@@ -609,6 +652,21 @@ Periksa model AI (.pt) dan tautkan ke slot model sebuah part. Resep merujuk mode
 
 > [!TIP]
 > Model untuk pemeriksaan klip dan pemeriksaan jendela juga dapat ditautkan dari pengaturan pemeriksaan tersebut ("Tautkan model"), bersama dengan kelas OK / NG.
+
+### Terbitkan {#publish}
+
+Mengirim model yang dilatih ulang ke semua PC. Hanya di PC penerbit ([persiapan](#updates)).
+
+1. Di **Impor & tautkan**, tautkan model baru ke part di PC ini.
+2. Coba di [penampil deteksi](#detection) dengan part OK dan NG.
+3. Buka tab **Terbitkan**. Hanya model yang berbeda dari terbitan yang ditampilkan.
+4. Centang modelnya, tulis **Apa yang berubah**, lalu tekan **Terbitkan**.
+
+- PC dengan pembaruan otomatis memakai model itu sejak dinyalakan berikutnya.
+- Jika hasilnya tidak baik: kembalikan model sebelumnya di **3. Riwayat** lalu terbitkan lagi. Semua PC kembali ke model itu.
+
+> [!WARNING]
+> File .pt yang diunggah langsung di situs Hugging Face tidak dipakai oleh PC lain. Selalu terbitkan dari halaman ini. Demi keamanan, model tanpa tanda tangan PC penerbit ditolak.
 
 ### Gauge pemeriksaan harian: YOLO + SAM 2 (deteksi dua tahap) {#gauge-sam}
 
@@ -725,6 +783,14 @@ Log ada di `data\logs\`:
 - Baris bawah dasbor menampilkan "Kamera 2/2 berjalan", "PLC terhubung", "MySQL belum terkirim 0".
 - Operator melakukan pemeriksaan harian.
 - Periksa jumlah gambar yang tersimpan di Pengaturan → Penyimpanan gambar.
+
+### Setup berhenti dengan "WinError 1114 … c10.dll"
+
+Bukan masalah GPU atau driver: PyTorch tidak dapat mulai karena runtime Microsoft Visual C++ terlalu lama.
+
+1. Unduh https://aka.ms/vs/17/release/vc_redist.x64.exe dan jalankan (memerlukan hak administrator).
+2. Mulai ulang Windows.
+3. Jalankan `bat\setup.bat` lagi. Jika ditanya "Install the CPU-only build instead?", jawab **N**.
 
 ### Kamera terputus
 

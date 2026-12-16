@@ -29,6 +29,7 @@ import { localText, uiLang } from "@/i18n";
 import { useSearchParams } from "react-router-dom";
 import { api, type ModelInfo, type PartStatus } from "@/api/client";
 import { ModelImportPanel } from "@/components/ModelImportPanel";
+import { ModelPublishPanel } from "@/components/ModelPublishPanel";
 import { partOptions } from "@/partLabel";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -442,6 +443,7 @@ export function ModelsPage() {
           <Tabs.Tab value="registered">{t("models.registered")}</Tabs.Tab>
           <Tabs.Tab value="part">{t("models.byPart")}</Tabs.Tab>
           <Tabs.Tab value="import">{t("models.importTab")}</Tabs.Tab>
+          <Tabs.Tab value="publish">{t("modelUpdates.publishTab")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="status">
           <PartStatusTable
@@ -459,6 +461,9 @@ export function ModelsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="import">
           <ModelImportPanel initialPart={params.get("part")} initialSlot={params.get("slot")} />
+        </Tabs.Panel>
+        <Tabs.Panel value="publish">
+          <ModelPublishPanel />
         </Tabs.Panel>
       </Tabs>
     </Stack>

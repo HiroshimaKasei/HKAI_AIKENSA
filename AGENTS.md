@@ -65,10 +65,12 @@ backend/src/aikensa/
                     assistant = switches, はい / いいえ card and log of the MCP server,
                     local_ai = the local AI assistant: chat (NDJSON stream), settings, models,
                     acquisition = データ収集, setup = セットアップ checklist + /api/part-status,
+                    model_updates = 設定 → モデル更新, モデル管理 → 公開,
                     uploads = big files in 8 MB pieces: the station window (WebView2) dies on a 1 GB request body),
                     schemas, deps, streams (every websocket stream ends as soon as its client goes:
                     stream_until_closed; otherwise 終了 waited 15 s for /ws/events)
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
+                    fetch (downloads: resume, SHA-256, an access key never follows a redirect),
                     secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
                     single_instance (one server / supervisor / station window per PC: named mutexes),
                     startup_status (start-up steps in data/logs/startup.json: update / install / server, written by
@@ -115,7 +117,12 @@ backend/src/aikensa/
                     local/ = the local AI assistant (typed chat, reading commands only): service (on / off, jobs),
                     llama (llama-server child process), chat (instructions, look-ups, what may be shown), tools,
                     numbers (no invented numbers), models / downloads / gguf / catalog / selftest (model page), gpu, winproc
-  transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings)
+  transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings, and where models
+                    come from = repository + publisher key, never the access key)
+  model_updates/    released AI models (docs/MODEL_UPDATE_PLAN.md §0): release (signed list), sources (folder / Hugging Face),
+                    settings (data/settings/model_updates.yaml; access + signing key DPAPI-encrypted), service (publish; on a
+                    station: check 20 s after the start, download, switch between inspections, go back). Links models only,
+                    never edits a part file; state in data/models/updates.yaml
   results/          store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer
   inference/        backend interface + FakeBackend, ultralytics/SAHI backend, model registry, environment (GPU),
@@ -181,7 +188,7 @@ backend\.venv\Scripts\python.exe -m aikensa mysql add-columns -s lab    # add ma
 backend\.venv\Scripts\python.exe -m aikensa parts run 828XXW0X0P_CLIPSOUNYUUKI/080P img.png -s 23go --out kekka.png
 backend\.venv\Scripts\python.exe -m aikensa parts replay 828XXW0X0P_CLIPSOUNYUUKI/090P <folder> -s 23go --legacy-db <db> --report r.csv
 backend\.venv\Scripts\python.exe -m aikensa parts export --out parts.zip -s lab      # parts + models + PC settings
-backend\.venv\Scripts\python.exe -m aikensa parts import parts.zip -s lab           # dry run; --apply [--overwrite]
+backend\.venv\Scripts\python.exe -m aikensa parts import parts.zip -s lab           # dry run; --apply [--overwrite] [--model-repo]
 backend\.venv\Scripts\python.exe -m aikensa mcp tools                   # commands for agents of the running AIKENSA
 backend\.venv\Scripts\python.exe -m aikensa mcp connect                 # stdio bridge for an agent on this PC
 node scripts\manual.mjs --base http://127.0.0.1:8016 --mask "<data folder>=C:\AIKENSA"   # manual pictures + PDFs from a
@@ -194,7 +201,10 @@ needed by RTX 50xx), cu126, or cu118. Use `-Torch cpu|cu118|cu126|cu128` to forc
 back to CPU. Never run a bare `uv sync`: it removes the torch build.
 The venv runs on uv's own CPython 3.11 (`setup.ps1 -Python managed`, the default; installed in `backend\.python`,
 gitignored), so every station has the same interpreter. Do not build it on an Anaconda / Miniconda base Python:
-their old msvcp140.dll stops torch ≥ 2.8 from loading. `aikensa ml check` prints a `hint` when that happens.
+their old msvcp140.dll stops torch 2.9 – 2.14 from loading. `aikensa ml check` prints a `hint` when that happens.
+The cu128 / cu126 builds need the Microsoft Visual C++ runtime 14.40+ (`System32\msvcp140.dll`); an older one gives
+`WinError 1114 … c10.dll` (not a GPU problem). Setup shows the installed version and stops before the download when it is
+certainly too old: install https://aka.ms/vs/17/release/vc_redist.x64.exe, restart Windows, run setup again.
 Install outside Documents / Desktop (e.g. `C:\AIKENSA`): Windows "Controlled folder access" stops uv / python from
 creating folders there (uv reports os error 2). `setup.ps1` tests this first (`Assert-CanCreateFolders`).
 
@@ -283,7 +293,8 @@ add a FakeBackend test. Verdict functions: `missing`, `empty`, `fail`, `count_mi
 runner asks whether the part is there at all (`PartCheck`: an end or everything not found = `PART_NOT_FOUND`; reason only).
 
 **Add a model:** Models page → 取り込み・割り当て (upload `.pt`, pick the part's model slot, checks task + class ids, links
-the slot's alias; history = rollback), or `aikensa models add <file.pt> --alias <part>/<role>@current`. Recipes only
+the slot's alias; history = rollback), or `aikensa models add <file.pt> --alias <part>/<role>@current`. Then モデル管理 → 公開 on the publishing PC sends it to
+every PC (only signed releases are taken: never upload a `.pt` on the website). Recipes only
 reference aliases, so a model update never edits a recipe (docs/WORKFLOW_DESIGN.md §5.1). Model input
 sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be trained on BGR — none is.
 

@@ -44,6 +44,7 @@ from aikensa.hardware.io.factory import create_io
 from aikensa.hardware.io.monitor import IoMonitor
 from aikensa.hardware.io.sim import SimIo
 from aikensa.hardware.io.sio import SioIo
+from aikensa.model_updates.service import ModelUpdates
 from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter, resolve_credentials
 from aikensa.results.store import ResultStore
 from aikensa.results.summary import summarize
@@ -107,6 +108,10 @@ class StationRuntime:
         self.gpu = GpuPriority()  # inspections first; the local AI assistant steps aside
         self.production = ProductionController(self, self.results, self.images_root)
         self.acquisition = AcquisitionService(self)
+        # released AI models (設定 → モデル更新): looked for at the start, linked between two inspections
+        self.model_updates = ModelUpdates(
+            paths, self.inspector, self.production.when_idle, self._models_changed, bus
+        )
 
     # -- lifecycle -------------------------------------------------------------------------------
     def start(self) -> None:
@@ -125,6 +130,7 @@ class StationRuntime:
         self.mysql.start()
         self.image_retention.start()
         self.sam.start()
+        self.model_updates.start()
         if self.production.part:  # the part remembered from the last run
             self.production.warm_up(self.production.part)
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
@@ -143,8 +149,21 @@ class StationRuntime:
         self.mysql.stop()
         self.image_retention.stop()
         self.sam.stop()
+        self.model_updates.stop()
         log.info("station '%s' stopped", self.config.id)
         self.bus.publish("station.stopped", station=self.config.id)
+
+    def _models_changed(self, aliases: set[str]) -> None:
+        """Other checkpoints are linked: load the selected part's now, not at the operator's next press."""
+        part = self.production.part
+        if part is None:
+            return
+        try:
+            mine = {m.alias for m in self.inspector.recipe(part).models.values()}
+        except Exception:  # a broken part fails on its own in the cycle
+            return
+        if mine & aliases:
+            self.production.warm_up(part)
 
     def _stream(self, c: CameraConfig) -> CameraStream:
         drv = create_camera(c, self.paths, self.config.camera_requirements)

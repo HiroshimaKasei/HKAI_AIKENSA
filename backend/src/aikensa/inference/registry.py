@@ -151,27 +151,37 @@ class ModelRegistry:
 
     def set_alias(self, alias: str, sha: str, note: str | None = None) -> None:
         """Point an alias at a model; the previous target joins the alias history (rollback: point back)."""
-        if not ALIAS.match(alias):
-            raise ValueError(f"invalid alias '{alias}' (expected name/role@tag)")
+        self.set_aliases({alias: sha}, note)
+
+    def set_aliases(self, targets: dict[str, str], note: str | None = None) -> None:
+        """Several aliases in one step (all or none): a part never runs with half of an update."""
+        for alias in targets:
+            if not ALIAS.match(alias):
+                raise ValueError(f"invalid alias '{alias}' (expected name/role@tag)")
         with self._lock:
             data = self._load()
-            if sha not in data["models"]:
-                raise KeyError(f"model {sha[:12]} is not in the registry")
-            cur = data["aliases"].get(alias)
-            if cur and cur["sha256"] == sha:
-                return
+            for sha in targets.values():
+                if sha not in data["models"]:
+                    raise KeyError(f"model {sha[:12]} is not in the registry")
             now = datetime.now().isoformat(timespec="seconds")
-            history = list(cur.get("history", [])) if cur else []
-            if cur:
-                old = {
-                    "sha256": cur["sha256"],
-                    "since": cur.get("since"),
-                    "until": now,
-                    "note": cur.get("note"),
-                }
-                history.append({k: v for k, v in old.items() if v is not None})
-            data["aliases"][alias] = {"sha256": sha, "since": now, "note": note, "history": history}
-            self._save(data)
+            changed = False
+            for alias, sha in targets.items():
+                cur = data["aliases"].get(alias)
+                if cur and cur["sha256"] == sha:
+                    continue
+                history = list(cur.get("history", [])) if cur else []
+                if cur:
+                    old = {
+                        "sha256": cur["sha256"],
+                        "since": cur.get("since"),
+                        "until": now,
+                        "note": cur.get("note"),
+                    }
+                    history.append({k: v for k, v in old.items() if v is not None})
+                data["aliases"][alias] = {"sha256": sha, "since": now, "note": note, "history": history}
+                changed = True
+            if changed:
+                self._save(data)
 
     def alias_detail(self, alias: str) -> dict[str, Any]:
         """Current target (since when, why) and the earlier targets of an alias, newest first."""
