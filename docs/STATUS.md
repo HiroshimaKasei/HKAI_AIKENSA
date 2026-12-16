@@ -10,8 +10,11 @@ Last updated **2026-12-16**. Read this first when you pick the work up again, th
   **Not yet confirmed on that PC**, and the new setup was tried with stand-ins, not as a full run.
 - **2026-12-16, model updates** (docs/MODEL_UPDATE_PLAN.md §0, docs/DECISIONS.md): モデル管理 → 公開 on one PC, 設定 → モデル更新 on every
   PC (automatic by default), the repository goes along in the part package. Tested (tests/test_model_updates.py) and tried with two
-  simulated PCs, a shared folder and the real checkpoints. **Not tried with a real Hugging Face repository or on a station**: the user
-  creates the repository and the keys (engineer manual → モデル更新). Open: does a customer forbid an outside cloud, which PC publishes.
+  simulated PCs, a shared folder and the real checkpoints. Release 1 is in the private repository
+  `HiroshimaKasei/aikensa-models` (38 slots, 34 files, 869 MB, from the package of `sekkei-master`), published by the PC `lab`; a
+  simulated new PC took all of it from there. **Not tried on a station.** The package is the final version (user) and was
+  imported on `lab` too: its parts and models are the same as release 1. Open: does a customer forbid an outside
+  cloud; should `sekkei-master` publish itself (stations then need its key too).
   Manual text updated, **no pictures of the new screens, PDFs older than this**. Phases 3 (part files online) and 4 (test pictures)
   wait for the user.
 - **2026-12-15, local AI assistant, phase 2: typed chat** (docs/ASSISTANT_PLAN.md §14, docs/DECISIONS.md): off by default, switched

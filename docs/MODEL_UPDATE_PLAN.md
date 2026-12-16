@@ -28,7 +28,9 @@ on by default)"; part settings travel in the part package, which also names the 
 Code: `backend/src/aikensa/model_updates/`, `core/fetch.py`, `api/routes/model_updates.py`; tests: `backend/tests/test_model_updates.py`.
 Tried on this PC with two simulated PCs, a shared folder and the real checkpoints: 39 models published, a fresh PC ready after one
 package import (29 of 32 recipes; the other 3 have no models on the first PC either), then one model exchanged and taken by the other
-PC after a restart with its own crop unchanged. **Not tried: a real Hugging Face repository (a stand-in server was used), a station.**
+PC after a restart with its own crop unchanged. The same day release 1 went to the private
+repository `HiroshimaKasei/aikensa-models`, and a simulated new PC took all 38 slots from it (869 MB in about 2 minutes) [M].
+**Not tried: a station.**
 
 ### Structure of the repository
 
