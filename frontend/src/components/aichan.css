@@ -24,6 +24,7 @@
 .aichan[data-mood="think"] .aichan-dots circle:nth-child(2) { animation-delay: 0.2s; }
 .aichan[data-mood="think"] .aichan-dots circle:nth-child(3) { animation-delay: 0.4s; }
 .aichan[data-mood="talk"] .aichan-smile { display: none; }
+.aichan[data-mood="talk"] .aichan-eye { translate: 0 -6px; } /* room for the open mouth */
 .aichan[data-mood="talk"] .aichan-mouth { display: inline; transform-origin: center; animation: aichan-talk 0.32s ease-in-out infinite alternate; }
 /* an inspection runs, or she cannot answer: eye closed */
 .aichan[data-mood="wait"] .aichan-eye, .aichan[data-mood="sleep"] .aichan-eye { display: none; }
@@ -38,7 +39,7 @@
 @keyframes aichan-wave { 0%, 78%, 100% { transform: rotate(0); } 82%, 90% { transform: rotate(-28deg); } 86%, 94% { transform: rotate(8deg); } }
 @keyframes aichan-blink { 0%, 95%, 100% { transform: scaleY(0); } 97%, 98% { transform: scaleY(1); } }
 @keyframes aichan-dot { 50% { opacity: 0.2; } }
-@keyframes aichan-talk { from { transform: scaleY(0.35); } to { transform: scaleY(1.15); } }
+@keyframes aichan-talk { from { transform: scale(0.8, 0.2); } to { transform: scale(1, 0.95); } }
 @keyframes aichan-trail { from { transform: translateY(-6px) scale(1); opacity: 0.9; } to { transform: translateY(16px) scale(0.3); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
@@ -47,6 +48,8 @@
 
 /* the one that floats over the pages: a click goes through her while she flies */
 .aichan-roam { position: fixed; left: 0; top: 0; z-index: 180; }
+.aichan-roam > * { transition: opacity 0.2s; }
+.aichan-roam[data-gone] > * { opacity: 0; } /* she leaves a place without flying over the picture */
 .aichan-press { display: block; padding: 0; border: 0; background: none; cursor: pointer; touch-action: none; }
 .aichan-roam[data-fly] { pointer-events: none; }
 .aichan-roam[data-fly] .aichan-wing { animation-duration: 0.7s; }

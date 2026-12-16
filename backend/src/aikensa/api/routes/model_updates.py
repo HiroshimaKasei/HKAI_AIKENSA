@@ -30,6 +30,13 @@ class ReleaseOut(BaseModel):
     note: str
 
 
+class LastUpdateOut(BaseModel):
+    at: str
+    number: int = Field(description="Newest release at that time")
+    note: str
+    aliases: list[str] = Field(description="Model slots that got another model")
+
+
 class UpdateJobOut(BaseModel):
     state: Literal["idle", "running", "done", "cancelled", "error"]
     kind: Literal["check", "install", "publish"] | None = None
@@ -67,6 +74,7 @@ class ModelUpdatesOut(BaseModel):
     release: ReleaseOut | None
     checked_at: str | None
     updated_at: str | None
+    last_update: LastUpdateOut | None
     problem: ProblemOut | None
     job: UpdateJobOut
     slots: list[ModelSlotOut]

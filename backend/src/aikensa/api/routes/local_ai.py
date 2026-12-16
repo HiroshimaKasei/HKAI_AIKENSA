@@ -148,6 +148,13 @@ def install_voice(request: Request, state: AppState = Depends(get_state)) -> Loc
     return _out(state, request)
 
 
+@router.post("/api/local-ai/ears/{eid}", response_model=LocalAiOut, dependencies=HERE)
+def install_ears(eid: str, request: Request, state: AppState = Depends(get_state)) -> LocalAiOut:
+    """Download another size of the speech recognition (Whisper) in the background, and use it."""
+    _do(state.local_ai.install_ears, eid)
+    return _out(state, request)
+
+
 # -- settings page -------------------------------------------------------------------------------
 @router.get("/api/settings/local-ai", response_model=LocalAiOut)
 def get_local_ai(request: Request, state: AppState = Depends(get_state)) -> LocalAiOut:

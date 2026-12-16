@@ -1,11 +1,13 @@
 // Talking with あい-ちゃん, without a window: the microphone is open after a click on the symbol beside her, but she only
 // answers when she is called by her name (「あいーちゃん、今日は何本検査した？」, or 「あいーちゃん」 and then the question).
+// Typed questions are read aloud too (no microphone needed) until the speaker in her window is switched off.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type AssistantEvent, listenLocalAi, speakLocalAi } from "@/api/client";
 import type { Conversation } from "@/hooks/useConversation";
 import { useMicrophone } from "@/hooks/useMicrophone";
+import { playVoice, stopVoice, useSounding, wakeSpeaker } from "@/hooks/voicePlayer";
 import { localText, uiLang } from "@/i18n";
 
 /** name = waits for her name; question = she was called; answer = busy with it; speak = she still talks. */
@@ -14,15 +16,15 @@ const QUESTION_MS = 10000; // after her name alone: so long she listens without 
 // orders with a number: she reads the whole question, so a misheard number is noticed. The others she asks shortly.
 const WITH_NUMBER = ["select_part", "set_employee_number", "set_ppms", "adjust_finished_count", "set_finished_count"];
 const MOST = 8; // sentences read aloud; the rest stands in the bubble
+const ALOUD = "aikensa.aichan.aloud";
 
 interface Player {
-  ctx: AudioContext;
-  source: AudioBufferSourceNode | null;
   queue: Promise<ArrayBuffer | null>[]; // asked for at once, so there is no gap between sentences
   run: number; // counts up when she is told to be quiet
   running: boolean;
 }
 
+/** The browser runs on the station PC itself (others may not use the microphone; a PC without one is fine). */
 export const canTalk = () => typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 /** A long Japanese sentence in pieces, so she starts to talk sooner. */
 const pieces = (text: string) => {
@@ -48,6 +50,10 @@ export function useTalking(conv: Conversation) {
   }, []);
   const is = (p: Phase) => now.current === p; // read again after waiting
   const on = phase !== "off";
+  const sounding = useSounding();
+  const [aloud, setAloudState] = useState(() => localStorage.getItem(ALOUD) !== "0");
+  const [reading, setReading] = useState(false); // a typed answer is being read, or will be
+  const loud = aloud && canTalk() && conv.status?.voice === "ready";
   const latest = useRef({ conv, lang, t });
   latest.current = { conv, lang, t };
 
@@ -55,37 +61,33 @@ export function useTalking(conv: Conversation) {
   const { open, close, deaf } = useMicrophone((sound) => hear.current(sound));
 
   // -- her voice: sentences are read one after the other; meanwhile she hears nothing (not herself either)
-  const player = useRef<Player | null>(null);
-  const getPlayer = () => (player.current ??= { ctx: new AudioContext(), source: null, queue: [], run: 0, running: false });
+  const player = useRef<Player>({ queue: [], run: 0, running: false });
   const hush = useCallback(() => {
-    const p = player.current;
-    if (!p) return;
-    p.run++;
-    p.queue = [];
-    p.source?.stop();
+    player.current.run++;
+    player.current.queue = [];
+    stopVoice();
   }, []);
+  const asked = useRef(0); // counts up with every question, and when a person tells her to be quiet
+  const quiet = useCallback(() => {
+    asked.current++;
+    setReading(false);
+    hush();
+  }, [hush]);
   const speak = useCallback(
     async (text: string) => {
-      const p = getPlayer();
+      const p = player.current;
       const { lang: l } = latest.current;
       for (const x of l === "ja" ? pieces(text) : [text]) p.queue.push(speakLocalAi(x, l).catch(() => null));
       if (p.running) return;
       p.running = deaf.current = true;
-      for (let next = p.queue.shift(); next !== undefined; next = p.queue.shift()) {
-        const run = p.run;
-        const wav = await next;
-        const sound = wav && run === p.run ? await p.ctx.decodeAudioData(wav).catch(() => null) : null;
-        if (!sound || run !== p.run) continue;
-        await new Promise<void>((resolve) => {
-          const s = (p.source = p.ctx.createBufferSource());
-          s.buffer = sound;
-          s.connect(p.ctx.destination);
-          s.onended = () => resolve();
-          s.start();
-        });
-        p.source = null;
-      }
-      await wait(250); // the echo in the room
+      do {
+        for (let next = p.queue.shift(); next !== undefined; next = p.queue.shift()) {
+          const run = p.run;
+          const wav = await next;
+          if (wav && run === p.run) await playVoice(wav).catch(() => undefined);
+        }
+        await wait(250); // the echo in the room
+      } while (p.queue.length);
       p.running = deaf.current = false;
     },
     [deaf],
@@ -101,7 +103,7 @@ export function useTalking(conv: Conversation) {
     setProblem(null);
     go("opening");
     try {
-      await getPlayer().ctx.resume();
+      await wakeSpeaker();
       await open();
       if (now.current === "opening") go("name");
       else close();
@@ -121,24 +123,42 @@ export function useTalking(conv: Conversation) {
     return () => clearTimeout(timer);
   }, [phase, go]);
 
-  const ask = async (text: string) => {
-    go("answer");
+  /** ``typed``: written in her window; it may be asked without the microphone. */
+  const ask = async (text: string, typed = false, think = false) => {
+    const { conv: c } = latest.current;
+    if (typed && (c.busy || !text.trim())) return;
+    const mic = !is("off");
+    if (typed) {
+      quiet(); // the answer before
+      if (!mic && !loud) return c.send(text, think);
+      void wakeSpeaker();
+      setReading(true);
+    }
+    if (mic) go("answer");
+    const id = ++asked.current;
+    const over = () => id !== asked.current || (mic && is("off")); // not a word more of this answer
     let said = 0;
     let failed = true;
-    await latest.current.conv.send(text, false, (ev: AssistantEvent) => {
-      if (is("off")) return;
+    const listener = (ev: AssistantEvent) => {
+      if (over()) return;
       if (ev.type === "text" && ev.text.trim() && said++ < MOST) void speak(ev.text.trim());
       else if (ev.type === "clear") {
         hush();
         said = 0;
       } else if (ev.type === "done") failed = ev.empty;
       else if (ev.type === "stopped") failed = false;
-    });
-    if (is("off")) return;
-    if (failed) void speak(latest.current.t("chat.talk.sorry"));
-    go("speak");
-    while (player.current?.running) await wait(100);
+    };
+    await c.send(text, think, listener, !typed);
+    if (!over() && failed && !typed) void speak(latest.current.t("chat.talk.sorry"));
+    if (mic && !is("off")) go("speak");
+    while (player.current.running) await wait(100);
+    if (id === asked.current) setReading(false);
     if (is("speak")) go("name");
+  };
+  const setAloud = (v: boolean) => {
+    localStorage.setItem(ALOUD, v ? "1" : "0");
+    setAloudState(v);
+    if (!v) quiet();
   };
 
   hear.current = (sound) => {
@@ -167,7 +187,7 @@ export function useTalking(conv: Conversation) {
   };
 
   // an operation: she asks aloud; はい / いいえ is said or pressed
-  const cardId = on ? conv.question?.id : undefined;
+  const cardId = on || loud ? conv.question?.id : undefined;
   useEffect(() => {
     const q = latest.current.conv.question;
     if (!cardId || !q) return;
@@ -182,6 +202,17 @@ export function useTalking(conv: Conversation) {
     if (voice && voice !== "ready" && now.current !== "off") stop();
   }, [voice, stop]);
   useEffect(() => hush, [hush]);
+  // a sound from elsewhere (声を試す): she does not listen to herself
+  useEffect(() => {
+    if (sounding) deaf.current = true;
+    else if (!player.current.running) {
+      const timer = setTimeout(() => (deaf.current = player.current.running), 250);
+      return () => clearTimeout(timer);
+    }
+  }, [sounding, deaf]);
   const forgetProblem = useCallback(() => setProblem(null), []);
-  return { phase, on, problem, start, stop, hush, forgetProblem };
+  const typed = (text: string, think: boolean) => ask(text, true, think);
+  return { phase, on, problem, start, stop, quiet, forgetProblem, typed, aloud, setAloud, loud, reading, sounding };
 }
+
+export type Talking = ReturnType<typeof useTalking>;

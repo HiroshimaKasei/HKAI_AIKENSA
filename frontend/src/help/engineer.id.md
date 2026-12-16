@@ -81,7 +81,7 @@ Pengaturan disimpan di dua tempat: file part dan PC ini. Selalu perhatikan mana 
 
 ### Pembaruan otomatis
 
-Setiap kali dimulai, `scripts\update.ps1` melakukan pembaruan git fast-forward, lalu menyinkronkan ulang backend atau membangun ulang UI bila perlu. Bila ada perubahan lokal atau sedang offline, pembaruan tidak dilakukan dan versi saat ini yang dijalankan. Log-nya ada di `data\logs\update.log`. Untuk mematikannya, tulis `AIKENSA_AUTO_UPDATE=0` di `.env`.
+Setiap kali dimulai, `scripts\update.ps1` melakukan pembaruan git fast-forward, lalu menyinkronkan ulang backend atau membangun ulang UI bila perlu. Bila ada perubahan lokal atau sedang offline, pembaruan tidak dilakukan dan versi saat ini yang dijalankan. Bila GitHub tidak menjawab, koneksi dicoba selama sekitar 1 menit, lalu AIKENSA dimulai secara offline (detik: `AIKENSA_UPDATE_WAIT_S` di `.env`). Log-nya ada di `data\logs\update.log`. Untuk mematikannya, tulis `AIKENSA_AUTO_UPDATE=0` di `.env`.
 
 ### Keluar dan memulai ulang
 
@@ -121,7 +121,7 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 
 ## Pengaturan {#settings}
 
-Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, Input PLC, Layar inspeksi, Waktu operasi, Penyimpanan gambar, MySQL, Pembaruan model, SAM 2.
+Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, Input PLC, Layar inspeksi, Waktu operasi, Penyimpanan gambar, MySQL, Pembaruan model, SAM 2, Asisten, Agen (MCP).
 
 Perilaku umum sebagian besar kartu:
 
@@ -222,14 +222,17 @@ Mengirim hasil ke server MySQL pusat (`AIKENSAresults.inspection_results`).
 5. Tekan **Uji koneksi (hanya baca)** dan pastikan muncul "Terhubung · … : N baris".
 6. Setelah inspeksi berikutnya, pastikan tampil "terhubung · 0 belum terkirim".
 
-- Saat jaringan terputus, hasil menunggu di PC ini dan dikirim berurutan setelah jaringan kembali (setiap 5 s; setelah error, waktu tunggu berlipat dua hingga 300 s).
-- Satu baris belum terkirim tepat setelah hasil keluar adalah normal. Bila "belum terkirim tertua" tetap menunjukkan waktu lama, pengiriman berhenti: baca error merah dan uji koneksi.
+- Bila server tidak dapat dihubungi, statusnya "**offline (disimpan di PC ini)**". Inspeksi tetap berjalan. Hasil menunggu di PC ini; koneksi dicoba sekitar setiap 30 s, dan setelah tersambung semua baris yang menunggu dikirim, mulai dari yang paling lama. Memulai ulang PC tidak menghapusnya.
+- "**error**" berarti server menolak (login, tabel, dan lainnya). Dicoba lagi dengan jeda hingga 5 menit.
+- Satu baris belum terkirim tepat setelah hasil keluar adalah normal. Bila "belum terkirim tertua" tetap menunjukkan waktu lama, koneksi masih belum ada: baca error dan uji koneksi.
 - Di stasiun uji, setiap baris dikirim dengan nama part (partName) "AIKENSA_TEST".
 
 > [!IMPORTANT]
 > Jangan menyalin login dari `mysql/id.yaml` sistem lama. Penanggung jawab mengetik login di layar ini.
 
 ### Pembaruan model {#updates}
+
+![Pengaturan → Pembaruan model](img/e-settings-updates.jpg)
 
 Membuat PC ini mengambil model AI terbitan secara otomatis. Perbarui model di satu PC (PC penerbit) lalu [terbitkan](#publish): PC lain mengambilnya saat dinyalakan berikutnya.
 
@@ -239,8 +242,10 @@ Membuat PC ini mengambil model AI terbitan secara otomatis. Perbarui model di sa
 
 1. Di PC penerbit salin "Kode koneksi untuk PC lain", tempel di **Kode koneksi** di sini, lalu tekan **Hubungkan**. Tidak perlu jika paket part diimpor dengan "Ambil model dari …".
 2. Untuk Hugging Face: buka **Buat kunci hanya-baca untuk PC ini**, buat kuncinya di sana, masukkan di **Kunci akses**, lalu tekan **Simpan**. Folder bersama tidak memerlukan kunci.
-3. Tekan **Uji koneksi**.
+3. Tekan **Uji koneksi** (hanya menguji koneksi, tidak mengambil model).
 4. Tekan **Periksa sekarang** untuk mengunduh model yang belum ada.
+
+**Agar rilis baru langsung dipakai di PC yang sedang menyala**: tekan **Periksa sekarang** di PC itu. Selesai jika part tersebut menampilkan "rilis N" dan "terbaru" di tabel "Model di PC ini". Selama sehari, dasbor juga menampilkan "Model AI telah diperbarui".
 
 **Perbarui otomatis** (aktif secara bawaan): sekitar 20 detik setelah mulai, AIKENSA mencari model baru, mengunduhnya, dan menggantinya di antara dua inspeksi. Jika mati, dasbor hanya memberi tahu dan **Perbarui** mengambilnya. Tanpa internet, inspeksi berlanjut dengan model di PC ini (diperiksa lagi setiap 10 menit).
 
@@ -294,6 +299,8 @@ Model SAM 2 yang membuat garis tepi gauge pemeriksaan harian ([deteksi dua tahap
 
 ### Asisten {#assistant}
 
+![Pengaturan → Asisten](img/e-settings-assistant.jpg)
+
 AI yang hanya berjalan di PC ini menjawab pertanyaan pekerja, tertulis atau lisan (cara memakai AIKENSA, hasil hari ini, alasan NG, obrolan ringan). Jika diizinkan, asisten juga menerima perintah. **Awalnya mati**; selama mati tidak ada yang berjalan dan memori GPU tidak dipakai. Pertanyaan dan hasil tidak pernah dikirim ke internet.
 
 **Yang diperlukan**: kartu grafis NVIDIA (8 GB atau lebih) dengan driver 551.61 atau lebih baru (580 atau lebih baru untuk seri RTX 50). Model yang disarankan memakai sekitar 3,3 GB memori GPU. Jangan menjalankan program besar lain bersamaan.
@@ -313,11 +320,13 @@ AI yang hanya berjalan di PC ini menjawab pertanyaan pekerja, tertulis atau lisa
 **Bicara** (awalnya mati):
 
 1. Tekan **Unduh program suara** (sekitar 2,2 GB). Suara dikenali oleh Whisper; suara bahasa Jepang memakai VOICEVOX, bahasa Inggris dan Indonesia memakai Supertonic. Semuanya berjalan di PC ini.
-2. Sambungkan mikrofon dan speaker. Saat pekerja pertama kali menekan mikrofon di samping Ai-chan, izinkan penggunaan mikrofon.
-3. Ai-chan hanya menjawab jika dipanggil "Ai-chan". Ucapan tanpa namanya langsung dibuang setelah menjadi teks, tidak ditampilkan dan tidak disimpan.
+2. Sambungkan speaker, dan mikrofon untuk pertanyaan lisan (tanpa mikrofon pun jawaban pertanyaan tertulis tetap dibacakan). Nyalakan **Gunakan suara** dan tekan **Coba suara** untuk mendengarnya (speaker dan volume diatur di Windows). Saat pekerja pertama kali menekan mikrofon di samping Ai-chan, izinkan penggunaan mikrofon.
+3. Ai-chan menjawab dengan suara, hanya jika dipanggil "Ai-chan". Pertanyaan tertulis dijawab dengan teks saja. Ucapan tanpa namanya langsung dibuang setelah menjadi teks, tidak ditampilkan dan tidak disimpan.
 
 - Perlu sekitar 1,1 GB memori GPU lagi. Jika kurang, prosesor yang mendengarkan (1 sampai 2 detik lebih lambat). Memori untuk inspeksi tidak pernah dipakai.
-- **Suara bahasa Jepang**: Kasukabe Tsumugi (bawaan) atau Zundamon. **Zundamon hanya untuk di dalam perusahaan kami**: jangan dipilih pada mesin untuk perusahaan lain. Nama suaranya ("VOICEVOX:春日部つむぎ") harus tetap terlihat di halaman ini.
+- **Pengenalan suara (Whisper)**: dapat dipilih setelah program suara terpasang. **large-v3-turbo** (sudah termasuk) mendengar paling tepat. **small** (unduhan sekitar 0,5 GB) untuk PC dengan memori GPU sedikit, **base** (sekitar 0,15 GB) untuk PC yang harus memakai prosesor. Yang kecil lebih sering salah mendengar kata seperti 公差, 梱包 dan NG.
+- **Suara bahasa Jepang**: Kasukabe Tsumugi (bawaan) atau Zundamon. Hanya suaranya yang dipakai, gambar karakternya tidak. **Zundamon hanya untuk di dalam perusahaan kami**: jangan dipilih pada mesin untuk perusahaan lain.
+- **Kredit suara**: VOICEVOX:春日部つむぎ / VOICEVOX:ずんだもん. Ketentuan suara mewajibkannya, jadi tertulis di halaman ini dan di buku panduan. Jangan dihapus.
 
 **Inspeksi selalu didahulukan**: begitu tombol inspeksi ditekan, asisten berhenti, lalu melanjutkan setelah hasil keluar. Jika memori GPU kurang, asisten tidak dimulai atau berhenti. Inspeksi tetap berjalan seperti biasa.
 
@@ -652,6 +661,8 @@ Periksa model AI (.pt) dan tautkan ke slot model sebuah part. Resep merujuk mode
 - Untuk setiap part: model AI, kelas, crop, dan status (Siap / Belum siap / Error resep).
 - Part yang belum Siap menghasilkan NG saat diinspeksi.
 - **Detail** membuka pemeriksaan model dan kelas untuk part tersebut.
+- **Kotak pencarian** menyaring daftar dengan sebagian nomor part, nama model, atau nama file (juga di Model terdaftar).
+- **Periksa sekarang** di bagian atas mencari model terbitan baru (dan mengambilnya jika pembaruan otomatis aktif). Daftar di **Model terdaftar** menunjukkan untuk setiap model "rilis N" (sama dengan yang diterbitkan), "pembaruan menunggu", dan seterusnya.
 
 ### Impor & tautkan
 
@@ -667,6 +678,8 @@ Periksa model AI (.pt) dan tautkan ke slot model sebuah part. Resep merujuk mode
 > Model untuk pemeriksaan klip dan pemeriksaan jendela juga dapat ditautkan dari pengaturan pemeriksaan tersebut ("Tautkan model"), bersama dengan kelas OK / NG.
 
 ### Terbitkan {#publish}
+
+![Manajemen model → Terbitkan](img/e-models-publish.jpg)
 
 Mengirim model yang dilatih ulang ke semua PC. Hanya di PC penerbit ([persiapan](#updates)).
 
@@ -774,6 +787,8 @@ Hanya menyimpan gambar, tanpa inspeksi (tidak ada keputusan, penghitung, atau My
 Lakukan pelatihan di luar AIKENSA (Ultralytics), lalu tautkan .pt yang baru di [Model](#models).
 
 ### Ekspor gambar dari inspeksi {#acquisition-export}
+
+![Ekspor gambar inspeksi](img/w-export.jpg "small")
 
 **Ekspor gambar inspeksi** di kanan atas (**Ekspor gambar** di layar inspeksi) mengumpulkan gambar yang disimpan otomatis saat inspeksi ke dalam satu .zip. Gambar yang diambil di halaman ini tidak termasuk.
 

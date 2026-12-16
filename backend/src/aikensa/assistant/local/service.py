@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from aikensa.assistant.local import downloads, hearing, tools
 from aikensa.assistant.local.catalog import (
     Catalog,
+    EarsSpec,
     FileRef,
     LocalAiFile,
     load_catalog,
@@ -165,7 +166,7 @@ class LocalAi:
         ):
             self._shut()
             self.launch()
-        elif old.voice != new.voice and self.status_ == "ready":
+        elif (old.voice, old.ears) != (new.voice, new.ears) and self.status_ == "ready":
             if new.voice:
                 self._launch_voice()
             else:
@@ -266,6 +267,11 @@ class LocalAi:
     def pack(self) -> VoicePack:
         return VoicePack(self.store, self.catalog().voice)
 
+    def _ears(self, pack: VoicePack) -> EarsSpec:
+        """The chosen Whisper model, or the pack's own when that one is not on this PC."""
+        ears = pack.spec.hearing(self.settings.ears)
+        return ears if pack.has_ears(ears) else pack.spec.ears[0]
+
     def _launch_voice(self, device: str | None = None) -> None:
         with self._lock:
             self._shut_voice()
@@ -285,9 +291,11 @@ class LocalAi:
                 if cancel.is_set():
                     return
             pack = self.pack()
+            ears = self._ears(pack)
             if device is None:  # the inspection's memory is never taken: then she hears a little slower
-                device = "cuda" if self._enough(pack.spec.gpu_gb) else "cpu"
-            voice = self.voice_class(pack.folder, self.paths.logs_dir / "assistant" / "voice.log", device)
+                device = "cuda" if self._enough(ears.gpu_gb) else "cpu"
+            log_file = self.paths.logs_dir / "assistant" / "voice.log"
+            voice = self.voice_class(pack.folder, log_file, device, pack.ears_folder(ears))
             with self._lock:
                 if cancel.is_set() or not self.settings.voice:
                     return
@@ -297,7 +305,7 @@ class LocalAi:
             with self._lock:
                 if self._voice is voice:
                     self._set_voice("ready")
-                    log.info("voice of the local AI ready (%s)", device)
+                    log.info("voice of the local AI ready (%s, Whisper %s)", device, ears.id)
         except Stopped:
             pass
         except (Refused, LlamaError, OSError) as exc:
@@ -647,6 +655,24 @@ class LocalAi:
 
         self._begin("voice", "voice", work, pack.spec.size)
 
+    def install_ears(self, eid: str) -> None:
+        """Download another size of Whisper; it is used from then on."""
+        pack = self.pack()
+        ears = next((e for e in pack.spec.ears if e.id == eid), None)
+        if ears is None:
+            raise Refused("not_found", f"there is no speech recognition '{eid}'")
+        if not pack.installed:
+            raise Refused("no_voice", "the voice pack is not installed")
+        if pack.has_ears(ears):
+            raise Refused("exists", f"{eid} is installed already")
+        downloads.need_disk(self.store.root, 2 * ears.size)
+
+        def work(cancel: threading.Event) -> None:
+            pack.install_ears(ears, self._added, cancel)
+            self.switch(self.settings.model_copy(update={"ears": eid}))
+
+        self._begin("ears", ears.label["en"], work, ears.size)
+
     def install_catalog(self, mid: str) -> None:
         m = self.catalog().models[mid]
         self.install(
@@ -843,6 +869,18 @@ class LocalAi:
                 "size": cat.voice.size,
                 "error": self.voice_error,
                 "on_cpu": self._voice is not None and self._voice.device == "cpu",
+                "ears": self._ears(self.pack()).id,
+                "ears_models": [
+                    {
+                        "id": e.id,
+                        "label": e.label,
+                        "note": e.note,
+                        "gpu_gb": e.gpu_gb,
+                        "size": e.size or sum(f.size for f in cat.voice.files if f.to.startswith("whisper/")),
+                        "installed": self.pack().has_ears(e),
+                    }
+                    for e in cat.voice.ears
+                ],
                 "speaker": cat.voice.speaker(self.settings.speaker).id,
                 "speakers": [s.model_dump(include={"id", "label", "credit"}) for s in cat.voice.speakers],
             },

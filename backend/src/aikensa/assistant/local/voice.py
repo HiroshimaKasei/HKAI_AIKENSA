@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from aikensa.assistant.local import downloads
-from aikensa.assistant.local.catalog import VoiceSpec
+from aikensa.assistant.local.catalog import EarsSpec, VoiceFile, VoiceSpec
 from aikensa.assistant.local.downloads import DownloadError
 from aikensa.assistant.local.hearing import ANSWER_HINTS, HINTS
 from aikensa.assistant.local.llama import LlamaError, LlamaServer
@@ -41,12 +41,28 @@ class VoicePack:
         return (self.folder / "complete").is_file()
 
     def install(self, added: Callable[[int], None], cancel: threading.Event) -> None:
+        self._get(self.spec.files, self.folder, added, cancel)
+
+    # -- other sizes of Whisper: a folder of their own beside the pack
+    def ears_folder(self, ears: EarsSpec) -> Path:
+        return self.folder.with_name(f"whisper-{ears.id}") if ears.files else self.folder / "whisper"
+
+    def has_ears(self, ears: EarsSpec) -> bool:
+        return (self.ears_folder(ears) / "complete").is_file() if ears.files else self.installed
+
+    def install_ears(self, ears: EarsSpec, added: Callable[[int], None], cancel: threading.Event) -> None:
+        self._get(ears.files, self.ears_folder(ears), added, cancel)
+
+    def _get(
+        self, files: list[VoiceFile], folder: Path, added: Callable[[int], None], cancel: threading.Event
+    ) -> None:
         """Download what is missing, check it, and put the folder in place at the end."""
-        fresh = self.work / "unpacked"
+        work = self.work.with_name(folder.name)
+        fresh = work / "unpacked"
         shutil.rmtree(fresh, ignore_errors=True)
         got = []
-        for ref in self.spec.files:
-            f = self.work / f"{ref.sha256[:12]}-{ref.url.rsplit('/', 1)[1]}"
+        for ref in files:
+            f = work / f"{ref.sha256[:12]}-{ref.url.rsplit('/', 1)[1]}"
             if f.is_file() and f.stat().st_size == ref.size:
                 added(ref.size)
             else:
@@ -61,10 +77,10 @@ class VoicePack:
                 dest.mkdir(parents=True, exist_ok=True)
                 (_unzip if ref.unpack == "zip" else _untar)(f, dest)
         (fresh / "complete").write_text(self.spec.version, encoding="utf-8")
-        shutil.rmtree(self.folder, ignore_errors=True)
-        self.folder.parent.mkdir(parents=True, exist_ok=True)
-        fresh.replace(self.folder)
-        shutil.rmtree(self.work, ignore_errors=True)
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        fresh.replace(folder)
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _unzip(f: Path, dest: Path) -> None:
@@ -86,10 +102,11 @@ def _untar(f: Path, dest: Path) -> None:
 class VoiceServer(LlamaServer):
     """The voice process: started, frozen during inspections and ended like the AI model's."""
 
-    def __init__(self, pack: Path, log_file: Path, device: str) -> None:
+    def __init__(self, pack: Path, log_file: Path, device: str, ears: Path) -> None:
         # the interpreter itself: a venv's python.exe starts a second process, which would not be frozen
         exe = Path(getattr(sys, "_base_executable", None) or sys.executable)
         super().__init__(exe, pack, log_file, 0)
+        self.ears = ears  # folder of the Whisper model
         self.device = device  # of Whisper: cuda, or cpu when the card is full
 
     def command(self) -> list[str]:
@@ -104,6 +121,7 @@ class VoiceServer(LlamaServer):
             str(self.model),
             site,
             self.device,
+            str(self.ears),
         ]
 
     def _post(self, path: str, body: bytes) -> bytes:

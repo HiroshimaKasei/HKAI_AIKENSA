@@ -81,7 +81,7 @@ Settings live in two places: the part file and this PC. Always be aware which on
 
 ### Automatic update
 
-At every start, `scripts\update.ps1` does a git fast-forward update, and re-syncs the backend or rebuilds the UI when needed. With local changes or when offline it does not update and starts the current version. The log is `data\logs\update.log`. To turn it off, put `AIKENSA_AUTO_UPDATE=0` in `.env`.
+At every start, `scripts\update.ps1` does a git fast-forward update, and re-syncs the backend or rebuilds the UI when needed. With local changes or when offline it does not update and starts the current version. When GitHub does not answer it is tried for about 1 minute, then AIKENSA starts offline (seconds: `AIKENSA_UPDATE_WAIT_S` in `.env`). The log is `data\logs\update.log`. To turn it off, put `AIKENSA_AUTO_UPDATE=0` in `.env`.
 
 ### Quit and restart
 
@@ -121,7 +121,7 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 
 ## Settings {#settings}
 
-Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, MySQL, Model updates, SAM 2.
+Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, MySQL, Model updates, SAM 2, Assistant, Agents (MCP).
 
 Common behaviour of most cards:
 
@@ -222,14 +222,17 @@ Sends the results to the central MySQL server (`AIKENSAresults.inspection_result
 5. Press **Test connection (read-only)** and check that "Connected · … : N rows" appears.
 6. After the next inspection, check that it shows "connected · 0 unsent".
 
-- When the network is down, results wait on this PC and are sent in order when it is back (every 5 s; after an error the wait doubles up to 300 s).
-- One unsent row right after a result is normal. If "oldest unsent" stays at an old time, sending has stopped: read the red error and test the connection.
+- When the server cannot be reached, the state is "**offline (kept on this PC)**". Inspection goes on. The results wait on this PC; the connection is tried about every 30 s, and once it is back all waiting rows are sent, oldest first. A restart does not lose them.
+- "**error**" means that the server refused (login, table and so on). It is tried again with pauses of up to 5 minutes.
+- One unsent row right after a result is normal. If "oldest unsent" stays at an old time, there is still no connection: read the error and test the connection.
 - On test stations every row is sent with the part name (partName) "AIKENSA_TEST".
 
 > [!IMPORTANT]
 > Do not copy the login from the legacy `mysql/id.yaml`. The person in charge types the login on this screen.
 
 ### Model updates {#updates}
+
+![Settings → Model updates](img/e-settings-updates.jpg)
 
 Lets this PC take published AI models automatically. Update a model on one PC (the publishing PC) and [publish](#publish) it: the other PCs take it at their next start.
 
@@ -239,8 +242,10 @@ Lets this PC take published AI models automatically. Update a model on one PC (t
 
 1. On the publishing PC copy "Connection code for other PCs", paste it into **Connection code** here and press **Connect**. Not needed if a part package was imported with "Get the models from …".
 2. For Hugging Face: open **Make a read-only key for this PC**, create the key there, enter it in **Access key** and press **Save**. A shared folder needs no key.
-3. Press **Test connection**.
+3. Press **Test connection** (it only tests the connection and takes no models).
 4. Press **Check now** to download the missing models.
+
+**To use a new release at once on a PC that keeps running**: press **Check now** there. It is done when the part shows "release N" and "up to date" in the table "Models on this PC". For a day, the dashboard also says "AI models were updated".
 
 **Update automatically** (on by default): about 20 seconds after the start AIKENSA looks for new models, downloads them and switches between two inspections. Off: the dashboard only tells you, and **Update** takes them. Without internet, inspection goes on with the models on this PC (it looks again every 10 minutes).
 
@@ -294,6 +299,8 @@ The SAM 2 model that outlines the daily-check gauge ([two-step detection](#gauge
 
 ### Assistant {#assistant}
 
+![Settings → Assistant](img/e-settings-assistant.jpg)
+
 An AI that runs only on this PC answers the workers' questions, typed or spoken (how to use AIKENSA, today's results, why a part was NG, small talk). If you allow it, it also takes orders. **It is off at first**; while it is off nothing runs and no GPU memory is used. Questions and results are never sent to the internet.
 
 **Needed**: an NVIDIA graphics card (8 GB or more) with driver 551.61 or newer (580 or newer for the RTX 50 series). The recommended model uses about 3.3 GB of GPU memory. Do not run other large programs at the same time.
@@ -313,11 +320,13 @@ An AI that runs only on this PC answers the workers' questions, typed or spoken 
 **Talking** (off at first):
 
 1. Press **Download the voice program** (about 2.2 GB). Speech is recognised by Whisper; the Japanese voice is VOICEVOX, the English and Indonesian voice Supertonic. Everything runs on this PC.
-2. Connect a microphone and a speaker. When a worker presses the microphone beside Ai-chan for the first time, allow the use of the microphone.
-3. She answers only when called "Ai-chan". What is said without her name becomes text, is thrown away at once, and is neither shown nor stored.
+2. Connect a speaker, and a microphone for spoken questions (without one, the answers to typed questions are still read aloud). Switch on **Use the voice** and press **Try the voice** to hear her (speaker and volume are set in Windows). When a worker presses the microphone beside Ai-chan for the first time, allow the use of the microphone.
+3. She answers aloud, only when called "Ai-chan". Typed questions are answered in text only. What is said without her name becomes text, is thrown away at once, and is neither shown nor stored.
 
 - It needs about 1.1 GB more GPU memory. When that is short, the processor listens instead (1 to 2 seconds slower). The memory of the inspection is never used.
-- **Japanese voice**: Kasukabe Tsumugi (default) or Zundamon. **Zundamon is for use inside our company only**: do not choose it on a machine for another company. The name of the voice ("VOICEVOX:春日部つむぎ") has to stay visible on this page.
+- **Speech recognition (Whisper)**: can be chosen once the voice program is installed. **large-v3-turbo** (included) hears best. **small** (about 0.5 GB to download) is for a PC with little GPU memory, **base** (about 0.15 GB) for one that has to use the processor. The smaller ones mishear words such as 公差, 梱包 and NG more often.
+- **Japanese voice**: Kasukabe Tsumugi (default) or Zundamon. Only the voices are used, never pictures of the characters. **Zundamon is for use inside our company only**: do not choose it on a machine for another company.
+- **Voice credits**: VOICEVOX:春日部つむぎ / VOICEVOX:ずんだもん. The terms of the voices ask for them, so they stand on this page and in the manual. Do not remove them.
 
 **The inspection always comes first**: the moment the inspect button is pressed, the assistant stops, and it goes on after the result. When GPU memory is short, the assistant does not start, or it ends. Inspections work as usual.
 
@@ -652,6 +661,8 @@ Check AI models (.pt) and link them to a part's model slots. Recipes refer to mo
 - For each part: AI models, classes, crop and state (Ready / Not ready / Recipe error).
 - A part that is not Ready gives NG when inspected.
 - **Details** opens the model and class check of that part.
+- The **search box** narrows the list by a piece of the part number, model name or file name (also on Registered models).
+- **Check now** at the top looks for newly published models (and takes them when automatic updates are on). The list on **Registered models** shows for each model "release N" (the same as the published one), "update waiting" and so on.
 
 ### Import & link
 
@@ -667,6 +678,8 @@ Check AI models (.pt) and link them to a part's model slots. Recipes refer to mo
 > Models of clip checks and window checks can also be linked from that check's settings ("Link model"), together with the OK / NG classes.
 
 ### Publish {#publish}
+
+![Models → Publish](img/e-models-publish.jpg)
 
 Sends a retrained model to every PC. Only on the publishing PC ([preparation](#updates)).
 
@@ -774,6 +787,8 @@ Saves images only, without inspecting (no verdict, counters or MySQL). Use it to
 Train outside AIKENSA (Ultralytics), then link the new .pt on [Models](#models).
 
 ### Export the images of inspections {#acquisition-export}
+
+![Export inspection images](img/w-export.jpg "small")
 
 **Export inspection images** at the top right (**Export images** on the inspection screen) puts the images that were saved automatically with the inspections into one .zip. Images captured on this page are not in it.
 

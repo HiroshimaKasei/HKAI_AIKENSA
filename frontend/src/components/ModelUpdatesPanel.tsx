@@ -19,28 +19,23 @@ import {
 } from "@mantine/core";
 import {
   IconArrowBackUp,
-  IconCloudDownload,
   IconCopy,
   IconDeviceFloppy,
   IconPlugConnected,
-  IconRefresh,
 } from "@tabler/icons-react";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { api, type ModelUpdates, type ModelUpdateSlot } from "@/api/client";
-import { UpdateError, UpdateJob, useModelUpdates, useProblemText, useSetUpdates } from "@/components/ModelUpdateParts";
-
-const STATE_COLOR: Record<string, string> = {
-  same: "green",
-  update: "blue",
-  new: "blue",
-  kept: "yellow",
-  local: "yellow",
-  unpublished: "gray",
-};
-const when = (s: string | null | undefined) => s?.slice(0, 16).replace("T", " ") ?? "—";
+import {
+  STATE_COLOR,
+  UpdateControls,
+  UpdateError,
+  useModelUpdates,
+  useProblemText,
+  useSetUpdates,
+} from "@/components/ModelUpdateParts";
 
 /** Hugging Face's form for a new key, filled in for this repository (read only, or write on a publishing PC). */
 const keyLink = (repo: string, write: boolean) =>
@@ -173,9 +168,10 @@ function ConnectionCard({ data }: { data: ModelUpdates }) {
           <Alert color="green">
             {t(test.data.number == null ? "modelUpdates.testEmpty" : "modelUpdates.testOk", { n: test.data.number })}
             {test.data.can_publish && ` ${t("modelUpdates.testWrite")}`}
+            {(test.data.number ?? 0) > (data.release?.number ?? 0) && ` ${t("modelUpdates.testMore")}`}
           </Alert>
         )}
-        {data.source && !data.configured && <Alert color="yellow">{t("modelUpdates.needCode")}</Alert>}
+        {!data.configured && (data.source || data.has_token) && <Alert color="yellow">{t("modelUpdates.needCode")}</Alert>}
         {data.connection_code && (
           <Stack gap={4}>
             <Text size="sm" fw={600}>
@@ -204,12 +200,9 @@ function ConnectionCard({ data }: { data: ModelUpdates }) {
 function StatusCard({ data }: { data: ModelUpdates }) {
   const { t } = useTranslation();
   const set = useSetUpdates();
-  const check = useMutation({ mutationFn: api.checkModelUpdates, onSuccess: set });
   const install = useMutation({ mutationFn: (a: string[]) => api.installModelUpdates(a), onSuccess: set });
   const back = useMutation({ mutationFn: (a: string[]) => api.modelGoBack(a), onSuccess: set });
   const running = data.job.state === "running";
-  const waiting = data.slots.filter((s) => s.state === "new" || s.state === "update").length;
-  const r = data.release;
   // what needs a look first, then the parts in their order
   const rank = (s: ModelUpdateSlot) => (s.problem ? 0 : s.state === "same" ? 2 : s.state === "unpublished" ? 3 : 1);
   const rows = [...data.slots].sort((a, b) => rank(a) - rank(b));
@@ -217,38 +210,8 @@ function StatusCard({ data }: { data: ModelUpdates }) {
     <Card withBorder>
       <Stack gap="sm">
         <Title order={4}>{t("modelUpdates.statusTitle")}</Title>
-        <Text size="sm">
-          {r
-            ? t("modelUpdates.release", { n: r.number, at: when(r.created_at), by: r.publisher })
-            : t("modelUpdates.noRelease")}
-          {r?.note ? ` — ${r.note}` : ""}
-        </Text>
-        <Text size="xs" c="dimmed">
-          {t("modelUpdates.times", { checked: when(data.checked_at), updated: when(data.updated_at) })}
-        </Text>
-        <Group>
-          <Button
-            variant="default"
-            leftSection={<IconRefresh size={16} />}
-            disabled={running}
-            loading={check.isPending}
-            onClick={() => check.mutate()}
-          >
-            {t("modelUpdates.checkNow")}
-          </Button>
-          {waiting > 0 && (
-            <Button
-              leftSection={<IconCloudDownload size={16} />}
-              disabled={running}
-              loading={install.isPending}
-              onClick={() => install.mutate([])}
-            >
-              {t("modelUpdates.installN", { n: waiting })}
-            </Button>
-          )}
-        </Group>
-        <UpdateJob data={data} />
-        <UpdateError error={check.error ?? install.error ?? back.error ?? (running ? null : data.problem)} />
+        <UpdateControls data={data} />
+        <UpdateError error={install.error ?? back.error} />
         <Table fz="sm" verticalSpacing={4}>
           <Table.Thead>
             <Table.Tr>

@@ -29,12 +29,13 @@ import {
   IconSearch,
   IconTestPipe,
   IconTrash,
-} from "@tabler/icons-react";
+ IconVolume } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { api, sendInPieces, type LocalAi, type LocalAiIn, type LocalAiInstall, type LocalAiModel } from "@/api/client";
+import { api, speakLocalAi, sendInPieces, type LocalAi, type LocalAiIn, type LocalAiInstall, type LocalAiModel } from "@/api/client";
+import { playVoice, wakeSpeaker } from "@/hooks/voicePlayer";
 import { localText, uiLang } from "@/i18n";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -96,9 +97,49 @@ export function AssistantSettingsPanel() {
 }
 
 const setter = (s: LocalAi["settings"], run: Run) => (change: Partial<LocalAiIn>) => {
-  const { enabled, context, think_why, operate, voice, speaker } = s;
-  run(() => api.setLocalAi({ enabled, context, think_why, operate, voice, speaker, ...change }));
+  const { enabled, context, think_why, operate, voice, speaker, ears } = s;
+  run(() => api.setLocalAi({ enabled, context, think_why, operate, voice, speaker, ears, ...change }));
 };
+
+/** One sentence through the speaker: is it connected and loud enough? */
+function TryVoice({ ready }: { ready: boolean }) {
+  const { t, i18n } = useTranslation();
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  const play = async () => {
+    setState("busy");
+    try {
+      void wakeSpeaker();
+      const wav = await speakLocalAi(t("assistant.voice.trySentence"), uiLang(i18n.language));
+      await playVoice(wav);
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <Stack gap={4}>
+      <Group>
+        <Button
+          variant="default"
+          leftSection={<IconVolume size={16} />}
+          disabled={!ready}
+          loading={state === "busy"}
+          onClick={() => void play()}
+        >
+          {t("assistant.voice.try")}
+        </Button>
+        <Text size="xs" c="dimmed">
+          {t(ready ? "assistant.voice.tryHelp" : "assistant.voice.tryOff")}
+        </Text>
+      </Group>
+      {state === "failed" && (
+        <Text size="sm" c="red">
+          {t("assistant.voice.tryFailed")}
+        </Text>
+      )}
+    </Stack>
+  );
+}
 
 /** Talking mode: the voice pack (Whisper and the voices), its switch, her voice. */
 function VoiceCard({ d, locked, run }: CardProps) {
@@ -141,6 +182,8 @@ function VoiceCard({ d, locked, run }: CardProps) {
               data={v.speakers.map((x) => ({ value: x.id, label: localText(x.label, uiLang(i18n.language)) ?? x.id }))}
               onChange={(x) => x && set({ speaker: x })}
             />
+            <TryVoice ready={status.voice === "ready"} />
+            <EarsList d={d} locked={locked} run={run} />
           </>
         ) : (
           <Button
@@ -157,6 +200,51 @@ function VoiceCard({ d, locked, run }: CardProps) {
         </Text>
       </Stack>
     </Card>
+  );
+}
+
+/** Speech recognition: the sizes of Whisper, one in use. */
+function EarsList({ d, locked, run }: CardProps) {
+  const { t, i18n } = useTranslation();
+  const set = setter(d.settings, run);
+  const lang = uiLang(i18n.language);
+  return (
+    <Stack gap="xs">
+      <div>
+        <Text size="sm" fw={500}>
+          {t("assistant.voice.ears")}
+        </Text>
+        <Text size="xs" c="dimmed">
+          {t("assistant.voice.earsHelp")}
+        </Text>
+      </div>
+      {d.voice.ears_models.map((m) => (
+        <Group key={m.id} justify="space-between" wrap="nowrap" align="flex-start">
+          <div>
+            <Text size="sm">{localText(m.label, lang) ?? m.id}</Text>
+            <Text size="xs" c="dimmed">
+              {localText(m.note, lang)} {t("assistant.voice.earsSize", { size: gb(m.size), gpu: m.gpu_gb })}
+            </Text>
+          </div>
+          {m.id === d.voice.ears ? (
+            <Badge color="green" style={{ flexShrink: 0 }}>
+              {t("assistant.voice.earsInUse")}
+            </Badge>
+          ) : (
+            <Button
+              size="xs"
+              variant="default"
+              style={{ flexShrink: 0 }}
+              leftSection={m.installed ? undefined : <IconCloudDownload size={14} />}
+              disabled={locked || d.job.state === "running"}
+              onClick={() => (m.installed ? set({ ears: m.id }) : run(() => api.installLocalAiEars(m.id)))}
+            >
+              {t(m.installed ? "assistant.voice.earsUse" : "assistant.voice.earsGet")}
+            </Button>
+          )}
+        </Group>
+      ))}
+    </Stack>
   );
 }
 

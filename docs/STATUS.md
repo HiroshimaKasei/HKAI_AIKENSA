@@ -5,17 +5,36 @@ Last updated **2026-12-16**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-16, model updates are visible** (docs/MODEL_UPDATE_PLAN.md §0): a client PC took release 2 from Hugging Face, but nobody could
+  see it. Now: green message on the dashboard, events there in words (`frontend/src/eventText.ts`; hover = the raw event, the I/O page
+  stays raw), モデル管理 with 今すぐ確認, search and the release per model. Tried on a simulated server (release 1 → 2). Open: should
+  a running PC look again by itself (now only at the start)?
+- **2026-12-16, second client PC had only the access key** (no connection code): 接続テスト stayed dark without a reason. Now the page says
+  why, and a key typed before the code is kept. A PC with an older program: code first, then the key.
+- **2026-12-16, 声を試す** in 設定 → アシスタント: one sentence through the speaker, in the language of the screen. Tried without sound
+  in a browser. The answers to typed questions are read aloud as well (no microphone needed; speaker button in her window), her
+  mouth follows the sound, and on 検査 / 日常点検 her window opens over the menu instead of over the live view.
+- **2026-12-16, no network = offline** (docs/DECISIONS.md): the start tries GitHub for 60 s (`AIKENSA_UPDATE_WAIT_S`), then starts the
+  present version; MySQL has its own state `offline`, is tried every 30 s and then sends every waiting row. Tested
+  (tests/test_production.py) and tried here with an address that does not answer, an unknown name and a copy of the repository.
+  **Not tried on a station with the cable pulled, or with the real MySQL server.** Seen meanwhile, not changed: the dashboard says
+  日常点検 済 after a single position, also after NG; the 日常点検 page itself is right.
+- **2026-12-16, Whisper size can be chosen** (large-v3-turbo / small / base; table in docs/ASSISTANT_PLAN.md §7). Tested with stand-ins, all
+  three measured with computer voices, base downloaded and switched to on a simulated server. **Not tried with people's voices.**
+- **2026-12-16, 手順書 for workers** (日常点検, 検査; all parts) are Excel files on the company's file server, folder `AIKENSA_MAIN`,
+  not in git. Their screen pictures show the present screens: when 検査 / 日常点検 / 品番選択 change, they need new ones.
+- **2026-12-16, all manual pictures and the 6 PDFs were made again** (ja / en / id), with the new screens: export, assistant, model
+  updates, 公開. The old card of an agent's question was kept (unchanged screen).
 - **2026-12-16, あい-ちゃん operates, talks and remembers** (docs/ASSISTANT_PLAN.md §15, docs/DECISIONS.md): orders behind はい / いいえ
   (own switch), talking mode after 「あいーちゃん」 (Whisper + VOICEVOX / Supertonic, 2.2 GB download), earlier questions are kept, small
   talk, the story of AIKENSA, new character. Tested (tests/test_local_ai.py), with the real model, and in a browser with synthetic
   speech instead of a microphone. **Not tried: real people and noise, the microphone in the station window, the download of the voice
-  pack, a station.** Before a machine for another company uses the voice: check the voice terms. Manual text updated, no pictures, PDFs
-  older than this.
+  pack, a station.** Before a machine for another company uses the voice: check the voice terms.
 - **2026-12-16, README** is Japanese, the English one is `README.en.md`: change both.
 - **2026-12-16, 画像を書き出す** (results/export.py, `/api/image-export`): a button on 検査 and データ収集 exports the saved pictures of a
   part as one .zip (`<part>/OK/nama/…`, `results.csv`); default today, OK + NG, raw only. Made while it is sent, waits during an
   inspection. Tested (tests/test_image_export.py) and tried in a browser on a simulated server. **Not tried in the station window
-  (WebView2) or on a station during production.** Manual text updated, no pictures, PDFs older than this.
+  (WebView2) or on a station during production.**
 - **2026-12-16, camera offsets in the part package** (docs/DECISIONS.md): export / import per part and 日常点検 position. Tested
   (tests/test_part_transfer.py) and tried with two simulated PCs: the same place on the canvas on both. **Not tried between two real
   machines**; the package of `sekkei-master` from this morning has no offsets: the user exports it again after updating that PC.
@@ -30,23 +49,20 @@ Last updated **2026-12-16**. Read this first when you pick the work up again, th
   PC (automatic by default), the repository goes along in the part package. Tested (tests/test_model_updates.py) and tried with two
   simulated PCs, a shared folder and the real checkpoints. Release 1 is in the private repository
   `HiroshimaKasei/aikensa-models` (38 slots, 34 files, 869 MB, from the package of `sekkei-master`), published by the PC `lab`; a
-  simulated new PC took all of it from there. **Not tried on a station.** The package is the final version (user) and was
+  simulated new PC took all of it from there. A client PC took release 2 the same day. **Not tried on a production line.** The package is the final version (user) and was
   imported on `lab` too: its parts and models are the same as release 1. Open: does a customer forbid an outside
-  cloud; should `sekkei-master` publish itself (stations then need its key too).
-  Manual text updated, **no pictures of the new screens, PDFs older than this**. Phases 3 (part files online) and 4 (test pictures)
+  cloud; should `sekkei-master` publish itself (stations then need its key too). Phases 3 (part files online) and 4 (test pictures)
   wait for the user.
 - **2026-12-15, local AI assistant, phase 2: typed chat** (docs/ASSISTANT_PLAN.md §14, docs/DECISIONS.md): off by default, switched
   on in 設定 → アシスタント after a model was downloaded there. Answers worker questions in ja / en / id from the worker manual,
   looks up results, explains why a part was NG; never operates. Frozen during every inspection. Tested: tests/test_local_ai.py with
   a stand-in for the AI program, and the real Qwen3.5-4B on this PC (330 questions, inspection time, GPU memory). **Not tested on a
   station** (real cameras, PLC, RTX 3060, a full day, the download there), and no native speaker read the Indonesian answers.
-  The manual has the new sections アシスタント (worker and engineer) **without pictures, and the PDFs are older than this**: make them
-  again when the user agrees.
 - **2026-12-15, a missing part always reads 製品認識不良** (docs/DECISIONS.md, docs/WORKFLOW_DESIGN.md §3.1): checked before
   the part's own rules on every part; only the reason changes, never OK / NG / RECHECK. Each result stores the rule that
   decided (`decided_by`). Tested (tests/test_part_check.py, every part) and compared old / new on stored pictures with the
   real models (no status changed). **Not yet run on a station**; pictures of a part with only one end missing were not
-  available, that case is tested with fake models. The one changed manual line is not in the PDFs.
+  available, that case is tested with fake models.
 - **2026-12-15, MCP server for agents, phase 1** (docs/ASSISTANT_PLAN.md §5, docs/DECISIONS.md): 46 commands that read,
   test and operate, off by default, switched on in 設定 → エージェント (MCP); はい / いいえ question at the bottom left for
   every operation; log in `data/logs/assistant/`; `aikensa mcp connect | tools | call`. Tested (tests/test_mcp.py: every
@@ -55,8 +71,7 @@ Last updated **2026-12-16**. Read this first when you pick the work up again, th
   was skipped (user).
   The answers were corrected the same day after a trial by a Claude agent on a simulated station: not measured is never
   "out of tolerance", 日常点検 is told apart from production, "nothing was detected" and repeating reasons are stated,
-  `get_status` lists what needs attention, shorter answers (docs/ASSISTANT_PLAN.md §5.3). **The manual PDFs are older than
-  this**: one new line in エージェント (MCP) (engineer manual); make them again when the user agrees.
+  `get_status` lists what needs attention, shorter answers (docs/ASSISTANT_PLAN.md §5.3).
   No edit commands and no voice: phases 3–6 wait for the user.
 - **2026-12-15, detected item of a copied part** (docs/WORKFLOW_DESIGN.md §3.6): クリップ構成 → 検出するもの sets the
   detector class of every clip at once; classes the model does not have are named and can be removed (a copy of
@@ -65,13 +80,13 @@ Last updated **2026-12-16**. Read this first when you pick the work up again, th
   default); 検査 shows a bar over the picture that counts down and goes on below 0 in red; paused while inspecting and
   while a 拘束 / 梱包 prompt is open. Tested (tests/test_production.py) and checked in a browser on a scratch server with
   a fake detector (running, over, paused, both prompts, reload, NG, failed capture, off; light / dark). **Not yet used
-  on a line.** Manual text updated, pictures not.
+  on a line.**
 - **2026-12-15, markings in the part workflow** (docs/WORKFLOW_DESIGN.md §3.9): クリップ構成 → マーキング adds /
   changes / removes markings between clips (a clip-detector class) or in a window (own detector, like the 型部):
   presence only, or a distance from the left / right clip with nominal ± tolerance (a pitch column, not in TOTAL),
   wrong colour = MARKING_COLOR_MISMATCH, not found = MARKING_NOT_FOUND (new); RH / LH mirrored. The 828387YA1A order
   markings can be moved / recoloured, and add / remove clip works on that part now. Tested with fake models and in a
-  browser on scratch copies; **not run on real images**. Manual text updated, pictures not. The result image
+  browser on scratch copies; **not run on real images**. The result image
   (検査 screen / 検査結果 / 試す) draws the markings: found (purple box + class), missing (red dashed box over the
   gap + reason), wrong colour (red box + reason), and the 828387YA1A order markings (tests/test_annotate.py; no
   828387YA1A photo on this PC to try it on).
@@ -83,8 +98,7 @@ Last updated **2026-12-16**. Read this first when you pick the work up again, th
 - **2026-12-15, bigger text**: every font size is two steps over Mantine's default (xs 16 … xl 24 px, headings and
   badges with it; `frontend/src/main.tsx` theme + `theme.css`), the sidebar is 280 px. Checked in a browser at
   1920×1080 in ja / en / id on every page and tab with a script that finds cut-off or wrapped labels (simulated
-  station, default states; dialogs and every state of the part page not opened one by one). Manual pictures still
-  show the old size.
+  station, default states; dialogs and every state of the part page not opened one by one).
 - **2026-12-14, loading page at start-up** (docs/DECISIONS.md): the AIKENSA shortcut opens the station window first
   (~1.2 s on this PC), with a loading page that follows the update check, an update install and the server start
   (`data/logs/startup.json`); a second double-click only brings the window to the front. Tested: unit tests, the

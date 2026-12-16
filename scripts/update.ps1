@@ -6,7 +6,9 @@
   Called by run.ps1 (prod mode) and by the autostart task before the server starts. It never blocks the
   start and never touches local work:
     - not a git clone / git not installed / no upstream branch  -> one log line, nothing else
-    - offline or the remote does not answer within -TimeoutSec   -> warning, start the current version
+    - the remote does not answer within -ConnectSec (default 60 s; AIKENSA_UPDATE_WAIT_S; 0 = one try)
+      -> offline: warning, start the current version. Tried again until then (at logon the network is often late)
+    - it answers, but the download takes longer than -TimeoutSec or stalls -> the same
     - local changes to tracked files, local commits, diverged     -> warning, no update (nothing discarded)
     - otherwise: fast-forward only (git merge --ff-only); never force, reset, stash or rebase
   After an update it re-syncs the backend environment when backend\pyproject.toml / uv.lock changed (same
@@ -24,7 +26,8 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [switch]$DryRun,
-    [int]$TimeoutSec = 30
+    [int]$TimeoutSec = 600,
+    [int]$ConnectSec = -1
 )
 . "$PSScriptRoot\_common.ps1"
 if ($WhatIfPreference) { $DryRun = $true }
@@ -99,6 +102,28 @@ function Invoke-Git {
         $text = ($so.Result + "`n" + $se.Result).Trim()
         return @{ Code = $p.ExitCode; Out = @($text -split "`r?`n" | Where-Object { $_ }) }
     } catch { return @{ Code = -1; Out = @("$_") } }
+}
+
+function Get-ConnectSeconds {
+    if ($ConnectSec -ge 0) { return $ConnectSec }
+    $v = 0
+    if ([int]::TryParse("$(Get-AikensaSetting 'AIKENSA_UPDATE_WAIT_S')".Trim(), [ref]$v) -and $v -ge 0) { return [Math]::Min($v, 600) }
+    return 60
+}
+
+function Test-Remote([string]$Remote) {
+    # Does the remote answer? Tried again until the connect time is over, then this start goes on offline.
+    # A refusal (no access, no such repository) does not get better by waiting: one try.
+    $limit = Get-ConnectSeconds
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $left = [int]($limit - $clock.Elapsed.TotalSeconds)
+        $r = Invoke-Git @('ls-remote', '--quiet', '--heads', $Remote) ([Math]::Max(5, [Math]::Min(20, $left)))
+        if ($r.Code -eq 0) { return $r }
+        if ((Format-GitOut $r) -match 'Authentication failed|Permission denied|not found|could not read Username|does not appear to be a git') { return $r }
+        if ($clock.Elapsed.TotalSeconds + 5 -ge $limit) { return $r }
+        Start-Sleep -Seconds 5
+    }
 }
 
 function Format-GitOut($r, [int]$Max = 5) { return (@($r.Out) | Select-Object -First $Max) -join ' | ' }
@@ -219,7 +244,8 @@ function Invoke-Update {
     try {
         Write-UpdateLog 'INFO' "fetching $remote ($upstream)"
         Set-UpdateStatus 'update' 'running' 'fetch'
-        $fetch = Invoke-Git @('-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=15', 'fetch', '--quiet', $remote) $TimeoutSec
+        $fetch = Test-Remote $remote
+        if ($fetch.Code -eq 0) { $fetch = Invoke-Git @('-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=30', 'fetch', '--quiet', $remote) $TimeoutSec }
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
     }

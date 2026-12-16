@@ -6,6 +6,7 @@ import {
   Badge,
   Button,
   Card,
+  CloseButton,
   Code,
   Grid,
   Group,
@@ -18,18 +19,20 @@ import {
   Table,
   Tabs,
   Text,
+  TextInput,
   Title,
   Tooltip,
 } from "@mantine/core";
-import { IconAlertTriangle, IconCheck, IconRefresh } from "@tabler/icons-react";
+import { IconAlertTriangle, IconCheck, IconRefresh, IconSearch } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { localText, uiLang } from "@/i18n";
 import { useSearchParams } from "react-router-dom";
-import { api, type ModelInfo, type PartStatus } from "@/api/client";
+import { api, type ModelInfo, type ModelUpdateSlot, type PartStatus } from "@/api/client";
 import { ModelImportPanel } from "@/components/ModelImportPanel";
 import { ModelPublishPanel } from "@/components/ModelPublishPanel";
+import { ModelUpdateBar, STATE_COLOR, useModelUpdates } from "@/components/ModelUpdateParts";
 import { partOptions } from "@/partLabel";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -40,6 +43,27 @@ const STATUS_COLOR: Record<string, string> = {
   not_registered: "gray",
   no_model: "yellow",
 };
+
+/** Every word of the search is somewhere in the texts (part number, model name, file name …). */
+const matches = (search: string, ...texts: (string | null | undefined)[]) => {
+  const all = texts.join(" ").toLowerCase();
+  return search.toLowerCase().split(/\s+/).every((w) => all.includes(w));
+};
+
+function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    <TextInput
+      value={value}
+      onChange={(e) => onChange(e.currentTarget.value)}
+      placeholder={t("models.search")}
+      aria-label={t("models.search")}
+      leftSection={<IconSearch size={16} />}
+      rightSection={value && <CloseButton size="sm" onClick={() => onChange("")} aria-label={t("models.searchClear")} />}
+      miw={280}
+    />
+  );
+}
 
 function StatusBadge({ status }: { status: string }) {
   const { t } = useTranslation();
@@ -124,6 +148,10 @@ function RegisteredModels() {
   const { t } = useTranslation();
   const list = useQuery({ queryKey: ["models"], queryFn: api.models });
   const [alias, setAlias] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const updates = useModelUpdates().data;
+  const slots = new Map(updates?.configured ? updates.slots.map((s) => [s.alias, s]) : []);
+  const found = (list.data ?? []).filter((m) => matches(search, m.alias, m.file));
   const detail = useQuery({
     queryKey: ["model-detail", alias],
     queryFn: () => api.modelDetail(alias ?? ""),
@@ -133,14 +161,21 @@ function RegisteredModels() {
   return (
     <Grid>
       <Grid.Col span={{ base: 12, md: 4 }}>
-        <Card withBorder p={0}>
+        <SearchBox value={search} onChange={setSearch} />
+        <Card withBorder p={0} mt="xs">
           <ScrollArea h={620}>
-            {list.data?.map((m) => (
+            {list.data && found.length === 0 && (
+              <Text c="dimmed" p="sm">
+                {t("models.searchNone")}
+              </Text>
+            )}
+            {found.map((m) => (
               <NavLink
                 key={m.alias}
                 active={m.alias === alias}
                 label={<Text ff="monospace" fz="sm">{m.alias}</Text>}
                 description={m.file?.split("/").pop()}
+                rightSection={<ReleaseBadge slot={slots.get(m.alias)} />}
                 onClick={() => setAlias(m.alias)}
               />
             ))}
@@ -187,13 +222,28 @@ function RegisteredModels() {
   );
 }
 
+/** Is the model here the published one? (nothing for a model no part uses, or SAM) */
+function ReleaseBadge({ slot }: { slot: ModelUpdateSlot | undefined }) {
+  const { t } = useTranslation();
+  if (!slot) return null;
+  return (
+    <Badge variant="light" tt="none" size="sm" color={slot.problem ? "orange" : STATE_COLOR[slot.state]}>
+      {slot.state === "same" ? t("modelUpdates.inRelease", { n: slot.number }) : t(`modelUpdates.st.${slot.state}`)}
+    </Badge>
+  );
+}
+
 /** Every part: does it have working AI models (file, task, class ids) and its crop on this PC? */
 function PartStatusTable({ onOpen }: { onOpen: (id: string) => void }) {
   const { t, i18n } = useTranslation();
   const lang = uiLang(i18n.language);
   const q = useQuery({ queryKey: ["part-status"], queryFn: api.partStatus, staleTime: 30_000 });
   const [all, setAll] = useState(false);
+  const [search, setSearch] = useState("");
   const rows = (q.data ?? []).filter((r) => all || r.enabled);
+  const shown = rows.filter((r) =>
+    matches(search, r.recipe_id, r.name.ja, r.name.en, ...r.models.flatMap((m) => [m.name, m.alias])),
+  );
   const ready = rows.filter((r) => r.valid && r.ready).length;
   const state = (r: PartStatus) =>
     !r.valid ? (
@@ -213,6 +263,7 @@ function PartStatusTable({ onOpen }: { onOpen: (id: string) => void }) {
         {t("models.statusHelp")}
       </Text>
       <Group>
+        <SearchBox value={search} onChange={setSearch} />
         <Switch label={t("models.showAll")} checked={all} onChange={(e) => setAll(e.currentTarget.checked)} />
         <Button
           variant="default"
@@ -244,7 +295,7 @@ function PartStatusTable({ onOpen }: { onOpen: (id: string) => void }) {
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {rows.map((r) => (
+            {shown.map((r) => (
               <Table.Tr key={r.recipe_id}>
                 <Table.Td>
                   <Text fw={700} ff="monospace" fz="sm">
@@ -314,6 +365,7 @@ function PartStatusTable({ onOpen }: { onOpen: (id: string) => void }) {
           </Table.Tbody>
         </Table>
       )}
+      {q.data && shown.length === 0 && search && <Text c="dimmed">{t("models.searchNone")}</Text>}
     </Stack>
   );
 }
@@ -437,6 +489,7 @@ export function ModelsPage() {
   return (
     <Stack>
       <Title order={2}>{t("nav.models")}</Title>
+      {tab !== "publish" && <ModelUpdateBar />}
       <Tabs value={tab} onChange={setTab} keepMounted={false}>
         <Tabs.List mb="md">
           <Tabs.Tab value="status">{t("models.statusTab")}</Tabs.Tab>

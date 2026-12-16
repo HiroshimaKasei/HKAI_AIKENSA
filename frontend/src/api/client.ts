@@ -513,6 +513,7 @@ export const api = {
   localAiStatus: () => request<LocalAiStatus>("/api/local-ai/status"),
   forgetLocalAi: (id: string) => request<void>(`/api/local-ai/conversations/${enc(id)}`, { method: "DELETE" }),
   installLocalAiVoice: () => request<LocalAi>("/api/local-ai/voice", { method: "POST" }),
+  installLocalAiEars: (id: string) => request<LocalAi>(`/api/local-ai/ears/${enc(id)}`, { method: "POST" }),
   startLocalAi: () => request<LocalAiStatus>("/api/local-ai/start", { method: "POST" }),
   localAi: () => request<LocalAi>("/api/settings/local-ai"),
   setLocalAi: (body: LocalAiIn) =>

@@ -98,12 +98,13 @@ def save(paths: AppPaths, s: UpdateSettings) -> None:
 
 
 def connect(paths: AppPaths, c: Connection) -> UpdateSettings:
-    """Use another PC's connection. The access key belongs to a place: it is dropped when that changes. A
-    publishing PC goes on trusting itself."""
+    """Use another PC's connection. The access key belongs to a place: it is dropped when that changes
+    (a key typed before any place was known stays). A publishing PC goes on trusting itself."""
     c = c.checked()
     s = load(paths)
     if s.source != c.source:
-        s.source, s.token = c.source, None
+        s.token = None if s.source else s.token
+        s.source = c.source
     s.publishers = c.publishers
     if s.signing_key:
         from aikensa.model_updates.release import public_key

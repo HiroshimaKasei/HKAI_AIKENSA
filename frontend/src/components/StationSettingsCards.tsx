@@ -543,7 +543,7 @@ export function MySqlSettingsCard() {
     machine !== (d.machine_no ?? "") ||
     enabled !== (d.enabled_override === null ? "station" : d.enabled_override ? "on" : "off");
   const st = d.status;
-  const stColor = st.state === "ok" ? (st.pending ? "yellow" : "green") : st.state === "disabled" ? "gray" : "red";
+  const stColor = st.state === "ok" ? (st.pending ? "yellow" : "green") : st.state === "disabled" ? "gray" : st.state === "offline" ? "orange" : "red";
   const r = check.data;
   return (
     <Card withBorder>

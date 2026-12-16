@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 import types
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -24,7 +25,7 @@ from fastapi.testclient import TestClient
 from aikensa.domain.station import MySqlConfig
 from aikensa.inference.backend import Detection, FakeBackend
 from aikensa.results.mysql_legacy import INSERT_COLUMNS
-from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter, add_columns
+from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter, add_columns, is_offline
 from aikensa.results.store import InspectionRow, ResultStore
 from aikensa.runtime.production import ProductionError
 
@@ -1007,3 +1008,48 @@ def test_setup_checklist_and_part_status(prod_home: Path, monkeypatch: pytest.Mo
 
         r = client.post("/api/parts/TP1/test", params={"source": "sample"})
         assert r.status_code == 422  # a saved sample needs its name
+
+
+def test_mysql_offline_keeps_rows_and_sends_them_all_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Started without a network: the rows wait on this PC, and go out in order once the server answers."""
+    conn, net = FakeConn(), {"up": False, "tries": 0}
+
+    class NoServer(Exception):
+        errno = 2003
+
+    def connect(**kw: Any) -> FakeConn:
+        net["tries"] += 1
+        if not net["up"]:
+            raise NoServer("Can't connect to MySQL server")
+        return conn
+
+    pkg, mod = types.ModuleType("mysql"), types.ModuleType("mysql.connector")
+    mod.connect = connect  # type: ignore[attr-defined]
+    pkg.connector = mod  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "mysql", pkg)
+    monkeypatch.setitem(sys.modules, "mysql.connector", mod)
+    monkeypatch.setattr("aikensa.results.mysql_writer.OFFLINE_RETRY_S", 0.02)
+
+    def wait(check: Callable[[], bool]) -> None:
+        end = time.monotonic() + 5
+        while not check():
+            assert time.monotonic() < end
+            time.sleep(0.01)
+
+    st = ResultStore(tmp_path / "r.sqlite3")
+    for i in range(5):
+        st.add_inspection(row(datetime.now()), outbox={c: f"{i}" for c in INSERT_COLUMNS})
+    w = MySqlWriter(st, MySqlConfig(enabled=True), MySqlCredentials("h", "u", "pw"), interval_s=0.01, batch=2)
+    w.start()
+    try:
+        wait(lambda: net["tries"] >= 3)
+        assert w.status()["state"] == "offline" and w.status()["pending"] == 5
+        net["up"] = True
+        wait(lambda: w.status()["pending"] == 0)
+        wait(lambda: w.status()["state"] == "ok")
+        assert [p[0] for _, p in conn.committed] == ["0", "1", "2", "3", "4"]
+    finally:
+        w.stop()
+    assert not is_offline(RuntimeError("Access denied"))

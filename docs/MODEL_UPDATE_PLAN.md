@@ -20,6 +20,7 @@ on by default)"; part settings travel in the part package, which also names the 
 | Release | `release.json` (newest), `releases/<n>.json`, `models/<sha256>.pt` in a private Hugging Face repository or a folder. The text of the release is signed (Ed25519). A release older than one already seen is refused. |
 | Known publishers | Not a list in git: the **connection code** (`aikensa-models;<place>;<public key>`) is pasted once, or comes with a part package. It holds no secret. |
 | New PC | A part package without models (0.8 MB instead of 1.2 GB for 17 parts [M]) brings parts, settings, the place and the publisher's key. The access key is typed once per PC, the models are downloaded. |
+| Seen | After an update the dashboard says which models came with which release (one day, or until closed; `last` in `updates.yaml`). モデル管理 has 今すぐ確認, a search, and per model 「公開 n」 / 「更新あり」. 接続テスト only tests, and says so. |
 | 「元に戻す」 | Back to the model from before the update, kept until a newer release. A model linked by hand on this PC is never replaced automatically. |
 | 日常点検 | A result of today made with another gauge model no longer counts. |
 | Packages | `cryptography` and `huggingface_hub` are installed on every PC (the plan said: only on the publishing PC), so that every PC can become the publishing PC and the normal program update brings them. Stations download with plain https. |
@@ -30,7 +31,8 @@ Tried on this PC with two simulated PCs, a shared folder and the real checkpoint
 package import (29 of 32 recipes; the other 3 have no models on the first PC either), then one model exchanged and taken by the other
 PC after a restart with its own crop unchanged. The same day release 1 went to the private
 repository `HiroshimaKasei/aikensa-models`, and a simulated new PC took all 38 slots from it (869 MB in about 2 minutes) [M].
-**Not tried: a station.**
+**First client PC, 2026-12-16:** release 2 (one keypoint model) reached it with a restart (the SHA-256 in its モデル管理 is the released one). A PC that
+keeps running does not look again by itself: 今すぐ確認 or a restart.
 
 ### Structure of the repository
 

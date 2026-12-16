@@ -75,6 +75,8 @@ screens when needed.
 
 - Without internet, or when files were changed on this PC, it does not update and starts the present version. Nothing is
   thrown away.
+- When GitHub does not answer, it is tried for about 1 minute, then AIKENSA starts offline (`AIKENSA_UPDATE_WAIT_S` in
+  `.env`, seconds). Results also wait on this PC and are sent by themselves once the MySQL server can be reached.
 - To switch it off, write `AIKENSA_AUTO_UPDATE=0` in `.env`. Log: `data\logs\update.log`.
 - Pictures, AI models, parts, calibration and the database are in `data\` and never go to GitHub.
 

@@ -3093,6 +3093,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/local-ai/ears/{eid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install Ears
+         * @description Download another size of the speech recognition (Whisper) in the background, and use it.
+         */
+        post: operations["install_ears_api_local_ai_ears__eid__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/local-ai": {
         parameters: {
             query?: never;
@@ -6198,6 +6218,23 @@ export interface components {
             /** Input Status */
             input_status: string;
         };
+        /** LastUpdateOut */
+        LastUpdateOut: {
+            /** At */
+            at: string;
+            /**
+             * Number
+             * @description Newest release at that time
+             */
+            number: number;
+            /** Note */
+            note: string;
+            /**
+             * Aliases
+             * @description Model slots that got another model
+             */
+            aliases: string[];
+        };
         /** LayoutBoardOut */
         LayoutBoardOut: {
             /**
@@ -6468,6 +6505,25 @@ export interface components {
              */
             spoken: boolean;
         };
+        /** LocalAiEarsOut */
+        LocalAiEarsOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: {
+                [key: string]: string;
+            };
+            /** Note */
+            note: {
+                [key: string]: string;
+            };
+            /** Gpu Gb */
+            gpu_gb: number;
+            /** Size */
+            size: number;
+            /** Installed */
+            installed: boolean;
+        };
         /** LocalAiErrorOut */
         LocalAiErrorOut: {
             /**
@@ -6519,6 +6575,11 @@ export interface components {
             voice: boolean;
             /** Speaker */
             speaker?: string | null;
+            /**
+             * Ears
+             * @description Whisper model; it has to be installed
+             */
+            ears?: string | null;
         };
         /**
          * LocalAiInstallIn
@@ -6551,7 +6612,7 @@ export interface components {
              */
             state: "idle" | "running" | "done" | "cancelled" | "error";
             /** Kind */
-            kind?: ("install" | "test" | "voice") | null;
+            kind?: ("install" | "test" | "voice" | "ears") | null;
             /** Label */
             label?: string | null;
             /** Step */
@@ -6658,6 +6719,8 @@ export interface components {
             voice: boolean;
             /** Speaker */
             speaker: string | null;
+            /** Ears */
+            ears: string | null;
         };
         /** LocalAiSpeakerOut */
         LocalAiSpeakerOut: {
@@ -6719,6 +6782,13 @@ export interface components {
             speaker: string;
             /** Speakers */
             speakers: components["schemas"]["LocalAiSpeakerOut"][];
+            /**
+             * Ears
+             * @description Speech recognition (Whisper model) in use
+             */
+            ears: string;
+            /** Ears Models */
+            ears_models: components["schemas"]["LocalAiEarsOut"][];
         };
         /**
          * LocalSettingsIn
@@ -7057,6 +7127,7 @@ export interface components {
             checked_at: string | null;
             /** Updated At */
             updated_at: string | null;
+            last_update: components["schemas"]["LastUpdateOut"] | null;
             problem: components["schemas"]["ProblemOut"] | null;
             job: components["schemas"]["UpdateJobOut"];
             /** Slots */
@@ -7162,7 +7233,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "disabled" | "not_configured" | "driver_missing" | "ok" | "error";
+            state: "disabled" | "not_configured" | "driver_missing" | "ok" | "offline" | "error";
             /** Last Error */
             last_error: string | null;
             /** Pending */
@@ -14957,6 +15028,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LocalAiOut"];
+                };
+            };
+        };
+    };
+    install_ears_api_local_ai_ears__eid__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

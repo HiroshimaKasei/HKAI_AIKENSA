@@ -65,12 +65,70 @@ models:
 # Talking (設定 → アシスタント → 声): a folder of packages and models, unpacked under data/models/assistant/runtime/. It
 # runs in its own process with AIKENSA's Python 3.11; numpy and the CUDA files of PyTorch come from AIKENSA.
 #   lib         faster-whisper, CTranslate2, tokenizers, ONNX Runtime, supertonic, voicevox_core (all MIT / Apache-2.0)
-#   whisper     Whisper large-v3-turbo (MIT)
+#   whisper     Whisper large-v3-turbo (MIT); small and base are folders of their own (runtime/whisper-<id>)
 #   voicevox    VOICEVOX voices, dictionary and runtime (VOICEVOX terms: the credit is shown next to the voice)
 #   supertonic  Supertonic 3, English and Indonesian (OpenRAIL-M)
 voice:
   version: "1"
-  gpu_gb: 1.1 # Whisper; the voices run on the CPU
+  # Speech recognition. The first one is in the pack; the others are downloaded one by one (設定 → アシスタント → 声で話す).
+  # Measured 2026-12-16 with computer voices: wrong characters in Japanese without / with noise (5 dB), time on card / processor:
+  #   turbo 0.8 / 1.4 %, 0.1 / 2.6 s    small 3.8 / 6.8 %, 0.1 / 1.0 s    base 7.3 / 12.2 %, 0.1 / 0.3 s
+  ears:
+    - id: large-v3-turbo
+      label: { ja: "large-v3-turbo (おすすめ)", en: "large-v3-turbo (recommended)", id: "large-v3-turbo (disarankan)" }
+      note:
+        ja: "いちばん正しく聞き取ります。"
+        en: "Hears best."
+        id: "Mendengar paling tepat."
+      gpu_gb: 1.1
+    - id: small
+      label: { ja: "small", en: "small", id: "small" }
+      note:
+        ja: "GPU のメモリが少ないとき。「公差」「梱包」などの言葉をときどき聞き間違えます。"
+        en: "For little GPU memory. Sometimes mishears Japanese words such as 公差 and 梱包."
+        id: "Untuk memori GPU yang sedikit. Kadang salah mendengar kata Jepang seperti 公差 dan 梱包."
+      gpu_gb: 0.7
+      files:
+        - to: config.json
+          url: https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/config.json
+          sha256: b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828
+          size: 2370
+        - to: model.bin
+          url: https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/model.bin
+          sha256: 3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671
+          size: 483546902
+        - to: tokenizer.json
+          url: https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/tokenizer.json
+          sha256: fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab
+          size: 2203239
+        - to: vocabulary.txt
+          url: https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/vocabulary.txt
+          sha256: 34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913
+          size: 459861
+    - id: base
+      label: { ja: "base", en: "base", id: "base" }
+      note:
+        ja: "CPU だけでも速く動きます。聞き間違いが多いので、ほかが使えないときだけ選んでください。"
+        en: "Fast even without the graphics card. Mishears often: choose it only when the others do not work."
+        id: "Cepat walaupun tanpa kartu grafis. Sering salah dengar: pilih hanya bila yang lain tidak dapat dipakai."
+      gpu_gb: 0.5
+      files:
+        - to: config.json
+          url: https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/config.json
+          sha256: 56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a
+          size: 2309
+        - to: model.bin
+          url: https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/model.bin
+          sha256: d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9
+          size: 145217532
+        - to: tokenizer.json
+          url: https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/tokenizer.json
+          sha256: fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab
+          size: 2203239
+        - to: vocabulary.txt
+          url: https://huggingface.co/Systran/faster-whisper-base/resolve/ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66/vocabulary.txt
+          sha256: 34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913
+          size: 459861
   speakers: # all of 0.vvm. The credit has to stay on the screen.
     - id: tsumugi
       style: 8

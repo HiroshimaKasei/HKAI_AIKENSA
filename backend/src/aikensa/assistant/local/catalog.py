@@ -65,7 +65,7 @@ class CatalogModel(BaseModel):
 
 
 class VoiceFile(FileRef):
-    to: str = Field(pattern=r"^[\w-]+(/[\w.-]+)*$", description="File or folder inside the pack")
+    to: str = Field(pattern=r"^[\w-][\w.-]*(/[\w-][\w.-]*)*$", description="File or folder inside the pack")
     unpack: Literal["none", "zip", "tar"] = "none"
 
 
@@ -77,12 +77,27 @@ class Speaker(BaseModel):
     credit: str = Field(description="Its terms ask for this line on the screen")
 
 
+class EarsSpec(BaseModel):
+    """A Whisper model. Without ``files`` it is the one inside the voice pack (``whisper/``)."""
+
+    model_config = _STRICT
+    id: str = Field(pattern=r"^[\w-]+$")
+    label: dict[str, str]
+    note: dict[str, str]
+    gpu_gb: float
+    files: list[VoiceFile] = []
+
+    @property
+    def size(self) -> int:
+        return sum(f.size for f in self.files)
+
+
 class VoiceSpec(BaseModel):
     """Speech to text and text to speech: one download (the voice pack)."""
 
     model_config = _STRICT
     version: str = Field(pattern=r"^[\w.-]+$")
-    gpu_gb: float
+    ears: list[EarsSpec] = Field(min_length=1, description="Speech recognition; the first is the default")
     speakers: list[Speaker] = Field(min_length=1)
     files: list[VoiceFile] = Field(min_length=1)
 
@@ -92,6 +107,9 @@ class VoiceSpec(BaseModel):
 
     def speaker(self, sid: str | None) -> Speaker:
         return next((s for s in self.speakers if s.id == sid), self.speakers[0])
+
+    def hearing(self, eid: str | None) -> EarsSpec:
+        return next((e for e in self.ears if e.id == eid), self.ears[0])
 
 
 class ContextRule(BaseModel):
@@ -140,6 +158,9 @@ class LocalAiFile(BaseModel):
     voice: bool = Field(False, description="Talking mode: she hears her name and answers aloud")
     speaker: str | None = Field(
         None, description="Japanese voice (config/models/assistant.yaml); None = first"
+    )
+    ears: str | None = Field(
+        None, description="Whisper model (config/models/assistant.yaml); None = the first, in the voice pack"
     )
     updated_at: datetime | None = None
 

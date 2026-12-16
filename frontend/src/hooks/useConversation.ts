@@ -78,8 +78,8 @@ export function useConversation() {
     else if (ev.type === "done") patch(() => ({ note: ev.empty ? "chat.empty" : ev.held_back ? "chat.heldBack" : null }));
   };
 
-  /** ``listener`` (talking mode): gets every event, and makes it a spoken question. */
-  const send = async (text: string, think = false, listener?: (ev: AssistantEvent) => void) => {
+  /** ``listener``: gets every event, to read the answer aloud. ``spoken``: a spoken question gets a short answer. */
+  const send = async (text: string, think = false, listener?: (ev: AssistantEvent) => void, spoken = false) => {
     const q = text.trim();
     if (!q || busy) return;
     setBusy(true);
@@ -92,7 +92,7 @@ export function useConversation() {
       language: uiLang(i18n.language),
       page: pageName(pathname),
       think: think || null,
-      spoken: !!listener,
+      spoken,
     };
     try {
       await askAssistant(body, ctl.signal, (ev) => {

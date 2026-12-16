@@ -479,6 +479,16 @@ place of a clip a hole in the jig. **The Indonesian answers have not been read b
 | English, turbo | 1.6 % | 2.8 % | 0.0 % | 9.3 % |
 | Indonesian, turbo | 2.0 % | 3.1 % | 2.7 % | 4.1 % |
 
+Measured again on 2026-12-16 for the choice on the screen (12 Japanese sentences × 2 voices, after the list of mix-ups, RTX 5060):
+
+| Whisper | Japanese, no noise / 10 dB / 5 dB | Her name | Time, card / processor | GPU memory |
+|---|---|---|---|---|
+| large-v3-turbo | 0.8 / 1.1 / 1.4 % | 24 of 24 | 0.1 / 2.6 s | 1.0 GB |
+| small | 3.8 / 4.1 / 6.8 % | 24 of 24 | 0.1 / 1.0 s | about 0.6 GB |
+| base | 7.3 / 8.6 / 12.2 % | 24 of 24 | 0.1 / 0.3 s | about 0.4 GB |
+
+Base turns NG into エネルジー and 梱包 into コンポー. はい was not always understood by turbo and small (1 of 4 unclear: the buttons).
+
 These were computer voices with artificial noise (20 Japanese, 10 English and 10 Indonesian sentences), not people in your factory.
 Real recordings follow in phase 3.
 
@@ -537,7 +547,7 @@ checksums are fixed in a config file. A PC without internet gets the same files 
 | llama.cpp for Windows (CUDA) | 0.66–0.78 GB [S] | yes |
 | Qwen3.5-4B Q4_K_M + picture module (Q8) | 2.74 + 0.37 GB [S] | yes |
 | Whisper large-v3-turbo | 1.6 GB [M] | for speaking |
-| Whisper small | 0.48 GB [M] | only if memory is short |
+| Whisper small / base | 0.48 / 0.15 GB [M] | only if memory is short; each is its own download |
 | VOICEVOX core + dictionary + ずんだもん, 四国めたん, 春日部つむぎ | about 0.2 GB [E] | yes |
 | Supertonic 3 (English, Indonesian) | 0.40 GB [S] | for EN / ID |
 | **Total** | **about 6 GB** | |
@@ -603,6 +613,11 @@ Files go to `data/models/assistant/`, the choice to `data/settings/local_ai.yaml
     defamation, political or religious promotion.
   - **Machines with this voice sold or delivered to other companies are product use and need a separate licence check.**
   - It also names LGPL v3 for the VOICEVOX *engine*. We plan the VOICEVOX *core* (MIT), not the engine.
+- **2026-12-16, checked again.** The user had the question answered by another AI: use inside the company is free with the credit (screen,
+  manual or label) as long as only the voice is used, no picture; VOICEPEAK ずんだもん is another product with a paid licence (we do not
+  use it). Read by us in the original: the VOICEVOX terms and `TERMS.txt` of the voice files: both voices may be used commercially
+  with the credits 「VOICEVOX:春日部つむぎ」 / 「VOICEVOX:ずんだもん」, no application is named, the files may be built into an application,
+  and whoever gets the voice must be bound to the same terms. **Not readable from here:** the own pages of ずんだもん and 春日部つむぎ.
 - **Still open:** a machine with the voice for another company (ask the rights holder first, or use another voice there).
   Visitors who hear it on a machine in our own factory are not named in the summary; text written by an AI is not named either.
 - **The credit** is shown next to the voice name in the panel, on the customer page the whole time, on the システム page and
@@ -856,6 +871,12 @@ Measured with synthetic voices (4 VOICEVOX speakers, noise 20 and 6 dB), not wit
 
 **Not tried:** people, a real microphone and the noise of a line, the microphone permission of the station window (WebView2), the
 download of the voice pack on a station, RTX 3060, the voices in English / Indonesian with speakers of these languages.
+
+**Without a microphone** typed answers are read aloud too (default while the voice is on; speaker button in her window, kept per browser).
+`hooks/voicePlayer.ts` plays everything; her mouth follows the loudness of the sound. During an inspection the sound pauses.
+Voice and Whisper use the language chosen in the header; she does not detect the language by herself.
+
+**Not over the picture.** On 検査 and 日常点検 her window and bubble open over the menu, and she never flies across the live view.
 
 **Licences:** ずんだもん only inside the company (§11), therefore 春日部つむぎ is the default; a machine for another company needs
 its own check of all voice terms first.

@@ -204,6 +204,8 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 > [!NOTE] Tombol "Ekspor gambar"
 > Menyimpan gambar dari inspeksi sebagai satu .zip. Awalnya hanya gambar asli OK dan NG hari ini yang dipilih. Gunakan hanya jika diminta. Inspeksi dan catatan tidak berubah. Pada layar yang sempit, tombol ini hanya berupa ikon.
 
+![Ekspor gambar](img/w-export.jpg "small")
+
 ### Cara menginspeksi
 
 1. Pastikan **nomor part dan sisi** di bagian atas sesuai dengan part.
@@ -352,7 +354,7 @@ Angka produksi hari ini dalam satu layar. Layar ini hanya menampilkan informasi:
 ![Bagian bawah dasbor](img/w-dashboard-health.jpg)
 
 1. **Per part**: OK, NG, RECHECK, yield, waktu operasi, output, cycle time, dan rentang waktu per part.
-2. **Kejadian terbaru**: catatan (log) aktivitas perangkat lunak (untuk engineer).
+2. **Kejadian terbaru**: aktivitas perangkat lunak (mulai, kamera, hasil, pembaruan model AI …).
 
 Baris paling bawah menunjukkan kondisi PC:
 
@@ -368,6 +370,8 @@ Baris paling bawah menunjukkan kondisi PC:
 
 **Ai-chan** (あい-ちゃん) adalah gadis dengan satu mata besar. Ia melayang di layar PC yang asistennya sudah diaktifkan engineer. AI menjawab pertanyaan yang Anda ketik.
 
+![Jendela percakapan: ① tempat menulis pertanyaan ② kirim ③ pikir lebih lama](img/w-assistant.jpg "small")
+
 1. Tekan Ai-chan, atau **Tanya Ai-chan** di bawah menu kiri. Percakapan terbuka di sebuah jendela. Tarik bagian atasnya untuk memindahkan, dan sudut kanan bawahnya untuk mengubah ukuran.
 2. Ketik pertanyaan lalu tekan **Enter** (atau **Kirim**). Asisten menjawab dalam bahasa layar: Jepang, Inggris, atau Indonesia.
 3. "Data yang dilihat" di bawah jawaban berarti asisten mencari di catatan PC ini. Kadang muncul tombol untuk membuka layar.
@@ -376,10 +380,15 @@ Yang bisa ditanyakan: cara pemeriksaan harian dan inspeksi, arti kata, jumlah pa
 
 - Ai-chan mencari tempat kosong dan bergerak. Jika mengganggu, tarik Ai-chan ke tempat lain, atau hentikan dengan tombol pin di jendela percakapan. Saat inspeksi, ia menutup mata dan tidak bergerak.
 - **Memberi perintah** (hanya di PC yang diizinkan engineer): "Mulai inspeksi", "Ganti part ke …", "Mulai pemeriksaan harian", "Ubah nomor karyawan menjadi …". Muncul pertanyaan **Ya / Tidak**. Periksa isinya; hanya dijalankan jika Anda menekan **Ya**, dan batal setelah 20 detik. Di PC lain, Ai-chan hanya menjelaskan tombol mana yang ditekan.
-- **Bicara** (hanya di PC yang suaranya sudah dipasang engineer): tekan mikrofon di samping Ai-chan, atau di samping **Tanya Ai-chan**; warnanya menjadi hijau. **Panggil dulu "Ai-chan"**, lalu bicara ("Ai-chan, berapa part yang diinspeksi hari ini?"). Jika hanya dipanggil namanya, ia menjawab "Ya, ada yang bisa saya bantu?" dan menunggu pertanyaan Anda. Pertanyaan Ya / Tidak juga bisa dijawab dengan suara. Tekan mikrofon lagi untuk berhenti. Ucapan tanpa namanya tidak dijawab dan tidak disimpan.
+- **Bicara** (hanya di PC yang suaranya sudah dipasang engineer): tekan mikrofon di samping Ai-chan, atau di samping **Tanya Ai-chan**; warnanya menjadi hijau. **Panggil dulu "Ai-chan"**, lalu bicara ("Ai-chan, berapa part yang diinspeksi hari ini?"). Jika hanya dipanggil namanya, ia menjawab "Ya, ada yang bisa saya bantu?" dan menunggu pertanyaan Anda. Pertanyaan Ya / Tidak juga bisa dijawab dengan suara. Tekan mikrofon lagi untuk berhenti. Ucapan tanpa namanya tidak dijawab dan tidak disimpan. (Suara bahasa Jepang: VOICEVOX:春日部つむぎ / VOICEVOX:ずんだもん)
+- **Jawaban dibacakan** (hanya di PC yang ada suaranya): jawaban pertanyaan tertulis juga terdengar dari speaker. Mikrofon tidak diperlukan. Tombol speaker di atas jendela mematikannya. Bahasanya sama dengan bahasa layar.
 - **Pikir lebih lama** membuat jawaban beberapa detik lebih lambat, tetapi lebih baik untuk pertanyaan sulit.
 - Saat inspeksi dimulai, asisten berhenti, juga di tengah jawaban, lalu melanjutkan setelah inspeksi selesai.
 - Untuk pertanyaan tentang menambah part, toleransi, kamera, atau kalibrasi, asisten menyarankan menghubungi engineer.
+
+![Saat memberi perintah: periksa isinya, lalu tekan ① Ya](img/w-assistant-order.jpg "small")
+
+![Bicara: ① mikrofon (hijau = sedang mendengarkan). Pertanyaan dan jawaban muncul di sampingnya](img/w-assistant-talk.jpg "small")
 
 > [!IMPORTANT] AI bisa salah
 > OK / NG / RECHECK di layar inspeksi selalu keputusan yang benar. Jika jawaban terasa salah, tanyakan kepada engineer.

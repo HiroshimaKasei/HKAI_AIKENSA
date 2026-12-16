@@ -99,7 +99,11 @@ export function AiChan({ size = 100, mood = "idle", eye }: { size?: number; mood
           </g>
           <path className="aichan-closed" d="M37 66C44 77 76 77 83 66M41 72L35 78M50 76L47 83M70 76L73 83M79 72L85 78" fill="none" stroke="#4A0E16" strokeWidth="3.6" />
           <path className="aichan-smile" d="M55.5 92C57.5 95 62.5 95 64.5 92" fill="none" stroke={RED} strokeWidth="2.2" />
-          <ellipse className="aichan-mouth" cx="60" cy="93" rx="4" ry="2.8" fill={RED} stroke="none" />
+          {/* opens with the sound of her voice (voicePlayer.ts); without a sound, while she writes, it just moves */}
+          <g className="aichan-mouth" stroke="none">
+            <ellipse cx="60" cy="92.5" rx="9.5" ry="7.5" fill="#7A0F19" />
+            <ellipse cx="60" cy="96.2" rx="6" ry="3.2" fill="#FF8FA3" />
+          </g>
           <g className="aichan-dots" fill={RED} stroke="#fff" strokeWidth="1">
             <circle cx="97" cy="17" r="3" />
             <circle cx="106" cy="10" r="4" />

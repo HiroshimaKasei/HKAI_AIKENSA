@@ -100,14 +100,14 @@ def test_plc_button_captures_only_while_armed(tmp_path: Path, monkeypatch: pytes
         base = c.get("/api/acquisition").json()["settings"]
         c.put("/api/acquisition/settings", json={**base, "source": "cameras"})
         assert c.post("/api/acquisition/arm", json={"on": True}).json()["armed"]
-        assert c.post("/api/io/sim/inputs/0", json={"pulse_ms": 100}).status_code == 204
+        assert c.post("/api/io/sim/inputs/0", json={"pulse_ms": 300}).status_code == 204
         assert _wait(lambda: acq.count == 1), "the armed button should capture"
         assert c.get("/api/acquisition").json()["target_images"] == 1
 
         assert not c.post("/api/acquisition/arm", json={"on": False}).json()["armed"]
-        time.sleep(0.3)  # the first pulse (100 ms) is released: the next press is a new edge
+        time.sleep(0.6)  # the first pulse (300 ms) is released: the next press is a new edge
         before = c.app.state.aikensa.runtime._trigger_count  # type: ignore[attr-defined]
-        c.post("/api/io/sim/inputs/0", json={"pulse_ms": 100})
+        c.post("/api/io/sim/inputs/0", json={"pulse_ms": 300})
         assert _wait(lambda: c.app.state.aikensa.runtime._trigger_count > before)  # type: ignore[attr-defined]
         time.sleep(0.2)
         assert acq.count == 1  # disarmed: the button went to production (no part: rejected), no capture

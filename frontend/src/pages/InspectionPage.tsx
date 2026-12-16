@@ -681,7 +681,7 @@ function MySqlBadge({ prod }: { prod: Production }) {
   const { t } = useTranslation();
   const m = prod.mysql;
   if (m.state === "disabled") return null;
-  const color = m.state === "ok" && m.pending === 0 ? "green" : m.state === "ok" ? "yellow" : "red";
+  const color = m.state === "ok" && m.pending === 0 ? "green" : m.state === "ok" ? "yellow" : m.state === "offline" ? "orange" : "red";
   return (
     <Badge color={color} variant="light" size="lg" title={m.last_error ?? undefined}>
       MySQL {t(`prod.mysql.${m.state}`)}

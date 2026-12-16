@@ -1,7 +1,7 @@
 // The AI assistant あい-ちゃん (設定 → アシスタント): her button at the bottom of the menu and the chat itself, shown in a
 // floating window (AssistantFloat.tsx). Nothing is here while she is off.
 import { ActionIcon, Alert, Button, Chip, CloseButton, Group, Loader, ScrollArea, Stack, Text, Textarea, Tooltip } from "@mantine/core";
-import { IconArrowRight, IconDatabaseSearch, IconMessagePlus, IconPinned, IconPinnedOff, IconPlayerStopFilled, IconSend } from "@tabler/icons-react";
+import { IconArrowRight, IconDatabaseSearch, IconMessagePlus, IconPinned, IconPinnedOff, IconPlayerStopFilled, IconSend, IconVolume, IconVolumeOff } from "@tabler/icons-react";
 import { type KeyboardEvent, type PointerEventHandler, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -10,6 +10,7 @@ import { api } from "@/api/client";
 import { AgentQuestion } from "@/components/AgentCard";
 import { AiChan, type Mood } from "@/components/AiChan";
 import type { Conversation, Turn } from "@/hooks/useConversation";
+import { canTalk, type Talking } from "@/hooks/useTalking";
 
 // はい / いいえ may also be typed
 const YES = /^(はい|yes|ya|ok|ｏｋ)[。.!！]?$/i;
@@ -43,13 +44,14 @@ interface ChatProps {
   onClose: () => void;
   mood: Mood;
   conv: Conversation;
+  talk: Talking; // reads the answers aloud
   talkButton: ReactNode; // talking mode
   drag: PointerEventHandler<HTMLElement>; // the title moves the window
   still: boolean;
   setStill: (still: boolean) => void;
 }
 
-export function AssistantChat({ open, onClose, mood, conv, talkButton, drag, still, setStill }: ChatProps) {
+export function AssistantChat({ open, onClose, mood, conv, talk, talkButton, drag, still, setStill }: ChatProps) {
   const { t } = useTranslation();
   const { status, turns, busy, question } = conv;
   const [text, setText] = useState("");
@@ -73,10 +75,11 @@ export function AssistantChat({ open, onClose, mood, conv, talkButton, drag, sti
     if (!words.trim() || busy) return;
     setText("");
     follow.current = true;
-    await conv.send(words, think);
+    await talk.typed(words, think);
     if (document.activeElement === document.body) input.current?.focus();
   };
   const restart = () => {
+    talk.quiet();
     conv.restart();
     input.current?.focus();
   };
@@ -100,7 +103,7 @@ export function AssistantChat({ open, onClose, mood, conv, talkButton, drag, sti
       p="sm"
       onKeyDown={(e) => e.key === "Escape" && !e.nativeEvent.isComposing && onClose()} // not the Esc of the Japanese input
     >
-      <Group justify="space-between" wrap="nowrap" className="aichan-bar" onPointerDown={drag}>
+      <Group justify="space-between" gap={4} className="aichan-bar" onPointerDown={drag}>
         <Group gap="xs" wrap="nowrap">
           <AiChan size={52} mood={mood} />
           <Text fw={700} size="lg">
@@ -109,6 +112,18 @@ export function AssistantChat({ open, onClose, mood, conv, talkButton, drag, sti
         </Group>
         <Group gap={4} wrap="nowrap" data-nodrag>
           {talkButton}
+          {canTalk() && status && status.voice !== "off" && (
+            <Tooltip label={t(talk.aloud ? "chat.quiet" : "chat.aloud")}>
+              <ActionIcon
+                variant="subtle"
+                size="lg"
+                aria-label={t(talk.aloud ? "chat.quiet" : "chat.aloud")}
+                onClick={() => talk.setAloud(!talk.aloud)}
+              >
+                {talk.aloud ? <IconVolume size={20} /> : <IconVolumeOff size={20} />}
+              </ActionIcon>
+            </Tooltip>
+          )}
           <Tooltip label={t(still ? "chat.roam" : "chat.still")}>
             <ActionIcon variant="subtle" size="lg" aria-label={t(still ? "chat.roam" : "chat.still")} onClick={() => setStill(!still)}>
               {still ? <IconPinnedOff size={20} /> : <IconPinned size={20} />}
@@ -186,8 +201,15 @@ export function AssistantChat({ open, onClose, mood, conv, talkButton, drag, sti
             </Chip>
           </div>
         </Tooltip>
-        {busy ? (
-          <Button color="gray" leftSection={<IconPlayerStopFilled size={16} />} onClick={conv.stop}>
+        {busy || (talk.reading && !text.trim()) ? (
+          <Button
+            color="gray"
+            leftSection={<IconPlayerStopFilled size={16} />}
+            onClick={() => {
+              talk.quiet();
+              conv.stop();
+            }}
+          >
             {t("chat.stop")}
           </Button>
         ) : (

@@ -119,18 +119,18 @@ backend/src/aikensa/
                     local/ = the local AI assistant: service (on / off, jobs, voice),
                     llama (llama-server child process), chat (instructions, earlier questions, look-ups, operations, what may be
                     shown; a "done" is only said when it was done), tools (commands it may use, what counts as an order),
-                    voice + voice_program (Whisper + voices in a child process of their own), hearing (her name, はい / いいえ),
+                    voice + voice_program (Whisper large-v3-turbo / small / base + voices in a child process of their own), hearing (her name, はい / いいえ),
                     numbers (no invented numbers), models / downloads / gguf / catalog / selftest (model page), gpu, winproc
   transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings, camera offsets per
                     part (手動補正 品番毎; never the lens / homography calibration), and where models come
                     from = repository + publisher key, never the access key)
   model_updates/    released AI models (docs/MODEL_UPDATE_PLAN.md §0): release (signed list), sources (folder / Hugging Face),
                     settings (data/settings/model_updates.yaml; access + signing key DPAPI-encrypted), service (publish; on a
-                    station: check 20 s after the start, download, switch between inspections, go back). Links models only,
+                    station: check 20 s after the start, download, switch between inspections, go back; `last` = what came last, told on the dashboard). Links models only,
                     never edits a part file; state in data/models/updates.yaml
   results/          export (画像を書き出す: saved nama / kekka pictures of a part as a .zip made while it is sent; /api/image-export),
                     store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
-                    kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer
+                    kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer (state `offline` = server not reached: tried every 30 s, then sends all waiting rows)
   inference/        backend interface + FakeBackend, ultralytics/SAHI backend, model registry, environment (GPU),
                     sam (SAM 2 architecture from name / weights), sam_download (sources tried in order, file verified)
   desktop.py        full-screen station window (pywebview / WebView2): opens first with a loading page (the start-up
@@ -140,6 +140,7 @@ backend/tests/      pytest (uses temp install roots; no hardware needed); fixtur
                     left git on 2026-12-11 (reference recipes for tests); fixtures/parts = retired recipes kept as
                     legacy-parity references (KENGEN)
 frontend/src/       main.tsx (routes + Mantine theme: font sizes two steps over the default; badges in theme.css),
+                    eventText.ts (events of the dashboard in words: a new event type needs its text there),
                     api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en, id),
                     help/ = the in-app manual 取扱説明書 (worker / engineer × ja / en / id Markdown, page /help, header
                     button 説明書 opens the section of the open screen: HELP map in AppLayout.tsx; print page /manual-print)
@@ -155,7 +156,7 @@ config/builtin_parts/   parts that come with the program (in git, updated with i
 config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en / id text (the only place reason texts live; id optional)
 config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy);
                     sam2.yaml: SAM 2 / 2.1 models the program downloads (Hugging Face → Meta → ultralytics);
-                    assistant.yaml: AI program + models + voice pack of the assistant (fixed versions, SHA-256), memory limits
+                    assistant.yaml: AI program + models + voice pack + Whisper sizes (`voice.ears`) of the assistant (fixed versions, SHA-256), memory limits
 config/assistant/   instructions of the local AI per language (rules, small talk, `<about>` = how AIKENSA came to be); the worker manual (frontend/src/help) is added to them, so
                     a manual change changes its answers (keep the worker manual short: it must fit in 16k)
 config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
@@ -181,7 +182,8 @@ data/               runtime output, gitignored (db, images, models, calibration,
 .\scripts\run.ps1 -Mode dev -Station dev   # hot reload: backend window + Vite on :5173
 .\scripts\check.ps1                        # lint, format, tests, configs, API types, UI build  (-Fix to autofix)
 .\scripts\install-autostart.ps1            # start at Windows logon (-WhatIf / -Uninstall)
-.\scripts\update.ps1 -DryRun               # boot-time git fast-forward (run.ps1 prod + autostart; AIKENSA_AUTO_UPDATE=0 = off)
+.\scripts\update.ps1 -DryRun               # boot-time git fast-forward (run.ps1 prod + autostart; AIKENSA_AUTO_UPDATE=0 = off;
+                                           # GitHub not reached in AIKENSA_UPDATE_WAIT_S = 60 s: starts offline)
 backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib   # render simulated calibration boards
 backend\.venv\Scripts\python.exe -m aikensa calib board out.png --board template   # printable board image
 backend\.venv\Scripts\python.exe -m aikensa calib import-legacy <legacy param\camera dir> -s 7go

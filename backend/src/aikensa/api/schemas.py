@@ -1464,7 +1464,7 @@ class LastResultOut(BaseModel):
 
 
 class MySqlStatusOut(BaseModel):
-    state: Literal["disabled", "not_configured", "driver_missing", "ok", "error"]
+    state: Literal["disabled", "not_configured", "driver_missing", "ok", "offline", "error"]
     last_error: str | None
     pending: int
     oldest: str | None
@@ -1976,6 +1976,7 @@ class LocalAiSettings(BaseModel):
     operate: bool
     voice: bool
     speaker: str | None
+    ears: str | None
 
 
 class LocalAiRunningOut(BaseModel):
@@ -2017,7 +2018,7 @@ class LocalAiRecommendedOut(BaseModel):
 
 class LocalAiJobOut(BaseModel):
     state: Literal["idle", "running", "done", "cancelled", "error"]
-    kind: Literal["install", "test", "voice"] | None = None
+    kind: Literal["install", "test", "voice", "ears"] | None = None
     label: str | None = None
     step: Literal["download", "check", "test"] | None = None
     bytes: int = 0
@@ -2033,6 +2034,15 @@ class LocalAiSpeakerOut(BaseModel):
     credit: str = Field(description="Has to be shown where this voice is used")
 
 
+class LocalAiEarsOut(BaseModel):
+    id: str
+    label: dict[str, str]
+    note: dict[str, str]
+    gpu_gb: float
+    size: int
+    installed: bool
+
+
 class LocalAiVoiceOut(BaseModel):
     installed: bool
     size: int
@@ -2040,6 +2050,8 @@ class LocalAiVoiceOut(BaseModel):
     error: str | None
     speaker: str
     speakers: list[LocalAiSpeakerOut]
+    ears: str = Field(description="Speech recognition (Whisper model) in use")
+    ears_models: list[LocalAiEarsOut]
 
 
 class HeardOut(BaseModel):
@@ -2075,6 +2087,7 @@ class LocalAiIn(BaseModel):
     operate: bool = Field(False, description="It may propose operations; nothing happens without a はい")
     voice: bool = Field(False, description="Talking mode (needs the voice pack)")
     speaker: str | None = None
+    ears: str | None = Field(None, description="Whisper model; it has to be installed")
 
 
 class LocalAiInstallIn(BaseModel):

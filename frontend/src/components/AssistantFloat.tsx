@@ -1,5 +1,6 @@
 // あい-ちゃん on the screen: she floats over the pages and looks for free places, a click opens her chat in a floating
 // window. She never stays on text, fields, buttons or pictures, and stands still with her eye closed while an inspection runs.
+// On the pages with a live picture (data-keep-clear) nothing of her covers it: not she, not her way, bubble or window.
 // The symbol beside her starts the talking mode (useTalking.ts): what was said and her answer stand in a bubble then.
 import { ActionIcon, CloseButton, Group, Paper, ScrollArea, Stack, Text, Tooltip } from "@mantine/core";
 import { IconMicrophone, IconMicrophoneOff, IconPlayerStopFilled } from "@tabler/icons-react";
@@ -14,6 +15,7 @@ import { AssistantChat, MIC_SLOT, TurnView } from "@/components/AssistantChat";
 import { type Conversation, useConversation } from "@/hooks/useConversation";
 import { useNewEvents, useProduction } from "@/hooks/useProduction";
 import { canTalk, useTalking } from "@/hooks/useTalking";
+import { holdVoice } from "@/hooks/voicePlayer";
 
 interface Point {
   x: number;
@@ -31,7 +33,9 @@ const GAP = 8; // px to the edge of the screen
 const STEP = 18; // px between the points looked at: less than a line of text
 const STAY_MS = { min: 9000, max: 18000 };
 const WINDOW: Box = { x: -1, y: -1, w: 420, h: 580 };
-const KEY = { window: "aikensa.aichan.window", still: "aikensa.aichan.still", place: "aikensa.aichan.place" };
+const LIVE = /^\/(inspection|daily-check)/; // pages with the live picture: her window opens over the menu there
+const MENU_W = 272; // px: the menu, as far as it can be covered
+const KEY = { window: "aikensa.aichan.window", live: "aikensa.aichan.window.live", still: "aikensa.aichan.still", place: "aikensa.aichan.place" };
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -72,7 +76,9 @@ function freeWay(a: Point, b: Point): boolean {
   }
   return true;
 }
-function newPlace(from: Point, far: boolean): Point | null {
+const onPicture = (p: Point) => !freeWay(p, p);
+/** ``fly``: the way there is free; else she leaves here and appears there. */
+function newPlace(from: Point, far: boolean): { to: Point; fly: boolean } | null {
   let spare: Point | null = null;
   for (let i = 0; i < 160; i++) {
     // near her, or anywhere; never a point outside moved to the edge, or she would always end in a corner
@@ -84,10 +90,10 @@ function newPlace(from: Point, far: boolean): Point | null {
     if (Math.abs(q.x - p.x) > SIZE || Math.abs(q.y - p.y) > HEIGHT) continue;
     if (Math.hypot(q.x - from.x, q.y - from.y) < SIZE) continue;
     if (!freePlace(q)) continue;
-    if (freeWay(from, q)) return q;
+    if (freeWay(from, q)) return { to: q, fly: true };
     spare ??= q;
   }
-  return far ? spare : null; // over the picture only to get out of the way
+  return far && spare ? { to: spare, fly: false } : null;
 }
 
 /** Drags something by the pointer; a press without a movement stays a click. */
@@ -151,22 +157,26 @@ export function AssistantFloat({ open, setOpen }: { open: boolean; setOpen: (ope
   const conv = useConversation();
   const { status } = conv;
   const talk = useTalking(conv);
+  const live = LIVE.test(pathname);
   const [inspecting, setInspecting] = useState(false);
   const { data: prod } = useProduction();
   useEffect(() => setInspecting(prod?.state === "busy"), [prod?.state]);
   useNewEvents((ev) => {
     if (ev.type === "production.state") setInspecting(ev.data.state === "busy");
   });
+  useEffect(() => holdVoice(inspecting), [inspecting]);
   const [still, setStill] = useState(() =>
     load(KEY.still, window.matchMedia("(prefers-reduced-motion: reduce)").matches),
   );
   const last = conv.turns[conv.turns.length - 1];
-  const doing: Mood = !conv.busy ? "idle" : last?.waiting ? "wait" : last?.text ? "talk" : "think";
+  // while she reads aloud her mouth opens only with the sound
+  const aloud = talk.reading || talk.phase === "answer" || talk.phase === "speak";
+  const doing: Mood = !conv.busy ? "idle" : last?.waiting ? "wait" : last?.text ? (aloud ? "idle" : "talk") : "think";
   const mood: Mood = inspecting
     ? "wait"
     : status && status.state !== "ready"
       ? "sleep"
-      : talk.phase === "speak"
+      : talk.sounding
         ? "talk"
         : talk.phase === "question" || (talk.on && conv.question)
           ? "listen"
@@ -209,13 +219,14 @@ export function AssistantFloat({ open, setOpen }: { open: boolean; setOpen: (ope
           bubble={bubble}
         />
       )}
-      <ChatWindow open={open}>
+      <ChatWindow key={live ? "live" : "page"} live={live} open={open}>
         {(drag) => (
           <AssistantChat
             open={open}
             onClose={() => setOpen(false)}
             mood={mood}
             conv={conv}
+            talk={talk}
             talkButton={talkButton}
             drag={drag}
             still={still}
@@ -273,7 +284,7 @@ function useBubble(conv: Conversation, talk: ReturnType<typeof useTalking>): Rea
             aria-label={t("chat.stop")}
             title={t("chat.stop")}
             onClick={() => {
-              talk.hush();
+              talk.quiet();
               conv.stop();
             }}
           >
@@ -316,6 +327,7 @@ function Roaming(p: RoamingProps) {
   const home = () => ({ x: 94, y: window.innerHeight - HEIGHT - 130 }); // the empty part of the menu
   const [at, setAt] = useState<Point>(() => inside(load<Point>(KEY.place, home()), SIZE, HEIGHT));
   const [flyMs, setFlyMs] = useState(0);
+  const [gone, setGone] = useState(false); // for a moment: she changes her place without flying
   const [lean, setLean] = useState(0); // degrees: she bends into the direction she flies to
   const [away, setAway] = useState(false); // no free place on this page: she waits behind the button of the menu
   const here = useRef(at);
@@ -359,6 +371,7 @@ function Roaming(p: RoamingProps) {
       // an inspection runs: not a single movement, also not the rest of a flight
       const r = button.current?.getBoundingClientRect();
       if (r) go({ x: r.x, y: r.y }, 0);
+      if (onPicture(here.current)) setAway(true);
       return;
     }
     let last = 0;
@@ -370,15 +383,25 @@ function Roaming(p: RoamingProps) {
       const { x, y } = mouse.current;
       const near = Math.hypot(x - from.x - SIZE / 2, y - from.y - HEIGHT / 2) < NEAR;
       if (!inTheWay && (still || near || Date.now() < next.current)) return;
-      const to = newPlace(from, inTheWay) ?? (inTheWay && freePlace(inside(home(), SIZE, HEIGHT)) ? home() : null);
+      const found = newPlace(from, inTheWay);
+      const to = found?.to ?? (inTheWay && freePlace(inside(home(), SIZE, HEIGHT)) ? home() : null);
       setAway(inTheWay && !to);
       next.current = Date.now() + STAY_MS.min + Math.random() * (STAY_MS.max - STAY_MS.min);
       if (!to || (to.x === from.x && to.y === from.y)) return;
+      if (!found?.fly) {
+        last = Date.now() + 500;
+        setGone(true);
+        setTimeout(() => {
+          go(to, 0);
+          setGone(false);
+        }, 220);
+        return;
+      }
       const ms = Math.round(Math.min(6500, 1300 + Math.hypot(to.x - from.x, to.y - from.y) * (inTheWay ? 1.5 : 6)));
       last = Date.now() + ms;
       go(to, ms);
     };
-    const first = setTimeout(look, 600); // a new page is drawn first
+    const first = setTimeout(look, 250); // a new page is drawn first
     const timer = setInterval(look, 1500);
     return () => {
       clearTimeout(first);
@@ -403,6 +426,7 @@ function Roaming(p: RoamingProps) {
         ref={button}
         className="aichan-roam"
         data-fly={flyMs > 0 || undefined}
+        data-gone={gone || undefined}
         style={
           {
             "--lean": `${lean.toFixed(1)}deg`,
@@ -425,7 +449,7 @@ function Roaming(p: RoamingProps) {
         {p.talkButton}
       </div>
       {p.bubble && (
-        <Paper className="aichan-bubble" data-aichan shadow="xl" radius="lg" withBorder p="sm" style={away ? OVER_MENU : bubblePlace(at)}>
+        <Paper className="aichan-bubble" data-aichan shadow="xl" radius="lg" withBorder p="sm" style={bubblePlace(at, away)}>
           {p.bubble}
         </Paper>
       )}
@@ -436,8 +460,11 @@ function Roaming(p: RoamingProps) {
 const BUBBLE = 340;
 // while she has no place on the page: over the menu, so nothing of the page is covered
 const OVER_MENU: CSSProperties = { width: 264, left: 8, bottom: 108 };
-/** Beside her, on the side with more room. */
-function bubblePlace(at: Point): CSSProperties {
+/** Beside her, on the side with more room; on a page with the live picture over the menu, above her. */
+function bubblePlace(at: Point, away: boolean): CSSProperties {
+  if (away) return OVER_MENU;
+  if (document.querySelector("[data-keep-clear]"))
+    return at.x < MENU_W && at.y > 300 ? { ...OVER_MENU, bottom: window.innerHeight - at.y + GAP } : OVER_MENU;
   const right = at.x + SIZE / 2 < window.innerWidth / 2;
   const x = right ? at.x + SIZE + 12 : at.x - BUBBLE - 12;
   const low = at.y + HEIGHT / 2 > window.innerHeight / 2;
@@ -450,14 +477,17 @@ function bubblePlace(at: Point): CSSProperties {
 
 type Drag = (e: ReactPointerEvent<HTMLElement>) => void;
 
-function ChatWindow({ open, children }: { open: boolean; children: (drag: Drag) => React.ReactNode }) {
+function ChatWindow({ open, live, children }: { open: boolean; live: boolean; children: (drag: Drag) => React.ReactNode }) {
   const fit = useCallback((b: Box): Box => {
-    const w = Math.max(320, Math.min(b.w, window.innerWidth - 2 * GAP));
+    const w = Math.max(live ? MENU_W : 320, Math.min(b.w, window.innerWidth - 2 * GAP));
     const h = Math.max(360, Math.min(b.h, window.innerHeight - 2 * GAP));
-    const p = b.x < 0 ? { x: window.innerWidth - w - 24, y: 120 } : b; // first time: over the picture, above verdict and counters
+    const p = b.x < 0 ? { x: window.innerWidth - w - 24, y: 120 } : b;
     return { ...inside(p, w, h), w, h };
-  }, []);
-  const [box, setBox] = useState<Box>(() => fit(load(KEY.window, WINDOW)));
+  }, [live]);
+  const key = live ? KEY.live : KEY.window; // on the live pages a place of its own: over the menu until somebody moves it
+  const [box, setBox] = useState<Box>(() =>
+    fit(load(key, live ? { x: GAP, y: window.innerHeight, w: MENU_W, h: 640 } : WINDOW)),
+  );
   const now = useRef(box);
   now.current = box;
   const el = useRef<HTMLDivElement>(null);
@@ -475,15 +505,15 @@ function ChatWindow({ open, children }: { open: boolean; children: (drag: Drag) 
       if (!w || (w === now.current.w && h === now.current.h)) return;
       const b = { ...now.current, w, h };
       setBox(b);
-      save(KEY.window, b);
+      save(key, b);
     });
     seen.observe(el.current);
     return () => seen.disconnect();
-  }, [open]);
+  }, [open, key]);
   const drag = useDrag(
     () => now.current,
     (p) => setBox((b) => ({ ...b, ...inside(p, b.w, b.h) })),
-    (moved) => moved && save(KEY.window, now.current),
+    (moved) => moved && save(key, now.current),
   );
   return (
     <Paper
@@ -494,7 +524,7 @@ function ChatWindow({ open, children }: { open: boolean; children: (drag: Drag) 
       shadow="xl"
       radius="lg"
       withBorder
-      style={{ left: box.x, top: box.y, width: box.w, height: box.h, minWidth: 320, minHeight: 360 }}
+      style={{ left: box.x, top: box.y, width: box.w, height: box.h, minWidth: live ? MENU_W : 320, minHeight: 360 }}
     >
       {children(drag)}
     </Paper>

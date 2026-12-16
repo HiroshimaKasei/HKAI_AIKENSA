@@ -3,6 +3,9 @@
 // language ({ ja, en }; Indonesian is looked up from en in the UI translations, or given as T(ja, en, id) where the
 // text is not one UI string); a mark or clip finds an element by its visible text (case ignored) or by CSS.
 // `before` / `after`: API calls before the page opens / after the picture (e.g. make and remove a draft part).
+// `size`: another window size. `clip: [a, b]`: the box around both.
+// The shots of あい-ちゃん need her model and voice pack in the data folder (設定 → アシスタント): she is switched on for them
+// and off again, so she is on no other picture. Her answers are the real ones: look at the pictures afterwards.
 // `closest: CARD` climbs from the text to the card around it.
 //
 // The pictures in the text are referred to as img/<name>.jpg (frontend/src/help/*.md).
@@ -28,6 +31,34 @@ const capture = (prefix) => [
   { api: { path: "/api/acquisition/settings", body: { source: "part", part: DRAFT, prefix } } },
   { api: { path: "/api/acquisition/capture", method: "POST" } },
 ];
+
+// あい-ちゃん: on for one shot, off after it
+const AI = (enabled) => ({ api: { path: "/api/settings/local-ai", body: { enabled, operate: true, voice: true } } });
+const AI_ON = [AI(true), { poll: { path: "/api/local-ai/status", has: ['"state":"ready"', '"voice":"ready"'] } }];
+const CHAT = { css: ".aichan-window" };
+// the window a bit higher than usual, so question and answer are both in the picture
+const HIGH = { js: "Object.assign(document.querySelector('.aichan-window').style, { top: '60px', height: '800px' })", sleep: 300 };
+const ask = (text) => [
+  { click: { css: `${NAV} [aria-expanded]` }, sleep: 800 },
+  HIGH,
+  { js: "document.querySelector('.aichan-window textarea').focus()", sleep: 200 },
+  { type: text, sleep: 300 },
+  { key: "Enter", sleep: 1500 },
+];
+// a microphone that gives one short tone, "understood" as the text: the rest (answer, voice, bubble) is real
+const say = (text) => `(async () => {
+  const ctx = new AudioContext(), out = ctx.createMediaStreamDestination(), gain = ctx.createGain(), tone = ctx.createOscillator();
+  gain.gain.value = 0; tone.connect(gain).connect(out); tone.start(); await ctx.resume();
+  navigator.mediaDevices.getUserMedia = async () => out.stream;
+  const real = window.fetch; let said = false;
+  window.fetch = (url, opt) => {
+    if (!String(url).includes("/local-ai/listen")) return real(url, opt);
+    const body = JSON.stringify(said ? { called: false, text: null, yes: null } : { called: true, text: ${JSON.stringify(text)}, yes: null });
+    said = true;
+    return Promise.resolve(new Response(body, { headers: { "content-type": "application/json" } }));
+  };
+  window.__tone = () => { gain.gain.value = 0.3; setTimeout(() => (gain.gain.value = 0), 1200); };
+})()`;
 
 export const SHOTS = [
   // ---------------------------------------------------------------- worker
@@ -74,7 +105,7 @@ export const SHOTS = [
     url: "/",
     marks: [
       { text: T("検査中の品番", "Part being inspected"), closest: CARD, n: 1, at: "tl" },
-      { text: T("検査数", "Inspections"), closest: CARD, n: 2, at: "tl" },
+      { text: T("検査数", "Inspections"), within: { css: "main" }, closest: CARD, n: 2, at: "tl" },
       { text: T("不良率", "Defect rate"), closest: CARD, n: 3, at: "tl" },
       { text: T("出来高", "Output"), closest: CARD, n: 4, at: "tl" },
       { text: T("時間別の検査数", "Inspections per hour"), closest: CARD, n: 5, at: "tl" },
@@ -94,6 +125,13 @@ export const SHOTS = [
     name: "w-daily",
     url: "/daily-check",
     settle: 3500,
+    steps: [
+      // no gauge on the table: NG, the example of the manual's text
+      {
+        js: "[...document.querySelectorAll('main button')].filter((b) => b.innerText.includes('①')).pop()?.click()",
+        sleep: 7000,
+      },
+    ],
     marks: [
       { text: T("社員番号", "Employee no."), closest: CARD, n: 1, at: "tl" },
       { css: ".mantine-Stepper-root", n: 2, at: "tl" },
@@ -140,10 +178,14 @@ export const SHOTS = [
     name: "w-inspection-bottom",
     url: "/inspection",
     settle: 3000,
-    clip: { text: T("現在数", "Current count"), closest: CARD, up: 0 },
-    clipPad: 340,
+    clip: [
+      { text: T("検査", "Inspect"), within: { css: "main" }, closest: "button" },
+      { text: T("現在数", "Current count"), closest: CARD },
+      { text: T("社員番号", "Employee no."), closest: CARD },
+    ],
+    clipPad: 24,
     marks: [
-      { text: T("検査", "Inspect"), closest: "button", n: 1, at: "r" },
+      { text: T("検査", "Inspect"), within: { css: "main" }, closest: "button", n: 1, at: "tl" },
       { text: "+1", closest: "button", n: 2, at: "b" },
       { text: T("現在数リセット", "Reset count"), closest: "button", n: 3, at: "b" },
       { text: T("PPMS（任意）", "PPMS (optional)"), n: 4, at: "l" },
@@ -189,6 +231,58 @@ export const SHOTS = [
     clipPad: 0,
   },
   {
+    name: "w-export",
+    url: "/inspection",
+    settle: 2500,
+    steps: [{ click: { text: T("画像を書き出す", "Export images"), closest: "button" }, sleep: 6000 }],
+    clip: { css: MODAL },
+    clipPad: 16,
+  },
+  {
+    name: "w-assistant",
+    before: AI_ON,
+    url: "/results",
+    settle: 3500,
+    steps: [...ask(T("最後の NG の理由は？", "What do I do when a part is NG?", "Kenapa NG yang terakhir?")), { sleep: 15000 }, { click: { text: T("止める", "Stop"), within: CHAT, closest: "button" }, sleep: 900 }], // she reads it aloud
+    clip: CHAT,
+    clipPad: 42,
+    marks: [
+      { css: ".aichan-window textarea:not([aria-hidden])", n: 1, at: "l" },
+      { text: T("送信", "Send"), within: CHAT, closest: "button", n: 2, at: "b" },
+      { text: T("じっくり考える", "Think longer"), within: CHAT, closest: "label", n: 3, at: "b" },
+    ],
+    after: [AI(false)],
+  },
+  {
+    name: "w-assistant-order",
+    before: AI_ON,
+    url: "/results",
+    settle: 3500,
+    steps: [
+      ...ask(T("社員番号を 1002 にして", "Set the employee number to 1002", "Ubah nomor karyawan menjadi 1002")),
+      { wait: { text: T("はい", "Yes"), within: CHAT }, ms: 15000, sleep: 600 },
+    ],
+    clip: CHAT,
+    clipPad: 22,
+    marks: [{ text: T("はい", "Yes"), within: CHAT, closest: "button", n: 1, at: "b" }],
+    after: [AI(false)],
+  },
+  {
+    name: "w-assistant-talk",
+    before: AI_ON,
+    url: "/results",
+    settle: 4500,
+    steps: [
+      { js: T(say("今日は何本検査した？"), say("How many parts did we inspect today?"), say("Berapa part yang diinspeksi hari ini?")) },
+      { click: { css: ".aichan-roam .aichan-mic" }, sleep: 1500 },
+      { js: "window.__tone()", sleep: 6500 },
+    ],
+    clip: [{ css: ".aichan-roam" }, { css: ".aichan-bubble" }],
+    clipPad: 26,
+    marks: [{ css: ".aichan-roam .aichan-mic", n: 1, at: "b", pad: 2 }],
+    after: [AI(false)],
+  },
+  {
     name: "w-quit",
     url: "/",
     steps: [{ click: T("終了", "Quit") }],
@@ -197,12 +291,12 @@ export const SHOTS = [
   },
 
   // ---------------------------------------------------------------- engineer
-  { name: "e-setup", url: "/engineering/setup", settle: 3000 },
+  { name: "e-setup", url: "/engineering/setup", settle: 9000 },
   {
     name: "e-settings-pc",
     url: "/settings?tab=pc",
     marks: [
-      { text: T("号機名", "Station name"), closest: ".mantine-InputWrapper-root", n: 1, at: "l" },
+      { css: "main .mantine-InputWrapper-root", n: 1, at: "l" }, // the first field: 号機名
     ],
   },
   { name: "e-settings-cameras", url: "/settings?tab=cameras", settle: 3500 },
@@ -211,8 +305,23 @@ export const SHOTS = [
   { name: "e-settings-display", url: "/settings?tab=display" },
   { name: "e-settings-storage", url: "/settings?tab=storage" },
   { name: "e-settings-mysql", url: "/settings?tab=mysql" },
+  // best with a shared folder as the source and one release (its connection code is not shown)
+  {
+    name: "e-settings-updates",
+    url: "/settings?tab=updates",
+    settle: 2500,
+    size: [1680, 1300],
+    steps: [{ js: "document.querySelectorAll('main code').forEach((c) => c.textContent.length > 80 && (c.textContent = c.textContent.slice(0, 15) + '…'))" }],
+  },
   { name: "e-settings-sam", url: "/settings?tab=sam" },
-  { name: "e-settings-agents", url: "/settings?tab=agents" },
+  { name: "e-settings-assistant", before: AI_ON, url: "/settings?tab=assistant", settle: 4000, size: [1680, 1920], after: [AI(false)] },
+  {
+    name: "e-settings-agents",
+    before: [{ api: { path: "/api/settings/assistant", body: { enabled: true, test: true, operate: true } } }],
+    url: "/settings?tab=agents",
+    settle: 2500,
+    after: [{ api: { path: "/api/settings/assistant", body: { enabled: false } } }],
+  },
   // needs an open question: while this shot runs, let `aikensa mcp call select_part …` wait for an answer
   { name: "e-agent-question", url: "/inspection", settle: 2500, clip: { css: "[role=alertdialog]" }, clipPad: 12, skipWithout: "[role=alertdialog]" },
   { name: "e-calib-lens", url: "/engineering/calibration?tab=intrinsics", settle: 3500 },
@@ -220,13 +329,13 @@ export const SHOTS = [
     name: "e-calib-lens-quality",
     url: "/engineering/calibration?tab=intrinsics",
     settle: 3500,
-    steps: [{ scroll: T("のレンズキャリブレーション", "lens calibration —"), block: "start", by: -80, sleep: 2500 }],
+    steps: [{ scroll: { text: T("のレンズキャリブレーション", "lens calibration —", "bagian gambar yang sudah"), contains: true }, block: "start", by: -80, sleep: 2500 }],
   },
   { name: "e-calib-homography", url: "/engineering/calibration?tab=homography", settle: 3500 },
   { name: "e-calib-merge", url: "/engineering/calibration?tab=merge", settle: 4500 },
   { name: "e-io", url: "/io" },
   { name: "e-system", url: "/system" },
-  { name: "e-parts-basic", url: `/engineering/parts?part=${PART}&ptab=basic`, settle: 3000 },
+  { name: "e-parts-basic", url: `/engineering/parts?part=${PART}&ptab=basic`, settle: 3000, size: [1680, 1200] },
   {
     name: "e-variant-add",
     url: `/engineering/parts?part=${PART}&ptab=basic`,
@@ -285,14 +394,14 @@ export const SHOTS = [
     clipPad: 12,
     after: [{ api: { path: `/api/part-files/${DRAFT}`, method: "DELETE" } }],
   },
-  { name: "e-parts-area", url: `/engineering/parts?part=${PART}&ptab=area`, settle: 4500 },
+  { name: "e-parts-area", url: `/engineering/parts?part=${PART}&ptab=area`, settle: 4500, size: [1680, 1300] },
   {
     name: "e-parts-windows",
     url: `/engineering/parts?part=${PART}&ptab=area`,
     settle: 4500,
-    steps: [{ scroll: T("ウィンドウ (部品画像の一部を見るステップ)", "Windows (steps that look"), block: "start", by: -80, sleep: 2500 }],
+    steps: [{ scroll: T("ウィンドウ (部品画像の一部を見るステップ)", "Windows (steps that look", "Jendela (langkah yang"), block: "start", by: -80, sleep: 2500 }],
   },
-  { name: "e-parts-clips", url: `/engineering/parts?part=${PART}&ptab=clips`, settle: 4500 },
+  { name: "e-parts-clips", url: `/engineering/parts?part=${PART}&ptab=clips`, settle: 4500, size: [1680, 1300] },
   {
     name: "e-parts-pitch",
     url: `/engineering/parts?part=${PART}&ptab=clips`,
@@ -303,6 +412,7 @@ export const SHOTS = [
   { name: "e-transfer", url: "/engineering/parts?tab=transfer", settle: 2500 },
   { name: "e-models-status", url: "/engineering/models?tab=status", settle: 3000 },
   { name: "e-models-import", url: `/engineering/models?tab=import&part=${encodeURIComponent(PART)}`, settle: 3000 },
+  { name: "e-models-publish", url: "/engineering/models?tab=publish", settle: 2500 },
   {
     name: "e-detection",
     url: `/engineering/detection?part=${encodeURIComponent(PART)}`,
@@ -312,6 +422,11 @@ export const SHOTS = [
       { scroll: T("検出する", "Detect"), block: "start", by: -90, sleep: 800 },
     ],
   },
-  { name: "e-acquisition", url: "/engineering/acquisition", settle: 3500 },
+  {
+    name: "e-acquisition",
+    before: [{ api: { path: "/api/acquisition/settings", body: { source: "part", part: PART, prefix: "OK_" } } }, { api: { path: "/api/acquisition/capture", method: "POST" } }],
+    url: "/engineering/acquisition",
+    settle: 3500,
+  },
 ];
 export { PART_FILE };

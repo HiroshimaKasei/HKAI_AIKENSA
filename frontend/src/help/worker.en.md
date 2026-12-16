@@ -204,6 +204,8 @@ The screen for inspecting parts. You spend most of the working time on it.
 > [!NOTE] The "Export images" button
 > Saves the images kept from the inspections as one .zip. At first only today's raw images of OK and NG are chosen. Use it only when asked. Inspections and records do not change. On a narrow screen the button is only an icon.
 
+![Export images](img/w-export.jpg "small")
+
 ### How to inspect
 
 1. Check that the **part number and side** at the top match the part.
@@ -352,7 +354,7 @@ Today's production numbers on one screen. It only shows information: nothing cha
 ![The lower part of the dashboard](img/w-dashboard-health.jpg)
 
 1. **By part**: OK, NG, RECHECK, yield, running time, output, cycle time and time span per part.
-2. **Recent events**: a log of what the software did (for engineers).
+2. **Recent events**: what the software did (start, cameras, results, updates of the AI models …).
 
 The bottom line shows the health of the PC:
 
@@ -368,6 +370,8 @@ The bottom line shows the health of the PC:
 
 **Ai-chan** (あい-ちゃん) is a girl with one big eye. She floats on the screen of PCs where an engineer switched her on. An AI answers the questions you type.
 
+![The chat window: ① type your question ② send ③ think longer](img/w-assistant.jpg "small")
+
 1. Press Ai-chan, or **Ask Ai-chan** at the bottom of the left menu. The chat opens in a window. Drag its top to move it, and its bottom right corner to change its size.
 2. Type your question and press **Enter** (or **Send**). It answers in the language of the screen: Japanese, English or Indonesian.
 3. "Looked up" under an answer means that it searched the records of this PC. Sometimes a button that opens a page appears.
@@ -376,10 +380,15 @@ You can ask: how to do the daily check or an inspection, what a word means, how 
 
 - Ai-chan looks for free places and moves around. If she is in the way, drag her, or stop her with the pin button in the chat window. During an inspection she closes her eye and does not move.
 - **Give an order** (only on PCs where an engineer allowed it): "Start the inspection", "Change the part to …", "Start the daily check", "Set the employee number to …". A **Yes / No** question appears. Check it; it is done only when you press **Yes**, and cancelled after 20 seconds. On other PCs she only explains which button to press.
-- **Talk** (only on PCs where an engineer added the voice): press the microphone beside Ai-chan, or beside **Ask Ai-chan**; it turns green. **Call her "Ai-chan" first**, then speak ("Ai-chan, how many parts did we inspect today?"). If you only call her name, she answers "Yes, what can I do for you?" and waits for your question. You can also say "Yes" or "No" to the question of an order. Press the microphone again to stop. She does not answer talk without her name, and it is not stored.
+- **Talk** (only on PCs where an engineer added the voice): press the microphone beside Ai-chan, or beside **Ask Ai-chan**; it turns green. **Call her "Ai-chan" first**, then speak ("Ai-chan, how many parts did we inspect today?"). If you only call her name, she answers "Yes, what can I do for you?" and waits for your question. You can also say "Yes" or "No" to the question of an order. Press the microphone again to stop. She does not answer talk without her name, and it is not stored. (Japanese voices: VOICEVOX:春日部つむぎ / VOICEVOX:ずんだもん)
+- **Answers read aloud** (only on PCs with the voice): typed questions are answered through the speaker too. No microphone is needed. The speaker button at the top of the window switches this off. She speaks the language of the screen.
 - **Think longer** makes the answer a few seconds slower, but better for difficult questions.
 - When an inspection starts, the assistant stops, even in the middle of an answer, and goes on after the inspection.
 - For questions about adding parts, tolerances, cameras or calibration it tells you to call an engineer.
+
+![An order: check it, then press ① Yes](img/w-assistant-order.jpg "small")
+
+![Talking: ① the microphone (green = she listens). Question and answer appear beside her](img/w-assistant-talk.jpg "small")
 
 > [!IMPORTANT] The AI can be wrong
 > The OK / NG / RECHECK on the inspection screen is always the right verdict. If an answer looks wrong, ask an engineer.

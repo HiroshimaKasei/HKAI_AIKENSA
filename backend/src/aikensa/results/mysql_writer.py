@@ -8,7 +8,8 @@ Never from YAML in git and never from the legacy ``mysql/id.yaml``. Driver: the 
 (``mysql-connector-python``).
 
 State (shown on the System page): ``disabled`` (station file), ``not_configured`` (no host / user),
-``driver_missing`` (extra not installed), ``ok`` or ``error`` (last attempt failed; retried).
+``driver_missing`` (extra not installed), ``ok``, ``offline`` (server not reached: rows wait here, tried
+again every ``OFFLINE_RETRY_S``, then all of them are sent) or ``error`` (it answered with an error; retried).
 
 The sender only ever INSERTs into the table (and reads its column list): it never deletes or updates
 anything. ``machineNo`` (this PC's 号機 number) is sent only when the table has that column. The only
@@ -36,6 +37,17 @@ from aikensa.results.mysql_legacy import (
 from aikensa.results.store import ResultStore
 
 log = logging.getLogger(__name__)
+
+OFFLINE_RETRY_S = 30.0  # the server cannot be reached: how often it is tried again
+ERROR_RETRY_MAX_S = 300.0  # it answers with an error (login, table): the pause grows up to this
+NETWORK_TIMEOUT_S = 30  # a connection that died without a word (cable, router) must not hold the sender
+# client errors of MySQL: no socket, no connection, unknown host, gone away, lost, lost (with a reason)
+_OFFLINE_ERRNO = {2002, 2003, 2005, 2006, 2013, 2055}
+
+
+def is_offline(exc: BaseException) -> bool:
+    """The server was not reached (no network, switched off), unlike an answer such as "access denied"."""
+    return isinstance(exc, OSError) or getattr(exc, "errno", None) in _OFFLINE_ERRNO
 
 
 @dataclass(frozen=True)
@@ -144,6 +156,8 @@ class MySqlWriter:
             password=self.creds.password or "",
             database=self.cfg.database,
             connection_timeout=5,
+            read_timeout=NETWORK_TIMEOUT_S,
+            write_timeout=NETWORK_TIMEOUT_S,
             autocommit=False,
         )
 
@@ -185,7 +199,8 @@ class MySqlWriter:
                 sent.append(oid)
             self._conn.commit()
         except Exception:
-            self._conn.rollback()
+            with contextlib.suppress(Exception):  # the connection may be gone: keep the first error
+                self._conn.rollback()
             raise
         finally:
             cur.close()
@@ -197,6 +212,8 @@ class MySqlWriter:
         while not self._stop.is_set():
             try:
                 n = self.send_pending()
+                if self.state == "offline" and n:
+                    log.info("MySQL outbox: the server answers again, sending the rows that waited")
                 self.state, self.last_error, backoff = "ok", None, self.interval_s
                 if n == self.batch:
                     continue  # more waiting: no pause
@@ -205,10 +222,14 @@ class MySqlWriter:
                 log.error(self.last_error)
                 return
             except Exception as exc:
-                self.state, self.last_error = "error", f"{type(exc).__name__}: {exc}"
-                log.warning("MySQL outbox: %s (retrying)", self.last_error)
+                before = self.state
+                self.state = "offline" if is_offline(exc) else "error"
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                if self.state == "error" or before != "offline":  # offline for hours: one line only
+                    log.warning("MySQL outbox: %s (%s, retrying)", self.last_error, self.state)
                 self._close()
-                backoff = min(backoff * 2, 300.0)
+                grown = min(backoff * 2, ERROR_RETRY_MAX_S)
+                backoff = min(grown, OFFLINE_RETRY_S) if self.state == "offline" else grown
             self._stop.wait(backoff)
 
 

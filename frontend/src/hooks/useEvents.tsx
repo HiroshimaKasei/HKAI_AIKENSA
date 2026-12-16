@@ -45,6 +45,7 @@ export function EventsProvider({ children }: { children: ReactNode }) {
         }
         setEvents((prev) => [ev as AikensaEvent, ...prev].slice(0, MAX_EVENTS));
         if (STATUS_EVENTS.has(ev.type)) void qc.invalidateQueries({ queryKey: ["status"] });
+        if (ev.type === "models.updates") void qc.invalidateQueries({ queryKey: ["modelUpdates"] });
         if (ev.type.startsWith("production.") || ev.type === "inspection.result") {
           void qc.invalidateQueries({ queryKey: ["production"] });
           if (ev.type === "inspection.result") void qc.invalidateQueries({ queryKey: ["results"] });

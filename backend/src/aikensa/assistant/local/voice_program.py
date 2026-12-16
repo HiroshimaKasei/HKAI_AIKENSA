@@ -4,7 +4,7 @@ inspection and a crash never touches AIKENSA. It listens on 127.0.0.1 only, need
 stores no sound and no text.
 
 Runs as a plain script with the packages of the downloaded voice pack: no import of ``aikensa`` here.
-Usage: voice_program.py <port> <pack folder> <site-packages of AIKENSA> <cuda | cpu>
+Usage: voice_program.py <port> <pack folder> <site-packages of AIKENSA> <cuda | cpu> <Whisper folder>
 """
 
 from __future__ import annotations
@@ -112,8 +112,8 @@ class Others:
 
 
 class Program:
-    def __init__(self, pack: Path, device: str) -> None:
-        self.ears = Ears(pack / "whisper", device)
+    def __init__(self, pack: Path, device: str, ears: Path) -> None:
+        self.ears = Ears(ears, device)
         self.ja = Japanese(pack / "voicevox")
         self.others: Others | None = None
         self.pack = pack
@@ -169,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     port, pack, site = int(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
     prepare(pack, site)
-    Handler.program = Program(pack, sys.argv[4])
+    Handler.program = Program(pack, sys.argv[4], Path(sys.argv[5]))
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 
 

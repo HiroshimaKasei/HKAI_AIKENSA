@@ -235,6 +235,7 @@ def ai(st: Station, web: Web, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
         {"to": "lib", "unpack": "zip", **web.put("lib.zip", pack_zip())},
         {"to": "whisper/model.bin", **web.put("model.bin", b"w")},
     ]
+    cat["voice"]["ears"][1]["files"] = [{"to": "model.bin", **web.put("small.bin", b"small")}]
     (paths.models_config_dir / "assistant.yaml").write_text(
         yaml.safe_dump(cat, allow_unicode=True), encoding="utf-8"
     )
@@ -897,6 +898,28 @@ def test_talking(ai: Ai) -> None:
     assert not voice._frozen
     assert text(ai.ask("x", spoken=True)) == "わかりました。"
     assert "声での会話" in ai.asked()[-1]["messages"][-1]["content"]
+
+    # another size of Whisper: downloaded on its own, used at once, and back again
+    v = ai.get()["voice"]
+    assert v["ears"] == "large-v3-turbo" and [m["installed"] for m in v["ears_models"]] == [
+        True,
+        False,
+        False,
+    ]
+    assert voice.ears.name == "whisper" and voice.ears.parent == ai.ai.pack().folder
+    ai.put(voice=True, ears="base").raise_for_status()  # not here: the pack's own stays in use
+    assert ai.get()["voice"]["ears"] == "large-v3-turbo"
+    wait(lambda: ai.ai.voice_state == "ready")
+    assert http.post("/api/local-ai/ears/large-v3-turbo").status_code == 409
+    assert http.post("/api/local-ai/ears/nothing").status_code == 409
+    http.post("/api/local-ai/ears/small").raise_for_status()
+    assert ai.job()["state"] == "done"
+    wait(lambda: FakeVoice.made[-1].ears.name == "whisper-small" and ai.ai.voice_state == "ready")
+    assert (FakeVoice.made[-1].ears / "model.bin").read_bytes() == b"small"
+    assert voice.p is None and ai.get()["voice"]["ears"] == "small"
+    ai.put(voice=True, ears="large-v3-turbo").raise_for_status()
+    wait(lambda: FakeVoice.made[-1].ears.name == "whisper" and ai.ai.voice_state == "ready")
+    voice = FakeVoice.made[-1]
 
     ai.put(voice=False).raise_for_status()
     wait(lambda: voice.p is None)

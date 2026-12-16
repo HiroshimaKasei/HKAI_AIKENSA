@@ -56,6 +56,15 @@ WAITING = ("new", "update")  # states an automatic update acts on
 SOURCE_NOTE = "model update"  # registry source / alias note of a released checkpoint
 
 
+class LastUpdate(BaseModel):
+    """The last time released models were linked here (shown on the dashboard and モデル管理)."""
+
+    at: str
+    number: int
+    note: str = ""
+    aliases: list[str]
+
+
 class UpdateState(BaseModel):
     """``data/models/updates.yaml``"""
 
@@ -63,6 +72,7 @@ class UpdateState(BaseModel):
     number: int = 0  # newest release seen: an older one is never accepted again
     checked_at: str | None = None
     updated_at: str | None = None
+    last: LastUpdate | None = None
     installed: dict[str, str] = {}  # alias -> released checkpoint that was linked here last
     previous: dict[str, str] = {}  # alias -> the checkpoint before it
 
@@ -204,6 +214,7 @@ class ModelUpdates:
             else {k: getattr(rel, k) for k in ("number", "created_at", "publisher", "note")},
             "checked_at": st.checked_at,
             "updated_at": st.updated_at,
+            "last_update": st.last.model_dump() if st.last else None,
             "problem": self.problem,
             "job": dict(self.job),
             "slots": self._rows(rel, st),
@@ -211,12 +222,14 @@ class ModelUpdates:
 
     # -- settings ------------------------------------------------------------------------------------
     def save_settings(self, source: str | None, auto_update: bool, token: str | None = None) -> None:
-        """``token``: None = keep, "" = remove. Another place forgets the key and, on a PC that does not
+        """``token``: None = keep, "" = remove. Another place forgets the key
+        (one typed before any place was known stays) and, on a PC that does not
         publish, whose releases to trust."""
         s = cfg.load(self.paths)
         source = normalise(source) if source and source.strip() else None
         if source != s.source:
-            s.source, s.token = source, None
+            s.token = None if s.source else s.token
+            s.source = source
             s.publishers = [public_key(s.secret("signing_key") or "")] if s.signing_key else []
             self.problem, self.slot_problems = None, {}
         s.auto_update = auto_update
@@ -421,12 +434,20 @@ class ModelUpdates:
             st.installed.update(targets)
             st.previous.update({a: before[a] for a in aliases if a in before})
             st.updated_at = _now()
+            st.last = LastUpdate(
+                at=st.updated_at, number=rel.number, note=self._notes(rel, aliases), aliases=sorted(aliases)
+            )
             self._save_state(st)
 
         self._between_inspections(now)
         self.job["done"] = aliases
         log.info("model update: release %d linked to %s", rel.number, ", ".join(aliases))
         self._changed(set(aliases))
+
+    @staticmethod
+    def _notes(rel: Release, aliases: list[str]) -> str:
+        """What the publisher wrote about these models (several releases may come at once)."""
+        return " / ".join(dict.fromkeys(rel.models[a].note for a in aliases if rel.models[a].note))
 
     def _between_inspections(self, fn: Callable[[], None]) -> None:
         while not self._when_idle(fn):

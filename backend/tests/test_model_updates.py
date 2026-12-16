@@ -140,6 +140,9 @@ def test_one_retrained_model_reaches_the_station(maker: Pc, line: Pc, share: Pat
     assert s["release"]["number"] == 2 and s["job"]["done"] == [HANIRE] and s["problem"] is None
     assert "release 2" in line.reg.alias_detail(HANIRE)["note"]
     line.check()
+    last = line.updates.state()["last_update"]  # still told after a check with nothing new
+    assert (last["number"], last["aliases"]) == (2, [HANIRE])
+    assert last["note"] == "fewer wrong half-inserted clips"
     assert len(line.changed) == 2  # nothing new: nothing linked again
 
 
@@ -357,6 +360,21 @@ def test_keys_stay_on_the_pc(maker: Pc, tmp_path: Path) -> None:
     assert cfg.load(u.paths).token is None
     with pytest.raises(UpdateError):
         u.save_settings("acme/other", True, "two words")
+
+
+def test_key_typed_before_the_connection_code_stays(maker: Pc, tmp_path: Path) -> None:
+    """A client PC: somebody saved the access key first and pasted the connection code afterwards."""
+    u = Pc(tmp_path / "x").updates
+    u.save_settings(None, True, "hf_READ")
+    assert u.state()["has_token"] and not u.state()["configured"]
+    code = maker.updates.state()["connection_code"]
+    u.connect(cfg.Connection.from_code(code))
+    s = cfg.load(u.paths)
+    assert s.secret("token") == "hf_READ" and u.state()["configured"]
+    other = code.split(";")
+    other[1] = "acme/other"
+    u.connect(cfg.Connection.from_code(";".join(other)))  # another place: the key is not sent there
+    assert cfg.load(u.paths).token is None
 
 
 @pytest.mark.parametrize(

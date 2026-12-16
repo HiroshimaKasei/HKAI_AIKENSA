@@ -17,8 +17,8 @@ import { SHOTS } from "./manual-shots.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "frontend", "public", "manual");
-const WIDTH = 1440;
-const HEIGHT = 900;
+const WIDTH = 1680; // the shape of a station's screen (1920 x 1080), a bit smaller: the text stays readable on paper
+const HEIGHT = 945;
 
 const args = Object.fromEntries(
   process.argv.slice(2).map((a, i, all) => (a.startsWith("--") ? [a.slice(2), all[i + 1]?.startsWith("--") ? true : (all[i + 1] ?? true)] : [])).filter((x) => x.length),
@@ -59,6 +59,8 @@ async function launch() {
       "--no-first-run",
       "--no-default-browser-check",
       "--force-device-scale-factor=1",
+      "--mute-audio", // あい-ちゃん talks in one shot
+      "--autoplay-policy=no-user-gesture-required",
       "about:blank",
     ],
     { stdio: "ignore" },
@@ -256,8 +258,20 @@ function spec(s, lang) {
   return out;
 }
 
+/** Asks the server until its answer contains all the texts in `has` (e.g. the AI assistant is ready). */
+async function poll({ path, has, s = 120 }) {
+  for (const end = Date.now() + s * 1000; Date.now() < end; await sleep(1000)) {
+    const text = await (await fetch(BASE + path)).text();
+    if (has.every((h) => text.includes(h))) return;
+  }
+  throw new Error(`${path} never had ${has.join(" ")}`);
+}
+
 async function shoot(b, shot, lang) {
+  const [width, height] = shot.size ?? [WIDTH, HEIGHT];
+  await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   for (const step of shot.before ?? []) {
+    if (step.poll) await poll(step.poll);
     if (step.api) await fetch(BASE + step.api.path, { method: step.api.method ?? "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(step.api.body ?? {}) });
   }
   await navigate(b, BASE + shot.url);
@@ -282,7 +296,7 @@ async function shoot(b, shot, lang) {
       for (const type of ["keyDown", "keyUp"])
         await b.send("Input.dispatchKeyEvent", { type, key: step.key, code: step.key, windowsVirtualKeyCode: step.key === "Enter" ? 13 : step.key === "ArrowDown" ? 40 : step.key === "Escape" ? 27 : 0 });
     }
-    if (step.js) await js(b, step.js);
+    if (step.js) await js(b, pick(step.js, lang));
     if (step.api) await fetch(BASE + step.api.path, { method: step.api.method ?? "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(step.api.body ?? {}) });
     if (step.scroll) {
       const s = spec(step.scroll, lang);
@@ -291,7 +305,7 @@ async function shoot(b, shot, lang) {
     }
     if (step.wait) {
       const s = spec(step.wait, lang);
-      if (!(await js(b, `window.__man.waitText(${JSON.stringify(s)}, 8000)`))) throw new Error(`${shot.name}: never saw ${JSON.stringify(s)}`);
+      if (!(await js(b, `window.__man.waitText(${JSON.stringify(s)}, ${step.ms ?? 8000})`))) throw new Error(`${shot.name}: never saw ${JSON.stringify(s)}`);
     }
     await sleep(step.sleep ?? 500);
   }
@@ -310,13 +324,18 @@ async function shoot(b, shot, lang) {
   await sleep(250);
   let clip;
   if (shot.clip) {
-    const r = await js(b, `window.__man.rect(${JSON.stringify(spec(shot.clip, lang))})`);
-    if (!r) throw new Error(`${shot.name}: clip element not found`);
+    // one element, or several: the box around all of them
+    const all = [];
+    for (const c of [shot.clip].flat()) all.push(await js(b, `window.__man.rect(${JSON.stringify(spec(c, lang))})`));
+    if (all.includes(null)) throw new Error(`${shot.name}: clip element not found`);
+    const r = { ...all[0], x: Math.min(...all.map((a) => a.x)), y: Math.min(...all.map((a) => a.y)) };
+    r.w = Math.max(...all.map((a) => a.x + a.w)) - r.x;
+    r.h = Math.max(...all.map((a) => a.y + a.h)) - r.y;
     const pad = shot.clipPad ?? 16;
     const x = Math.max(0, r.x - pad);
     const y = Math.max(0, r.y - pad);
     // the screenshot clip is in page coordinates: add the scroll
-    clip = { x: x + r.sx, y: y + r.sy, width: Math.min(WIDTH - x, r.w + 2 * pad), height: Math.min(HEIGHT - y, r.h + 2 * pad, shot.clipMaxH ?? 1e9), scale: 1 };
+    clip = { x: x + r.sx, y: y + r.sy, width: Math.min(width - x, r.w + 2 * pad), height: Math.min(height - y, r.h + 2 * pad, shot.clipMaxH ?? 1e9), scale: 1 };
   }
   const shotRes = await b.send("Page.captureScreenshot", { format: "jpeg", quality: 82, ...(clip ? { clip } : {}) });
   const dir = join(OUT, lang);

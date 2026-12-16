@@ -126,7 +126,7 @@ export function DashboardPage() {
             <Text fw={600} mb="xs">
               {t("dashboard.recentEvents")}
             </Text>
-            <EventList height={180} fill={fit} />
+            <EventList height={180} fill={fit} plain />
           </Card>
         </Stack>
       </Box>
