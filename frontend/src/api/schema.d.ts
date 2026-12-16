@@ -5183,6 +5183,12 @@ export interface components {
              * @description This station's settings for the part are included
              */
             settings: boolean;
+            /**
+             * Offsets
+             * @description Camera offsets (手動補正, 品番毎) included
+             * @default 0
+             */
+            offsets: number;
         };
         /**
          * GeometryCopyIn
@@ -5443,6 +5449,12 @@ export interface components {
              */
             settings: boolean;
             /**
+             * Offsets
+             * @description Also take the parts' camera offsets (手動補正, 品番毎)
+             * @default false
+             */
+            offsets: boolean;
+            /**
              * Model Repo
              * @description Use the package's model repository on this PC
              * @default false
@@ -5520,6 +5532,12 @@ export interface components {
              * @default []
              */
             settings_written: string[];
+            /**
+             * Offsets Written
+             * @description Recipes whose camera offset was taken
+             * @default []
+             */
+            offsets_written: string[];
             /**
              * Model Repo
              * @description Model repository this PC uses now (set by the import)
@@ -7401,6 +7419,11 @@ export interface components {
              * @description Station settings in the package vs this station
              */
             settings?: ("new" | "same" | "changed") | null;
+            /**
+             * Offsets
+             * @description Camera offsets in the package vs this station (changed = at least one differs)
+             */
+            offsets?: ("new" | "same" | "changed") | null;
             /**
              * Not Enabled
              * @description Recipes this station does not inspect (parts.enabled)

@@ -715,6 +715,9 @@ def parts_import(
     only: Annotated[list[str] | None, typer.Option("--only", help="Import only these part files")] = None,
     overwrite: Annotated[bool, typer.Option(help="Replace parts that differ from this machine's")] = False,
     with_settings: Annotated[bool, typer.Option(help="Also write the exported station settings")] = False,
+    with_offsets: Annotated[
+        bool, typer.Option(help="Also take the parts' camera offsets (手動補正)")
+    ] = False,
     model_repo: Annotated[bool, typer.Option(help="Use the package's model repository on this PC")] = False,
 ) -> None:
     """Show what a part package would change; with --apply, import it (replaced files are backed up)."""
@@ -744,6 +747,8 @@ def parts_import(
                 extra += f"  models missing: {', '.join(p.models_missing)}"
             if p.not_enabled:
                 extra += f"  not enabled on {s.station}: {', '.join(p.not_enabled)}"
+            if p.offsets:
+                extra += f"  camera offsets: {p.offsets} (--with-offsets to take them)"
             typer.echo(f"{p.status.upper():8s} {p.file_id:30s} -> {p.target}{extra}")
         if plan.model_repo:
             typer.echo(f"REPO     {plan.model_repo_status:8s} {plan.model_repo} (--model-repo to use it)")
@@ -763,7 +768,7 @@ def parts_import(
         res = apply_import(
             s.paths, s.station, pkg,
             ImportChoice(parts=only or None, overwrite=overwrite, settings=with_settings,
-                         model_repo=model_repo),
+                         offsets=with_offsets, model_repo=model_repo),
             is_enabled, note=package.name,
         )  # fmt: skip
         typer.echo(f"imported: {', '.join(res.imported) or '-'}")

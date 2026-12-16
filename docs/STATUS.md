@@ -5,6 +5,9 @@ Last updated **2026-12-16**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-16, camera offsets in the part package** (docs/DECISIONS.md): export / import per part and 日常点検 position. Tested
+  (tests/test_part_transfer.py) and tried with two simulated PCs: the same place on the canvas on both. **Not tried between two real
+  machines**; the package of `sekkei-master` from this morning has no offsets: the user exports it again after updating that PC.
 - **2026-12-16, downloads failed on a client PC with CERTIFICATE_VERIFY_FAILED** (the AI assistant's model): Python only knows the root
   certificates Windows has already stored. All downloads now let Windows check the certificate (it fetches missing roots), then try
   the public roots of `certifi`; never unchecked (tests/test_fetch_tls.py; both ways tried with the real servers here). **Not yet

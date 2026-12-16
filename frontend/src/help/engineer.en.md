@@ -20,7 +20,7 @@ Settings live in two places: the part file and this PC. Always be aware which on
 |---|---|---|
 | Part file (`data/parts/<customer>/<vehicle>/<part>.yaml`) | Recipe, variants, crop area, windows, mm/px, nominals, tolerances, bundle / pack intervals, result display time, inspection timer, AI settings | Moved with a part package (.zip) |
 | This PC (`data/settings/<station id>/`) | Camera roles, image settings, PLC address and timing, display, running time, image retention, MySQL | Set on each PC |
-| Calibration (`data/calibration/<station id>/`) | Lens calibration, homographies, manual adjustment | Set on each PC (cannot be moved) |
+| Calibration (`data/calibration/<station id>/`) | Lens calibration, homographies, manual adjustment | Set on each PC (only the offset per part travels in a part package) |
 
 > [!IMPORTANT] Saving to the part file changes every station
 > Values saved on the part screens go into the part file and reach every station that uses that part file (when moved with a package). Every save keeps the previous version in the history, and **Undo (n)** brings it back.
@@ -616,16 +616,18 @@ Make part packages (.zip) to move parts to other PCs, and import them. Parts are
 **Export**:
 
 1. Tick the part files (**Select all** / **Select none**).
-2. Choose **Include AI models** (normally on; may be off when the models are published and the other PC has internet) and **Include this PC's part settings**.
+2. Choose **Include AI models** (normally on; may be off when the models are published and the other PC has internet) and **Include this PC's values** (normally on).
 3. Press **Export (.zip)** (it can take some tens of seconds).
 
-The place the models come from ([Model updates](#updates)) goes along, without the access key. Calibration is not included (each PC needs its own). "Warnings" lists missing models, sounds and similar.
+The place the models come from ([Model updates](#updates)) goes along, without the access key. The lens and homography calibration is not included (each PC needs its own).
+
+**This PC's values** are the camera offset per part (the per-part offset of the [manual adjustment](#calibration), also for the three daily-check positions) and the position of the daily-check crop. They are the start for a new PC. The manual adjustment shared by all parts is not included: it corrects the camera position of that one PC. "Warnings" lists missing models, sounds and similar.
 
 **Import**:
 
 1. Press **Choose .zip** and pick the package. It is checked first and the changes are listed; nothing changes yet.
 2. Check the states: new / same / changed / different. Rows with missing models can only be ticked while **Get the models from …** is on (the models are downloaded after the import).
-3. If needed, turn on **Replace parts marked "changed"**. Turn on **Also import PC settings** only for the same jig and calibration.
+3. If needed, turn on **Replace parts marked "changed"**. **Also import the camera offsets** and **Also import the settings per PC** are on by themselves while this PC has no such values yet. If it has its own, they are off; turning them on replaces those (the earlier ones stay in the history).
 4. Press **Import n**. The backup folder of replaced files is shown.
 
 ## Models {#models}

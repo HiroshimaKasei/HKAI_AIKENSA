@@ -1430,14 +1430,14 @@ const id: Translation = {
     repoSet: "Model berasal dari {{repo}}. Kunci akses dan kemajuan:",
     exportTitle: "Ekspor",
     exportHelp:
-      "Mengemas part yang dipilih ke dalam satu .zip beserta file part, gambar, model AI (dengan alias), alasan NG, suara, dan pengaturan PC ini (crop / toleransi / pengingat). Kalibrasi tidak disertakan (setiap PC memerlukan kalibrasinya sendiri).",
+      "Mengemas part yang dipilih ke dalam satu .zip beserta file part, gambar, model AI (dengan alias), alasan NG, suara, dan nilai PC ini (offset kamera, posisi pemeriksaan harian). Kalibrasi lensa dan homografi tidak disertakan (setiap PC memerlukan kalibrasinya sendiri).",
     all: "Pilih semua",
     none: "Hapus pilihan",
     withModels: "Sertakan model AI",
     withSettings:
-      "Sertakan pengaturan part PC ini (crop, toleransi, pengingat)",
+      "Sertakan nilai PC ini (offset kamera per part, posisi pemeriksaan harian)",
     summary:
-      "{{parts}} part, {{models}} model, {{pictures}} gambar, {{settings}} pengaturan PC — total {{size}}",
+      "{{parts}} part, {{models}} model, {{pictures}} gambar, {{offsets}} offset kamera, {{settings}} pengaturan PC — total {{size}}",
     warnings: "Peringatan",
     export: "Ekspor (.zip)",
     exportWait: "Pembuatan dapat memakan waktu beberapa puluh detik.",
@@ -1459,6 +1459,7 @@ const id: Translation = {
     },
     modelsMissing: "model tidak ada: {{list}}",
     changedFiles: "file berbeda: {{list}}",
+    offsetsState: "offset kamera: {{s}}",
     settingsState: "Pengaturan PC: {{s}}",
     notEnabled: "tidak diaktifkan di stasiun ini: {{list}}",
     modelsLine: "{{n}} model ({{fresh}} belum ada di PC ini, {{size}})",
@@ -1466,8 +1467,13 @@ const id: Translation = {
       "Tautan model ini berubah (model sebelumnya tetap ada di riwayat): {{list}}",
     extras: "Ditambahkan: {{fresh}} / tetap seperti di PC ini: {{kept}}",
     overwrite: "Ganti part bertanda “berubah”",
+    importOffsets: "Impor juga offset kamera (per part, termasuk pemeriksaan harian)",
+    startHelp:
+      "Nilai awal untuk PC baru. Periksa dengan gambar nyata setelah PC ini dikalibrasi.",
+    startReplaces:
+      "Ada yang berbeda dari nilai PC ini. Aktif = ganti (nilai sebelumnya tetap ada di riwayat).",
     importSettings:
-      "Impor juga pengaturan PC (crop, toleransi, pengingat) — hanya jika jig dan kalibrasinya sama",
+      "Impor juga pengaturan per PC, seperti posisi pemeriksaan harian",
     needOverwrite:
       "Part bertanda “berubah” hanya diimpor jika “Ganti” aktif.",
     apply: "Impor {{n}}",
@@ -1475,6 +1481,7 @@ const id: Translation = {
     done: "Impor selesai",
     imported: "Part yang diimpor: {{list}}",
     modelsAdded: "Model yang ditambahkan: {{list}}",
+    offsetsWritten: "Offset kamera diimpor untuk: {{list}}",
     settingsWritten: "Pengaturan PC ditulis untuk: {{list}}",
     backup: "Cadangan file yang diganti: {{dir}}",
   },

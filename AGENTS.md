@@ -118,8 +118,9 @@ backend/src/aikensa/
                     local/ = the local AI assistant (typed chat, reading commands only): service (on / off, jobs),
                     llama (llama-server child process), chat (instructions, look-ups, what may be shown), tools,
                     numbers (no invented numbers), models / downloads / gguf / catalog / selftest (model page), gpu, winproc
-  transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings, and where models
-                    come from = repository + publisher key, never the access key)
+  transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings, camera offsets per
+                    part (手動補正 品番毎; never the lens / homography calibration), and where models come
+                    from = repository + publisher key, never the access key)
   model_updates/    released AI models (docs/MODEL_UPDATE_PLAN.md §0): release (signed list), sources (folder / Hugging Face),
                     settings (data/settings/model_updates.yaml; access + signing key DPAPI-encrypted), service (publish; on a
                     station: check 20 s after the start, download, switch between inspections, go back). Links models only,
@@ -189,7 +190,7 @@ backend\.venv\Scripts\python.exe -m aikensa mysql add-columns -s lab    # add ma
 backend\.venv\Scripts\python.exe -m aikensa parts run 828XXW0X0P_CLIPSOUNYUUKI/080P img.png -s 23go --out kekka.png
 backend\.venv\Scripts\python.exe -m aikensa parts replay 828XXW0X0P_CLIPSOUNYUUKI/090P <folder> -s 23go --legacy-db <db> --report r.csv
 backend\.venv\Scripts\python.exe -m aikensa parts export --out parts.zip -s lab      # parts + models + PC settings
-backend\.venv\Scripts\python.exe -m aikensa parts import parts.zip -s lab           # dry run; --apply [--overwrite] [--model-repo]
+backend\.venv\Scripts\python.exe -m aikensa parts import parts.zip -s lab           # dry run; --apply [--overwrite] [--with-offsets] [--model-repo]
 backend\.venv\Scripts\python.exe -m aikensa mcp tools                   # commands for agents of the running AIKENSA
 backend\.venv\Scripts\python.exe -m aikensa mcp connect                 # stdio bridge for an agent on this PC
 node scripts\manual.mjs --base http://127.0.0.1:8016 --mask "<data folder>=C:\AIKENSA"   # manual pictures + PDFs from a

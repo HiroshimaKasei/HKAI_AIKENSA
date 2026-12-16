@@ -1426,13 +1426,13 @@ const ja = {
     repoSet: "モデルの入手先: {{repo}}。アクセスキーと進み具合:",
     exportTitle: "エクスポート",
     exportHelp:
-      "選んだ品番を、品番ファイル・画像・AIモデル (エイリアス付き)・NG理由・音・このPCの設定 (切り出し / 公差 / お知らせ) と一緒に1つの .zip にまとめます。キャリブレーションは含みません (PCごとに必要)。",
+      "選んだ品番を、品番ファイル・画像・AIモデル (エイリアス付き)・NG理由・音・このPCの値 (カメラの手動補正、日常点検の位置) と一緒に1つの .zip にまとめます。レンズとホモグラフィのキャリブレーションは含みません (PCごとに必要)。",
     all: "すべて選択",
     none: "選択解除",
     withModels: "AIモデルを含める",
-    withSettings: "このPCの品番設定を含める (切り出し・公差・お知らせ)",
+    withSettings: "このPCの値を含める (品番毎のカメラ手動補正、日常点検の位置)",
     summary:
-      "{{parts}} 品番、モデル {{models}} 個、画像 {{pictures}} 枚、PC設定 {{settings}} 件 — 合計 {{size}}",
+      "{{parts}} 品番、モデル {{models}} 個、画像 {{pictures}} 枚、手動補正 {{offsets}} 件、PC設定 {{settings}} 件 — 合計 {{size}}",
     warnings: "注意",
     export: "エクスポート (.zip)",
     exportWait: "作成に数十秒かかることがあります。",
@@ -1454,6 +1454,7 @@ const ja = {
     },
     modelsMissing: "モデルがありません: {{list}}",
     changedFiles: "異なるファイル: {{list}}",
+    offsetsState: "カメラの手動補正: {{s}}",
     settingsState: "PC設定: {{s}}",
     notEnabled: "このステーションでは無効: {{list}}",
     modelsLine: "モデル {{n}} 個 (このPCに無いもの {{fresh}} 個、{{size}})",
@@ -1461,8 +1462,13 @@ const ja = {
       "次のモデル割り当てが変わります (以前のモデルは履歴から戻せます): {{list}}",
     extras: "追加: {{fresh}} / このPCの内容を維持: {{kept}}",
     overwrite: "「変更あり」の品番を置き換える",
+    importOffsets: "カメラの手動補正 (品番毎、日常点検を含む) も取り込む",
+    startHelp:
+      "新しいPCの開始値です。このPCのキャリブレーションのあと、実際の画像で確認してください。",
+    startReplaces:
+      "このPCの値と違うものがあります。ONにすると置き換えます (前の値は履歴に残ります)。",
     importSettings:
-      "PC設定 (切り出し・公差・お知らせ) も取り込む — 同じ治具・キャリブレーションの場合のみ",
+      "日常点検の位置など、PCごとの設定も取り込む",
     needOverwrite:
       "「変更あり」の品番は「置き換える」をオンにしないと取り込まれません。",
     apply: "{{n}} 件を取り込む",
@@ -1470,6 +1476,7 @@ const ja = {
     done: "取り込み完了",
     imported: "取り込んだ品番: {{list}}",
     modelsAdded: "追加したモデル: {{list}}",
+    offsetsWritten: "カメラの手動補正を取り込んだ品番: {{list}}",
     settingsWritten: "PC設定を書き込んだ品番: {{list}}",
     backup: "置き換えたファイルのバックアップ: {{dir}}",
   },

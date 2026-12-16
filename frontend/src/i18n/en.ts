@@ -1428,14 +1428,14 @@ const en: Translation = {
     repoSet: "Models come from {{repo}}. Access key and progress:",
     exportTitle: "Export",
     exportHelp:
-      "Packs the chosen parts into one .zip with their part files, pictures, AI models (with aliases), NG reasons, sounds and this PC's settings (crops / tolerances / prompts). Calibration is not included (each PC needs its own).",
+      "Packs the chosen parts into one .zip with their part files, pictures, AI models (with aliases), NG reasons, sounds and this PC's values (camera offsets, daily-check position). The lens and homography calibration is not included (each PC needs its own).",
     all: "Select all",
     none: "Select none",
     withModels: "Include AI models",
     withSettings:
-      "Include this PC's part settings (crops, tolerances, prompts)",
+      "Include this PC's values (camera offset per part, daily-check position)",
     summary:
-      "{{parts}} parts, {{models}} models, {{pictures}} pictures, {{settings}} PC settings — {{size}} in total",
+      "{{parts}} parts, {{models}} models, {{pictures}} pictures, {{offsets}} camera offsets, {{settings}} PC settings — {{size}} in total",
     warnings: "Warnings",
     export: "Export (.zip)",
     exportWait: "Building it can take a few tens of seconds.",
@@ -1457,6 +1457,7 @@ const en: Translation = {
     },
     modelsMissing: "missing models: {{list}}",
     changedFiles: "different files: {{list}}",
+    offsetsState: "camera offsets: {{s}}",
     settingsState: "PC settings: {{s}}",
     notEnabled: "not enabled on this station: {{list}}",
     modelsLine: "{{n}} models ({{fresh}} not on this PC, {{size}})",
@@ -1464,8 +1465,13 @@ const en: Translation = {
       "These model links change (the earlier model stays in the history): {{list}}",
     extras: "Added: {{fresh}} / kept as on this PC: {{kept}}",
     overwrite: "Replace parts marked “changed”",
+    importOffsets: "Also import the camera offsets (per part, daily check included)",
+    startHelp:
+      "A start for a new PC. Check them with real images after calibrating this PC.",
+    startReplaces:
+      "Some differ from this PC's values. On = replace them (the earlier ones stay in the history).",
     importSettings:
-      "Also import PC settings (crops, tolerances, prompts) — only with the same jig and calibration",
+      "Also import the settings per PC, such as the daily-check position",
     needOverwrite:
       "Parts marked “changed” are imported only with “Replace” on.",
     apply: "Import {{n}}",
@@ -1473,6 +1479,7 @@ const en: Translation = {
     done: "Import finished",
     imported: "Imported parts: {{list}}",
     modelsAdded: "Models added: {{list}}",
+    offsetsWritten: "Camera offsets imported for: {{list}}",
     settingsWritten: "PC settings written for: {{list}}",
     backup: "Backup of replaced files: {{dir}}",
   },

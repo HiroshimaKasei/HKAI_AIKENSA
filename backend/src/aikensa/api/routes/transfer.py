@@ -53,6 +53,7 @@ class ExportPartOut(BaseModel):
     pictures: int
     aliases: list[str]
     settings: bool = Field(description="This station's settings for the part are included")
+    offsets: int = Field(0, description="Camera offsets (手動補正, 品番毎) included")
 
 
 class ExportModelOut(BaseModel):
@@ -136,6 +137,7 @@ async def export_contents(
                     pictures=len(p.pictures),
                     aliases=p.aliases,
                     settings=p.settings is not None,
+                    offsets=len(p.offsets),
                 )
                 for p in m.parts
             ],
@@ -265,6 +267,8 @@ async def apply_package(token: str, body: ImportChoice, state: AppState = Depend
     if res.model_repo or res.models_online:  # get the models now (自動更新 off: only look)
         with contextlib.suppress(UpdateError):  # an update runs already
             rt.model_updates.check()
+    for rid in res.offsets_written:
+        rt.bus.publish("calibration.saved", kind="part_adjust", recipe_id=rid)
     rt.bus.publish("parts.changed", imported=res.imported)
     rt.bus.publish("production.settings", part=None)
     return res

@@ -20,7 +20,7 @@ Pengaturan disimpan di dua tempat: file part dan PC ini. Selalu perhatikan mana 
 |---|---|---|
 | File part (`data/parts/<customer>/<vehicle>/<part>.yaml`) | Resep, varian, area crop, jendela, mm/px, nilai nominal, toleransi, interval pengikatan / pengemasan, waktu tampil hasil, timer inspeksi, pengaturan AI | Dipindahkan dengan paket part (.zip) |
 | PC ini (`data/settings/<station id>/`) | Peran kamera, pengaturan gambar, alamat dan timing PLC, tampilan, waktu operasi, retensi gambar, MySQL | Diatur di setiap PC |
-| Kalibrasi (`data/calibration/<station id>/`) | Kalibrasi lensa, homografi, penyesuaian manual | Diatur di setiap PC (tidak dapat dipindahkan) |
+| Kalibrasi (`data/calibration/<station id>/`) | Kalibrasi lensa, homografi, penyesuaian manual | Diatur di setiap PC (hanya offset per part yang ikut dalam paket part) |
 
 > [!IMPORTANT] Menyimpan ke file part mengubah semua stasiun
 > Nilai yang disimpan di layar part masuk ke file part dan sampai ke setiap stasiun yang memakai file part itu (bila dipindahkan dengan paket). Setiap penyimpanan menyimpan versi sebelumnya di riwayat, dan **Urungkan (n)** mengembalikannya.
@@ -616,16 +616,18 @@ Buat paket part (.zip) untuk memindahkan part ke PC lain, dan impor paket terseb
 **Ekspor**:
 
 1. Centang file part (**Pilih semua** / **Hapus pilihan**).
-2. Pilih **Sertakan model AI** (biasanya aktif; boleh mati jika model sudah diterbitkan dan PC lain punya internet) dan **Sertakan pengaturan part PC ini**.
+2. Pilih **Sertakan model AI** (biasanya aktif; boleh mati jika model sudah diterbitkan dan PC lain punya internet) dan **Sertakan nilai PC ini** (biasanya aktif).
 3. Tekan **Ekspor (.zip)** (dapat memakan waktu beberapa puluh detik).
 
-Sumber model ([Pembaruan model](#updates)) ikut disertakan, tanpa kunci akses. Kalibrasi tidak disertakan (setiap PC memerlukan kalibrasinya sendiri). "Peringatan" menampilkan model, suara, dan sejenisnya yang tidak ditemukan.
+Sumber model ([Pembaruan model](#updates)) ikut disertakan, tanpa kunci akses. Kalibrasi lensa dan homografi tidak disertakan (setiap PC memerlukan kalibrasinya sendiri).
+
+**Nilai PC ini** adalah offset kamera per part (offset per part pada [penyesuaian manual](#calibration), juga untuk tiga posisi pemeriksaan harian) dan posisi crop pemeriksaan harian. Nilai ini menjadi awal untuk PC baru. Penyesuaian manual yang berlaku untuk semua part tidak disertakan, karena itu mengoreksi posisi kamera PC tersebut. "Peringatan" menampilkan model, suara, dan sejenisnya yang tidak ditemukan.
 
 **Impor**:
 
 1. Tekan **Pilih .zip** dan pilih paketnya. Paket diperiksa terlebih dahulu dan perubahannya ditampilkan; belum ada yang berubah.
 2. Periksa statusnya: baru / sama / berubah / berbeda. Baris dengan model yang hilang hanya dapat dicentang saat **Ambil model dari …** aktif (model diunduh setelah impor).
-3. Jika perlu, aktifkan **Ganti part bertanda "berubah"**. Aktifkan **Impor juga pengaturan PC** hanya jika jig dan kalibrasinya sama.
+3. Jika perlu, aktifkan **Ganti part bertanda "berubah"**. **Impor juga offset kamera** dan **Impor juga pengaturan per PC** aktif dengan sendirinya selama PC ini belum memiliki nilai tersebut. Jika sudah ada, keduanya mati; mengaktifkannya akan mengganti nilai itu (nilai sebelumnya tetap ada di riwayat).
 4. Tekan **Impor n**. Folder cadangan dari file yang diganti akan ditampilkan.
 
 ## Model {#models}

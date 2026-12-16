@@ -23,6 +23,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { api, exportPackageUrl, type ImportResult, type ImportUpload } from "@/api/client";
+import { useModelUpdates } from "@/components/ModelUpdateParts";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const mb = (b: number) => `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0)} MB`;
@@ -89,6 +90,7 @@ function ExportCard() {
               models: c.models.length,
               size: mb(c.total_bytes),
               settings: c.parts.filter((p) => p.settings).length,
+              offsets: c.parts.reduce((n, p) => n + (p.offsets ?? 0), 0),
               pictures: c.parts.reduce((n, p) => n + p.pictures, 0),
             })}
           </Text>
@@ -137,6 +139,7 @@ function ImportCard() {
   const [chosen, setChosen] = useState<string[]>([]);
   const [overwrite, setOverwrite] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [offsets, setOffsets] = useState(false);
   const [repo, setRepo] = useState(false);
   const [sent, setSent] = useState(0);
   const send = useMutation({
@@ -150,14 +153,24 @@ function ImportCard() {
     },
   });
   const plan = upload?.plan;
+  const connected = useModelUpdates().data?.configured ?? false;
   useEffect(() => {
     if (plan) {
-      setChosen(plan.parts.filter((p) => p.valid && p.status !== "same").map((p) => p.file_id));
+      // values this PC does not have yet are its start (ON); its own ones are only replaced on request
+      const start = (k: "offsets" | "settings") =>
+        plan.parts.some((p) => p[k] === "new") && !plan.parts.some((p) => p[k] === "changed");
+      setOffsets(start("offsets"));
+      setSettings(start("settings"));
+      setChosen(
+        plan.parts
+          .filter((p) => p.valid && (p.status !== "same" || p.offsets === "new" || p.settings === "new"))
+          .map((p) => p.file_id),
+      );
       setRepo(plan.model_repo_status === "new"); // a new PC takes it; another repository is kept unless asked
     }
   }, [plan]);
   const apply = useMutation({
-    mutationFn: () => api.applyPackage(upload!.token, { parts: chosen, overwrite, settings, model_repo: repo }),
+    mutationFn: () => api.applyPackage(upload!.token, { parts: chosen, overwrite, settings, offsets, model_repo: repo }),
     onSuccess: (r) => {
       setResult(r);
       setUpload(null);
@@ -168,6 +181,8 @@ function ImportCard() {
     if (upload) void api.discardPackage(upload.token);
     setUpload(null);
   };
+  const startHelp = (k: "offsets" | "settings") =>
+    t(plan?.parts.some((p) => p[k] === "changed") ? "transfer.startReplaces" : "transfer.startHelp");
   const changedChosen = plan?.parts.some((p) => chosen.includes(p.file_id) && p.status === "changed");
 
   return (
@@ -213,8 +228,8 @@ function ImportCard() {
               </Table.Thead>
               <Table.Tbody>
                 {plan.parts.map((p) => {
-                  const online = repo || (plan.model_repo_status != null && plan.model_repo_status !== "new");
-                  const ok = p.valid && (p.models_missing.length === 0 || online);
+                  const online = repo || connected;
+                  const ok = p.valid && (p.models_missing.length === 0 || online || p.builtin);
                   return (
                     <Table.Tr key={p.file_id}>
                       <Table.Td>
@@ -248,6 +263,11 @@ function ImportCard() {
                           {p.settings && (
                             <Text size="xs" c="dimmed">
                               {t("transfer.settingsState", { s: t(`transfer.status.${p.settings}`) })}
+                            </Text>
+                          )}
+                          {p.offsets && (
+                            <Text size="xs" c="dimmed">
+                              {t("transfer.offsetsState", { s: t(`transfer.status.${p.offsets}`) })}
                             </Text>
                           )}
                           {p.not_enabled.length > 0 && (
@@ -298,7 +318,22 @@ function ImportCard() {
               />
             )}
             <Switch checked={overwrite} onChange={(e) => setOverwrite(e.currentTarget.checked)} label={t("transfer.overwrite")} />
-            <Switch checked={settings} onChange={(e) => setSettings(e.currentTarget.checked)} label={t("transfer.importSettings")} />
+            {plan.parts.some((p) => p.offsets) && (
+              <Switch
+                checked={offsets}
+                onChange={(e) => setOffsets(e.currentTarget.checked)}
+                label={t("transfer.importOffsets")}
+                description={startHelp("offsets")}
+              />
+            )}
+            {plan.parts.some((p) => p.settings) && (
+              <Switch
+                checked={settings}
+                onChange={(e) => setSettings(e.currentTarget.checked)}
+                label={t("transfer.importSettings")}
+                description={startHelp("settings")}
+              />
+            )}
             {changedChosen && !overwrite && (
               <Text size="xs" c="orange">
                 {t("transfer.needOverwrite")}
@@ -344,6 +379,9 @@ function ImportCard() {
               )}
               {result.settings_written.length > 0 && (
                 <Text size="xs">{t("transfer.settingsWritten", { list: result.settings_written.join(", ") })}</Text>
+              )}
+              {(result.offsets_written ?? []).length > 0 && (
+                <Text size="xs">{t("transfer.offsetsWritten", { list: result.offsets_written!.join(", ") })}</Text>
               )}
               {result.backup && <Text size="xs" c="dimmed">{t("transfer.backup", { dir: result.backup })}</Text>}
             </Stack>

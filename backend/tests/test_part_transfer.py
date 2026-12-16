@@ -645,3 +645,98 @@ def test_tolerances_of_a_real_variant_file(tmp_path: Path) -> None:
     assert all("1.5" in x or "tolerance:" in x for x in changed)
     raw = yaml.safe_load(after)
     assert raw["variants"]["080P"]["steps"]["pitch_ok"]["tol_minus"] == minus
+
+
+# -- camera offsets (手動補正, 品番毎) travel as a start for a new PC ----------------------------------
+def test_camera_offsets_travel(tmp_path: Path) -> None:
+    from datetime import datetime
+
+    from aikensa.calibration.store import CalibrationStore
+    from aikensa.domain.calibration import MergeAdjust, PartAdjust
+
+    def store(home: Path) -> CalibrationStore:
+        return CalibrationStore.for_station(home / "data" / "calibration", "st")
+
+    def save(home: Path, rid: str, profile: str = "default", **cams: MergeAdjust) -> None:
+        rec = PartAdjust(recipe_id=rid, profile=profile, cameras=cams, updated_at=datetime(2026, 12, 1))
+        store(home).save_part_adjust(rec)
+
+    def zipped(c: TestClient, **query: Any) -> bytes:
+        r = c.get("/api/transfer/export", params=query)
+        assert r.status_code == 200, r.text
+        return r.content
+
+    def plan(c: TestClient, body: bytes) -> tuple[str, dict[str, Any]]:
+        r = c.post("/api/transfer/import", content=body)
+        assert r.status_code == 200, r.text
+        return r.json()["token"], {p["file_id"]: p for p in r.json()["plan"]["parts"]}
+
+    def manifest(body: bytes) -> dict[str, Any]:
+        return yaml.safe_load(zipfile.ZipFile(io.BytesIO(body)).read("manifest.yaml"))
+
+    up, turned = MergeAdjust(dx=12.5, dy=-40, scale=1.01), MergeAdjust(rotate_deg=0.3)
+    a, b = make_home(tmp_path / "a", part=PART), make_home(tmp_path / "b")
+    d = a / "data" / "parts" / "DAILY"
+    d.mkdir(parents=True)
+    (d / "GAUGE.yaml").write_text(yaml.safe_dump(GAUGE, allow_unicode=True), encoding="utf-8")
+    with app_client(a) as c:
+        assert all("offsets" not in p for p in manifest(zipped(c))["parts"])  # an older AIKENSA reads it
+        save(a, "TP1/RH", cam1=up, cam2=turned)
+        save(a, "TP1/LH", cam1=MergeAdjust())  # nothing to correct
+        save(a, "GAUGE/2_SEAM", cam1=turned)  # 日常点検, one position
+        save(a, "GAUGE/1_LEFT", profile="high", cam1=up)  # another homography: not in use
+        body = zipped(c)
+        got = {p["file_id"]: list(p.get("offsets", {})) for p in manifest(body)["parts"]}
+        assert got["TP1"] == ["TP1/RH"] and got["GAUGE"] == ["GAUGE/2_SEAM"]
+        assert all("offsets" not in p for p in manifest(zipped(c, settings=False))["parts"])
+        contents = c.get("/api/transfer/contents").json()["parts"]
+        assert {p["file_id"]: p["offsets"] for p in contents}["TP1"] == 1
+
+    with app_client(b) as c:
+        token, parts = plan(c, body)
+        assert parts["TP1"]["offsets"] == "new" and parts["GAUGE"]["offsets"] == "new"
+        r = c.post(f"/api/transfer/import/{token}/apply", json={"overwrite": True}).json()
+        assert r["imported"] and r["offsets_written"] == []  # only when asked
+        assert store(b).list_part_adjusts() == []
+        token, parts = plan(c, body)
+        assert parts["TP1"]["status"] == "same" and parts["TP1"]["offsets"] == "new"
+        r = c.post(f"/api/transfer/import/{token}/apply", json={"offsets": True}).json()
+        assert sorted(r["offsets_written"]) == ["GAUGE/2_SEAM", "TP1/RH"]
+        rec = store(b).load_part_adjust("TP1/RH")
+        assert (
+            rec is not None and rec.cameras == {"cam1": up, "cam2": turned} and "import" in (rec.note or "")
+        )
+        token, parts = plan(c, body)
+        assert parts["TP1"]["offsets"] == "same"
+        # this PC's own correction differs: said so, replaced only on request, and kept in the history
+        save(b, "TP1/RH", cam1=turned)
+        token, parts = plan(c, body)
+        assert parts["TP1"]["offsets"] == "changed" and parts["GAUGE"]["offsets"] == "same"
+        r = c.post(f"/api/transfer/import/{token}/apply", json={"offsets": True}).json()
+        assert r["offsets_written"] == ["TP1/RH"]
+        old = [yaml.safe_load(f.read_text("utf-8")) for f in store(b).history_dir.glob("part-TP1__RH-*.yaml")]
+        assert any(o["cameras"] == {"cam1": turned.model_dump()} for o in old)
+
+
+def test_unreadable_offset_is_refused(tmp_path: Path) -> None:
+    from aikensa.core.paths import AppPaths
+    from aikensa.transfer.package import Manifest, ManifestPart, Package, plan_import
+
+    home = make_home(tmp_path / "a", part=PART)
+    pkg = tmp_path / "pkg"
+    (pkg / "offsets").mkdir(parents=True)
+    (pkg / "parts").mkdir()
+    (pkg / "parts" / "TP1.yaml").write_text(yaml.safe_dump(PART, allow_unicode=True), encoding="utf-8")
+    head = "recipe_id: {}\nprofile: default\nupdated_at: 2026-12-01T00:00:00\ncameras: {{cam1: {{dx: {}}}}}\n"
+    part = ManifestPart(
+        file_id="TP1",
+        path="parts/TP1.yaml",
+        recipes=["TP1/RH", "TP1/LH"],
+        offsets={"TP1/RH": "offsets/o.yaml"},
+    )
+    m = Manifest(created_at="2026-12-16", app_version="0", parts=[part])
+    paths = AppPaths(home=home, data_dir=home / "data")
+    for text in (head.format("TP1/LH", 5), head.format("TP1/RH", 9999), "]"):  # other part, too far, no YAML
+        (pkg / "offsets" / "o.yaml").write_text(text, encoding="utf-8")
+        with pytest.raises(PackageError, match="camera offset of TP1/RH"):
+            plan_import(paths, "st", Package(pkg, m))

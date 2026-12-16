@@ -41,7 +41,9 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from aikensa import __version__
+from aikensa.calibration.store import CalibrationStore
 from aikensa.core.paths import AppPaths
+from aikensa.domain.calibration import PartAdjust
 from aikensa.domain.reasons import ReasonCatalog, ReasonDef, load_reasons
 from aikensa.domain.recipe import PartFile, Recipe, load_part_file
 from aikensa.domain.sounds import sound_path
@@ -88,6 +90,9 @@ class ManifestPart(_M):
     reasons: list[str] = []
     sounds: list[str] = []
     settings: str | None = Field(None, description="Station settings file in the package, if exported")
+    offsets: dict[str, str] = Field(
+        {}, description="Recipe id -> its camera offset (手動補正, 品番毎) in the package, if exported"
+    )
 
 
 class ManifestReason(_M):
@@ -124,6 +129,16 @@ class ExportPlan:
     @property
     def total_bytes(self) -> int:
         return sum(p.stat().st_size for p in self.entries.values())
+
+
+def _offset(store: CalibrationStore | None, recipe_id: str, profile: str) -> PartAdjust | None:
+    """A recipe's own camera offset (手動補正, 品番毎) that is in use on this PC. It is relative to the canvas
+    (the printed template board), so it is a useful start on another PC with the same arrangement; the lens
+    calibration and the homography belong to the cameras of one PC and never travel."""
+    pa = store.load_part_adjust(recipe_id) if store else None
+    if pa is None or pa.profile != profile or all(a.is_identity for a in pa.cameras.values()):
+        return None
+    return pa
 
 
 def _recipes(pf: PartFile) -> tuple[list[Recipe], list[str]]:
@@ -238,6 +253,12 @@ def plan_export(
             if sp.is_file():
                 part.settings = f"settings/parts/{fid}.yaml"
                 plan.entries[part.settings] = sp
+            store = CalibrationStore.for_station(paths.calibration_dir, station)
+            for r in recipes:
+                if _offset(store, r.id, r.image.calibration_profile) is not None:
+                    src = store.part_adjust_path(r.id)
+                    part.offsets[r.id] = f"offsets/{src.name}"
+                    plan.entries[part.offsets[r.id]] = src
         m.parts.append(part)
     return plan
 
@@ -263,6 +284,9 @@ def write_package(plan: ExportPlan, dest: Path) -> Manifest:
             raw = manifest.model_dump(mode="json", by_alias=True)
             if raw["model_repo"] is None:
                 del raw["model_repo"]  # an older AIKENSA refuses fields it does not know
+            for p in raw["parts"]:
+                if not p["offsets"]:
+                    del p["offsets"]
             body = yaml.safe_dump(raw, allow_unicode=True, sort_keys=False)
             z.writestr(MANIFEST, body, compress_type=zipfile.ZIP_DEFLATED)
         tmp.replace(dest)
@@ -297,7 +321,7 @@ def _safe(name: str) -> bool:
         and ":" not in name
         and not p.is_absolute()
         and ".." not in p.parts
-        and p.parts[0] in {"parts", "models", "sounds", "settings", MANIFEST}
+        and p.parts[0] in {"parts", "models", "sounds", "settings", "offsets", MANIFEST}
     )
 
 
@@ -366,6 +390,9 @@ class PartPlan(_M):
     error: str | None = None
     models_missing: list[str] = Field([], description="Aliases neither in the package nor on this machine")
     settings: Status | None = Field(None, description="Station settings in the package vs this station")
+    offsets: Status | None = Field(
+        None, description="Camera offsets in the package vs this station (changed = at least one differs)"
+    )
     not_enabled: list[str] = Field([], description="Recipes this station does not inspect (parts.enabled)")
     builtin: bool = Field(
         False, description="The part comes with the program: its file is never imported, only its models"
@@ -429,6 +456,21 @@ def _check_part(src: Path, p: ManifestPart, catalog: ReasonCatalog | None) -> st
     return None
 
 
+def _read_offset(pkg: Package, p: ManifestPart, recipe_id: str) -> PartAdjust:
+    try:
+        raw = yaml.safe_load(pkg.path(p.offsets[recipe_id]).read_text(encoding="utf-8"))
+        pa = PartAdjust.model_validate(raw)
+        if pa.recipe_id != recipe_id or recipe_id not in p.recipes:
+            raise ValueError("it belongs to another part")
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        raise PackageError(f"the camera offset of {recipe_id} cannot be read: {exc}") from None
+    return pa
+
+
+def _same_offset(a: PartAdjust, b: PartAdjust | None) -> bool:
+    return b is not None and (a.profile, a.cameras) == (b.profile, b.cameras)
+
+
 def plan_import(
     paths: AppPaths, station: str | None, pkg: Package, enabled: Callable[[str], bool] | None = None
 ) -> ImportPlan:
@@ -449,6 +491,8 @@ def plan_import(
     for code, d in m.reasons.items():
         merged.setdefault(code, ReasonDef(ja=d.ja, en=d.en))
     check_catalog = ReasonCatalog(reasons=merged) if merged else None
+
+    store = CalibrationStore.for_station(paths.calibration_dir, station) if station else None
 
     parts: list[PartPlan] = []
     for p in m.parts:
@@ -473,12 +517,21 @@ def plan_import(
             settings = _status(
                 not here_settings, here_settings and not _same_file(pkg.path(p.settings), dest)
             )
+        offsets: Status | None = None
+        if p.offsets and store:
+            states = []
+            for rid in p.offsets:
+                theirs, mine_ = _read_offset(pkg, p, rid), store.load_part_adjust(rid)
+                fresh = mine_ is None or not mine_.cameras
+                states.append(_status(fresh, not fresh and not _same_offset(theirs, mine_)))
+            offsets = next((s for s in ("changed", "new") if s in states), "same")  # type: ignore[assignment]
         parts.append(PartPlan(
             file_id=p.file_id, target=target, recipes=p.recipes, status=_status(cur is None, bool(changed)),
             builtin=builtin,
             changed_files=changed, valid=error is None, error=error,
             models_missing=[a for a in p.aliases if a not in m.aliases and a not in aliases_here],
-            settings=settings, not_enabled=[r for r in p.recipes if enabled is not None and not enabled(r)],
+            settings=settings, offsets=offsets,
+            not_enabled=[r for r in p.recipes if enabled is not None and not enabled(r)],
         ))  # fmt: skip
 
     def named(have: Callable[[str], Path | None], items: dict[str, str]) -> list[NamedPlan]:
@@ -529,6 +582,7 @@ class ImportChoice(_M):
     parts: list[str] | None = Field(None, description="Part files to import (None = all)")
     overwrite: bool = Field(False, description="Replace parts that differ from this machine's")
     settings: bool = Field(False, description="Also write the exported station settings for this station")
+    offsets: bool = Field(False, description="Also take the parts' camera offsets (手動補正, 品番毎)")
     model_repo: bool = Field(False, description="Use the package's model repository on this PC")
 
 
@@ -540,6 +594,7 @@ class ImportResult(_M):
     reasons_added: list[str] = []
     sounds_added: list[str] = []
     settings_written: list[str] = []
+    offsets_written: list[str] = Field([], description="Recipes whose camera offset was taken")
     model_repo: str | None = Field(None, description="Model repository this PC uses now (set by the import)")
     models_online: list[str] = Field([], description="Model slots waiting for the model repository")
     backup: str | None = Field(None, description="Folder with the files that were replaced")
@@ -692,5 +747,15 @@ def apply_import(
             data = PartRegions.model_validate(raw)
             save_regions(paths, station, pp.file_id, data)  # the old file goes to settings history
             res.settings_written.append(pp.file_id)
+        # 5. the part's camera offsets (only when asked; used as soon as this PC has its own homography)
+        if choice.offsets and station:
+            store = CalibrationStore.for_station(paths.calibration_dir, station)
+            for rid in mp.offsets:
+                pa = _read_offset(pkg, mp, rid)
+                if not _same_offset(pa, store.load_part_adjust(rid)):  # the old file goes to its history
+                    store.save_part_adjust(
+                        pa.model_copy(update={"updated_at": datetime.now(), "note": f"import ({note})"})
+                    )
+                    res.offsets_written.append(rid)
     res.backup = str(backup.dir) if backup.used else None
     return res
