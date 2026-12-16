@@ -11,7 +11,6 @@ import {
   Group,
   NumberInput,
   SegmentedControl,
-  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -34,6 +33,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PartSelect } from "@/components/PartSelect";
 import { CalibrationNotReady, type CalibTab } from "@/components/CalibrationNotReady";
 import { api, type CalibrationStatus, type CanvasRect, type MergeAdjust, mergeSnapshotUrl } from "@/api/client";
 import { partOptions } from "@/partLabel";
@@ -203,9 +203,8 @@ export function MergeAdjustPanel({ status, profile, crop, part, onPartChange, on
             ]}
           />
           {target === "part" && (
-            <Select
+            <PartSelect
               w={360}
-              searchable
               placeholder={t("calib.adjPartPlaceholder")}
               nothingFoundMessage={t("calib.adjNoParts", { profile })}
               data={partChoices}

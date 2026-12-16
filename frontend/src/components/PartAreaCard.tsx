@@ -15,7 +15,6 @@ import {
   MultiSelect,
   NumberInput,
   SegmentedControl,
-  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -24,6 +23,7 @@ import { IconArrowBackUp, IconCopy, IconDeviceFloppy, IconRefresh } from "@table
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PartSelect } from "@/components/PartSelect";
 import { localText, uiLang } from "@/i18n";
 
 import {
@@ -297,9 +297,8 @@ export function PartAreaCard({
               />
             </Stack>
           )}
-          <Select
+          <PartSelect
             label={t("settings.areaPart")}
-            searchable
             w={480}
             value={part}
             onChange={setPart}

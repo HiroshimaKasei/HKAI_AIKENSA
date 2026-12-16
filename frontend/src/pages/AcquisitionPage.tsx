@@ -37,6 +37,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "@mantine/hooks";
 import { useTranslation } from "react-i18next";
+import { PartSelect } from "@/components/PartSelect";
 import { uiLang } from "@/i18n";
 import {
   acquisitionImageUrl,
@@ -413,9 +414,8 @@ export function AcquisitionPage() {
                   />
                 )}
                 {s.source === "part" && (
-                  <Select
+                  <PartSelect
                     label={t("acq.part")}
-                    searchable
                     placeholder={t("acq.choosePart")}
                     data={partOptions(validParts, t("nav.dailyCheck"), lang)}
                     value={s.part ?? null}

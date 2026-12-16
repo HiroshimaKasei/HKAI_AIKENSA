@@ -23,6 +23,7 @@ import { IconFocus2, IconPhoto } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PartSelect } from "@/components/PartSelect";
 import { localText, uiLang } from "@/i18n";
 import { useSearchParams } from "react-router-dom";
 import { api, type InferenceValues, type InspectionTest, type TestSource } from "@/api/client";
@@ -101,9 +102,8 @@ export function DetectionPage() {
       </Text>
       <Card withBorder>
         <Group align="flex-end" wrap="wrap">
-          <Select
+          <PartSelect
             label={t("detect.part")}
-            searchable
             w={420}
             value={part}
             onChange={(v) => {

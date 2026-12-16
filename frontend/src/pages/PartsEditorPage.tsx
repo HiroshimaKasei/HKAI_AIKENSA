@@ -11,7 +11,6 @@ import {
   Group,
   NumberInput,
   SegmentedControl,
-  Select,
   SimpleGrid,
   Stack,
   Switch,
@@ -23,6 +22,7 @@ import { IconArrowBackUp, IconDeviceFloppy, IconFilePlus, IconRocket } from "@ta
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PartSelect } from "@/components/PartSelect";
 import { InferenceSettingsCard } from "@/components/InferenceSettingsCard";
 import { NewPartModal } from "@/components/NewPartModal";
 import { PartDraftCard } from "@/components/PartDraftCard";
@@ -155,9 +155,8 @@ export function PartsEditorPage() {
         <Tabs.Panel value="part">
           <Stack>
             <Group align="flex-end">
-              <Select
+              <PartSelect
                 label={t("parts.pick")}
-                searchable
                 w={620}
                 value={file}
                 onChange={setFile}

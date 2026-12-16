@@ -1307,6 +1307,8 @@ const en: Translation = {
     removeHelp: "The part file and its pictures move to data/part_history/<part file>/deleted/ (put back by hand). A draft has no inspection results.",
   },
   parts: {
+    search: "Search number, name or vehicle",
+    searchNone: "Nothing found",
     title: "Parts & recipes",
     help: "Settings per part. Nominal values, tolerances, prompts and the result time are saved in this PC's part file (data/parts; earlier versions can be restored). Other stations get them through an export / import .zip. Pictures are saved next to the part file. Area & windows sets where the part is, its windows and extra detection / classification checks.",
     pick: "Part",

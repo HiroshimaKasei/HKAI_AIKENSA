@@ -25,6 +25,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import { PartSelect } from "@/components/PartSelect";
 import { api, type ModelDetail } from "@/api/client";
 import { partOptions } from "@/partLabel";
 
@@ -160,9 +161,8 @@ export function ModelImportPanel({
           <Card withBorder h="100%">
             <Stack>
               <Title order={5}>2. {t("models.linkStep")}</Title>
-              <Select
+              <PartSelect
                 label={t("models.selectPart")}
-                searchable
                 value={part}
                 onChange={(v) => {
                   setPart(v);

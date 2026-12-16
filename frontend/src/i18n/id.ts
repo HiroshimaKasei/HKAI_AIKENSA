@@ -1309,6 +1309,8 @@ const id: Translation = {
     removeHelp: "File part dan gambarnya dipindah ke data/part_history/<part file>/deleted/ (dapat dikembalikan manual). Draf tidak punya hasil inspeksi.",
   },
   parts: {
+    search: "Cari nomor, nama, atau kendaraan",
+    searchNone: "Tidak ditemukan",
     title: "Part & resep",
     help: "Pengaturan per part. Nilai nominal, toleransi, pemberitahuan, dan waktu tampil hasil disimpan di file part PC ini (data/parts; versi sebelumnya dapat dikembalikan). Stasiun lain mendapatkannya melalui .zip ekspor / impor. Gambar disimpan di samping file part. Area & jendela mengatur posisi part, jendelanya, dan pemeriksaan deteksi / klasifikasi tambahan.",
     pick: "Part",

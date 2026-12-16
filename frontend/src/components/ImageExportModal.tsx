@@ -1,11 +1,12 @@
 // 画像を書き出す: the pictures saved with the inspections of one part (raw nama, result kekka) as one .zip with
 // results.csv. Opened from 検査 (the selected part) and データ収集 (the person picks the part). Default: OK and NG
 // of today, raw pictures only. What matches is counted before the download.
-import { Alert, Button, Checkbox, Group, Loader, Modal, SegmentedControl, Select, Stack, Text, TextInput } from "@mantine/core";
+import { Alert, Button, Checkbox, Group, Loader, Modal, SegmentedControl, Stack, Text, TextInput } from "@mantine/core";
 import { IconAlertTriangle, IconDownload, IconInfoCircle } from "@tabler/icons-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PartSelect } from "@/components/PartSelect";
 import { api, imageExport, type ImageExportContents, type ImageExportQuery } from "@/api/client";
 import { partOptions, uiLang } from "@/partLabel";
 import { variantOf } from "@/parts";
@@ -88,13 +89,12 @@ export function ImageExportModal({ opened, onClose, part: initial }: Props) {
           {t("imageExport.help")}
         </Text>
         <Stack gap="xs">
-          <Select
+          <PartSelect
             label={t("imageExport.part")}
             placeholder={t("imageExport.choosePart")}
             data={partOptions((parts.data ?? []).filter((p) => p.valid || p.id === initial), t("nav.dailyCheck"), lang)}
             value={part}
             onChange={setPart}
-            searchable
           />
           {siblings.length > 1 && (
             <Checkbox

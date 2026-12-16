@@ -31,6 +31,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PartSelect } from "@/components/PartSelect";
 import { uiLang } from "@/i18n";
 import { api, type PartVariant, type PartVariants, type RecipeInfo } from "@/api/client";
 import { partOptions } from "@/partLabel";
@@ -527,11 +528,10 @@ function VariantForm({
           </>
         )}
         {mode === "add" && others.length > 0 && (
-          <Select
+          <PartSelect
             label={t("variants.fromPart")}
             description={t("variants.fromPartHelp")}
             placeholder={t("variants.fromPartPick")}
-            searchable
             clearable
             leftSection={<IconCopy size={14} />}
             data={partOptions(others, undefined, uiLang(i18n.language))}

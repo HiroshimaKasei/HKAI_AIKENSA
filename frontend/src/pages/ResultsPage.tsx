@@ -4,6 +4,7 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { PartSelect } from "@/components/PartSelect";
 import { localText } from "@/i18n";
 import {
   Alert,
@@ -18,7 +19,6 @@ import {
   Loader,
   Modal,
   SegmentedControl,
-  Select,
   SimpleGrid,
   Stack,
   Table,
@@ -155,13 +155,12 @@ export function ResultsPage() {
             </Group>
           </Group>
           <Group align="end" wrap="wrap">
-            <Select
+            <PartSelect
               label={t("results.part")}
               placeholder={t("results.allParts")}
               data={partOptions((parts.data ?? []).filter((p) => p.valid))}
               value={part}
               onChange={setPart}
-              searchable
               clearable
               w={420}
             />

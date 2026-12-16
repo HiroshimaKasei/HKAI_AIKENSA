@@ -9,6 +9,8 @@ Last updated **2026-12-16**. Read this first when you pick the work up again, th
   see it. Now: green message on the dashboard, events there in words (`frontend/src/eventText.ts`; hover = the raw event, the I/O page
   stays raw), モデル管理 with 今すぐ確認, search and the release per model. Tried on a simulated server (release 1 → 2). A
   running PC looks again every 30 minutes (test only, not seen on a station).
+- **2026-12-16, part boxes have a real search** (`components/PartSelect.tsx`, all pages): a click empties the box, words in any order,
+  full-width letters too. Before, the old part's text stood in the way. Tried in a browser.
 - **2026-12-16, a new check's slot was missing on モデル管理 → 取り込み・割り当て**: slots of switched-off checks were hidden, and a new check stays
   off until it has a model. Now listed as 「検査オフ」 (`part_model_report(with_off=True)`); linking needs no force. Seen once, not fixed: a
   model import in the first seconds after the start can fail while torchvision is still loading (try again).

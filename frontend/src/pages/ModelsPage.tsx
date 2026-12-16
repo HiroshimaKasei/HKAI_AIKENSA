@@ -13,7 +13,6 @@ import {
   Loader,
   NavLink,
   ScrollArea,
-  Select,
   Stack,
   Switch,
   Table,
@@ -27,6 +26,7 @@ import { IconAlertTriangle, IconCheck, IconRefresh, IconSearch } from "@tabler/i
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { matches, PartSelect } from "@/components/PartSelect";
 import { localText, uiLang } from "@/i18n";
 import { useSearchParams } from "react-router-dom";
 import { api, type ModelInfo, type ModelUpdateSlot, type PartStatus } from "@/api/client";
@@ -45,11 +45,6 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 /** Every word of the search is somewhere in the texts (part number, model name, file name …). */
-const matches = (search: string, ...texts: (string | null | undefined)[]) => {
-  const all = texts.join(" ").toLowerCase();
-  return search.toLowerCase().split(/\s+/).every((w) => all.includes(w));
-};
-
 function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const { t } = useTranslation();
   return (
@@ -383,9 +378,8 @@ function PartCheck({ part, setPart }: { part: string | null; setPart: (id: strin
       <Text c="dimmed" fz="sm">
         {t("models.help")}
       </Text>
-      <Select
+      <PartSelect
         label={t("models.selectPart")}
-        searchable
         maw={420}
         value={part}
         onChange={setPart}
