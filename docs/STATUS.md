@@ -7,8 +7,8 @@ Last updated **2026-12-16**. Read this first when you pick the work up again, th
 
 - **2026-12-16, model updates are visible** (docs/MODEL_UPDATE_PLAN.md §0): a client PC took release 2 from Hugging Face, but nobody could
   see it. Now: green message on the dashboard, events there in words (`frontend/src/eventText.ts`; hover = the raw event, the I/O page
-  stays raw), モデル管理 with 今すぐ確認, search and the release per model. Tried on a simulated server (release 1 → 2). Open: should
-  a running PC look again by itself (now only at the start)?
+  stays raw), モデル管理 with 今すぐ確認, search and the release per model. Tried on a simulated server (release 1 → 2). A
+  running PC looks again every 30 minutes (test only, not seen on a station).
 - **2026-12-16, second client PC had only the access key** (no connection code): 接続テスト stayed dark without a reason. Now the page says
   why, and a key typed before the code is kept. A PC with an older program: code first, then the key.
 - **2026-12-16, 声を試す** in 設定 → アシスタント: one sentence through the speaker, in the language of the screen. Tried without sound

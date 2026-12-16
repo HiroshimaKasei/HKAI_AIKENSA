@@ -6,6 +6,7 @@ Newest first. Each entry: date, decision, why, status. Open questions from PROPO
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-16 | **Running PCs look for released models every 30 minutes**, not only at the start | The line PCs run all day; a published model did not reach them before the next start |
 | 2026-12-16 | **Typed answers are read aloud too while the voice is on** (changes "only in talking mode"): no microphone needed, a speaker button in her window switches it off. On 検査 / 日常点検 her window opens over the menu | Not every PC has a microphone; the live view must stay visible |
 | 2026-12-16 | **あい-ちゃん may operate, always behind はい / いいえ** (docs/ASSISTANT_PLAN.md §15): own switch, off by default, only on the station PC; 検査, 品番, 社員番号, PPMS, counts, prompts, 日常点検. The program, not the model, decides what counts as an order and whether it was done | The user wants her to press the button and more. A small model sometimes says "done" without doing it (seen in a trial), so that answer is never shown |
 | 2026-12-16 | **Talking mode with her name as the wake word** (changes "no wake word" of the plan §6): microphone symbol beside her and in the menu, works without the chat window; only what is said with 「あいーちゃん」 is answered, everything else is dropped. Whisper large-v3-turbo, VOICEVOX, Supertonic; own process; on the processor when the card is full | Wish of the user. The inspection's GPU memory is never used; nothing is recorded |

@@ -2842,7 +2842,7 @@ export interface paths {
         put?: never;
         /**
          * Publish
-         * @description Publish these slots' models as a new release. Every station gets them at its next start.
+         * @description Publish these slots' models as a new release. Every station gets them within 30 minutes.
          */
         post: operations["publish_api_model_updates_publish_post"];
         delete?: never;

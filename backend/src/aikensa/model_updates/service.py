@@ -1,9 +1,9 @@
 """Model updates of this PC: look for a new release, download, check, link, go back - and publish.
 
-At the start (in the background, after the cameras) the newest release is read. With 自動更新 on (default) the
-models of this PC's parts that have a newer released checkpoint are downloaded and linked between two
-inspections; off = the page shows them and somebody presses 更新. Without a connection the station goes
-on with the models it has and asks again later.
+At the start (in the background, after the cameras) and every 30 minutes the newest release is read. With
+自動更新 on (default) the models of this PC's parts that have a newer released checkpoint are downloaded and
+linked between two inspections; off = the page shows them and somebody presses 更新. Without a connection
+the station goes on with the models it has and asks again later.
 
 Only the model changes: part files (crop, mm/px, resolution, thresholds, tolerances) are never touched. A
 model a person chose on this PC is kept:
@@ -52,6 +52,7 @@ log = logging.getLogger(__name__)
 
 FIRST_CHECK_S = 20.0  # after the start: cameras and the first inspection go first
 RETRY_S = 600.0  # no connection: ask again
+AGAIN_S = 1800.0  # a PC that keeps running: look for a newer release
 WAITING = ("new", "update")  # states an automatic update acts on
 SOURCE_NOTE = "model update"  # registry source / alias note of a released checkpoint
 
@@ -276,21 +277,23 @@ class ModelUpdates:
     def busy(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def _start_job(self, kind: str, work: Callable[[], None], wait: bool) -> None:
+    def _start_job(self, kind: str, work: Callable[[], None], wait: bool, quiet: bool = False) -> None:
         with self._lock:
             if self.busy():
                 raise UpdateError("running", "a model update is already running")
             self._cancel.clear()
             self.job = {"state": "running", "kind": kind, "bytes": 0, "total": None, "done": [],
                         "started_at": _now(), "finished_at": None}  # fmt: skip
-            self._thread = threading.Thread(target=self._run, args=(work,), name="model_updates", daemon=True)
+            self._thread = threading.Thread(
+                target=self._run, args=(work, quiet), name="model_updates", daemon=True
+            )
             self._thread.start()
             thread = self._thread
         if wait:
             thread.join()
 
-    def _run(self, work: Callable[[], None]) -> None:
-        state = "done"
+    def _run(self, work: Callable[[], None], quiet: bool = False) -> None:
+        state, before = "done", self.problem
         try:
             work()
             self.problem = None
@@ -306,12 +309,14 @@ class ModelUpdates:
             self.problem = {"code": code, "message": str(exc)}
             log.warning("model update: %s", exc)
         self.job.update(state=state, finished_at=_now())
-        if self.bus is not None:
+        news = self.job["done"] or (self.problem is not None and self.problem != before)
+        if self.bus is not None and (news or not quiet):
             self.bus.publish("models.updates", **{k: self.job[k] for k in ("state", "kind", "done")})
 
-    def check(self, wait: bool = False) -> None:
-        """Look for a new release; with 自動更新 also install what it has for this PC."""
-        self._start_job("check", self._check, wait)
+    def check(self, wait: bool = False, quiet: bool = False) -> None:
+        """Look for a new release; with 自動更新 also install what it has for this PC.
+        ``quiet``: an event only when a model changed or a new problem came up."""
+        self._start_job("check", self._check, wait, quiet)
 
     def install(self, take: list[str] | None = None, wait: bool = False) -> None:
         """Look again and install what is waiting, also without 自動更新. ``take``: these aliases also when a
@@ -539,22 +544,23 @@ class ModelUpdates:
         self.job["done"] = aliases
         log.info("model release %d published: %s", number, ", ".join(aliases))
 
-    # -- at the start --------------------------------------------------------------------------------
+    # -- at the start, and again while the PC runs ---------------------------------------------------
     def start(self, delay_s: float = FIRST_CHECK_S) -> None:
         self._stop.clear()
 
         def loop() -> None:
-            wait = delay_s
+            wait, first = delay_s, True
             while not self._stop.wait(wait):
                 wait = RETRY_S
                 if cfg.load(self.paths).connection() is None:
                     continue  # set up later: the page checks at once, this only keeps looking
                 try:
-                    self.check(wait=True)
+                    self.check(wait=True, quiet=not first)
                 except UpdateError:  # another job runs
                     continue
+                first = False
                 if self.problem is None or self.problem["code"] not in ("offline", "download"):
-                    return
+                    wait = AGAIN_S
 
         threading.Thread(target=loop, name="model_updates_auto", daemon=True).start()
 

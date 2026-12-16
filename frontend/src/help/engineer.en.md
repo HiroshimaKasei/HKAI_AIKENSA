@@ -234,7 +234,7 @@ Sends the results to the central MySQL server (`AIKENSAresults.inspection_result
 
 ![Settings → Model updates](img/e-settings-updates.jpg)
 
-Lets this PC take published AI models automatically. Update a model on one PC (the publishing PC) and [publish](#publish) it: the other PCs take it at their next start.
+Lets this PC take published AI models automatically. Update a model on one PC (the publishing PC) and [publish](#publish) it: the other PCs take it within about 30 minutes (a PC that is off: at its next start).
 
 **Only the models change.** Part settings such as crop, mm/px, resolution, thresholds and tolerances stay as they are. Those move with the part package (.zip).
 
@@ -247,7 +247,7 @@ Lets this PC take published AI models automatically. Update a model on one PC (t
 
 **To use a new release at once on a PC that keeps running**: press **Check now** there. It is done when the part shows "release N" and "up to date" in the table "Models on this PC". For a day, the dashboard also says "AI models were updated".
 
-**Update automatically** (on by default): about 20 seconds after the start AIKENSA looks for new models, downloads them and switches between two inspections. Off: the dashboard only tells you, and **Update** takes them. Without internet, inspection goes on with the models on this PC (it looks again every 10 minutes).
+**Update automatically** (on by default): about 20 seconds after the start, and then every 30 minutes, AIKENSA looks for new models, downloads them and switches between two inspections. Off: the dashboard only tells you, and **Update** takes them. Without internet, inspection goes on with the models on this PC (it looks again every 10 minutes).
 
 | State | Meaning |
 |---|---|
@@ -688,7 +688,7 @@ Sends a retrained model to every PC. Only on the publishing PC ([preparation](#u
 3. Open the **Publish** tab. Only models that differ from the published ones are shown.
 4. Tick the models, write **What changed** and press **Publish**.
 
-- PCs with automatic updates use the model from their next start.
+- PCs with automatic updates use the model within about 30 minutes. A new gauge model makes the daily check of that day necessary again.
 - If it was not good: restore the earlier model under **3. History** and publish again. Every PC then goes back to it.
 
 > [!WARNING]

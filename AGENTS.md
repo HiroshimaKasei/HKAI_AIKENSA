@@ -126,7 +126,7 @@ backend/src/aikensa/
                     from = repository + publisher key, never the access key)
   model_updates/    released AI models (docs/MODEL_UPDATE_PLAN.md §0): release (signed list), sources (folder / Hugging Face),
                     settings (data/settings/model_updates.yaml; access + signing key DPAPI-encrypted), service (publish; on a
-                    station: check 20 s after the start, download, switch between inspections, go back; `last` = what came last, told on the dashboard). Links models only,
+                    station: check 20 s after the start and every 30 min, download, switch between inspections, go back; `last` = what came last, told on the dashboard). Links models only,
                     never edits a part file; state in data/models/updates.yaml
   results/          export (画像を書き出す: saved nama / kekka pictures of a part as a .zip made while it is sent; /api/image-export),
                     store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /

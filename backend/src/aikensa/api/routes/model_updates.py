@@ -184,5 +184,5 @@ async def publishable(state: AppState = Depends(get_state)) -> list[PublishRowOu
 
 @router.post("/publish", response_model=ModelUpdatesOut)
 async def publish(body: PublishIn, state: AppState = Depends(get_state)) -> ModelUpdatesOut:
-    """Publish these slots' models as a new release. Every station gets them at its next start."""
+    """Publish these slots' models as a new release. Every station gets them within 30 minutes."""
     return await _then_state(state, lambda u: u.publish(body.aliases, body.note))

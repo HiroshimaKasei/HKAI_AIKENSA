@@ -309,8 +309,8 @@ def test_at_the_start_and_again_when_offline(
     seen = threading.Event()
     real = line.updates.check
 
-    def check(wait: bool = False) -> None:
-        real(wait)
+    def check(wait: bool = False, quiet: bool = False) -> None:
+        real(wait, quiet)
         if line.updates.problem:
             assert line.updates.problem["code"] == "offline" and line.reg.aliases()[HANIRE] != v2
             seen.set()
@@ -325,6 +325,37 @@ def test_at_the_start_and_again_when_offline(
         threading.Event().wait(0.05)
     line.updates.stop()
     assert line.reg.aliases()[HANIRE] == v2
+
+
+def test_a_running_pc_looks_again_without_noise(maker: Pc, line: Pc, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("aikensa.model_updates.service.AGAIN_S", 0.05)
+    told: list[dict[str, Any]] = []
+
+    class Bus:
+        def publish(self, _type: str, **data: Any) -> None:
+            told.append(data)
+
+    line.updates.bus = Bus()  # type: ignore[assignment]
+    checks = 0
+    real = line.updates.check
+
+    def check(wait: bool = False, quiet: bool = False) -> None:
+        nonlocal checks
+        real(wait, quiet)
+        checks += 1
+
+    def until(ok: Callable[[], bool]) -> bool:
+        return any(ok() or threading.Event().wait(0.05) for _ in range(200))
+
+    monkeypatch.setattr(line.updates, "check", check)
+    line.updates.start(delay_s=0.01)
+    assert until(lambda: checks >= 4)
+    assert len(told) == 1 and told[0]["done"] == []  # only the first check after the start is told
+    v2 = maker.link(HANIRE, CLASSIFY, "v2")
+    maker.publish(HANIRE)  # while the station runs
+    assert until(lambda: line.reg.aliases()[HANIRE] == v2 and len(told) == 2)
+    line.updates.stop()
+    assert told[1]["done"] == [HANIRE]
 
 
 # -- two publishing PCs -----------------------------------------------------------------------------------

@@ -15,7 +15,7 @@ on by default)"; part settings travel in the part package, which also names the 
 
 | Topic | Built |
 |---|---|
-| Update | **Automatic by default** (設定 → モデル更新 → 自動更新). Off = a notice on the dashboard with 「更新」. Checked 20 s after the start, links move only between two inspections. |
+| Update | **Automatic by default** (設定 → モデル更新 → 自動更新). Off = a notice on the dashboard with 「更新」. Checked 20 s after the start and every 30 minutes (no connection: every 10), without an event while nothing changes; links move only between two inspections. |
 | What changes | Models only. No part file is touched: crop, resolution, mm/px, detection values, tolerances stay. |
 | Release | `release.json` (newest), `releases/<n>.json`, `models/<sha256>.pt` in a private Hugging Face repository or a folder. The text of the release is signed (Ed25519). A release older than one already seen is refused. |
 | Known publishers | Not a list in git: the **connection code** (`aikensa-models;<place>;<public key>`) is pasted once, or comes with a part package. It holds no secret. |
@@ -31,8 +31,8 @@ Tried on this PC with two simulated PCs, a shared folder and the real checkpoint
 package import (29 of 32 recipes; the other 3 have no models on the first PC either), then one model exchanged and taken by the other
 PC after a restart with its own crop unchanged. The same day release 1 went to the private
 repository `HiroshimaKasei/aikensa-models`, and a simulated new PC took all 38 slots from it (869 MB in about 2 minutes) [M].
-**First client PC, 2026-12-16:** release 2 (one keypoint model) reached it with a restart (the SHA-256 in its モデル管理 is the released one). A PC that
-keeps running does not look again by itself: 今すぐ確認 or a restart.
+**First client PC, 2026-12-16:** release 2 (one keypoint model) reached it with a restart (the SHA-256 in its モデル管理 is the released one). Since
+the same day a PC that keeps running looks again every 30 minutes.
 
 ### Structure of the repository
 

@@ -234,7 +234,7 @@ Mengirim hasil ke server MySQL pusat (`AIKENSAresults.inspection_results`).
 
 ![Pengaturan → Pembaruan model](img/e-settings-updates.jpg)
 
-Membuat PC ini mengambil model AI terbitan secara otomatis. Perbarui model di satu PC (PC penerbit) lalu [terbitkan](#publish): PC lain mengambilnya saat dinyalakan berikutnya.
+Membuat PC ini mengambil model AI terbitan secara otomatis. Perbarui model di satu PC (PC penerbit) lalu [terbitkan](#publish): PC lain mengambilnya dalam sekitar 30 menit (PC yang mati: saat dinyalakan berikutnya).
 
 **Hanya model yang berubah.** Pengaturan part seperti crop, mm/px, resolusi, ambang batas, dan toleransi tetap. Pengaturan itu dipindahkan dengan paket part (.zip).
 
@@ -247,7 +247,7 @@ Membuat PC ini mengambil model AI terbitan secara otomatis. Perbarui model di sa
 
 **Agar rilis baru langsung dipakai di PC yang sedang menyala**: tekan **Periksa sekarang** di PC itu. Selesai jika part tersebut menampilkan "rilis N" dan "terbaru" di tabel "Model di PC ini". Selama sehari, dasbor juga menampilkan "Model AI telah diperbarui".
 
-**Perbarui otomatis** (aktif secara bawaan): sekitar 20 detik setelah mulai, AIKENSA mencari model baru, mengunduhnya, dan menggantinya di antara dua inspeksi. Jika mati, dasbor hanya memberi tahu dan **Perbarui** mengambilnya. Tanpa internet, inspeksi berlanjut dengan model di PC ini (diperiksa lagi setiap 10 menit).
+**Perbarui otomatis** (aktif secara bawaan): sekitar 20 detik setelah mulai, lalu setiap 30 menit, AIKENSA mencari model baru, mengunduhnya, dan menggantinya di antara dua inspeksi. Jika mati, dasbor hanya memberi tahu dan **Perbarui** mengambilnya. Tanpa internet, inspeksi berlanjut dengan model di PC ini (diperiksa lagi setiap 10 menit).
 
 | Status | Arti |
 |---|---|
@@ -688,7 +688,7 @@ Mengirim model yang dilatih ulang ke semua PC. Hanya di PC penerbit ([persiapan]
 3. Buka tab **Terbitkan**. Hanya model yang berbeda dari terbitan yang ditampilkan.
 4. Centang modelnya, tulis **Apa yang berubah**, lalu tekan **Terbitkan**.
 
-- PC dengan pembaruan otomatis memakai model itu sejak dinyalakan berikutnya.
+- PC dengan pembaruan otomatis memakai model itu dalam sekitar 30 menit. Model gauge baru membuat pemeriksaan harian hari itu perlu diulang.
 - Jika hasilnya tidak baik: kembalikan model sebelumnya di **3. Riwayat** lalu terbitkan lagi. Semua PC kembali ke model itu.
 
 > [!WARNING]
