@@ -86,6 +86,7 @@ export function AssistantSettingsPanel() {
       >
         <Stack>
           <SwitchCard {...props} />
+          <VoiceCard {...props} />
           <InstalledCard {...props} />
         </Stack>
         <GetModelCard {...props} />
@@ -94,11 +95,75 @@ export function AssistantSettingsPanel() {
   );
 }
 
+const setter = (s: LocalAi["settings"], run: Run) => (change: Partial<LocalAiIn>) => {
+  const { enabled, context, think_why, operate, voice, speaker } = s;
+  run(() => api.setLocalAi({ enabled, context, think_why, operate, voice, speaker, ...change }));
+};
+
+/** Talking mode: the voice pack (Whisper and the voices), its switch, her voice. */
+function VoiceCard({ d, locked, run }: CardProps) {
+  const { t, i18n } = useTranslation();
+  const { settings: s, voice: v, status } = d;
+  const set = setter(s, run);
+  return (
+    <Card withBorder>
+      <Stack>
+        <Group justify="space-between">
+          <Title order={4}>{t("assistant.voice.title")}</Title>
+          {v.installed && <Badge color={STATE_COLOR[status.voice]}>{t(`assistant.state.${status.voice}`)}</Badge>}
+        </Group>
+        <Text size="sm" c="dimmed">
+          {t("assistant.voice.help")}
+        </Text>
+        {v.installed ? (
+          <>
+            <Switch
+              size="md"
+              label={t("assistant.voice.enable")}
+              description={t("assistant.voice.enableHelp")}
+              checked={s.voice}
+              disabled={locked}
+              onChange={(e) => set({ voice: e.currentTarget.checked })}
+            />
+            {v.error && (
+              <Alert color="red">
+                <Text size="sm">{v.error}</Text>
+              </Alert>
+            )}
+            {v.on_cpu && <Text size="sm">{t("assistant.voice.onCpu")}</Text>}
+            <Select
+              label={t("assistant.voice.speaker")}
+              description={t("assistant.voice.speakerHelp")}
+              maw={520}
+              allowDeselect={false}
+              disabled={locked}
+              value={v.speaker}
+              data={v.speakers.map((x) => ({ value: x.id, label: localText(x.label, uiLang(i18n.language)) ?? x.id }))}
+              onChange={(x) => x && set({ speaker: x })}
+            />
+          </>
+        ) : (
+          <Button
+            style={{ alignSelf: "flex-start" }}
+            leftSection={<IconCloudDownload size={16} />}
+            disabled={locked || d.job.state === "running"}
+            onClick={() => run(api.installLocalAiVoice)}
+          >
+            {t("assistant.voice.install", { size: gb(v.size) })}
+          </Button>
+        )}
+        <Text size="xs" c="dimmed">
+          {t("assistant.voice.credit", { who: v.speakers.find((x) => x.id === v.speaker)?.credit })}
+        </Text>
+      </Stack>
+    </Card>
+  );
+}
+
 function SwitchCard({ d, locked, run }: CardProps) {
   const { t } = useTranslation();
   const { settings: s, status, gpu } = d;
-  const set = (change: Partial<LocalAiIn>) =>
-    run(() => api.setLocalAi({ enabled: s.enabled, context: s.context, think_why: s.think_why, ...change }));
+  const set = setter(s, run);
   const used = gpu.total_gb != null && gpu.free_gb != null ? gpu.total_gb - gpu.free_gb : null;
   return (
     <Card withBorder>
@@ -140,6 +205,14 @@ function SwitchCard({ d, locked, run }: CardProps) {
           checked={s.think_why}
           disabled={locked}
           onChange={(e) => set({ think_why: e.currentTarget.checked })}
+        />
+        <Switch
+          size="md"
+          label={t("assistant.operate")}
+          description={t("assistant.operateHelp")}
+          checked={s.operate}
+          disabled={locked}
+          onChange={(e) => set({ operate: e.currentTarget.checked })}
         />
         <Select
           label={t("assistant.context")}

@@ -62,6 +62,126 @@ models:
       sha256: 853698ce7aa6c7ba732478bad280240969ddf7b0fcbf93900046f63903a83383
       size: 921705024
 
+# Talking (設定 → アシスタント → 声): a folder of packages and models, unpacked under data/models/assistant/runtime/. It
+# runs in its own process with AIKENSA's Python 3.11; numpy and the CUDA files of PyTorch come from AIKENSA.
+#   lib         faster-whisper, CTranslate2, tokenizers, ONNX Runtime, supertonic, voicevox_core (all MIT / Apache-2.0)
+#   whisper     Whisper large-v3-turbo (MIT)
+#   voicevox    VOICEVOX voices, dictionary and runtime (VOICEVOX terms: the credit is shown next to the voice)
+#   supertonic  Supertonic 3, English and Indonesian (OpenRAIL-M)
+voice:
+  version: "1"
+  gpu_gb: 1.1 # Whisper; the voices run on the CPU
+  speakers: # all of 0.vvm. The credit has to stay on the screen.
+    - id: tsumugi
+      style: 8
+      label: { ja: "春日部つむぎ", en: "Kasukabe Tsumugi", id: "Kasukabe Tsumugi" }
+      credit: "VOICEVOX:春日部つむぎ"
+    - id: zundamon
+      style: 3
+      label: { ja: "ずんだもん (社内用)", en: "Zundamon (inside our company)", id: "Zundamon (di dalam perusahaan kami)" }
+      credit: "VOICEVOX:ずんだもん"
+  files:
+    - to: lib
+      unpack: zip
+      url: https://files.pythonhosted.org/packages/05/99/49ee85903dee060d9f08297b4a342e5e0bcfca2f027a07b4ee0a38ab13f9/faster_whisper-1.2.1-py3-none-any.whl
+      sha256: 79a66ad50688c0b794dd501dc340a736992a6342f7f95e5811be60b5224a26a7
+      size: 1118909
+    - to: lib
+      unpack: zip
+      url: https://files.pythonhosted.org/packages/3f/a8/02c35c7186864b29a846e9e3cdb020c51797388546dc5b4eed09055fa23f/ctranslate2-4.9.3-cp311-cp311-win_amd64.whl
+      sha256: cec393cff08f33a8cd2b382921f818e8caa2a7e9b8ba7a3d1a56e7dd75ec95da
+      size: 23109539
+    - to: lib
+      unpack: zip
+      url: https://files.pythonhosted.org/packages/07/ff/c797464da311c580ec477077a5c65d7841599a46c35392b5978c0a5ae9a4/onnxruntime-1.32.0-cp311-cp311-win_amd64.whl
+      sha256: d7e0c45cc5f456ad7805e6dd256a7662736cda9c2fd17becae194eb3c2f6df72
+      size: 16695880
+    - to: lib
+      unpack: zip
+      url: https://files.pythonhosted.org/packages/d1/6c/24f074c9a0efb98e61b20aafe6b2641922d5db24e447d5d6daffd9e17555/tokenizers-0.23.3-cp310-abi3-win_amd64.whl
+      sha256: 1f0823bb00c5fdc98e487354d54dd55a03848d61a1a0bf29a68c77f24f3b26c3
+      size: 2872101
+    - to: lib
+      unpack: zip
+      url: https://files.pythonhosted.org/packages/8f/9f/d3c0367115b378d09a3866502609841c283fbd48c5b8f58902a03f81b752/supertonic-1.3.1-py3-none-any.whl
+      sha256: 0079c9d4166008b8a6eeae95f20c092148786b7232192dd3dd9f358960c6c077
+      size: 51871
+    - to: lib
+      unpack: zip
+      url: https://github.com/VOICEVOX/voicevox_core/releases/download/0.17.1/voicevox_core-0.17.1-cp310-abi3-win_amd64.whl
+      sha256: faaac91e7b19c32d60fcbd4f38b91681e576ec3de01330aa3f37c33ae05db6d1
+      size: 2022868
+    - to: voicevox/ort
+      unpack: tar
+      url: https://github.com/VOICEVOX/onnxruntime-builder/releases/download/voicevox_onnxruntime-1.23.2/voicevox_onnxruntime-win-x64-1.23.2.tgz
+      sha256: 1bf9635d1c0ffd4e7345e0f628cecbabde65782c73c5051d52a52e7edf7ce11c
+      size: 5414881
+    - to: voicevox/dic
+      unpack: tar
+      url: https://github.com/r9y9/open_jtalk/releases/download/v1.11.1/open_jtalk_dic_utf_8-1.11.tar.gz
+      sha256: fe6ba0e43542cef98339abdffd903e062008ea170b04e7e2a35da805902f382a
+      size: 23646843
+    - to: voicevox/0.vvm
+      url: https://github.com/VOICEVOX/voicevox_vvm/releases/download/0.17.1/0.vvm
+      sha256: ecd35374d4182cd883cba5040376f7f888cc6ba248b1c2f4cea07cdb34bb1318
+      size: 59308488
+    - to: whisper/config.json
+      url: https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8/config.json
+      sha256: b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e
+      size: 2263
+    - to: whisper/model.bin
+      url: https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8/model.bin
+      sha256: e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da
+      size: 1617884929
+    - to: whisper/preprocessor_config.json
+      url: https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8/preprocessor_config.json
+      sha256: 7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711
+      size: 340
+    - to: whisper/tokenizer.json
+      url: https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8/tokenizer.json
+      sha256: 297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd
+      size: 2710337
+    - to: whisper/vocabulary.json
+      url: https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8/vocabulary.json
+      sha256: c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1
+      size: 1068114
+    - to: supertonic/LICENSE
+      url: https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/LICENSE
+      sha256: 0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f
+      size: 15007
+    - to: supertonic/config.json
+      url: https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/config.json
+      sha256: 4099082b107a9d4029849ac76b89eca65e03732660969c2babe5bf308c7357f2
+      size: 174
+    - to: supertonic/onnx/duration_predictor.onnx
+      url: https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/duration_predictor.onnx
+      sha256: c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db
+      size: 3700147
+    - to: supertonic/onnx/text_encoder.onnx
+      url: https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/text_encoder.onnx
+      sha256: c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff
+      size: 36416150
+    - to: supertonic/onnx/tts.json
+      url: https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/tts.json
+      sha256: 42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09
+      size: 8253
+    - to: supertonic/onnx/unicode_indexer.json
+      url: https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/unicode_indexer.json
+      sha256: 9bf7346e43883a81f8645c81224f786d43c5b57f3641f6e7671a7d6c493cb24f
+      size: 277676
+    - to: supertonic/onnx/vector_estimator.onnx
+      url: https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/vector_estimator.onnx
+      sha256: 883ac868ea0275ef0e991524dc64f16b3c0376efd7c320af6b53f5b780d7c61c
+      size: 256534781
+    - to: supertonic/onnx/vocoder.onnx
+      url: https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/onnx/vocoder.onnx
+      sha256: 085de76dd8e8d5836d6ca66826601f615939218f90e519f70ee8a36ed2a4c4ba
+      size: 101424195
+    - to: supertonic/voice_styles/F1.json
+      url: https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/voice_styles/F1.json
+      sha256: bbdec6ee00231c2c742ad05483df5334cab3b52fda3ba38e6a07059c4563dbc2
+      size: 292046
+
 limits:
   # reading memory (word-pieces) by the card's memory: the first line that fits is used, the next one when
   # memory is short at the start. The worker manual alone needs about 9,000.

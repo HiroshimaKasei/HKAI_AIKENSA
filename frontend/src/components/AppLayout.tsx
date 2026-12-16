@@ -35,7 +35,7 @@ import { useTranslation } from "react-i18next";
 import { Link, NavLink as RouterLink, Outlet, useLocation } from "react-router-dom";
 import { StateBadge } from "./StateBadge";
 import { AgentScreen } from "@/components/AgentCard";
-import { AssistantButton, useAssistantStatus } from "@/components/AssistantChat";
+import { AssistantButton } from "@/components/AssistantChat";
 import { AssistantFloat } from "@/components/AssistantFloat";
 import { AikensaLogo, CompanyLogo } from "@/components/Brand";
 import { QuitButton } from "@/components/QuitButton";
@@ -43,6 +43,7 @@ import { CameraProblems } from "@/components/CameraProblems";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NoNameBanner } from "@/components/NoNameBanner";
 import { NoPartsBanner } from "@/components/NoPartsBanner";
+import { useAssistantStatus } from "@/hooks/useConversation";
 import { useEvents } from "@/hooks/useEvents";
 import { useStatus } from "@/hooks/useStatus";
 import { LANGS, setLanguage, type Lang } from "@/i18n";
@@ -265,8 +266,8 @@ export function AppLayout() {
         </AppShell.Section>
       </AppShell.Navbar>
 
-      {/* an agent's question (はい / いいえ), over the menu; nothing while the MCP server is off */}
-      <AgentScreen />
+      {/* an agent's question (はい / いいえ), over the menu; nothing while neither an agent nor あい-ちゃん may operate */}
+      <AgentScreen aiOperates={!!assistant?.operate} />
 
       {/* あい-ちゃん, the AI assistant, over the pages: her conversation stays when the page changes */}
       {assistant?.enabled && <AssistantFloat open={chat} setOpen={setChatWanted} />}

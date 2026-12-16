@@ -33,6 +33,7 @@ from aikensa.domain.results import OperatorEntry
 from aikensa.engine.part_image import Plane, part_plane
 from aikensa.engine.part_settings import rect_windows
 from aikensa.imageio import encode_jpeg
+from aikensa.results.export import CSV_HEADER, csv_row
 from aikensa.results.images import resolve
 from aikensa.runtime.production import ProductionError
 
@@ -201,10 +202,6 @@ def last_image(state: AppState = Depends(get_state)) -> Response:
 
 # -- results DB ---------------------------------------------------------------------------------
 _DAY = r"^\d{4}-\d{2}-\d{2}$"
-_CSV_HEADER = [
-    "id", "time", "station", "recipe", "part_number", "status", "reason", "reason_text",
-    "inspector", "ppms", "input_status", "cycle_ms", "labels", "values_mm", "results",
-]  # fmt: skip
 
 
 def results_of_kind(state: AppState, kind: str | None) -> dict[str, list[str]]:
@@ -267,24 +264,9 @@ async def results_csv(
         reasons = state.runtime.inspector.library.reasons
         out = io.StringIO()
         w = csv.writer(out, lineterminator="\r\n")
-        w.writerow(_CSV_HEADER)
+        w.writerow(CSV_HEADER)
         for r in rows:
-            m = r.get("measurements") or {}
-            text = ""
-            if r["reason"] and reasons is not None:
-                try:
-                    rt = reasons.text(r["reason"])
-                    text = rt.get(lang) or rt.get("en") or rt.get("ja") or ""
-                except Exception:
-                    text = ""
-            w.writerow([
-                r["id"], r["ts"], r["station"], r["recipe_id"], r["part_number"], r["status"],
-                r["reason"] or "", text, r["inspector_id"] or "", r["ppms"] or "", r["input_status"],
-                "" if r["duration_ms"] is None else round(r["duration_ms"]),
-                " ".join(str(x) for x in m.get("labels") or []),
-                " ".join("" if v is None else f"{v:.2f}" for v in m.get("values") or []),
-                " ".join("1" if v else "0" for v in m.get("results") or []),
-            ])  # fmt: skip
+            w.writerow(csv_row(r, reasons, lang))
         return out.getvalue().encode("utf-8-sig")  # BOM: Excel then reads the Japanese text
 
     data = await run_in_threadpool(work)

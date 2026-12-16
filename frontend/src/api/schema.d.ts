@@ -2294,6 +2294,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/image-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Image Export Contents
+         * @description What the .zip would contain: shown before the download (nothing is read from the pictures).
+         */
+        get: operations["image_export_contents_api_image_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/image-export.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Image Export
+         * @description The pictures and ``results.csv`` as one .zip, made while it is sent. It waits while an inspection
+         *     runs.
+         */
+        get: operations["image_export_api_image_export_zip_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/daily-check": {
         parameters: {
             query?: never;
@@ -2942,9 +2983,10 @@ export interface paths {
         put?: never;
         /**
          * Ask
-         * @description Ask the assistant. The answer is a stream of JSON lines: ``state`` (reading, looking, thinking),
-         *     ``text``, ``looked_up``, ``page``, ``waiting`` (an inspection runs), and at the end ``done``, ``stopped``
-         *     or ``error``. Closing the connection stops the answer.
+         * @description Ask the assistant. The answer is a stream of JSON lines: ``state`` (reading, looking, thinking,
+         *     asking = the はい / いいえ question is open), ``text``, ``looked_up``, ``operated`` (what became of an
+         *     operation), ``page``, ``waiting`` (an inspection runs), and at the end ``done``, ``stopped`` or ``error``.
+         *     Closing the connection stops the answer. Only the station PC itself can give orders.
          */
         post: operations["ask_api_local_ai_ask_post"];
         delete?: never;
@@ -2984,6 +3026,67 @@ export interface paths {
          * @description Try again after an error.
          */
         post: operations["start_api_local_ai_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/listen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Listen
+         * @description One spoken sentence (body: 16 kHz, 16 bit, mono). ``expect`` name: only what is said with her name
+         *     comes back; question: her name was said just before; answer: a はい / いいえ. The sound is not stored.
+         */
+        post: operations["listen_api_local_ai_listen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/speak": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Speak
+         * @description A sentence as sound (WAV).
+         */
+        post: operations["speak_api_local_ai_speak_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/local-ai/voice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install Voice
+         * @description Download the voice pack (speech to text and voices) in the background.
+         */
+        post: operations["install_voice_api_local_ai_voice_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3503,6 +3606,11 @@ export interface components {
              * @description Name the agent gave itself
              */
             agent: string;
+            /**
+             * Own
+             * @description Asked by the assistant of AIKENSA itself (the chat)
+             */
+            own: boolean;
             /** Text */
             text: {
                 [key: string]: string | null;
@@ -5233,6 +5341,24 @@ export interface components {
             /** Station */
             station: string;
         };
+        /** HeardOut */
+        HeardOut: {
+            /**
+             * Called
+             * @description Her name was said
+             */
+            called: boolean;
+            /**
+             * Text
+             * @description What was said to her; null when it was not for her
+             */
+            text: string | null;
+            /**
+             * Yes
+             * @description A clear はい (true) or いいえ (false)
+             */
+            yes: boolean | null;
+        };
         /** HfFileOut */
         HfFileOut: {
             /** Path */
@@ -5389,6 +5515,37 @@ export interface components {
             days: string[];
             /** Failed */
             failed: number;
+        };
+        /** ImageExportOut */
+        ImageExportOut: {
+            /**
+             * Recipes
+             * @description The part, and its variants when asked
+             */
+            recipes: string[];
+            /**
+             * Inspections
+             * @description Inspections with at least one picture in the .zip
+             */
+            inspections: number;
+            /** Pictures */
+            pictures: number;
+            /** Bytes */
+            bytes: number;
+            /**
+             * Missing
+             * @description Pictures that were saved but no longer exist (deleted after N days)
+             */
+            missing: number;
+            /**
+             * By Verdict
+             * @description Every inspection of the part in the period, also the verdicts not chosen
+             */
+            by_verdict: {
+                [key: string]: number;
+            };
+            /** File Name */
+            file_name: string;
         };
         /** ImageSettingsIn */
         ImageSettingsIn: {
@@ -6304,6 +6461,12 @@ export interface components {
              * @description True = think first; null = only for a question why
              */
             think?: boolean | null;
+            /**
+             * Spoken
+             * @description Asked aloud: the answer is read aloud, so it has to be short
+             * @default false
+             */
+            spoken: boolean;
         };
         /** LocalAiErrorOut */
         LocalAiErrorOut: {
@@ -6342,6 +6505,20 @@ export interface components {
              * @default true
              */
             think_why: boolean;
+            /**
+             * Operate
+             * @description It may propose operations; nothing happens without a はい
+             * @default false
+             */
+            operate: boolean;
+            /**
+             * Voice
+             * @description Talking mode (needs the voice pack)
+             * @default false
+             */
+            voice: boolean;
+            /** Speaker */
+            speaker?: string | null;
         };
         /**
          * LocalAiInstallIn
@@ -6374,7 +6551,7 @@ export interface components {
              */
             state: "idle" | "running" | "done" | "cancelled" | "error";
             /** Kind */
-            kind?: ("install" | "test") | null;
+            kind?: ("install" | "test" | "voice") | null;
             /** Label */
             label?: string | null;
             /** Step */
@@ -6395,6 +6572,7 @@ export interface components {
         };
         /** LocalAiOut */
         LocalAiOut: {
+            voice: components["schemas"]["LocalAiVoiceOut"];
             /**
              * Here
              * @description This screen is on the station PC: it may change the settings
@@ -6474,6 +6652,26 @@ export interface components {
             context: "auto" | number;
             /** Think Why */
             think_why: boolean;
+            /** Operate */
+            operate: boolean;
+            /** Voice */
+            voice: boolean;
+            /** Speaker */
+            speaker: string | null;
+        };
+        /** LocalAiSpeakerOut */
+        LocalAiSpeakerOut: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: {
+                [key: string]: string;
+            };
+            /**
+             * Credit
+             * @description Has to be shown where this voice is used
+             */
+            credit: string;
         };
         /** LocalAiStatusOut */
         LocalAiStatusOut: {
@@ -6492,6 +6690,35 @@ export interface components {
              * @description It can look up today's numbers (the model can use commands)
              */
             live_data: boolean;
+            /**
+             * Operate
+             * @description It can propose operations (はい / いいえ) on the station PC itself
+             */
+            operate: boolean;
+            /**
+             * Voice
+             * @description Talking mode
+             * @enum {string}
+             */
+            voice: "off" | "starting" | "ready" | "error";
+        };
+        /** LocalAiVoiceOut */
+        LocalAiVoiceOut: {
+            /** Installed */
+            installed: boolean;
+            /** Size */
+            size: number;
+            /**
+             * On Cpu
+             * @description The card is full: speech is recognised by the processor, slower
+             */
+            on_cpu: boolean;
+            /** Error */
+            error: string | null;
+            /** Speaker */
+            speaker: string;
+            /** Speakers */
+            speakers: components["schemas"]["LocalAiSpeakerOut"][];
         };
         /**
          * LocalSettingsIn
@@ -8778,6 +9005,17 @@ export interface components {
             };
             /** Problem */
             problem?: string | null;
+        };
+        /** SpeakIn */
+        SpeakIn: {
+            /** Text */
+            text: string;
+            /**
+             * Language
+             * @default ja
+             * @enum {string}
+             */
+            language: "ja" | "en" | "id";
         };
         /** StationRef */
         StationRef: {
@@ -13528,6 +13766,101 @@ export interface operations {
             };
         };
     };
+    image_export_contents_api_image_export_get: {
+        parameters: {
+            query: {
+                /** @description Part (recipe id) */
+                recipe_id: string;
+                /** @description Also the other variants of the same part file */
+                variants?: boolean;
+                /** @description First day (YYYY-MM-DD), inclusive */
+                day_from?: string | null;
+                /** @description Last day (YYYY-MM-DD), inclusive */
+                day_to?: string | null;
+                /** @description OK inspections */
+                ok?: boolean;
+                /** @description NG inspections */
+                ng?: boolean;
+                /** @description RECHECK (要確認) inspections */
+                recheck?: boolean;
+                /** @description Raw pictures (nama) */
+                raw?: boolean;
+                /** @description Result pictures with the drawing (kekka) */
+                result?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageExportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    image_export_api_image_export_zip_get: {
+        parameters: {
+            query: {
+                lang?: string;
+                /** @description Part (recipe id) */
+                recipe_id: string;
+                /** @description Also the other variants of the same part file */
+                variants?: boolean;
+                /** @description First day (YYYY-MM-DD), inclusive */
+                day_from?: string | null;
+                /** @description Last day (YYYY-MM-DD), inclusive */
+                day_to?: string | null;
+                /** @description OK inspections */
+                ok?: boolean;
+                /** @description NG inspections */
+                ng?: boolean;
+                /** @description RECHECK (要確認) inspections */
+                recheck?: boolean;
+                /** @description Raw pictures (nama) */
+                raw?: boolean;
+                /** @description Result pictures with the drawing (kekka) */
+                result?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_daily_check_api_daily_check_get: {
         parameters: {
             query?: never;
@@ -14541,6 +14874,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LocalAiStatusOut"];
+                };
+            };
+        };
+    };
+    listen_api_local_ai_listen_post: {
+        parameters: {
+            query?: {
+                language?: "ja" | "en" | "id";
+                expect?: "name" | "question" | "answer";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    speak_api_local_ai_speak_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeakIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    install_voice_api_local_ai_voice_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocalAiOut"];
                 };
             };
         };

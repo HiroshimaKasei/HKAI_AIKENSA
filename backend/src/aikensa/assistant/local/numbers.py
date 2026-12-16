@@ -55,6 +55,25 @@ def _numbers(text: str) -> list[tuple[float, int]]:
     return out
 
 
+_FEW = (
+    ("one", "satu"), ("two", "dua"), ("three", "tiga"), ("four", "empat"), ("five", "lima"),
+    ("six", "enam"), ("seven", "tujuh"), ("eight", "delapan"), ("nine", "sembilan"), ("ten", "sepuluh"),
+)  # fmt: skip
+_FEW_WORDS = {w: n for n, words in enumerate(_FEW, 1) for w in words}
+
+
+def said_numbers(text: str) -> set[int]:
+    """Whole numbers a person wrote, also in words (一本, one, satu)."""
+    text = _plain(text)
+    out = {int(v) for v, d in _numbers(text) if not d}
+    out |= {
+        n
+        for m in re.finditer(r"[〇一二三四五六七八九十百千万]+", text)
+        if (n := _kanji(m.group())) is not None
+    }
+    return out | {_FEW_WORDS[w] for w in re.findall(r"[a-z]+", text.lower()) if w in _FEW_WORDS}
+
+
 class Known:
     """The numbers that may be said."""
 

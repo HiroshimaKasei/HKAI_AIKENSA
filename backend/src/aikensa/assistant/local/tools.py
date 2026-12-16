@@ -1,16 +1,20 @@
-"""What the local AI may look up: reading commands for worker topics, nothing else.
+"""What the local AI may use: reading commands for worker topics, and, when 設定 → アシスタント allows
+it, what a worker does on the screen. It never sees engineer data and has no command for engineer work.
 
-It cannot operate anything, change anything or see engineer data in this phase. The commands are the ones of
-the MCP server (:mod:`aikensa.assistant.commands`), run through the same service (checks, log, no logins in
-answers), but with this fixed list: the switches for outside agents do not matter here.
+The commands are the ones of the MCP server (:mod:`aikensa.assistant.commands`), run through the same service
+(checks, the はい / いいえ question of every operation, log, no logins in answers), but with these fixed
+lists: the switches for outside agents do not matter here.
 """
 
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from typing import Any
 
 from aikensa.assistant.core import COMMANDS, Caller
+from aikensa.assistant.local.numbers import said_numbers
 
 AGENT = "AIKENSA アシスタント"
 LOOKUPS = (
@@ -34,7 +38,36 @@ WHEN = {
     "are not ready, NG in a row.",
     "list_parts": "Which parts can be selected here, whether a part exists, why it is not ready.",
 }
+OPERATIONS = (
+    "select_part", "press_inspect", "set_employee_number", "set_ppms", "adjust_finished_count",
+    "set_finished_count", "reset_finished_count", "confirm_prompt", "start_daily_check", "measure_gauge",
+)  # fmt: skip
+_ORDER = "Only when the person tells you to do it now, never for a question. "
+WHEN |= {
+    "select_part": _ORDER
+    + "Change the part to inspect (品番を変えて). part = the number or id the person said, "
+    "with the side when they said one (LH, RH). Not for the 日常点検.",
+    "press_inspect": _ORDER
+    + "Press the 検査 button once (検査して, 検査ボタンを押して). Returns the result.",
+    "set_employee_number": _ORDER + "Enter the employee number (社員番号, 検査員). Not the PPMS.",
+    "set_ppms": _ORDER + "Enter the PPMS number; null clears it.",
+    "adjust_finished_count": _ORDER + "Correct the current count by a difference (OKを1本増やして → ok 1; "
+    "OKを1本減らして → ok -1; 不良を1つ追加 → ng 1). No verdict changes.",
+    "set_finished_count": _ORDER
+    + "Set the current count to a number the person says (OKを20、NGを3にして → ok 20, ng 3).",
+    "reset_finished_count": _ORDER + "Set the current count back to 0 (リセットして). Today's count stays.",
+    "confirm_prompt": _ORDER
+    + "Close the 拘束 / 梱包 prompt, after the person did it (梱包しました、確認して).",
+    "start_daily_check": _ORDER
+    + "Begin the 日常点検 or go to one of its positions: opens the page and selects "
+    "the position. The person puts the gauge there before it is measured. Without a number: position 1 "
+    "(日常点検の2番をお願い → 2).",
+    "measure_gauge": _ORDER
+    + "Measure the gauge at the selected 日常点検 position, when the person says the gauge "
+    "is there (測定して). Returns the length and OK / NG.",
+}
 CALLER = Caller(AGENT, frozenset({"R"}), only=frozenset(LOOKUPS))
+OPERATOR = Caller(AGENT, frozenset({"R", "O"}), only=frozenset(LOOKUPS + OPERATIONS))
 MAX_CHARS = 6000
 
 # worker pages: the assistant shows a button, the person decides whether to leave the page
@@ -49,9 +82,9 @@ PAGES = {
 OFFER_PAGE = "offer_page"
 
 
-def definitions() -> list[dict[str, Any]]:
+def definitions(operate: bool = False) -> list[dict[str, Any]]:
     out = []
-    for name in LOOKUPS:
+    for name in LOOKUPS + (OPERATIONS if operate else ()):
         c = COMMANDS[name]
         out.append(_tool(name, WHEN.get(name, c.description), c.schema()))
     page = {"type": "string", "enum": list(PAGES)}
@@ -63,6 +96,116 @@ def definitions() -> list[dict[str, Any]]:
         )
     )
     return out
+
+
+# asking how, why or what is never an order: the model sometimes wants to act on such a question
+_QUESTION = re.compile(
+    r"やり方|方法|仕方|手順|どうやって|どうやる|どうすれば|どうしたら|どうすると|なぜ|なんで|どうして|とは|意味|何ですか|って何"
+    r"|どこ|いつ(?!も)|どうなる|ても?(?:いい|良い|よい|大丈夫)"
+    r"|\bhow\b|\bwhy\b|\bwhat (?:is|are|does|do|happens)\b|\bwhere\b|\bwhen (?:do|should|must)\b|\bmay i\b"
+    r"|\bcan i\b|\bshould i\b"
+    r"|\bbagaimana\b|\bcara(?:nya)?\b|\bkenapa\b|\bmengapa\b|\bapa (?:itu|arti)|\bapakah\b"
+    r"|\bdi mana\b|\bkapan\b|\bbolehkah\b",
+    re.I,
+)
+
+
+# a plain order for one of OPERATIONS (to notice when the model only talks about it)
+_ORDER_JA = re.compile(
+    r"(?:検査(?!結果)|品番|部品|日常点検|測定|社員番号|PPMS|現在数|カウント|リセット|拘束|梱包|左|右|[LR]H"
+    r"|(?:OK|NG|不良|良品).*(?:\d|[一二三四五六七八九十]|増|減)).*?"
+    r"(?:(?:し|変え|かえ|替え|直し|なおし|始め|はじめ|増やし|減らし|入れ|にし|選ん|スタートし)[てで]"
+    r"|開始|お願い(?:します)?)"
+    r"(?:ください|下さい|ちょうだい|ね|よ)?[。.!！\s]*$",
+    re.I | re.S,
+)
+_ORDER_OTHER = re.compile(
+    r"^\W*(?:please |tolong |ok(?:ay)?,? )?(?:inspect|start|change|switch|set|reset|add|remove|measure|select"
+    r"|enter|correct|clear|mulai|ganti|ubah|pilih|tambah|kurangi|masukkan|ukur|periksa|inspeksi|kosongkan|jalankan)\b[^?]*$",
+    re.I,
+)
+# "it was done", as an answer to an order
+_CLAIM = re.compile(
+    r"(?:しました|ました|完了です)|\b(?:has|have|was|were|is now|i've)\b.{0,30}"
+    r"\b(?:changed|set|reset|done|added|started"
+    r"|entered|selected|updated|switched)\b|\b(?:sudah|telah|berhasil)\b",
+    re.I | re.S,
+)
+
+
+def is_order(question: str) -> bool:
+    q = _wide(question).strip()
+    return not _QUESTION.search(q) and bool(_ORDER_JA.search(q) or _ORDER_OTHER.search(q))
+
+
+def claims_done(text: str) -> bool:
+    return bool(_CLAIM.search(text))
+
+
+# "OKを20にして": the new count itself, not a difference
+_NEW_COUNT = re.compile(r"\d\s*[本個つ件]?\s*に(?!ち)|\bset\b.*\bto\b|\bto \d|\bmenjadi\b|\bjadi \d", re.I)
+
+
+def why_not(name: str, args: dict[str, Any], question: str, said: str, part_text: str) -> str | None:
+    """What speaks against proposing this operation: the model is told, and no question is shown.
+
+    ``said``: everything the person wrote in this conversation, ``part_text``: id, number and names of the
+    part that ``args`` means. Nothing may be proposed that the person did not say: no made-up numbers
+    or parts."""
+    if _QUESTION.search(question):
+        return "the person asked a question and gave no order. Answer the question in words"
+    if name in ("set_employee_number", "set_ppms"):
+        v = args.get("value")
+        if v and _plain(str(v)) not in _plain(said):
+            return "the person has not said this number. Ask which number to enter"
+    elif name in ("set_finished_count", "adjust_finished_count"):
+        if name == "adjust_finished_count" and _NEW_COUNT.search(_wide(question)):
+            return "the person said the new count itself, not a difference: use set_finished_count"
+        numbers = said_numbers(said)
+        for k in ("ok", "ng"):
+            v = args.get(k)
+            if isinstance(v, int) and v and abs(v) not in numbers:
+                return f"the person has not said {abs(v)}. Ask for the number"
+    elif name == "select_part" and not _names(part_text, said):
+        return "the person has not said which part. Ask for the part number"
+    return None
+
+
+def _wide(text: str) -> str:
+    return unicodedata.normalize("NFKC", text)
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[\s\-_/・()（）]", "", _wide(text)).lower()
+
+
+# an order that names nothing but a side: 左に変えて, switch to LH
+ONLY_SIDE = re.compile(
+    r"^\W*(?:(?:次は?|今度は?|じゃあ|では)[、, ]*)?(?:[LR]H?|左|右)(?:側|用)?(?:の?(?:ほう|方|部品|品番))?"
+    r"(?:に|へ|を|で)?\s*(?:変更|切り?替え|変え|かえ|選|して|お願い).{0,12}$"
+    r"|^\W*(?:please )?(?:change|switch|set|select|ganti|ubah|pindah|pilih)\b(?: it| the part| part)?"
+    r"(?: to| ke)?(?: the)? (?:[LR]H?|left|right|kiri|kanan)(?: side| one)?\W*$",
+    re.I,
+)
+
+
+def part_words(question: str) -> tuple[list[str], str | None]:
+    """The part numbers (or pieces of one) a person wrote, and the side."""
+    text = _wide(question).upper()
+    side = "LH" if re.search(r"(?<![A-Z])LH?(?![A-Z])|左|\bLEFT\b|\bKIRI\b", text) else None
+    side = "RH" if re.search(r"(?<![A-Z])RH?(?![A-Z])|右|\bRIGHT\b|\bKANAN\b", text) else side
+    return [_plain(w) for w in re.findall(r"[A-Z0-9][A-Z0-9_/-]{2,}", text) if re.search(r"\d", w)], side
+
+
+def _names(part_text: str, said: str) -> bool:
+    """Three characters in a row of the part's id, number or names occur in what the person wrote."""
+    said = _plain(said)
+    return any(
+        w[i : i + 3] in said
+        for w in map(_plain, part_text.split("\n"))
+        for i in range(max(1, len(w) - 2))
+        if w
+    )
 
 
 def _tool(name: str, description: str, schema: dict[str, Any]) -> dict[str, Any]:

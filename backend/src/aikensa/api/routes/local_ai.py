@@ -5,15 +5,17 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response, StreamingResponse
 
 from aikensa.api.deps import AppState, get_state, is_local
 from aikensa.api.routes.assistant import station_pc
 from aikensa.api.routes.uploads import take_upload
 from aikensa.api.schemas import (
+    HeardOut,
     HfFilesOut,
     HfModelOut,
     LocalAiAskIn,
@@ -21,11 +23,14 @@ from aikensa.api.schemas import (
     LocalAiInstallIn,
     LocalAiOut,
     LocalAiStatusOut,
+    SpeakIn,
 )
 from aikensa.assistant.local import downloads
 from aikensa.assistant.local.downloads import DownloadError
 from aikensa.assistant.local.gguf import GgufError
+from aikensa.assistant.local.llama import LlamaError
 from aikensa.assistant.local.service import Refused
+from aikensa.assistant.local.voice import MAX_SOUND
 
 router = APIRouter(tags=["local-ai"])
 HERE = [Depends(station_pc)]
@@ -53,12 +58,21 @@ def local_ai_status(state: AppState = Depends(get_state)) -> LocalAiStatusOut:
 
 
 @router.post("/api/local-ai/ask", response_class=StreamingResponse)
-async def ask(body: LocalAiAskIn, state: AppState = Depends(get_state)) -> StreamingResponse:
-    """Ask the assistant. The answer is a stream of JSON lines: ``state`` (reading, looking, thinking),
-    ``text``, ``looked_up``, ``page``, ``waiting`` (an inspection runs), and at the end ``done``, ``stopped``
-    or ``error``. Closing the connection stops the answer."""
+async def ask(
+    body: LocalAiAskIn, request: Request, state: AppState = Depends(get_state)
+) -> StreamingResponse:
+    """Ask the assistant. The answer is a stream of JSON lines: ``state`` (reading, looking, thinking,
+    asking = the はい / いいえ question is open), ``text``, ``looked_up``, ``operated`` (what became of an
+    operation), ``page``, ``waiting`` (an inspection runs), and at the end ``done``, ``stopped`` or ``error``.
+    Closing the connection stops the answer. Only the station PC itself can give orders."""
     stream = state.local_ai.ask(
-        body.conversation, body.question, body.language, body.page or None, body.think
+        body.conversation,
+        body.question,
+        body.language,
+        body.page or None,
+        body.think,
+        is_local(request),
+        body.spoken,
     )
     try:
         first = await anext(stream)  # a refusal is an HTTP error, not a stream
@@ -94,6 +108,44 @@ def start(state: AppState = Depends(get_state)) -> LocalAiStatusOut:
         raise HTTPException(409, "the assistant is switched off")
     _do(state.local_ai.launch)
     return LocalAiStatusOut.model_validate(state.local_ai.status())
+
+
+# -- talking mode (the microphone is the one of the station PC) -------------------------------------
+async def _voice(fn: Any, *args: Any) -> Any:
+    try:
+        return await run_in_threadpool(fn, *args)
+    except Refused as exc:
+        raise HTTPException(409, exc.code) from None
+    except LlamaError as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
+@router.post("/api/local-ai/listen", response_model=HeardOut, dependencies=HERE)
+async def listen(
+    request: Request,
+    language: Literal["ja", "en", "id"] = "ja",
+    expect: Literal["name", "question", "answer"] = "name",
+    state: AppState = Depends(get_state),
+) -> HeardOut:
+    """One spoken sentence (body: 16 kHz, 16 bit, mono). ``expect`` name: only what is said with her name
+    comes back; question: her name was said just before; answer: a はい / いいえ. The sound is not stored."""
+    sound = await request.body()
+    if not sound or len(sound) > MAX_SOUND or len(sound) % 2:
+        raise HTTPException(422, "16 kHz, 16 bit, mono, at most 20 s")
+    return HeardOut.model_validate(await _voice(state.local_ai.hear, sound, language, expect))
+
+
+@router.post("/api/local-ai/speak", response_class=Response, dependencies=HERE)
+async def speak(body: SpeakIn, state: AppState = Depends(get_state)) -> Response:
+    """A sentence as sound (WAV)."""
+    return Response(await _voice(state.local_ai.say, body.text, body.language), media_type="audio/wav")
+
+
+@router.post("/api/local-ai/voice", response_model=LocalAiOut, dependencies=HERE)
+def install_voice(request: Request, state: AppState = Depends(get_state)) -> LocalAiOut:
+    """Download the voice pack (speech to text and voices) in the background."""
+    _do(state.local_ai.install_voice)
+    return _out(state, request)
 
 
 # -- settings page -------------------------------------------------------------------------------

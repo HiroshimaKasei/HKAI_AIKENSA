@@ -49,15 +49,17 @@ class Card:
     id: str
     command: str
     agent: str
+    own: bool  # AIKENSA's own assistant asks, not an outside agent
     text: Text
     deadline: float  # time.monotonic()
-    answer: asyncio.Future[str]  # yes / no / off
+    answer: asyncio.Future[str]  # yes / no / off / stopped
 
     def to_json(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "command": self.command,
             "agent": self.agent,
+            "own": self.own,
             "text": self.text,
             "left_s": round(max(0.0, self.deadline - time.monotonic()), 1),
             "total_s": CONFIRM_S,
@@ -85,7 +87,7 @@ class AssistantService:
                 agent="screen", command="settings", kind="-", result="done", args={},
                 old=str({k: getattr(old, k) for k in fields}), new=str({k: getattr(new, k) for k in fields}),
             )  # fmt: skip
-        if self._card and not self._card.answer.done():
+        if self._card and not self._card.own and not self._card.answer.done():
             self._card.answer.set_result("off")
         self.state.bus.publish("assistant.settings", enabled=new.enabled)
 
@@ -197,6 +199,7 @@ class AssistantService:
             id=uuid.uuid4().hex,
             command=cmd.name,
             agent=caller.name,
+            own=caller.only is not None,
             text=plan.text,
             deadline=time.monotonic() + CONFIRM_S,
             answer=asyncio.get_running_loop().create_future(),
@@ -212,6 +215,8 @@ class AssistantService:
             self.state.bus.publish("assistant.confirm_closed", id=card.id)
         if answer == "off":
             raise CommandError("off", "not done: the commands were switched off")
+        if answer == "stopped":
+            raise CommandError("stopped", "not done: the question was withdrawn")
         if answer != "yes":
             raise CommandError("declined", "not done: the person at the screen answered いいえ (no)")
 
@@ -226,6 +231,12 @@ class AssistantService:
             return False
         c.answer.set_result("yes" if yes else "no")
         return True
+
+    def withdraw_own(self) -> None:
+        """The chat was stopped or switched off: its open question goes away (called on the event loop)."""
+        c = self._card
+        if c is not None and c.own and not c.answer.done():
+            c.answer.set_result("stopped")
 
     # -- nothing secret leaves --------------------------------------------------------------------
     def _secrets(self) -> list[str]:

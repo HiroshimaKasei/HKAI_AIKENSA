@@ -132,6 +132,13 @@ def labels(ctx: Ctx, i: RecipeInfo) -> dict[str, str]:
     return {"ja": f"{me} {ja}", "en": f"{me} {en}", "id": f"{me} {i.name.get('id') or en}"}
 
 
+def labels_of(i: RecipeInfo, lang: str) -> str:
+    """Number, side and name: to tell parts with the same number apart."""
+    side = side_of(i)
+    name = i.name.get(lang) or i.name.get("en") or i.name.get("ja") or ""
+    return f"{i.part_number}{f' {side}' if side else ''} ({name})"
+
+
 TOLERANCE_NOTE = (
     "allowed_plus_mm / allowed_minus_mm: the tolerance used for OK / NG; screen_plus_mm / screen_minus_mm: "
     "the tolerance shown on the screen, only where it is another one"

@@ -1,13 +1,19 @@
 // あい-ちゃん on the screen: she floats over the pages and looks for free places, a click opens her chat in a floating
 // window. She never stays on text, fields, buttons or pictures, and stands still with her eye closed while an inspection runs.
-import { Paper } from "@mantine/core";
-import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
+// The symbol beside her starts the talking mode (useTalking.ts): what was said and her answer stand in a bubble then.
+import { ActionIcon, CloseButton, Group, Paper, ScrollArea, Stack, Text, Tooltip } from "@mantine/core";
+import { IconMicrophone, IconMicrophoneOff, IconPlayerStopFilled } from "@tabler/icons-react";
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 
+import { AgentQuestion } from "@/components/AgentCard";
 import { AiChan, type Mood } from "@/components/AiChan";
-import { AssistantChat, useAssistantStatus } from "@/components/AssistantChat";
+import { AssistantChat, MIC_SLOT, TurnView } from "@/components/AssistantChat";
+import { type Conversation, useConversation } from "@/hooks/useConversation";
 import { useNewEvents, useProduction } from "@/hooks/useProduction";
+import { canTalk, useTalking } from "@/hooks/useTalking";
 
 interface Point {
   x: number;
@@ -142,8 +148,9 @@ function useLook() {
 export function AssistantFloat({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  const status = useAssistantStatus();
-  const [answering, setAnswering] = useState<Mood>("idle");
+  const conv = useConversation();
+  const { status } = conv;
+  const talk = useTalking(conv);
   const [inspecting, setInspecting] = useState(false);
   const { data: prod } = useProduction();
   useEffect(() => setInspecting(prod?.state === "busy"), [prod?.state]);
@@ -153,18 +160,63 @@ export function AssistantFloat({ open, setOpen }: { open: boolean; setOpen: (ope
   const [still, setStill] = useState(() =>
     load(KEY.still, window.matchMedia("(prefers-reduced-motion: reduce)").matches),
   );
-  const mood: Mood = inspecting ? "wait" : status && status.state !== "ready" ? "sleep" : answering;
+  const last = conv.turns[conv.turns.length - 1];
+  const doing: Mood = !conv.busy ? "idle" : last?.waiting ? "wait" : last?.text ? "talk" : "think";
+  const mood: Mood = inspecting
+    ? "wait"
+    : status && status.state !== "ready"
+      ? "sleep"
+      : talk.phase === "speak"
+        ? "talk"
+        : talk.phase === "question" || (talk.on && conv.question)
+          ? "listen"
+          : doing;
+  const talkButton = canTalk() && status && status.voice !== "off" && (
+    <Tooltip label={t(talk.on ? "chat.talk.off" : status.voice === "ready" ? "chat.talk.on" : "chat.talk.notReady")}>
+      <ActionIcon
+        className="aichan-mic"
+        data-on={talk.on || undefined}
+        radius="xl"
+        size={34}
+        variant={talk.on ? "filled" : "default"}
+        color="green"
+        loading={talk.phase === "opening"}
+        disabled={!talk.on && status.voice !== "ready"}
+        aria-label={t(talk.on ? "chat.talk.off" : "chat.talk.on")}
+        aria-pressed={talk.on}
+        onClick={() => (talk.on ? talk.stop() : void talk.start())}
+      >
+        {talk.on || status.voice === "ready" ? <IconMicrophone size={20} /> : <IconMicrophoneOff size={20} />}
+      </ActionIcon>
+    </Tooltip>
+  );
+  const bubble = useBubble(conv, talk);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const canSpeak = !!talkButton;
+  useEffect(() => setSlot(document.getElementById(MIC_SLOT)), [canSpeak, pathname]);
 
   return (
     <>
-      {!open && <Roaming mood={mood} still={still} page={pathname} label={t("chat.open")} onClick={() => setOpen(true)} />}
+      {slot && talkButton && createPortal(talkButton, slot)}
+      {!open && (
+        <Roaming
+          mood={mood}
+          still={still || !!bubble}
+          page={pathname}
+          label={t("chat.open")}
+          onClick={() => setOpen(true)}
+          talkButton={talkButton}
+          bubble={bubble}
+        />
+      )}
       <ChatWindow open={open}>
         {(drag) => (
           <AssistantChat
             open={open}
             onClose={() => setOpen(false)}
-            onMood={setAnswering}
             mood={mood}
+            conv={conv}
+            talkButton={talkButton}
             drag={drag}
             still={still}
             setStill={(v) => {
@@ -178,14 +230,97 @@ export function AssistantFloat({ open, setOpen }: { open: boolean; setOpen: (ope
   );
 }
 
-function Roaming(p: { mood: Mood; still: boolean; page: string; label: string; onClick: () => void }) {
+/** What she shows without her window: how to call her, the last question and answer, a はい / いいえ. It goes by itself. */
+function useBubble(conv: Conversation, talk: ReturnType<typeof useTalking>): ReactNode {
+  const { t } = useTranslation();
+  const { turns, busy, question } = conv;
+  const { phase, problem, forgetProblem } = talk;
+  const count = turns.length;
+  const [seen, setSeen] = useState(0); // the answers up to this one are not shown any more
+  const [hint, setHint] = useState(false);
+  const view = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (phase !== "name") return;
+    setHint(true); // just switched on, or an answer is over: how to call her
+    const timer = setTimeout(() => {
+      setHint(false);
+      setSeen(count);
+    }, 9000);
+    return () => clearTimeout(timer);
+  }, [phase, count]);
+  useEffect(() => {
+    if (!problem) return;
+    const timer = setTimeout(forgetProblem, 12000);
+    return () => clearTimeout(timer);
+  }, [problem, forgetProblem]);
+  const last = talk.on && count > seen ? turns[count - 1] : null;
+  useEffect(() => {
+    view.current?.scrollTo({ top: view.current.scrollHeight }); // returns a promise in new browsers: not for React
+  }, [last, question]);
+
+  const state = phase === "question" ? "chat.talk.listening" : phase === "name" && hint ? "chat.talk.call" : null;
+  if (!problem && !question && !last && !state) return null;
+  return (
+    <Stack gap="xs">
+      <Group justify="space-between" wrap="nowrap" align="flex-start">
+        <Text size="sm" fw={700} c={problem ? "red" : phase === "question" ? "green" : undefined}>
+          {t(problem ?? state ?? "chat.title")}
+        </Text>
+        {busy || phase === "speak" ? (
+          <ActionIcon
+            variant="light"
+            color="gray"
+            aria-label={t("chat.stop")}
+            title={t("chat.stop")}
+            onClick={() => {
+              talk.hush();
+              conv.stop();
+            }}
+          >
+            <IconPlayerStopFilled size={16} />
+          </ActionIcon>
+        ) : (
+          <CloseButton
+            aria-label={t("chat.close")}
+            onClick={() => {
+              setSeen(count);
+              setHint(false);
+              forgetProblem();
+            }}
+          />
+        )}
+      </Group>
+      {(last || question) && (
+        <ScrollArea.Autosize mah={340} type="auto" offsetScrollbars viewportRef={view}>
+          <Stack gap="xs">
+            {last && <TurnView turn={last} />}
+            {question && <AgentQuestion key={question.id} q={question} />}
+          </Stack>
+        </ScrollArea.Autosize>
+      )}
+    </Stack>
+  );
+}
+
+interface RoamingProps {
+  mood: Mood;
+  still: boolean;
+  page: string;
+  label: string;
+  onClick: () => void;
+  talkButton: ReactNode;
+  bubble: ReactNode;
+}
+
+function Roaming(p: RoamingProps) {
   const home = () => ({ x: 94, y: window.innerHeight - HEIGHT - 130 }); // the empty part of the menu
   const [at, setAt] = useState<Point>(() => inside(load<Point>(KEY.place, home()), SIZE, HEIGHT));
   const [flyMs, setFlyMs] = useState(0);
+  const [lean, setLean] = useState(0); // degrees: she bends into the direction she flies to
   const [away, setAway] = useState(false); // no free place on this page: she waits behind the button of the menu
   const here = useRef(at);
   const dragged = useRef(false);
-  const button = useRef<HTMLButtonElement>(null);
+  const button = useRef<HTMLDivElement>(null);
   const mouse = useRef<Point>({ x: -9999, y: -9999 });
   const next = useRef(0);
   const eye = useLook();
@@ -193,6 +328,7 @@ function Roaming(p: { mood: Mood; still: boolean; page: string; label: string; o
   const stop = p.mood === "wait";
 
   const go = useCallback((to: Point, ms: number) => {
+    setLean(ms ? Math.max(-16, Math.min(16, (to.x - here.current.x) / 14)) : 0);
     here.current = to;
     setFlyMs(ms);
     setAt(to);
@@ -200,8 +336,12 @@ function Roaming(p: { mood: Mood; still: boolean; page: string; label: string; o
   }, []);
   useEffect(() => {
     if (!flyMs) return;
+    const upright = setTimeout(() => setLean(0), flyMs * 0.6); // before she arrives
     const timer = setTimeout(() => setFlyMs(0), flyMs);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(upright);
+      clearTimeout(timer);
+    };
   }, [at, flyMs]);
 
   useEffect(() => {
@@ -234,7 +374,7 @@ function Roaming(p: { mood: Mood; still: boolean; page: string; label: string; o
       setAway(inTheWay && !to);
       next.current = Date.now() + STAY_MS.min + Math.random() * (STAY_MS.max - STAY_MS.min);
       if (!to || (to.x === from.x && to.y === from.y)) return;
-      const ms = Math.round(Math.min(5000, 900 + Math.hypot(to.x - from.x, to.y - from.y) * (inTheWay ? 1.5 : 5)));
+      const ms = Math.round(Math.min(6500, 1300 + Math.hypot(to.x - from.x, to.y - from.y) * (inTheWay ? 1.5 : 6)));
       last = Date.now() + ms;
       go(to, ms);
     };
@@ -258,24 +398,54 @@ function Roaming(p: { mood: Mood; still: boolean; page: string; label: string; o
     },
   );
   return (
-    <button
-      ref={button}
-      type="button"
-      className="aichan-roam"
-      data-fly={flyMs > 0 || undefined}
-      style={{
-        transform: `translate(${at.x}px, ${at.y}px)`,
-        visibility: away ? "hidden" : undefined,
-        transition: flyMs ? `transform ${flyMs}ms cubic-bezier(.45,.05,.4,1)` : undefined,
-      }}
-      title={p.label}
-      aria-label={p.label}
-      onPointerDown={onPointerDown}
-      onClick={() => !dragged.current && p.onClick()}
-    >
-      <AiChan size={SIZE} mood={p.mood} eye={eye} />
-    </button>
+    <>
+      <div
+        ref={button}
+        className="aichan-roam"
+        data-fly={flyMs > 0 || undefined}
+        style={
+          {
+            "--lean": `${lean.toFixed(1)}deg`,
+            transform: `translate(${at.x}px, ${at.y}px)`,
+            visibility: away ? "hidden" : undefined,
+            transition: flyMs ? `transform ${flyMs}ms cubic-bezier(.45,.05,.35,1)` : undefined,
+          } as CSSProperties
+        }
+      >
+        <button
+          type="button"
+          className="aichan-press"
+          title={p.label}
+          aria-label={p.label}
+          onPointerDown={onPointerDown}
+          onClick={() => !dragged.current && p.onClick()}
+        >
+          <AiChan size={SIZE} mood={p.mood} eye={eye} />
+        </button>
+        {p.talkButton}
+      </div>
+      {p.bubble && (
+        <Paper className="aichan-bubble" data-aichan shadow="xl" radius="lg" withBorder p="sm" style={away ? OVER_MENU : bubblePlace(at)}>
+          {p.bubble}
+        </Paper>
+      )}
+    </>
   );
+}
+
+const BUBBLE = 340;
+// while she has no place on the page: over the menu, so nothing of the page is covered
+const OVER_MENU: CSSProperties = { width: 264, left: 8, bottom: 108 };
+/** Beside her, on the side with more room. */
+function bubblePlace(at: Point): CSSProperties {
+  const right = at.x + SIZE / 2 < window.innerWidth / 2;
+  const x = right ? at.x + SIZE + 12 : at.x - BUBBLE - 12;
+  const low = at.y + HEIGHT / 2 > window.innerHeight / 2;
+  return {
+    width: BUBBLE,
+    left: Math.max(GAP, Math.min(x, window.innerWidth - BUBBLE - GAP)),
+    ...(low ? { bottom: Math.max(GAP, window.innerHeight - at.y - HEIGHT) } : { top: Math.max(GAP, at.y) }),
+  };
 }
 
 type Drag = (e: ReactPointerEvent<HTMLElement>) => void;

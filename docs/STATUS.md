@@ -5,6 +5,17 @@ Last updated **2026-12-16**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-16, あい-ちゃん operates, talks and remembers** (docs/ASSISTANT_PLAN.md §15, docs/DECISIONS.md): orders behind はい / いいえ
+  (own switch), talking mode after 「あいーちゃん」 (Whisper + VOICEVOX / Supertonic, 2.2 GB download), earlier questions are kept, small
+  talk, the story of AIKENSA, new character. Tested (tests/test_local_ai.py), with the real model, and in a browser with synthetic
+  speech instead of a microphone. **Not tried: real people and noise, the microphone in the station window, the download of the voice
+  pack, a station.** Before a machine for another company uses the voice: check the voice terms. Manual text updated, no pictures, PDFs
+  older than this.
+- **2026-12-16, README** is Japanese, the English one is `README.en.md`: change both.
+- **2026-12-16, 画像を書き出す** (results/export.py, `/api/image-export`): a button on 検査 and データ収集 exports the saved pictures of a
+  part as one .zip (`<part>/OK/nama/…`, `results.csv`); default today, OK + NG, raw only. Made while it is sent, waits during an
+  inspection. Tested (tests/test_image_export.py) and tried in a browser on a simulated server. **Not tried in the station window
+  (WebView2) or on a station during production.** Manual text updated, no pictures, PDFs older than this.
 - **2026-12-16, camera offsets in the part package** (docs/DECISIONS.md): export / import per part and 日常点検 position. Tested
   (tests/test_part_transfer.py) and tried with two simulated PCs: the same place on the canvas on both. **Not tried between two real
   machines**; the package of `sekkei-master` from this morning has no offsets: the user exports it again after updating that PC.

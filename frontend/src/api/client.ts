@@ -205,10 +205,11 @@ export async function sendInPieces(file: Blob, onProgress?: (done: number) => vo
 
 /** What the AI assistant sends while it answers (one JSON line each). */
 export type AssistantEvent =
-  | { type: "state"; state: "reading" | "looking" | "thinking" }
+  | { type: "state"; state: "reading" | "looking" | "thinking" | "asking" }
   | { type: "text"; text: string }
   | { type: "clear" | "stopped" }
   | { type: "looked_up"; command: string }
+  | { type: "operated"; command: string; result: string }
   | { type: "page"; page: string; path: string }
   | { type: "waiting"; on: boolean }
   | { type: "done"; empty: boolean; held_back: number }
@@ -239,6 +240,28 @@ export async function askAssistant(
     rest = lines.pop() ?? "";
     for (const line of lines) if (line) onEvent(JSON.parse(line) as AssistantEvent);
   }
+}
+
+/** One spoken sentence (16 kHz, 16 bit, mono). Without her name nothing of it comes back. */
+export async function listenLocalAi(sound: ArrayBuffer, language: string, expect: "name" | "question" | "answer") {
+  const res = await fetch(`/api/local-ai/listen?language=${language}&expect=${expect}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: sound,
+  });
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  return (await res.json()) as Schemas["HeardOut"];
+}
+
+/** A sentence in her voice (WAV). */
+export async function speakLocalAi(text: string, language: string): Promise<ArrayBuffer> {
+  const res = await fetch("/api/local-ai/speak", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: text.slice(0, 600), language }),
+  });
+  if (!res.ok) throw new ApiError(res.status, res.statusText);
+  return res.arrayBuffer();
 }
 
 /** The calibration board as printed (gray PNG), ``px`` pixels per square. */
@@ -489,6 +512,7 @@ export const api = {
   // the local AI assistant
   localAiStatus: () => request<LocalAiStatus>("/api/local-ai/status"),
   forgetLocalAi: (id: string) => request<void>(`/api/local-ai/conversations/${enc(id)}`, { method: "DELETE" }),
+  installLocalAiVoice: () => request<LocalAi>("/api/local-ai/voice", { method: "POST" }),
   startLocalAi: () => request<LocalAiStatus>("/api/local-ai/start", { method: "POST" }),
   localAi: () => request<LocalAi>("/api/settings/local-ai"),
   setLocalAi: (body: LocalAiIn) =>
@@ -876,3 +900,28 @@ export const lensViewUrl = (
 
 export const snapshotUrl = (cameraId: string, maxWidth?: number) =>
   `/api/cameras/${encodeURIComponent(cameraId)}/snapshot.jpg${maxWidth ? `?max_width=${maxWidth}` : ""}`;
+
+// -- 画像を書き出す: the saved pictures of a part's inspections as one .zip ----------------------
+export type ImageExportContents = Schemas["ImageExportOut"];
+export interface ImageExportQuery {
+  recipe_id: string;
+  variants: boolean;
+  day_from?: string;
+  day_to?: string;
+  ok: boolean;
+  ng: boolean;
+  recheck: boolean;
+  raw: boolean;
+  result: boolean;
+}
+const imageExportQuery = (q: ImageExportQuery) =>
+  Object.entries(q)
+    .filter(([, v]) => v !== undefined && v !== "")
+    .map(([k, v]) => `${k}=${enc(String(v))}`)
+    .join("&");
+export const imageExport = {
+  /** What the .zip would contain (nothing is downloaded). */
+  contents: (q: ImageExportQuery) => request<ImageExportContents>(`/api/image-export?${imageExportQuery(q)}`),
+  /** Download link; ``lang`` = language of the NG reasons in results.csv. */
+  url: (q: ImageExportQuery, lang: string) => `/api/image-export.zip?${imageExportQuery(q)}&lang=${lang}`,
+};

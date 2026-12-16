@@ -22,13 +22,14 @@ import pytest
 import yaml
 
 from aikensa.assistant.core import COMMANDS
-from aikensa.assistant.local import downloads, service, tools
+from aikensa.assistant.local import downloads, hearing, service, tools
 from aikensa.assistant.local.catalog import FileRef, load_catalog
-from aikensa.assistant.local.chat import _Screen, asked_day, which_result
+from aikensa.assistant.local.chat import Conversation, _Screen, asked_day, which_result
 from aikensa.assistant.local.gguf import GgufError, read_gguf
 from aikensa.assistant.local.gpu import GB, GpuMemory
 from aikensa.assistant.local.llama import LlamaServer
 from aikensa.assistant.local.numbers import Known, Sentences
+from aikensa.assistant.local.voice import VoicePack, VoiceServer, spoken
 from aikensa.core.paths import AppPaths
 from aikensa.inference import ultralytics_backend
 from aikensa.inference.ultralytics_backend import UltralyticsBackend
@@ -126,6 +127,17 @@ class FakeLlama(LlamaServer):
         return [exe, str(FAKE), str(self.port), str(self.log_), str(self.model)]
 
 
+class FakeVoice(VoiceServer):
+    """Hears what is sent to it as text, and says it back."""
+
+    made: ClassVar[list[FakeVoice]] = []
+
+    def command(self) -> list[str]:
+        FakeVoice.made.append(self)
+        exe = getattr(sys, "_base_executable", sys.executable)
+        return [exe, str(Path(__file__).with_name("fake_voice.py")), str(self.port)]
+
+
 class Ai:
     """The assistant of the running test station ``st``."""
 
@@ -183,6 +195,13 @@ def text(events: list[dict[str, Any]]) -> str:
     return out
 
 
+def pack_zip() -> bytes:
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("pkg/__init__.py", b"")
+    return z.getvalue()
+
+
 @pytest.fixture
 def ai(st: Station, web: Web, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Ai]:  # noqa: F811
     paths = st.rt.paths
@@ -210,8 +229,17 @@ def ai(st: Station, web: Web, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     )
     FakeLlama.log_ = tmp_path / "asked.jsonl"
     FakeLlama.made = []
+    FakeVoice.made = []
     monkeypatch.setattr(service, "WATCH_S", 0.05)
+    cat["voice"]["files"] = [
+        {"to": "lib", "unpack": "zip", **web.put("lib.zip", pack_zip())},
+        {"to": "whisper/model.bin", **web.put("model.bin", b"w")},
+    ]
+    (paths.models_config_dir / "assistant.yaml").write_text(
+        yaml.safe_dump(cat, allow_unicode=True), encoding="utf-8"
+    )
     st.state.local_ai.server_class = FakeLlama
+    st.state.local_ai.voice_class = FakeVoice
     st.state.local_ai.gpu = FakeGpu()
     yield Ai(st, web, FakeLlama.log_)
     st.state.local_ai.close()
@@ -533,6 +561,129 @@ def test_it_only_looks(ai: Ai) -> None:
     assert ai.st.http.get("/api/settings/assistant").json()["enabled"] is False
 
 
+class Person:
+    """Answers the はい / いいえ questions in turn (None = leaves it open)."""
+
+    def __init__(self, st: Station, *answers: bool | None) -> None:  # noqa: F811
+        self.st, self.answers, self.cards = st, list(answers), []
+        self.stop = threading.Event()
+        self.t = threading.Thread(target=self._run)
+
+    def _run(self) -> None:
+        while self.answers and not self.stop.is_set():
+            card = self.st.http.get("/api/assistant/pending").json()
+            if card and card["id"] not in [c["id"] for c in self.cards]:
+                self.cards.append(card)
+                if (a := self.answers.pop(0)) is not None:
+                    self.st.http.post("/api/assistant/answer", json={"id": card["id"], "yes": a})
+            time.sleep(0.01)
+
+    def __enter__(self) -> Person:
+        self.t.start()
+        return self
+
+    def __exit__(self, *a: Any) -> None:
+        self.stop.set()
+        self.t.join()
+
+
+def operated(ev: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    return [(e["command"], e["result"]) for e in ev if e["type"] == "operated"]
+
+
+def test_operates_after_a_yes(ai: Ai) -> None:
+    ai.install()
+    ai.on(operate=True)
+    http, prod = ai.st.http, ai.st.prod
+    assert http.get("/api/local-ai/status").json()["operate"] is True
+    http.put("/api/production/operator", json={"inspector_id": "123"})
+    with Person(ai.st, True, True) as p:
+        ev = ai.ask("TP1にかえて検査して")
+    assert operated(ev) == [("select_part", "done"), ("press_inspect", "done")]
+    assert [c["command"] for c in p.cards] == ["select_part", "press_inspect"] and p.cards[0]["own"]
+    assert prod.part == "TP1" and prod.last and prod.last["status"] == "OK"
+    assert text(ev) == "しました。" and [e["page"] for e in ev if e["type"] == "page"][-1] == "inspection"
+    asked = ai.asked()[-1]
+    names = {t["function"]["name"] for t in asked["tools"]}
+    assert names == {*tools.LOOKUPS, *tools.OPERATIONS, "offer_page"}
+    system = asked["messages"][0]["content"]
+    assert "操作できない" not in system and "{operating}" not in system and "select_part" in system
+
+    n = prod.last["id"]
+    with Person(ai.st, False) as p:
+        ev = ai.ask("検査してください")
+    assert operated(ev) == [("press_inspect", "declined")] and prod.last["id"] == n
+    ai.st.http.delete("/api/local-ai/conversations/test-talk-1")
+    assert operated(ai.ask("検査のやり方は?")) == []  # a question is never an order
+    assert operated(ai.ask("社員番号をかえて")) == []  # 1064 was made up
+    with Person(ai.st, True):
+        ev = ai.ask("社員番号をかえて。１０６４です")
+    assert operated(ev) == [("set_employee_number", "done")] and prod.operator.inspector_id == "1064"
+    log_ = [r for r in ai.st.log() if r["kind"] == "O"]
+    assert {r["result"] for r in log_} == {"done", "declined"}
+    assert http.get("/api/settings/assistant").json()["enabled"] is False  # outside agents: still off
+
+
+def test_an_open_question_goes_away(ai: Ai, monkeypatch: pytest.MonkeyPatch) -> None:
+    """When the answer is stopped, operating is switched off, or nobody answers: nothing is done."""
+    ai.install()
+    ai.on(operate=True)
+    ai.st.ready()
+    body = {"conversation": "test-talk-1", "question": "検査してください"}
+    pending = partial(lambda: ai.st.http.get("/api/assistant/pending").json())
+    with ai.st.http.stream("POST", "/api/local-ai/ask", json=body) as r:
+        for ln in r.iter_lines():
+            if json.loads(ln).get("state") == "asking":
+                wait(pending)
+                break
+    wait(lambda: pending() is None)
+    wait(lambda: not ai.ai._asking.locked())
+    got: list[list[dict[str, Any]]] = []
+    t = threading.Thread(target=lambda: got.append(ai.ask("検査してください")))
+    t.start()
+    wait(pending)
+    ai.put(operate=False).raise_for_status()
+    t.join(10)
+    assert got[0][-1]["type"] == "stopped" and pending() is None and ai.st.prod.last is None
+    assert operated(ai.ask("検査してください")) == []
+    ai.put(operate=True).raise_for_status()
+    monkeypatch.setattr("aikensa.assistant.service.CONFIRM_S", 0.3)
+    assert operated(ai.ask("検査してください")) == [("press_inspect", "expired")]
+    assert ai.st.prod.last is None
+
+
+def test_orders_only_at_the_station_pc(ai: Ai, monkeypatch: pytest.MonkeyPatch) -> None:
+    ai.install()
+    ai.on(operate=True)
+    ai.st.ready()
+    monkeypatch.setattr("aikensa.api.routes.local_ai.is_local", lambda request: False)
+    ev = ai.ask("検査してください")
+    assert operated(ev) == [] and text(ev) == "それはできません。" and ai.st.prod.last is None
+
+
+def test_what_counts_as_an_order() -> None:
+    def no(name: str, args: dict[str, Any], question: str, said: str = "", part: str = "") -> bool:
+        return tools.why_not(name, args, question, f"{said}\n{question}", part) is not None
+
+    for q in ("検査して", "検査ボタンを押して下さい", "検査してくれますか？", "Inspect now", "Tekan tombol",
+              "いつもの検査をして"):  # fmt: skip
+        assert not no("press_inspect", {}, q), q
+    for q in ("検査はどうやってする？", "検査していい？", "How do I inspect?", "May I inspect now?",
+              "Bagaimana cara inspeksi?", "検査ボタンとは？", "何で検査が必要？なぜ？"):  # fmt: skip
+        assert no("press_inspect", {}, q), q
+    part = "828XXW0X0P_CLIPSOUNYUUKI/090P\n828XXW0X0P\nクリップ挿入機"
+    assert not no("select_part", {"part": "828XXW0X0P"}, "828xxw0x0pに変えて", part=part)
+    assert not no("select_part", {}, "090Pのほう", part=part)
+    assert not no("select_part", {}, "クリップ挿入機の部品に変えて", part=part)
+    assert no("select_part", {}, "品番を変えて", part=part)
+    assert not no("select_part", {}, "RHに変えて", part="6582/RH\n6582\nRH\n右")
+    assert not no("adjust_finished_count", {"ok": -1}, "OKを一本減らして")
+    assert not no("adjust_finished_count", {"ng": 2}, "Add two NG")
+    assert no("adjust_finished_count", {"ok": -5}, "OKを減らして")
+    assert not no("set_finished_count", {"ok": 20, "ng": 0}, "OKを20にして")
+    assert not no("set_ppms", {"value": None}, "PPMSを空にして")
+
+
 def test_why_looks_the_result_up_first(ai: Ai) -> None:
     ai.install()
     ai.on()
@@ -565,8 +716,10 @@ def test_why_looks_the_result_up_first(ai: Ai) -> None:
     assert again and (again["id"], again["verdict"]) == (rid, "NG")
     state = chat.station_state("inspection", "ja")
     assert state["last_result"]["reason"] == last["reason"]["ja"]  # type: ignore[index]
-    assert state["inspected_today"].startswith("1 in all: 0 OK, 1 NG, 0 RECHECK; OK rate (良品率) 0.0 %")
-    assert state["current_count_since_reset"] == "0 OK, 1 NG, 0 RECHECK"
+    assert state["inspected_today_this_part"].startswith(
+        "1 in all: 0 OK, 1 NG, 0 RECHECK; OK rate (良品率) 0.0 %"
+    )
+    assert state["current_count_since_reset_this_part"] == "0 OK, 1 NG, 0 RECHECK"
 
 
 def test_what_a_small_model_mixes_up() -> None:
@@ -619,7 +772,174 @@ def test_only_the_station_pc_changes_it(ai: Ai, monkeypatch: pytest.MonkeyPatch)
     assert ai.get()["here"] is False
     assert ai.put().status_code == 403
     assert ai.st.http.post("/api/local-ai/models", json={"recommended": "good"}).status_code == 403
+    assert ai.st.http.post("/api/local-ai/voice").status_code == 403
+    assert ai.st.http.post("/api/local-ai/listen", content=b"xx").status_code == 403
     assert ai.st.http.get("/api/local-ai/status").status_code == 200
+
+
+# -- what it remembers -----------------------------------------------------------------------------
+def test_old_questions_stay_short(ai: Ai) -> None:
+    """The last question is kept with its look-ups, the older ones as question and answer."""
+    ai.install()
+    ai.on()
+    ai.st.ready()
+    for q in ("今日は何本検査した?", "ふたつめ", "みっつめ"):
+        ai.ask(q)
+    sent = ai.asked()[-1]["messages"][1:]
+    assert [m["role"] for m in sent] == ["user", "assistant"] * 2 + ["user"]
+    assert sent[0]["content"] == "今日は何本検査した?" and "<state>" in sent[2]["content"]
+
+
+def test_the_last_question_is_never_forgotten(ai: Ai) -> None:
+    ai.install()
+    ai.on()
+    chat = ai.ai.chat
+    assert chat is not None
+    talk = Conversation("ja")
+    long = "x" * 9000
+    for i in range(4):
+        talk.turns.append([{"role": "user", "content": long}, {"role": "assistant", "content": f"答え{i}"}])
+        talk.questions.append(f"質問{i}")
+        talk.known.append("")
+    talk.tokens = 16000
+    chat._make_room(talk, 16384, 1000, False)
+    assert [t[0]["content"] for t in talk.turns][-1] == "質問3" and talk.turns[-1][-1]["content"] == "答え3"
+    assert len(talk.turns) == len(talk.questions) == len(talk.known) == 2
+    one = Conversation("ja", [talk.turns[-1]], ["質問3"], [""], tokens=99999)
+    chat._make_room(one, 16384, 1000, True)
+    assert one.questions == ["質問3"]
+
+
+def test_it_gets_stuck(ai: Ai) -> None:
+    ai.install()
+    ai.on(operate=True)
+    t0 = time.monotonic()
+    ev = ai.ask("こわれて")
+    assert ev[-1]["type"] == "done" and text(ev).count("カメラ") < 12 and time.monotonic() - t0 < 2.5
+    with Person(ai.st, True):
+        ev = ai.ask("TP1の品番をおしえてから変えて")
+    assert operated(ev) == [("select_part", "done")]  # announced, then told to do it
+    screen = _Screen(Known(), [], lambda e: None, 0.0)
+    assert [screen.feed("お疲れ様です。\n") for _ in range(6)] == [True] * 4 + [False] * 2
+    assert screen.text().count("お疲れ様です") == 2
+
+
+def test_it_never_says_done_when_nothing_was_done(ai: Ai) -> None:
+    ai.install()
+    ai.on(operate=True)
+    ev = ai.ask("社員番号を456にして")
+    assert operated(ev) == [] and "まだ実行していません" in text(ev)
+    assert not [e for e in ev if e["type"] == "text" and "変更しました" in e["text"]]  # not even for a moment
+
+
+def test_orders_in_words() -> None:
+    for s in (
+        "検査して", "検査お願いします", "社員番号を456にして", "OKを1本増やして", "LHに変えて",
+        "日常点検を始めてください。",
+        "現在数をリセットして", "Inspect now", "Please change the part to TP1",
+        "Mulai inspeksi", "ganti ke LH",
+    ):  # fmt: skip
+        assert tools.is_order(s), s
+    for s in (
+        "検査していい？", "検査しないで",
+        "検査のやり方を教えて", "OKにして", "検査結果を見せて", "公差を変えて",
+        "ありがとう",
+        "今日は何本検査した？", "How do I start?", "What is RECHECK?", "Bagaimana cara ganti part?",
+    ):  # fmt: skip
+        assert not tools.is_order(s), s
+
+
+def test_small_talk_rules() -> None:
+    for lang in ("ja", "en", "id"):
+        rules = (REPO_ROOT / "config" / "assistant" / f"{lang}.md").read_text(encoding="utf-8")
+        assert "2024" in rules.split("<about>")[-1].split("</about>")[0] and "設計開発課" in rules
+    seen: list[dict[str, Any]] = []
+    screen = _Screen(Known(), [], seen.append, 0.0)
+    screen.feed("田中さんですね。\n何かお手伝いできることはありますか？\n")
+    screen.feed("何かお手伝いできることがあれば、いつでもおっしゃってくださいね！\n")
+    screen.flush()
+    assert screen.text() == "田中さんですね。"
+
+
+# -- talking ---------------------------------------------------------------------------------------
+def test_talking(ai: Ai) -> None:
+    http = ai.st.http
+    ai.install()
+    ai.on()
+    said = {"content": "あいちゃん、今日は何本？".encode("utf-16-le")}
+    assert http.post("/api/local-ai/listen", **said).status_code == 409  # off
+    assert http.get("/api/settings/local-ai").json()["voice"]["installed"] is False
+    http.post("/api/local-ai/voice").raise_for_status()
+    assert ai.job()["state"] == "done"
+    wait(lambda: ai.ai.voice_state == "ready")
+    v = ai.get()["voice"]
+    assert v["installed"] and not v["on_cpu"] and v["speaker"] == "tsumugi"
+
+    def listen(words: str, expect: str = "name") -> tuple[Any, ...]:
+        r = http.post(f"/api/local-ai/listen?expect={expect}", content=words.encode("utf-16-le"))
+        r.raise_for_status()
+        return tuple(r.json()[k] for k in ("called", "text", "yes"))
+
+    assert listen("あいちゃん、今日は何本検査した？") == (True, "今日は何本検査した?", None)
+    assert listen("今日は暑いですね。") == (False, None, None)  # not for her: nothing comes back
+    assert listen("あいーちゃん！") == (True, "", None)
+    assert listen("NGは何本？", "question") == (True, "NGは何本?", None)
+    assert listen("はい。", "answer")[2] is True and listen("いいえ", "answer")[2] is False
+    assert listen("はい、もしもし", "answer") == (False, None, None)
+    assert http.post("/api/local-ai/listen", content=b"x").status_code == 422
+    wav = http.post("/api/local-ai/speak", json={"text": "OKです。"})
+    assert wav.headers["content-type"] == "audio/wav" and wav.content.decode() == "ja 8 オーケーです。"
+
+    (voice,) = [x for x in FakeVoice.made if x.p is not None]
+    ai.st.ready()
+    with ai.st.busy():
+        assert voice._frozen and all(s._frozen for s in ai.alive())
+    assert not voice._frozen
+    assert text(ai.ask("x", spoken=True)) == "わかりました。"
+    assert "声での会話" in ai.asked()[-1]["messages"][-1]["content"]
+
+    ai.put(voice=False).raise_for_status()
+    wait(lambda: voice.p is None)
+    assert ai.ai.status_ == "ready" and ai.ai.voice_state == "off"
+
+
+def test_the_voice_leaves_the_card_to_the_inspection(ai: Ai) -> None:
+    ai.install()
+    pack = VoicePack(ai.ai.store, ai.ai.catalog().voice)
+    pack.folder.mkdir(parents=True)
+    (pack.folder / "complete").write_text("1", encoding="utf-8")
+    ai.on(voice=True)
+    wait(lambda: ai.ai.voice_state == "ready")
+    assert FakeVoice.made[-1].device == "cuda"
+    ai.gpu.free = int(0.1 * GB)  # another program takes it: the voice goes to the processor first
+    wait(lambda: len(FakeVoice.made) == 2)
+    ai.gpu.free = int(1.5 * GB)
+    wait(lambda: ai.ai.voice_state == "ready")
+    assert FakeVoice.made[-1].device == "cpu" and ai.get()["voice"]["on_cpu"] and ai.ai.status_ == "ready"
+    FakeVoice.made[-1].p.kill()  # type: ignore[union-attr]
+    wait(lambda: ai.ai.voice_state == "error")
+    assert ai.ai.status_ == "ready"  # typing goes on
+
+
+def test_her_name() -> None:
+    for s, rest in {
+        "あいーちゃん": "", "アイちゃん、検査して。": "検査して", "ねえ、愛ちゃん!": "",
+        "AIちゃん、品番は?": "品番は?",
+        "検査して、あいちゃん": "検査して", "Hey, Ai-chan. How many?": "How many?", "お母ちゃんが来た": None,
+        "たいちゃん、こっち": None, "愛知県から来ました": None, "会いに行きます": None, "挨拶して": None,
+    }.items():  # fmt: skip
+        assert hearing.called(s) == rest, s
+    assert hearing.clean("ご視聴ありがとうございました", "ja") == ""
+    assert hearing.clean("金盤を828 387 YA6Aに", "ja") == "品番を828387YA6Aに"
+    assert spoken("658107YA0A は NG", "ja").startswith("ロクゴーハチ イチゼロナナ ワイエー ゼロ エー")
+    assert spoken("658107YA0A is NG", "en").startswith("6 5 8 1 0 7 Y A 0 A")
+
+
+def test_only_a_side() -> None:
+    for s in ("LHに変えて", "じゃあ右にして", "Change to LH", "switch to the left side", "Ganti ke kiri"):
+        assert tools.ONLY_SIDE.search(s), s
+    for s in ("828387のLHに変えて", "左右を変えて", "LHは何本?"):
+        assert not tools.ONLY_SIDE.search(s), s
 
 
 # -- header, numbers, sentences ----------------------------------------------------------------------

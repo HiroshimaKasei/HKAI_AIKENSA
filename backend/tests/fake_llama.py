@@ -26,7 +26,9 @@ def answer(body: dict[str, Any]) -> tuple[list[str], list[tuple[str, dict[str, A
         return [], [], 0
     if last["role"] == "tool":
         data = last["content"]
-        if "error" in data:
+        if data.startswith("DONE"):
+            return ["しました。"], [], 0
+        if "error" in data or "not done" in data.lower():
             return ["それは", "できません。"], [], 0
         ok = json.loads(data).get("ok") if data.startswith("{") else None
         return ["調べました。" if ok is None else f"良品は {ok} 本です。"], [], 0
@@ -49,8 +51,24 @@ def answer(body: dict[str, Any]) -> tuple[list[str], list[tuple[str, dict[str, A
         return ["調べますね。"], [("get_production_summary", {})], 0
     if "うそ" in q:
         return ["良品は 91", "73 本です。", "検査画面を見てください。"], [], 0
+    if "品番をおしえて" in q:  # announces it, and does it when told to
+        return (["これから変えます:\n"], [], 0)
+    if "456に" in q or (
+        "Call the tool now" in q and any("456に" in str(m["content"]) for m in body["messages"])
+    ):
+        return ["社員番号を 456 に変更しました。"], [], 0  # it did not
+    if "Call the tool now" in q:
+        return [], [("select_part", {"part": "TP1"})], 0
+    if "こわれて" in q:
+        return ["むかし、", *["カメラ、"] * 300], [], 0.01
     if "画面をひらく" in q:
         return ["検査結果の画面です。"], [("offer_page", {"page": "results"})], 0
+    if "TP1にかえて検査" in q:
+        return [], [("select_part", {"part": "TP1"}), ("press_inspect", {})], 0
+    if "検査してください" in q or "検査のやり方" in q:
+        return [], [("press_inspect", {})], 0
+    if "社員番号をかえて" in q:
+        return [], [("set_employee_number", {"value": "1064"})], 0
     if "TP1にして" in q:
         return [], [("select_part", {"part": "TP1"})], 0
     if "ながく" in q:

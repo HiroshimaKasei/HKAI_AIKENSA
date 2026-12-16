@@ -14,13 +14,14 @@ configuration-driven platform:
 - **frontend/** — React + TypeScript web UI (operator + engineering screens), served by the backend.
 - **config/** — station files (one per machine) and, from Phase 1, one YAML recipe per part.
 - **MCP server** (`/mcp`, off by default) — the same service layer for agents: read, test, operate (no edit commands yet).
-- **Local AI assistant あい-ちゃん** (設定 → アシスタント, off by default) — typed worker questions, answered on this PC; reading only.
+- **Local AI assistant あい-ちゃん** (設定 → アシスタント, off by default) — worker questions, typed or spoken, answered on this PC; with its own
+  switch it also operates (検査, 品番, 日常点検 …), every time behind はい / いいえ.
 
 **Start here when resuming work:** [`docs/STATUS.md`](docs/STATUS.md) (state, next steps, what is not verified).
-Plan, rationale and roadmap: [`PROPOSAL.md`](PROPOSAL.md). Decisions taken since: [`docs/DECISIONS.md`](docs/DECISIONS.md).
+First page on GitHub: `README.md` (Japanese) and `README.en.md` (English); change both. Plan, rationale and roadmap: [`PROPOSAL.md`](PROPOSAL.md). Decisions taken since: [`docs/DECISIONS.md`](docs/DECISIONS.md).
 Engineering workflow (add part / pitch / detection + crop classifier) and the Settings page:
 [`docs/WORKFLOW_DESIGN.md`](docs/WORKFLOW_DESIGN.md).
-MCP server and local AI assistant (typed chat done: §14; voice and operating: plan): [`docs/ASSISTANT_PLAN.md`](docs/ASSISTANT_PLAN.md).
+MCP server and local AI assistant (typed chat: §14; operating, talking, memory: §15): [`docs/ASSISTANT_PLAN.md`](docs/ASSISTANT_PLAN.md).
 Legacy-compatible results / MySQL row format: [`docs/RESULTS_SCHEMA.md`](docs/RESULTS_SCHEMA.md).
 How the legacy apps work (parts, algorithms, calibration, PLC protocol, known bugs):
 [`docs/LEGACY_NOTES.md`](docs/LEGACY_NOTES.md) — read it before porting anything.
@@ -115,8 +116,10 @@ backend/src/aikensa/
                     commands/ (read, operate, engineer), service (switches, confirmation card, log, redaction: the
                     only way to run a command), analyze (facts about NG), manual (search in frontend/src/help),
                     mcp_server (/mcp, loopback only; imports `mcp` only while switched on), mcp_client (`aikensa mcp`);
-                    local/ = the local AI assistant (typed chat, reading commands only): service (on / off, jobs),
-                    llama (llama-server child process), chat (instructions, look-ups, what may be shown), tools,
+                    local/ = the local AI assistant: service (on / off, jobs, voice),
+                    llama (llama-server child process), chat (instructions, earlier questions, look-ups, operations, what may be
+                    shown; a "done" is only said when it was done), tools (commands it may use, what counts as an order),
+                    voice + voice_program (Whisper + voices in a child process of their own), hearing (her name, はい / いいえ),
                     numbers (no invented numbers), models / downloads / gguf / catalog / selftest (model page), gpu, winproc
   transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings, camera offsets per
                     part (手動補正 品番毎; never the lens / homography calibration), and where models come
@@ -125,7 +128,8 @@ backend/src/aikensa/
                     settings (data/settings/model_updates.yaml; access + signing key DPAPI-encrypted), service (publish; on a
                     station: check 20 s after the start, download, switch between inspections, go back). Links models only,
                     never edits a part file; state in data/models/updates.yaml
-  results/          store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
+  results/          export (画像を書き出す: saved nama / kekka pictures of a part as a .zip made while it is sent; /api/image-export),
+                    store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer
   inference/        backend interface + FakeBackend, ultralytics/SAHI backend, model registry, environment (GPU),
                     sam (SAM 2 architecture from name / weights), sam_download (sources tried in order, file verified)
@@ -151,8 +155,8 @@ config/builtin_parts/   parts that come with the program (in git, updated with i
 config/reasons.yaml NG / RECHECK reason catalogue: code -> ja / en / id text (the only place reason texts live; id optional)
 config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (aikensa models import-legacy);
                     sam2.yaml: SAM 2 / 2.1 models the program downloads (Hugging Face → Meta → ultralytics);
-                    assistant.yaml: AI program + models of the assistant (fixed versions, SHA-256), memory limits
-config/assistant/   instructions of the local AI per language; the worker manual (frontend/src/help) is added to them, so
+                    assistant.yaml: AI program + models + voice pack of the assistant (fixed versions, SHA-256), memory limits
+config/assistant/   instructions of the local AI per language (rules, small talk, `<about>` = how AIKENSA came to be); the worker manual (frontend/src/help) is added to them, so
                     a manual change changes its answers (keep the worker manual short: it must fit in 16k)
 config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
 scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1 (PowerShell 5.1);

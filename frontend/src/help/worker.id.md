@@ -196,10 +196,13 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 4. **Tabel pitch**: spesifikasi, toleransi, dan nilai terukur setiap pitch (jarak antarklip).
 5. **Keputusan**: OK / NG / RECHECK dengan huruf besar, beserta alasannya. Tombol **Inspeksi** di bawahnya juga memulai inspeksi.
 6. **Jumlah saat ini**: jumlah OK dan NG pada lot saat ini.
-7. **No. karyawan / PPMS**: nomor karyawan inspektor (wajib) dan PPMS (opsional).
+7. **No. karyawan / PPMS**: nomor karyawan inspektor (wajib) dan PPMS (opsional). PPMS adalah nomor manajemen produksi (lot), bukan nomor orang.
 
 > [!NOTE] Tombol "Penyesuaian kamera" dan "Edit resep"
 > "Penyesuaian kamera" (memperbaiki pergeseran pada sambungan antara dua kamera) dan "Edit resep", di sebelah kanan part, adalah untuk engineer. Jangan menekannya.
+
+> [!NOTE] Tombol "Ekspor gambar"
+> Menyimpan gambar dari inspeksi sebagai satu .zip. Awalnya hanya gambar asli OK dan NG hari ini yang dipilih. Gunakan hanya jika diminta. Inspeksi dan catatan tidak berubah. Pada layar yang sempit, tombol ini hanya berupa ikon.
 
 ### Cara menginspeksi
 
@@ -369,10 +372,11 @@ Baris paling bawah menunjukkan kondisi PC:
 2. Ketik pertanyaan lalu tekan **Enter** (atau **Kirim**). Asisten menjawab dalam bahasa layar: Jepang, Inggris, atau Indonesia.
 3. "Data yang dilihat" di bawah jawaban berarti asisten mencari di catatan PC ini. Kadang muncul tombol untuk membuka layar.
 
-Yang bisa ditanyakan: cara pemeriksaan harian dan inspeksi, arti kata, jumlah part yang diinspeksi hari ini, alasan NG, dan apa yang harus dilakukan jika ada masalah.
+Yang bisa ditanyakan: cara pemeriksaan harian dan inspeksi, arti kata, jumlah part yang diinspeksi hari ini, alasan NG, dan apa yang harus dilakukan jika ada masalah. Pertanyaan boleh melanjutkan yang sebelumnya ("Kalau kemarin?"), dan obrolan ringan juga boleh.
 
 - Ai-chan mencari tempat kosong dan bergerak. Jika mengganggu, tarik Ai-chan ke tempat lain, atau hentikan dengan tombol pin di jendela percakapan. Saat inspeksi, ia menutup mata dan tidak bergerak.
-- Ai-chan **tidak dapat mengoperasikan mesin**. Jika Anda mengetik "Mulai inspeksi", asisten hanya menjelaskan tombol mana yang ditekan.
+- **Memberi perintah** (hanya di PC yang diizinkan engineer): "Mulai inspeksi", "Ganti part ke …", "Mulai pemeriksaan harian", "Ubah nomor karyawan menjadi …". Muncul pertanyaan **Ya / Tidak**. Periksa isinya; hanya dijalankan jika Anda menekan **Ya**, dan batal setelah 20 detik. Di PC lain, Ai-chan hanya menjelaskan tombol mana yang ditekan.
+- **Bicara** (hanya di PC yang suaranya sudah dipasang engineer): tekan mikrofon di samping Ai-chan, atau di samping **Tanya Ai-chan**; warnanya menjadi hijau. **Panggil dulu "Ai-chan"**, lalu bicara ("Ai-chan, berapa part yang diinspeksi hari ini?"). Jika hanya dipanggil namanya, ia menjawab "Ya, ada yang bisa saya bantu?" dan menunggu pertanyaan Anda. Pertanyaan Ya / Tidak juga bisa dijawab dengan suara. Tekan mikrofon lagi untuk berhenti. Ucapan tanpa namanya tidak dijawab dan tidak disimpan.
 - **Pikir lebih lama** membuat jawaban beberapa detik lebih lambat, tetapi lebih baik untuk pertanyaan sulit.
 - Saat inspeksi dimulai, asisten berhenti, juga di tengah jawaban, lalu melanjutkan setelah inspeksi selesai.
 - Untuk pertanyaan tentang menambah part, toleransi, kamera, atau kalibrasi, asisten menyarankan menghubungi engineer.

@@ -2,63 +2,39 @@
 // floating window (AssistantFloat.tsx). Nothing is here while she is off.
 import { ActionIcon, Alert, Button, Chip, CloseButton, Group, Loader, ScrollArea, Stack, Text, Textarea, Tooltip } from "@mantine/core";
 import { IconArrowRight, IconDatabaseSearch, IconMessagePlus, IconPinned, IconPinnedOff, IconPlayerStopFilled, IconSend } from "@tabler/icons-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, type PointerEventHandler, useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEventHandler, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 
-import { ApiError, api, askAssistant, type AssistantEvent } from "@/api/client";
+import { api } from "@/api/client";
+import { AgentQuestion } from "@/components/AgentCard";
 import { AiChan, type Mood } from "@/components/AiChan";
-import { useNewEvents } from "@/hooks/useProduction";
-import { uiLang } from "@/i18n";
+import type { Conversation, Turn } from "@/hooks/useConversation";
 
-interface Turn {
-  question: string;
-  text: string;
-  state: string | null; // reading / looking / thinking while it works
-  waiting: boolean; // an inspection runs: the answer goes on after it
-  looked: string[]; // commands it looked up
-  pages: { page: string; path: string }[];
-  note: string | null; // i18n key under the answer
-  error: string | null;
-}
+// はい / いいえ may also be typed
+const YES = /^(はい|yes|ya|ok|ｏｋ)[。.!！]?$/i;
+const NO = /^(いいえ|no|tidak)[。.!！]?$/i;
 
-/** The open page as the assistant knows it (see PAGES in assistant/local/tools.py). */
-const PAGE: [string, string][] = [
-  ["/daily-check", "daily_check"],
-  ["/parts", "select_part"],
-  ["/inspection", "inspection"],
-  ["/results", "results"],
-  ["/help", "manual"],
-];
-const pageName = (path: string) =>
-  path === "/" ? "dashboard" : (PAGE.find(([p]) => path.startsWith(p))?.[1] ?? "engineer_page");
-const newId = () => `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-const REFUSED = ["off", "starting", "busy", "error"];
-
-export function useAssistantStatus() {
-  const qc = useQueryClient();
-  useNewEvents((ev) => {
-    if (ev.type.startsWith("local_ai.")) void qc.invalidateQueries({ queryKey: ["localAi"] });
-  });
-  return useQuery({ queryKey: ["localAi", "status"], queryFn: api.localAiStatus, refetchInterval: 30000 }).data;
-}
+export const MIC_SLOT = "aichan-menu-mic";
 
 export function AssistantButton({ open, onClick }: { open: boolean; onClick: () => void }) {
   const { t } = useTranslation();
   return (
-    <Button
-      fullWidth
-      size="md"
-      mb="sm"
-      justify="flex-start"
-      variant={open ? "filled" : "light"}
-      leftSection={<AiChan size={28} />}
-      onClick={onClick}
-      aria-expanded={open}
-    >
-      {t("chat.open")}
-    </Button>
+    <Group gap="xs" mb="sm" wrap="nowrap">
+      <Button
+        flex={1} px="xs"
+        size="md"
+        justify="flex-start"
+        variant={open ? "filled" : "light"}
+        leftSection={<AiChan size={28} />}
+        onClick={onClick}
+        aria-expanded={open}
+      >
+        {t("chat.open")}
+      </Button>
+      {/* the talking symbol (AssistantFloat.tsx puts it here): on a full page she has no place to float */}
+      <span id={MIC_SLOT} style={{ display: "contents" }} />
+    </Group>
   );
 }
 
@@ -66,22 +42,18 @@ interface ChatProps {
   open: boolean;
   onClose: () => void;
   mood: Mood;
-  onMood: (mood: Mood) => void; // what she does now: thinking, talking
+  conv: Conversation;
+  talkButton: ReactNode; // talking mode
   drag: PointerEventHandler<HTMLElement>; // the title moves the window
   still: boolean;
   setStill: (still: boolean) => void;
 }
 
-export function AssistantChat({ open, onClose, mood, onMood, drag, still, setStill }: ChatProps) {
-  const { t, i18n } = useTranslation();
-  const { pathname } = useLocation();
-  const status = useAssistantStatus();
-  const [turns, setTurns] = useState<Turn[]>([]);
+export function AssistantChat({ open, onClose, mood, conv, talkButton, drag, still, setStill }: ChatProps) {
+  const { t } = useTranslation();
+  const { status, turns, busy, question } = conv;
   const [text, setText] = useState("");
   const [think, setThink] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const talk = useRef(newId());
-  const abort = useRef<AbortController | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const view = useRef<HTMLDivElement>(null);
   const follow = useRef(true); // the list follows the answer until someone scrolls up
@@ -89,80 +61,38 @@ export function AssistantChat({ open, onClose, mood, onMood, drag, still, setSti
   useEffect(() => {
     if (open) input.current?.focus(); // only when a person opened it, never by itself
   }, [open]);
-  useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => {
     if (follow.current) view.current?.scrollTo({ top: view.current.scrollHeight });
   }, [turns]);
 
-  const last = turns[turns.length - 1];
-  const now: Mood = !busy ? "idle" : last?.waiting ? "wait" : last?.text ? "talk" : "think";
-  useEffect(() => onMood(now), [now, onMood]);
+  useEffect(() => {
+    if (question) view.current?.scrollTo({ top: view.current.scrollHeight });
+  }, [question]);
 
-  const patch = useCallback(
-    (change: (turn: Turn) => Partial<Turn>) =>
-      setTurns((all) => all.map((turn, i) => (i === all.length - 1 ? { ...turn, ...change(turn) } : turn))),
-    [],
-  );
-
-  const onEvent = (ev: AssistantEvent) => {
-    if (ev.type === "text") patch((x) => ({ text: x.text + ev.text, waiting: false }));
-    else if (ev.type === "clear") patch(() => ({ text: "" }));
-    else if (ev.type === "state") patch(() => ({ state: ev.state }));
-    else if (ev.type === "waiting") patch(() => ({ waiting: ev.on }));
-    else if (ev.type === "looked_up")
-      patch((x) => ({ looked: x.looked.includes(ev.command) ? x.looked : [...x.looked, ev.command] }));
-    else if (ev.type === "page")
-      patch((x) => ({ pages: [...x.pages.filter((p) => p.page !== ev.page), { page: ev.page, path: ev.path }] }));
-    else if (ev.type === "stopped") patch(() => ({ note: "chat.stopped" }));
-    else if (ev.type === "error") patch(() => ({ error: ev.message }));
-    else if (ev.type === "done") patch(() => ({ note: ev.empty ? "chat.empty" : ev.held_back ? "chat.heldBack" : null }));
-  };
-
-  const send = async (question: string) => {
-    const q = question.trim();
-    if (!q || busy) return;
+  const send = async (words: string) => {
+    if (!words.trim() || busy) return;
     setText("");
-    setBusy(true);
     follow.current = true;
-    const empty = { text: "", state: "reading", waiting: false, looked: [], pages: [], note: null, error: null };
-    setTurns((all) => [...all, { question: q, ...empty }]);
-    const ctl = (abort.current = new AbortController());
-    const body = {
-      conversation: talk.current,
-      question: q,
-      language: uiLang(i18n.language),
-      page: pageName(pathname),
-      think: think || null,
-    };
-    try {
-      await askAssistant(body, ctl.signal, onEvent);
-    } catch (e) {
-      if (ctl.signal.aborted) patch(() => ({ note: "chat.stopped" }));
-      else if (e instanceof ApiError && e.status === 409 && REFUSED.includes(e.message))
-        patch(() => ({ note: `chat.refused.${e.message}` }));
-      else patch(() => ({ error: e instanceof Error ? e.message : String(e) }));
-    } finally {
-      patch(() => ({ state: null, waiting: false }));
-      setBusy(false);
-      if (document.activeElement === document.body) input.current?.focus();
-    }
+    await conv.send(words, think);
+    if (document.activeElement === document.body) input.current?.focus();
   };
   const restart = () => {
-    abort.current?.abort();
-    void api.forgetLocalAi(talk.current).catch(() => undefined);
-    talk.current = newId();
-    setTurns([]);
+    conv.restart();
     input.current?.focus();
   };
   const onKey = (e: KeyboardEvent) => {
     // Enter also confirms a word of the Japanese input: that Enter must not send
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     e.preventDefault();
-    void send(text);
+    const word = text.trim();
+    if (question && (YES.test(word) || NO.test(word))) {
+      setText("");
+      void api.assistantAnswer(question.id, YES.test(word)).catch(() => undefined);
+    } else void send(text);
   };
 
   const ready = status?.state === "ready";
-  const examples = t("chat.examples", { returnObjects: true }) as string[];
+  const examples = t(status?.operate ? "chat.examplesOperate" : "chat.examples", { returnObjects: true }) as string[];
   return (
     <Stack
       h="100%"
@@ -178,6 +108,7 @@ export function AssistantChat({ open, onClose, mood, onMood, drag, still, setSti
           </Text>
         </Group>
         <Group gap={4} wrap="nowrap" data-nodrag>
+          {talkButton}
           <Tooltip label={t(still ? "chat.roam" : "chat.still")}>
             <ActionIcon variant="subtle" size="lg" aria-label={t(still ? "chat.roam" : "chat.still")} onClick={() => setStill(!still)}>
               {still ? <IconPinnedOff size={20} /> : <IconPinned size={20} />}
@@ -204,7 +135,7 @@ export function AssistantChat({ open, onClose, mood, onMood, drag, still, setSti
       >
         {!turns.length && (
           <Stack gap="xs">
-            <Text size="sm">{t("chat.hello")}</Text>
+            <Text size="sm">{t(status?.operate ? "chat.helloOperate" : "chat.hello")}</Text>
             {examples.map((x) => (
               <Button
                 key={x}
@@ -225,6 +156,7 @@ export function AssistantChat({ open, onClose, mood, onMood, drag, still, setSti
           {turns.map((turn, i) => (
             <TurnView key={i} turn={turn} />
           ))}
+          {question && <AgentQuestion key={question.id} q={question} />}
         </Stack>
       </ScrollArea>
       {status && !ready && (
@@ -255,7 +187,7 @@ export function AssistantChat({ open, onClose, mood, onMood, drag, still, setSti
           </div>
         </Tooltip>
         {busy ? (
-          <Button color="gray" leftSection={<IconPlayerStopFilled size={16} />} onClick={() => abort.current?.abort()}>
+          <Button color="gray" leftSection={<IconPlayerStopFilled size={16} />} onClick={conv.stop}>
             {t("chat.stop")}
           </Button>
         ) : (
@@ -271,7 +203,9 @@ export function AssistantChat({ open, onClose, mood, onMood, drag, still, setSti
   );
 }
 
-function TurnView({ turn }: { turn: Turn }) {
+const RESULTS = ["done", "declined", "expired", "stopped"];
+
+export function TurnView({ turn }: { turn: Turn }) {
   const { t } = useTranslation();
   const doing = turn.waiting ? "waiting" : turn.state && (!turn.text || turn.state !== "reading") ? turn.state : null;
   return (
@@ -293,6 +227,11 @@ function TurnView({ turn }: { turn: Turn }) {
           </Text>
         </Group>
       )}
+      {turn.operated.map((o, i) => (
+        <Text key={i} size="sm" fw={700} c={o.result === "done" ? "green" : "orange"}>
+          {t(`chat.operated.${RESULTS.includes(o.result) ? o.result : "failed"}`, { what: t(`chat.operation.${o.command}`) })}
+        </Text>
+      ))}
       {turn.text && (
         <Text size="sm" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
           {turn.text.trim()}

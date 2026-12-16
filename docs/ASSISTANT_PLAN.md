@@ -384,7 +384,7 @@ For speaking:
 - **Start:** hold the on-screen button or a key (a USB button or foot switch also works). Release to send. A short tap starts
   listening until about 0.9 s of silence.
 - **Interrupt:** pressing the button stops the voice at once.
-- **No wake word** at first. Hands-free listening near machines would react to noise and other people.
+- *(Changed 2026-12-16 by the user: talking mode with her name as the wake word, §15.)* **No wake word** at first. Hands-free listening near machines would react to noise and other people.
 - **Language:** follows the screen language (日本語 / EN / ID). Automatic detection is an option, limited to these three.
 - **The recognised text is always shown**, so a mishearing is visible. Silence and very short clips are dropped, because
   Whisper invents text for noise.
@@ -819,3 +819,43 @@ and 2.55 → 5.31 → 2.20 GB). Start 4 s.
 - **The Indonesian answers have not been read by a native speaker.**
 
 **Not tested:** a station with real cameras and PLC, an RTX 3060, the download from the internet on a station, a full working day.
+
+## 15. Operating, talking and memory as built (2026-12-16)
+
+**Operating** (own switch, off by default, only on the screen of the station PC). `local/tools.py` OPERATIONS: select_part,
+press_inspect, employee number, PPMS, counts, prompts, 日常点検. The same card, checks and log as for outside agents (§5); her card
+is shown in the chat or in her bubble. What the program decides, not the model:
+
+- A question is never an order (`why_not`), numbers and parts must have been said, several fitting parts → she asks which one.
+- `is_order`: for a plain order the answer is held back until it is known whether a tool was called. If not, the model is told once
+  more; a "done" without anything done is replaced by "not done yet". (Seen in a trial: 「社員番号を456に変更しました」 without doing it.)
+- After いいえ or no answer the program itself answers, and nothing else is proposed for that question.
+
+Measured with Qwen3.5-4B: 77 of 80 orders right (16 sentences × 5; before `is_order` 61), no card on 20 questions.
+
+**Memory of the conversation.** Before, with 16k, one long look-up (the list of parts) made it forget the question before
+(「品番は？」 was answered as if nothing had been said). Now only the last question keeps its state and look-ups, older ones are kept
+as question + answer, and the last one is never dropped. Typing and talking share one conversation. Small talk is allowed (the day,
+her hobby = guiding people in AIKENSA, the story of AIKENSA in `<about>` of `config/assistant/*.md`); the number check stays.
+
+**Talking.** A click on the microphone beside her (or beside her button in the menu: on a full page she has no place to float)
+opens the microphone; `useMicrophone.ts` cuts it into sentences, `/api/local-ai/listen` returns a text only when her name was
+said (`hearing.py`), `/speak` gives WAV. While she talks she hears nothing. The voice pack (`voice:` in
+`config/models/assistant.yaml`, 2.2 GB, 23 files with SHA-256) runs as `voice_program.py` in its own process, frozen during
+inspections like the AI model. Whisper runs on the card when 1.1 GB fit beside the inspection's 1.5 GB, else on the processor.
+
+Measured with synthetic voices (4 VOICEVOX speakers, noise 20 and 6 dB), not with people:
+
+| | |
+|---|---|
+| name + sentence understood | 63 of 64 (hint with whole sentences; list of words 60) |
+| her name heard where it was not said | 0 of 112 sentences, 0 of 40 noises |
+| はい / いいえ | 44 of 48, the others "nothing heard" |
+| end of the sentence → she starts to talk | 2 to 3 s (of it 0.8 s silence) |
+| Whisper on the processor | 2.2 s a sentence (window 14 s instead of 30 s) |
+
+**Not tried:** people, a real microphone and the noise of a line, the microphone permission of the station window (WebView2), the
+download of the voice pack on a station, RTX 3060, the voices in English / Indonesian with speakers of these languages.
+
+**Licences:** ずんだもん only inside the company (§11), therefore 春日部つむぎ is the default; a machine for another company needs
+its own check of all voice terms first.

@@ -294,7 +294,7 @@ The SAM 2 model that outlines the daily-check gauge ([two-step detection](#gauge
 
 ### Assistant {#assistant}
 
-An AI that runs only on this PC answers the workers' typed questions (how to use AIKENSA, today's results, why a part was NG). **It is off at first**; while it is off nothing runs and no GPU memory is used. Questions and results are never sent to the internet.
+An AI that runs only on this PC answers the workers' questions, typed or spoken (how to use AIKENSA, today's results, why a part was NG, small talk). If you allow it, it also takes orders. **It is off at first**; while it is off nothing runs and no GPU memory is used. Questions and results are never sent to the internet.
 
 **Needed**: an NVIDIA graphics card (8 GB or more) with driver 551.61 or newer (580 or newer for the RTX 50 series). The recommended model uses about 3.3 GB of GPU memory. Do not run other large programs at the same time.
 
@@ -308,9 +308,20 @@ An AI that runs only on this PC answers the workers' typed questions (how to use
 - **Own file**: a `.gguf` on this PC or a USB stick, also for a PC without internet (the AI program must be there first). Formats that can contain program code, such as `.pt`, are refused.
 - **Go back**: returns to the model used before. **Delete** frees the disk space of a model you do not use.
 
+**Let it take orders** (off at first): the inspect button, part, employee number, PPMS, current count, bundle / pack prompt and daily check. Every order shows **Yes / No**, and is done only after **Yes**, only on the screen of this PC. Engineer settings (tolerances, models, cameras …), deleting and quitting are not possible. The program refuses numbers and parts nobody said.
+
+**Talking** (off at first):
+
+1. Press **Download the voice program** (about 2.2 GB). Speech is recognised by Whisper; the Japanese voice is VOICEVOX, the English and Indonesian voice Supertonic. Everything runs on this PC.
+2. Connect a microphone and a speaker. When a worker presses the microphone beside Ai-chan for the first time, allow the use of the microphone.
+3. She answers only when called "Ai-chan". What is said without her name becomes text, is thrown away at once, and is neither shown nor stored.
+
+- It needs about 1.1 GB more GPU memory. When that is short, the processor listens instead (1 to 2 seconds slower). The memory of the inspection is never used.
+- **Japanese voice**: Kasukabe Tsumugi (default) or Zundamon. **Zundamon is for use inside our company only**: do not choose it on a machine for another company. The name of the voice ("VOICEVOX:春日部つむぎ") has to stay visible on this page.
+
 **The inspection always comes first**: the moment the inspect button is pressed, the assistant stops, and it goes on after the result. When GPU memory is short, the assistant does not start, or it ends. Inspections work as usual.
 
-- **What it does not answer**: for adding parts, tolerances, cameras, calibration and so on it says to call an engineer. It does not operate the machine.
+- **What it does not answer**: for adding parts, tolerances, cameras, calibration and so on it says to call an engineer.
 - The program compares the numbers and NG reasons of an answer with the data and leaves out sentences that do not fit. **The AI can still be wrong**: the inspection screen has the right verdict.
 - What it looked up and the log of the AI program are in `data\logs\assistant`. Models are in `data\models\assistant`.
 
@@ -761,6 +772,16 @@ Saves images only, without inspecting (no verdict, counters or MySQL). Use it to
 5. Check the saved images and counts under "Recent images".
 
 Train outside AIKENSA (Ultralytics), then link the new .pt on [Models](#models).
+
+### Export the images of inspections {#acquisition-export}
+
+**Export inspection images** at the top right (**Export images** on the inspection screen) puts the images that were saved automatically with the inspections into one .zip. Images captured on this page are not in it.
+
+1. Choose the **part** and the **period** (today, last 7 days, all, from – to). "All variants" exports RH / LH etc. together.
+2. Choose the **verdicts** and **images**. At first only the raw images (nama) of OK and NG are chosen; tick RECHECK and the result images (kekka) when you need them.
+3. Check the numbers and the size, then press **Export**.
+
+The .zip has folders such as `<part>/OK/nama/` and `<part>/NG/nama/`, and `results.csv`, the table of these inspections with the file name of each image. Images deleted after the [storage days](#storage) cannot be exported. The export waits while an inspection runs, so it can be used during production.
 
 ## System {#system}
 

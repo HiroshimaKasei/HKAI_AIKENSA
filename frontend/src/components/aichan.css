@@ -1,16 +1,23 @@
 /* あい-ちゃん. Only transform and opacity move: cheap for a graphics card that also has to inspect. */
 .aichan { display: block; overflow: visible; }
-.aichan * { transform-box: fill-box; }
-.aichan-float { animation: aichan-float 3.6s ease-in-out infinite; }
-.aichan-shadow { transform-origin: center; animation: aichan-shadow 3.6s ease-in-out infinite; }
-.aichan-tail { animation: aichan-sway 3.6s ease-in-out infinite; }
-.aichan-tail.left { transform-origin: 100% 0; }
-.aichan-tail.right { transform-origin: 0 0; animation-direction: reverse; }
+:where(.aichan [class]) { transform-box: fill-box; }
+/* she bends into the direction she flies to (--lean, set by AssistantFloat); her tails follow later */
+.aichan-lean { transform-box: view-box; transform-origin: 50% 45%; transform: rotate(var(--lean, 0deg)); transition: transform 0.9s cubic-bezier(0.3, 0.1, 0.3, 1); }
+.aichan-float { animation: aichan-float 4.4s ease-in-out infinite; }
+.aichan-shadow { transform-origin: center; animation: aichan-shadow 4.4s ease-in-out infinite; transition: opacity 0.6s; }
+.aichan-wing { animation: aichan-flap 2.2s ease-in-out infinite; }
+.aichan-wing.left { transform-origin: 100% 60%; }
+.aichan-wing.right { --side: -1; transform-origin: 0 60%; }
+.aichan-tails { transform-origin: 50% 0; animation: aichan-sway 4.4s ease-in-out -1.1s infinite; }
+.aichan-arm { transform-origin: 100% 0; animation: aichan-sway 4.4s ease-in-out infinite; }
 .aichan-wave { transform-origin: 0 100%; animation: aichan-wave 7s ease-in-out infinite; }
 .aichan-look { transition: transform 0.25s ease-out; }
 .aichan-lid { transform: scaleY(0); transform-origin: top; animation: aichan-blink 5.2s linear infinite; }
-.aichan-closed, .aichan-mouth, .aichan-dots, .aichan-zzz { display: none; }
+.aichan-closed, .aichan-mouth, .aichan-dots, .aichan-hear, .aichan-zzz, .aichan-trail { display: none; }
 
+.aichan[data-mood="listen"] .aichan-hear { display: inline; }
+.aichan[data-mood="listen"] .aichan-hear path { animation: aichan-dot 1.4s ease-in-out infinite; }
+.aichan[data-mood="listen"] .aichan-hear path:nth-child(2) { animation-delay: 0.25s; }
 .aichan[data-mood="think"] .aichan-iris { transform: translate(4px, -6px); transition: transform 0.4s; }
 .aichan[data-mood="think"] .aichan-dots { display: inline; }
 .aichan[data-mood="think"] .aichan-dots circle { animation: aichan-dot 1.2s ease-in-out infinite; }
@@ -22,24 +29,39 @@
 .aichan[data-mood="wait"] .aichan-eye, .aichan[data-mood="sleep"] .aichan-eye { display: none; }
 .aichan[data-mood="wait"] .aichan-closed, .aichan[data-mood="sleep"] .aichan-closed { display: inline; }
 .aichan[data-mood="sleep"] .aichan-zzz { display: inline; }
-.aichan[data-mood="wait"] * { animation: none !important; }
+.aichan[data-mood="wait"] * { animation: none !important; transition: none !important; }
 
-@keyframes aichan-float { 50% { transform: translateY(-5px); } }
-@keyframes aichan-shadow { 50% { transform: scaleX(0.8); opacity: 0.1; } }
-@keyframes aichan-sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(4deg); } }
+@keyframes aichan-float { 0%, 100% { transform: translate(0, 0) rotate(-1deg); } 25% { transform: translate(1.5px, -4px); } 50% { transform: translate(0, -7px) rotate(1deg); } 75% { transform: translate(-1.5px, -4px); } }
+@keyframes aichan-shadow { 50% { transform: scaleX(0.7); opacity: 0.09; } }
+@keyframes aichan-flap { 50% { transform: rotate(calc(var(--side, 1) * 15deg)); } }
+@keyframes aichan-sway { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
 @keyframes aichan-wave { 0%, 78%, 100% { transform: rotate(0); } 82%, 90% { transform: rotate(-28deg); } 86%, 94% { transform: rotate(8deg); } }
 @keyframes aichan-blink { 0%, 95%, 100% { transform: scaleY(0); } 97%, 98% { transform: scaleY(1); } }
 @keyframes aichan-dot { 50% { opacity: 0.2; } }
 @keyframes aichan-talk { from { transform: scaleY(0.35); } to { transform: scaleY(1.15); } }
+@keyframes aichan-trail { from { transform: translateY(-6px) scale(1); opacity: 0.9; } to { transform: translateY(16px) scale(0.3); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
   .aichan * { animation: none !important; transition: none !important; }
 }
 
 /* the one that floats over the pages: a click goes through her while she flies */
-.aichan-roam { position: fixed; left: 0; top: 0; z-index: 180; padding: 0; border: 0; background: none; cursor: pointer; touch-action: none; }
+.aichan-roam { position: fixed; left: 0; top: 0; z-index: 180; }
+.aichan-press { display: block; padding: 0; border: 0; background: none; cursor: pointer; touch-action: none; }
 .aichan-roam[data-fly] { pointer-events: none; }
-.aichan-roam:focus-visible { outline: 3px solid var(--mantine-primary-color-filled); border-radius: 24px; }
+.aichan-roam[data-fly] .aichan-wing { animation-duration: 0.7s; }
+.aichan-roam[data-fly] .aichan-shadow { opacity: 0; animation: none; }
+.aichan-roam[data-fly] .aichan-trail { display: inline; }
+.aichan-roam[data-fly] .aichan-trail path { transform-origin: center; animation: aichan-trail 1.1s ease-out infinite; }
+.aichan-roam[data-fly] .aichan-trail path:nth-child(2) { animation-delay: 0.35s; }
+.aichan-roam[data-fly] .aichan-trail path:nth-child(3) { animation-delay: 0.7s; }
+.aichan-press:focus-visible { outline: 3px solid var(--mantine-primary-color-filled); border-radius: 24px; }
+/* talking mode: the symbol beside her, and what she says */
+.aichan-roam .aichan-mic { position: absolute; right: -8px; bottom: 6px; box-shadow: 0 2px 6px rgb(0 0 0 / 35%); }
+.aichan-mic[data-on] { animation: aichan-mic 2s ease-out infinite; }
+@keyframes aichan-mic { from { outline: 0 solid rgb(47 179 68 / 60%); } to { outline: 12px solid rgb(47 179 68 / 0%); } }
+.aichan-bubble { position: fixed; z-index: 185; }
+@media (prefers-reduced-motion: reduce) { .aichan-mic[data-on] { animation: none; } }
 .aichan-window { position: fixed; z-index: 190; display: flex; flex-direction: column; resize: both; overflow: hidden; }
 .aichan-window[hidden] { display: none; }
 .aichan-bar { cursor: move; user-select: none; touch-action: none; }

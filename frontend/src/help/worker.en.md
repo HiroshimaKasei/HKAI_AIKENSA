@@ -196,10 +196,13 @@ The screen for inspecting parts. You spend most of the working time on it.
 4. **Pitch table**: the spec, tolerance and measured value of each pitch (distance between clips).
 5. **Verdict**: OK / NG / RECHECK in large letters, with the reason. The **Inspect** button below also starts an inspection.
 6. **Current count**: the OK and NG counts of the current lot.
-7. **Employee no. / PPMS**: the inspector's employee number (required) and the PPMS (optional).
+7. **Employee no. / PPMS**: the inspector's employee number (required) and the PPMS (optional). The PPMS is the production management (lot) number, not a number of a person.
 
 > [!NOTE] The "Camera adjust" and "Edit recipe" buttons
 > "Camera adjust" (fixes an offset at the seam between the two cameras) and "Edit recipe", right of the part, are for engineers. Do not press them.
+
+> [!NOTE] The "Export images" button
+> Saves the images kept from the inspections as one .zip. At first only today's raw images of OK and NG are chosen. Use it only when asked. Inspections and records do not change. On a narrow screen the button is only an icon.
 
 ### How to inspect
 
@@ -369,10 +372,11 @@ The bottom line shows the health of the PC:
 2. Type your question and press **Enter** (or **Send**). It answers in the language of the screen: Japanese, English or Indonesian.
 3. "Looked up" under an answer means that it searched the records of this PC. Sometimes a button that opens a page appears.
 
-You can ask: how to do the daily check or an inspection, what a word means, how many parts were inspected today, why a part was NG, what to do about a problem.
+You can ask: how to do the daily check or an inspection, what a word means, how many parts were inspected today, why a part was NG, what to do about a problem. A question may continue the one before ("And yesterday?"), and small talk is fine too.
 
 - Ai-chan looks for free places and moves around. If she is in the way, drag her, or stop her with the pin button in the chat window. During an inspection she closes her eye and does not move.
-- Ai-chan **cannot operate the machine**. If you type "Start the inspection", it only explains which button to press.
+- **Give an order** (only on PCs where an engineer allowed it): "Start the inspection", "Change the part to …", "Start the daily check", "Set the employee number to …". A **Yes / No** question appears. Check it; it is done only when you press **Yes**, and cancelled after 20 seconds. On other PCs she only explains which button to press.
+- **Talk** (only on PCs where an engineer added the voice): press the microphone beside Ai-chan, or beside **Ask Ai-chan**; it turns green. **Call her "Ai-chan" first**, then speak ("Ai-chan, how many parts did we inspect today?"). If you only call her name, she answers "Yes, what can I do for you?" and waits for your question. You can also say "Yes" or "No" to the question of an order. Press the microphone again to stop. She does not answer talk without her name, and it is not stored.
 - **Think longer** makes the answer a few seconds slower, but better for difficult questions.
 - When an inspection starts, the assistant stops, even in the middle of an answer, and goes on after the inspection.
 - For questions about adding parts, tolerances, cameras or calibration it tells you to call an engineer.

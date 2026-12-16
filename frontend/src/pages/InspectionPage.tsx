@@ -3,6 +3,7 @@
 // prompts. A cycle starts from the PLC button or the 検査 button; results arrive as events: the view then shows the
 // result for the part's result time (Settings / part page) and goes back to the live view.
 import {
+  ActionIcon,
   Alert,
   Badge,
   Box,
@@ -21,10 +22,12 @@ import {
   Text,
   Title,
 } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import {
   IconAdjustmentsHorizontal,
   IconAlertTriangle,
   IconCamera,
+  IconFileExport,
   IconListDetails,
   IconPlayerPlay,
 } from "@tabler/icons-react";
@@ -36,6 +39,7 @@ import { Link } from "react-router-dom";
 import { api, lastResultUrl, type AikensaEvent, type LastResult, type PitchSpec, type Production } from "@/api/client";
 import { CameraAdjustModal } from "@/components/CameraAdjustModal";
 import { FitScreen, fillStyle, useFitScreen } from "@/components/FitScreen";
+import { ImageExportModal } from "@/components/ImageExportModal";
 import { spanText } from "@/components/pitchSpan";
 import { LivePreview } from "@/components/LivePreview";
 import { OperatorInputs, rejectedKey } from "@/components/OperatorInputs";
@@ -67,6 +71,7 @@ export function InspectionPage() {
   const lang: Lang = uiLang(i18n.language);
   // wide enough for the three columns under the image: the page fits the window, the image takes the free height
   const fit = useFitScreen("75em");
+  const wide = !!useMediaQuery("(min-width: 106em)", undefined, { getInitialValueInEffect: false });
   const { data: prod, dataUpdatedAt } = useProduction();
   const partInfo = usePartInfo();
   const [view, setViewState] = useState<"result" | "live">("live");
@@ -88,6 +93,7 @@ export function InspectionPage() {
   const [prompt, setPrompt] = useState<LastResult["prompt"]>(null);
   const [notice, setNotice] = useState<{ color: string; text: string } | null>(null);
   const [adjusting, setAdjusting] = useState(false); // カメラ補正 window
+  const [exporting, setExporting] = useState(false); // 画像を書き出す window
   const qc = useQueryClient();
   const promptOf = useRef<number | null>(null); // the result the open (or last confirmed) prompt belongs to
   const openPrompt = (p: LastResult["prompt"], resultId: number) => {
@@ -114,6 +120,7 @@ export function InspectionPage() {
     const d = ev.data as Record<string, unknown>;
     if (ev.type === "inspection.result") {
       setNotice(null);
+      setExporting(false); // never in front of a verdict (a running download goes on)
       setView("result", true);
       playSound(d.sound as string | null);
       const p = d.prompt as LastResult["prompt"];
@@ -178,6 +185,22 @@ export function InspectionPage() {
             <Button variant="default" leftSection={<IconCamera size={18} />} onClick={() => setAdjusting(true)}>
               {t("prod.cameraAdjust")}
             </Button>
+          )}
+          {/* the saved images of this part; only an icon where the row is short of space */}
+          {wide ? (
+            <Button variant="default" leftSection={<IconFileExport size={18} />} onClick={() => setExporting(true)}>
+              {t("imageExport.title")}
+            </Button>
+          ) : (
+            <ActionIcon
+              variant="default"
+              size={36}
+              title={t("imageExport.title")}
+              aria-label={t("imageExport.title")}
+              onClick={() => setExporting(true)}
+            >
+              <IconFileExport size={18} />
+            </ActionIcon>
           )}
           {/* shortcut to this part on 品番・レシピ管理 (crop, windows, pitches, detection settings) */}
           <Button
@@ -311,6 +334,7 @@ export function InspectionPage() {
           </Stack>
         )}
       </Modal>
+      <ImageExportModal opened={exporting} onClose={() => setExporting(false)} part={prod.part.id} />
       {prod.part.profile && (
         <CameraAdjustModal
           opened={adjusting}

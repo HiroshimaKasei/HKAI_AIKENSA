@@ -27,6 +27,7 @@ import {
 import {
   IconCamera,
   IconDeviceFloppy,
+  IconFileExport,
   IconFolder,
   IconInfoCircle,
   IconPlayerPlay,
@@ -46,6 +47,7 @@ import {
 } from "@/api/client";
 import { FitScreen, useFitScreen } from "@/components/FitScreen";
 import { FolderBrowser } from "@/components/FolderBrowser";
+import { ImageExportModal } from "@/components/ImageExportModal";
 import { LivePreview } from "@/components/LivePreview";
 import { MergePreview } from "@/components/MergePreview";
 import { useNewEvents } from "@/hooks/useProduction";
@@ -79,6 +81,7 @@ export function AcquisitionPage() {
   );
   const [plc, setPlc] = useState(false);
   const [browsing, setBrowsing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [every, setEvery] = useState<number>(2);
   const [howMany, setHowMany] = useState<number>(20);
   const [auto, setAuto] = useState<{ left: number } | null>(null);
@@ -186,7 +189,14 @@ export function AcquisitionPage() {
 
   return (
     <FitScreen fit={fit} minHeight={640}>
-      <Title order={2}>{t("acq.title")}</Title>
+      <Group justify="space-between">
+        <Title order={2}>{t("acq.title")}</Title>
+        {/* not the images captured here: the ones the inspections saved */}
+        <Button variant="default" leftSection={<IconFileExport size={18} />} onClick={() => setExporting(true)}>
+          {t("imageExport.openAcquisition")}
+        </Button>
+      </Group>
+      <ImageExportModal opened={exporting} onClose={() => setExporting(false)} />
       <Alert icon={<IconInfoCircle />} color="blue" variant="light" py={fit ? 6 : undefined}>
         {t("acq.explain")}
       </Alert>

@@ -1,102 +1,104 @@
-# AIKENSA Complete — AI外観検査システム
+<div align="center">
 
-Universal, configuration-driven visual inspection platform for weatherstrip / seal parts.
-Replaces the legacy AIKENSA 7号機 and 2号機・3号機 (`AIKENSA23_GO`) programs with one codebase:
-**Python backend** (cameras, PLC I/O, AI inference, results) + **web UI** (operator and engineering
-screens) + **MCP server** for AI agents (off by default; 設定 → エージェント).
+**日本語** | [English](README.en.md)
 
-> Status: **Phases 0, 1a and 1b done:** calibration wizard with the live two-camera merge, and the recipe engine with
-> legacy parity. **Phase 2 core done on simulated hardware:** the 品番選択 / 検査 screens, the inspection cycle and
-> the results DB with the MySQL outbox. Also done: Settings (cameras, image, regions, PLC timing, MySQL) and
-> 拘束 / 梱包 per part. The current to-do list is [docs/STATUS.md](docs/STATUS.md); see also
-> [PROPOSAL.md](PROPOSAL.md), [docs/DECISIONS.md](docs/DECISIONS.md) and
-> [docs/WORKFLOW_DESIGN.md](docs/WORKFLOW_DESIGN.md).
+<img src="assets/aikensa-logo.svg" alt="AIKENSA" width="96">
 
-## Requirements (Windows 10/11)
+# AIKENSA — AI外観検査システム
 
-- Python 3.11 (64-bit) from python.org — only used once to install `uv` (AIKENSA itself runs on uv's own Python 3.11);
-  not needed if `uv` is already installed
-- Node.js LTS (to build the UI)
-- Git (to install with `git clone` and for the automatic update)
-- For real cameras: The Imaging Source **IC4 GenTL driver for USB3Vision** (IC Imaging Control 4)
-- Windows 11 includes Microsoft Edge WebView2 (used by the full-screen station window)
+</div>
 
-## Quick start
+ウェザーストリップ / シール部品のクリップを、2 台のカメラと AI で検査するソフトウェアです。クリップの有無とピッチ、
+半入れ、向き、型部やマーキングを確認し、OK / NG を判定します。品番ごとの設定で動くので、新しい品番は画面から追加できます。
 
-```powershell
-.\scripts\setup.ps1                                   # one time (and after every update)
-.\scripts\run.ps1 -Station dev                        # simulated cameras + virtual inspect button
-```
+以前の 7号機 と 2号機・3号機 の AIKENSA プログラムを、1 つにまとめたものです。
 
-Without a PowerShell prompt: double-click **`bat\setup.bat`**. Its window stays open at the end and shows
-`SETUP OK` or the error. (Double-clicking / "Run with PowerShell" on `setup.ps1` itself closes the window as soon as it
-stops, so an error cannot be read.)
+- **検査と設定の画面** (Web UI): 作業者用とエンジニア用。日本語・英語・インドネシア語
+- **本体** (Python): カメラ、PLC の入出力、AI の判定、結果の保存 (この PC、MySQL)
+- **AI アシスタント「あい-ちゃん」**: 使い方や NG の理由を、文字や声で答えます。許可すると操作も頼めます (最初はオフ)
+- **MCP サーバー**: AI エージェントから使うための入口 (最初はオフ)
 
-Open http://127.0.0.1:8000 — or add `-App` for the full-screen station window.
+> 今の状態と次の作業: [docs/STATUS.md](docs/STATUS.md)
 
-| Station | Hardware |
+## 必要なもの (Windows 10 / 11)
+
+- NVIDIA のグラフィックボード (AI の判定に使います) と新しいドライバー
+- **Microsoft Visual C++ ランタイム** 14.40 以上 ([ダウンロード](https://aka.ms/vs/17/release/vc_redist.x64.exe))。古いとセットアップが知らせます
+- Python 3.11 (64 ビット、python.org)。`uv` を入れるときに一度だけ使います。`uv` があれば不要です
+- Node.js LTS (画面のビルドに使います)
+- Git (インストールと自動更新に使います)
+- 実際のカメラを使うとき: The Imaging Source の **IC4 GenTL driver for USB3Vision** (IC Imaging Control 4)
+
+Windows の「ドキュメント」や「デスクトップ」の中ではなく、`C:\AIKENSA` などに入れてください。
+
+## インストール
+
+1. 入れたい場所でコピーを作ります (フォルダーのコピーではなく `git clone`)。
+
+   ```powershell
+   git clone https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA
+   ```
+
+2. **`bat\setup.bat`** をダブルクリックします。最後に `SETUP OK` またはエラーが出ます。ウィンドウは開いたままです。
+3. **`bat\create-desktop-shortcut.bat`** をダブルクリックすると、デスクトップに **AIKENSA** のアイコンができます。
+4. アイコンで起動し、**セットアップ** の画面の順番に進めます: この PC の名前 → カメラ → レンズ校正 → ホモグラフィ → 品番。
+5. 品番は、ほかの PC で作った **部品パッケージ (.zip)** を **品番・レシピ管理 → エクスポート / インポート** で入れます。
+
+くわしい使い方は、画面の右上の **説明書** にあります (作業者用・エンジニア用)。
+
+## 起動と終了
+
+| `bat\` のファイル | すること |
 |---|---|
-| `dev` | replays images from `data\samples\cam1` + synthetic camera, simulated I/O (`setup.ps1 -SamplesFrom <folder>` fills the samples) |
-| `devcalib` | two simulated cameras showing rendered calibration boards (run `python -m aikensa calib synth-scene -s devcalib` once) — try the calibration wizard without hardware |
-| `lab` | this engineering PC: two DFK 33UX178 (IC4) cameras, simulated I/O |
-| `7go` / `23go` | production stations (7号機 / 2号機・3号機) |
+| `AIKENSA.bat` | 本体と全画面のウィンドウを起動します (デスクトップのアイコンと同じ) |
+| `AIKENSA-browser.bat` | 本体を起動し、ブラウザーで開きます |
+| `setup.bat` | インストール / 更新 (NVIDIA がない PC では `setup.bat -Torch cpu`) |
+| `create-desktop-shortcut.bat` | デスクトップのアイコンを作ります |
+| `remove-desktop-shortcut.bat` | そのアイコンを消します |
 
-Pick the station per PC with `AIKENSA_STATION` in `.env`, or `-Station` on the scripts.
-Which physical camera is cam1 (left) / cam2 (right) is chosen on the **Settings** page (by serial).
+- 終了は、画面の右上の **終了** を押します。一緒に開く黒いウィンドウは本体なので、閉じると AIKENSA が止まります。
+- Windows のログオンで自動的に起動するには:
 
-## Double-click start and shortcuts
+  ```powershell
+  .\scripts\install-autostart.ps1
+  ```
 
-**First time on a PC:** double-click `bat\setup.bat` (install), then `bat\create-desktop-shortcut.bat`. It puts an **AIKENSA** shortcut (with the
-AIKENSA logo) on the Desktop; double-clicking that shortcut starts AIKENSA and opens it.
+  確認だけなら `-WhatIf`、やめるときは `-Uninstall` を付けます。
 
-| File (`bat\` folder) | Does |
+## 自動更新
+
+起動のたびに、このフォルダーを GitHub の最新の状態に更新します (`scripts\update.ps1`)。必要なときは、本体と画面も作り直します。
+
+- インターネットがないとき、またはこの PC でファイルを変更したときは、更新せずに今の版で起動します。何も消しません。
+- 更新を止めるには、`.env` に `AIKENSA_AUTO_UPDATE=0` と書きます。記録は `data\logs\update.log` です。
+- 画像、AI モデル、品番、校正、データベースは `data\` にあり、GitHub には入りません。
+
+## ハードウェアなしで試す
+
+```powershell
+.\scripts\run.ps1 -Station dev
+```
+
+カメラと PLC をまねる設定で起動します。ブラウザーで http://127.0.0.1:8000 を開きます。`-Station devcalib` では、校正の練習ができます。
+
+## 開発
+
+```powershell
+.\scripts\run.ps1 -Mode dev -Station dev
+```
+
+```powershell
+.\scripts\check.ps1
+```
+
+1 つ目は、変更がすぐ反映される開発用の起動です。2 つ目は、すべてのテストと確認です。
+
+| 文書 (多くは英語) | 内容 |
 |---|---|
-| `setup.bat` | installs / updates everything (`setup.ps1`); window stays open with the result (`setup.bat -Torch cpu` without an NVIDIA GPU) |
-| `create-desktop-shortcut.bat` | creates the Desktop shortcut to `AIKENSA.bat` (`… 7go` for a station, `-Browser` to open the web browser instead, `-StartMenu` to add Start-menu entries too) |
-| `remove-desktop-shortcut.bat` | removes those shortcuts again (`… 7go` for the station one) |
-| `AIKENSA.bat` | server + full-screen station window (`AIKENSA.bat 7go` for a specific station) |
-| `AIKENSA-browser.bat` | server + the UI in the default web browser |
-
-Shortcuts made before the launchers moved into `bat\` (2026-12-09) point to the old place: run
-`create-desktop-shortcut.bat` again.
-
-The console window that opens is the server: closing it stops AIKENSA. To stop AIKENSA from the full-screen
-window, press **終了** (top right) and confirm: cameras and PLC are released, the window and the console close,
-and auto-start does not restart it until the next logon. If AIKENSA already runs (autostart), the
-launchers only open the window. Same from PowerShell: `.\scripts\create-shortcuts.ps1 -Station 7go -WhatIf`.
-
-## Start automatically with Windows
-
-```powershell
-.\scripts\install-autostart.ps1 -Station 7go -WhatIf   # preview
-.\scripts\install-autostart.ps1 -Station 7go           # install (current user, no admin needed)
-.\scripts\install-autostart.ps1 -Uninstall
-```
-
-Then enable automatic sign-in for the station's Windows user (`netplwiz`).
-
-## Automatic update at start
-
-Every production start (`run.ps1`, the `.bat` launchers, the autostart task) first runs `scripts\update.ps1`: when
-this folder is a **git clone** with an upstream branch, it fetches and fast-forwards to the latest source
-(`git merge --ff-only`), re-syncs the backend if `backend\pyproject.toml` / `uv.lock` changed (installed extras and
-PyTorch build kept) and rebuilds the web UI if `frontend\` changed. It never blocks the start and never discards
-anything: offline, local edits to tracked files or local commits → a warning and the current version starts.
-Log: `data\logs\update.log`. Not run in `-Mode dev` or while AIKENSA is already running.
-
-```powershell
-.\scripts\update.ps1 -DryRun          # fetch and show what would change
-.\scripts\run.ps1 -Station 7go -NoUpdate   # skip once;  AIKENSA_AUTO_UPDATE=0 in .env = off for good
-```
-
-Install a station with `git clone <repo-url> AIKENSA_COMPLETE` (not by copying the folder), then `setup.ps1`.
-Inspection images, models, calibration, the database and `.env` live in `data\` / `.env` and are never in git.
-
-## Development
-
-```powershell
-.\scripts\run.ps1 -Mode dev -Station dev    # backend auto-reload + UI hot reload on http://localhost:5173
-.\scripts\check.ps1                         # everything CI runs (lint, tests, configs, API types, UI build)
-```
-
-Developer and AI-agent guide: [AGENTS.md](AGENTS.md). Legacy behaviour reference: [docs/LEGACY_NOTES.md](docs/LEGACY_NOTES.md).
+| [AGENTS.md](AGENTS.md) | 開発者と AI エージェントのためのガイド |
+| [docs/STATUS.md](docs/STATUS.md) | 今の状態と次の作業 |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | 決めたことと理由 |
+| [docs/WORKFLOW_DESIGN.md](docs/WORKFLOW_DESIGN.md) | 品番の追加と設定の流れ |
+| [docs/ASSISTANT_PLAN.md](docs/ASSISTANT_PLAN.md) | AI アシスタントと MCP サーバー |
+| [docs/LEGACY_NOTES.md](docs/LEGACY_NOTES.md) | 以前のプログラムの動き |
+| [PROPOSAL.md](PROPOSAL.md) | 最初の計画 |

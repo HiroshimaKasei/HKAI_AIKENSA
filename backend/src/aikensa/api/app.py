@@ -20,6 +20,7 @@ from aikensa.api.routes import (
     calibration,
     cameras,
     daily_check,
+    image_export,
     io,
     local_ai,
     model_updates,
@@ -106,6 +107,7 @@ def create_app(
     app.include_router(variants.router)
     app.include_router(new_part.router)
     app.include_router(production.router)
+    app.include_router(image_export.router)
     app.include_router(daily_check.router)
     app.include_router(acquisition.router)
     app.include_router(setup.router)

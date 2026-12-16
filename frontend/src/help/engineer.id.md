@@ -294,7 +294,7 @@ Model SAM 2 yang membuat garis tepi gauge pemeriksaan harian ([deteksi dua tahap
 
 ### Asisten {#assistant}
 
-AI yang hanya berjalan di PC ini menjawab pertanyaan tertulis dari pekerja (cara memakai AIKENSA, hasil hari ini, alasan NG). **Awalnya mati**; selama mati tidak ada yang berjalan dan memori GPU tidak dipakai. Pertanyaan dan hasil tidak pernah dikirim ke internet.
+AI yang hanya berjalan di PC ini menjawab pertanyaan pekerja, tertulis atau lisan (cara memakai AIKENSA, hasil hari ini, alasan NG, obrolan ringan). Jika diizinkan, asisten juga menerima perintah. **Awalnya mati**; selama mati tidak ada yang berjalan dan memori GPU tidak dipakai. Pertanyaan dan hasil tidak pernah dikirim ke internet.
 
 **Yang diperlukan**: kartu grafis NVIDIA (8 GB atau lebih) dengan driver 551.61 atau lebih baru (580 atau lebih baru untuk seri RTX 50). Model yang disarankan memakai sekitar 3,3 GB memori GPU. Jangan menjalankan program besar lain bersamaan.
 
@@ -308,9 +308,20 @@ AI yang hanya berjalan di PC ini menjawab pertanyaan tertulis dari pekerja (cara
 - **File sendiri**: file `.gguf` di PC ini atau USB, juga untuk PC tanpa internet (program AI harus sudah ada). Format yang bisa berisi kode program, seperti `.pt`, ditolak.
 - **Kembalikan**: kembali ke model yang dipakai sebelumnya. **Hapus** mengosongkan ruang disk model yang tidak dipakai.
 
+**Izinkan perintah** (awalnya mati): tombol inspeksi, part, nomor karyawan, PPMS, jumlah saat ini, konfirmasi pengikatan / pengepakan, dan pemeriksaan harian. Setiap perintah menampilkan **Ya / Tidak**, dan hanya dijalankan setelah **Ya**, hanya di layar PC ini. Pengaturan engineer (toleransi, model, kamera …), penghapusan, dan keluar tidak bisa. Program menolak nomor dan part yang tidak disebutkan orang.
+
+**Bicara** (awalnya mati):
+
+1. Tekan **Unduh program suara** (sekitar 2,2 GB). Suara dikenali oleh Whisper; suara bahasa Jepang memakai VOICEVOX, bahasa Inggris dan Indonesia memakai Supertonic. Semuanya berjalan di PC ini.
+2. Sambungkan mikrofon dan speaker. Saat pekerja pertama kali menekan mikrofon di samping Ai-chan, izinkan penggunaan mikrofon.
+3. Ai-chan hanya menjawab jika dipanggil "Ai-chan". Ucapan tanpa namanya langsung dibuang setelah menjadi teks, tidak ditampilkan dan tidak disimpan.
+
+- Perlu sekitar 1,1 GB memori GPU lagi. Jika kurang, prosesor yang mendengarkan (1 sampai 2 detik lebih lambat). Memori untuk inspeksi tidak pernah dipakai.
+- **Suara bahasa Jepang**: Kasukabe Tsumugi (bawaan) atau Zundamon. **Zundamon hanya untuk di dalam perusahaan kami**: jangan dipilih pada mesin untuk perusahaan lain. Nama suaranya ("VOICEVOX:春日部つむぎ") harus tetap terlihat di halaman ini.
+
 **Inspeksi selalu didahulukan**: begitu tombol inspeksi ditekan, asisten berhenti, lalu melanjutkan setelah hasil keluar. Jika memori GPU kurang, asisten tidak dimulai atau berhenti. Inspeksi tetap berjalan seperti biasa.
 
-- **Yang tidak dijawab**: untuk menambah part, toleransi, kamera, kalibrasi dan sejenisnya, asisten menyarankan menghubungi engineer. Asisten tidak mengoperasikan mesin.
+- **Yang tidak dijawab**: untuk menambah part, toleransi, kamera, kalibrasi dan sejenisnya, asisten menyarankan menghubungi engineer.
 - Program mencocokkan angka dan alasan NG dalam jawaban dengan data, dan tidak menampilkan kalimat yang tidak cocok. **AI tetap bisa salah**: keputusan yang benar ada di layar inspeksi.
 - Catatan data yang dicari dan log program AI ada di `data\logs\assistant`. Model ada di `data\models\assistant`.
 
@@ -761,6 +772,16 @@ Hanya menyimpan gambar, tanpa inspeksi (tidak ada keputusan, penghitung, atau My
 5. Periksa gambar yang disimpan dan jumlahnya di "Gambar terbaru".
 
 Lakukan pelatihan di luar AIKENSA (Ultralytics), lalu tautkan .pt yang baru di [Model](#models).
+
+### Ekspor gambar dari inspeksi {#acquisition-export}
+
+**Ekspor gambar inspeksi** di kanan atas (**Ekspor gambar** di layar inspeksi) mengumpulkan gambar yang disimpan otomatis saat inspeksi ke dalam satu .zip. Gambar yang diambil di halaman ini tidak termasuk.
+
+1. Pilih **part** dan **periode** (hari ini, 7 hari terakhir, semua, dari – sampai). "Semua varian" mengekspor RH / LH dan lainnya sekaligus.
+2. Pilih **keputusan** dan **gambar**. Awalnya hanya gambar asli (nama) OK dan NG yang dipilih; centang RECHECK dan gambar hasil (kekka) jika diperlukan.
+3. Periksa jumlah dan ukurannya, lalu tekan **Ekspor**.
+
+Isi .zip adalah folder seperti `<part>/OK/nama/` dan `<part>/NG/nama/`, serta `results.csv`, yaitu tabel inspeksi tersebut dengan nama file setiap gambar. Gambar yang sudah dihapus setelah melewati [masa simpan](#storage) tidak dapat diekspor. Ekspor menunggu selama inspeksi berjalan, jadi dapat dipakai saat produksi.
 
 ## Sistem {#system}
 

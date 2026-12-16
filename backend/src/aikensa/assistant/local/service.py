@@ -4,6 +4,8 @@
 * **On**: before it starts, models of parts that are not selected are unloaded and the free GPU memory is
   checked: what an inspection needs is never taken. When memory is short it takes a smaller reading memory,
   or does not start and says why.
+* **Voice** (talking mode) is a second process beside it, only with the voice pack and its own switch. When it
+  cannot run, the typed chat still does.
 * **An inspection comes first** (:mod:`aikensa.runtime.gpu_priority`): the model process is frozen at the
   press and goes on after the result. When the GPU still runs out of memory, the assistant is closed and the
   inspection step runs once more.
@@ -12,16 +14,18 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextlib
 import logging
 import shutil
 import sys
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from aikensa.assistant.local import downloads, tools
+from aikensa.assistant.local import downloads, hearing, tools
 from aikensa.assistant.local.catalog import (
     Catalog,
     FileRef,
@@ -45,6 +49,7 @@ from aikensa.assistant.local.models import (
     slug,
 )
 from aikensa.assistant.local.selftest import self_test
+from aikensa.assistant.local.voice import VoicePack, VoiceServer
 from aikensa.runtime.gpu_priority import GpuGuest
 
 if TYPE_CHECKING:
@@ -55,6 +60,7 @@ log = logging.getLogger(__name__)
 State = Literal["off", "starting", "ready", "error"]
 START_DELAY_S = 15.0  # after the start of AIKENSA: cameras and the part's models go first
 WATCH_S = 2.0
+COMMAND_S = 90.0  # longest wait for a command: the question (20 s) and an inspection (30 s)
 
 
 class Refused(RuntimeError):
@@ -80,6 +86,10 @@ class LocalAi:
         self.job: dict[str, Any] = {"state": "idle"}
         self.chat: Chat | None = None
         self._server: LlamaServer | None = None  # the chat's, or the one being tested
+        self.voice_class: Callable[..., VoiceServer] = VoiceServer
+        self._voice: VoiceServer | None = None
+        self.voice_state: State = "off"
+        self.voice_error: str | None = None
         self._lock = threading.RLock()
         self._cancel = threading.Event()  # ends the start that runs now
         self._job_cancel = threading.Event()
@@ -104,6 +114,12 @@ class LocalAi:
         if code:
             log.warning("local AI: %s: %s", code, message)
         self.rt.bus.publish("local_ai.state", state=status, code=code)
+
+    def _set_voice(self, state: State, error: str | None = None) -> None:
+        self.voice_state, self.voice_error = state, error
+        if error:
+            log.warning("voice of the local AI: %s", error)
+        self.rt.bus.publish("local_ai.state", state=self.status_, code=None)
 
     def _job(self, **kw: Any) -> None:
         self.job.update(kw)
@@ -136,6 +152,8 @@ class LocalAi:
         old = self.settings
         if new.enabled and not old.enabled:
             self._startable(new)
+        if old.operate and not new.operate and self._stop_answer is not None:
+            self._stop_answer.set()  # an order that is being carried out, and its open question
         self.settings = save_local_ai(self.paths, new)
         if self._testing():  # the self-test goes on; the choice applies after it
             self._set("starting" if new.enabled else "off")
@@ -147,6 +165,11 @@ class LocalAi:
         ):
             self._shut()
             self.launch()
+        elif old.voice != new.voice and self.status_ == "ready":
+            if new.voice:
+                self._launch_voice()
+            else:
+                self._shut_voice()
 
     def _startable(self, s: LocalAiFile) -> None:
         if s.model is None:
@@ -189,7 +212,7 @@ class LocalAi:
             self._run_server(server, cancel)
             chat = Chat(self.state, limits.answer_tokens, limits.thinking_tokens)
             use_tools = bool(info.test and info.test.tools)
-            chat.read_instructions(server, "ja", cancel, use_tools)
+            chat.read_instructions(server, "ja", cancel, use_tools, use_tools and self.settings.operate)
             after = self.gpu.memory()
             used = round((after.used - before.used) / GB, 2) if before and after else None
             with self._lock:
@@ -201,6 +224,8 @@ class LocalAi:
                 self.rt.inspector.on_out_of_memory = self.give_way
                 self._set("ready")
             log.info("local AI ready: %s, %d word-pieces, %s GB", info.name, server.context, used)
+            if self.settings.voice:
+                self._launch_voice()
             self._watch(server, cancel)
         except Stopped:
             pass
@@ -224,7 +249,90 @@ class LocalAi:
             if cancel.is_set():
                 raise Stopped("stopped")
             self._server = server
-        self.rt.gpu.register(GpuGuest(pause=server.freeze, resume=server.thaw, part_loaded=self._part_loaded))
+        self._register()
+
+    def _register(self) -> None:
+        """Tell the inspection whom to freeze (at once, when one is running)."""
+        guests = [s for s in (self._server, self._voice) if s is not None]
+
+        def all_of(name: str) -> Callable[[], None]:
+            return lambda: [getattr(s, name)() for s in guests] and None
+
+        self.rt.gpu.register(
+            GpuGuest(pause=all_of("freeze"), resume=all_of("thaw"), part_loaded=self._part_loaded)
+        )
+
+    # -- voice -------------------------------------------------------------------------------------
+    def pack(self) -> VoicePack:
+        return VoicePack(self.store, self.catalog().voice)
+
+    def _launch_voice(self, device: str | None = None) -> None:
+        with self._lock:
+            self._shut_voice()
+            if not self.pack().installed:
+                self._set_voice("error", "the voice pack is not installed")
+                return
+            self._set_voice("starting")
+            cancel = self._cancel
+            threading.Thread(
+                target=self._start_voice, args=(cancel, device), name="local-ai-voice", daemon=True
+            ).start()
+
+    def _start_voice(self, cancel: threading.Event, device: str | None) -> None:
+        voice = None
+        try:
+            while not self.rt.gpu.wait_idle(0.5):
+                if cancel.is_set():
+                    return
+            pack = self.pack()
+            if device is None:  # the inspection's memory is never taken: then she hears a little slower
+                device = "cuda" if self._enough(pack.spec.gpu_gb) else "cpu"
+            voice = self.voice_class(pack.folder, self.paths.logs_dir / "assistant" / "voice.log", device)
+            with self._lock:
+                if cancel.is_set() or not self.settings.voice:
+                    return
+                self._voice = voice
+                self._register()
+            voice.start(cancel)
+            with self._lock:
+                if self._voice is voice:
+                    self._set_voice("ready")
+                    log.info("voice of the local AI ready (%s)", device)
+        except Stopped:
+            pass
+        except (Refused, LlamaError, OSError) as exc:
+            if self._voice is voice or voice is None:
+                self._shut_voice()
+                self._set_voice("error", str(exc))
+
+    def _shut_voice(self) -> None:
+        with self._lock:
+            voice, self._voice = self._voice, None
+            if voice is not None and self._server is not None:
+                self._register()
+            if self.voice_state != "off":
+                self._set_voice("off")
+        if voice is not None:
+            voice.stop()
+
+    def _talking(self) -> VoiceServer:
+        if self.voice_state != "ready" or self._voice is None:
+            raise Refused(self.voice_state, "the voice is not running")
+        return self._voice
+
+    def hear(self, sound: bytes, lang: str, expect: str) -> dict[str, Any]:
+        """What was said to her. Without her name (``expect`` name) nothing of it is returned or kept."""
+        text = hearing.clean(self._talking().listen(sound, lang, expect == "answer"), lang)
+        rest = hearing.called(text)
+        if expect == "answer":
+            return {"called": rest is not None, "text": None, "yes": hearing.yes_no(text)}
+        if expect == "question":  # her name was said just before
+            return {"called": True, "text": text if rest is None else rest, "yes": None}
+        return {"called": rest is not None, "text": rest, "yes": None}
+
+    def say(self, text: str, lang: str) -> bytes:
+        voice, spec = self._talking(), self.catalog().voice
+        return voice.speak(text, lang, spec.speaker(self.settings.speaker).style)
 
     def _new_server(self, mid: str, context: int, mmproj: bool = False) -> LlamaServer:
         cat = self.catalog()
@@ -242,7 +350,8 @@ class LocalAi:
         )
 
     def _shut(self) -> None:
-        """End the process; no listener, no GPU memory is left."""
+        """End the processes; no listener, no GPU memory is left."""
+        self._shut_voice()
         with self._lock:
             self._cancel.set()
             if self._stop_answer is not None:
@@ -262,10 +371,16 @@ class LocalAi:
             if not server.alive():
                 self._fail(cancel, "ended", server.last_error())
                 return
+            if (v := self._voice) is not None and self.voice_state == "ready" and not v.alive():
+                self._shut_voice()
+                self._set_voice("error", v.last_error())
             low = low + 1 if self._low_memory() else 0
             if low >= 3:
-                self._close_for_memory()
-                return
+                if self._voice is None or self._voice.device == "cpu":
+                    self._close_for_memory()
+                    return
+                self._launch_voice("cpu")  # the voice gives its memory back first
+                low = 0
 
     # -- GPU memory --------------------------------------------------------------------------------
     def _contexts(self) -> list[int]:
@@ -334,9 +449,17 @@ class LocalAi:
 
     # -- asking ------------------------------------------------------------------------------------
     async def ask(
-        self, cid: str, question: str, lang: str, page: str | None, think: bool | None
+        self,
+        cid: str,
+        question: str,
+        lang: str,
+        page: str | None,
+        think: bool | None,
+        here: bool = False,
+        spoken: bool = False,
     ) -> AsyncIterator[dict[str, Any]]:
-        """The answer as a stream of events. Closing the stream stops the answer."""
+        """The answer as a stream of events. Closing the stream stops the answer and withdraws an open
+        question. ``here``: asked on the station PC itself, the only place that may give orders."""
         chat, server = self.chat, self._server
         if self.status_ != "ready" or chat is None or server is None:
             raise Refused(self.status_, "the assistant is not running")
@@ -346,21 +469,33 @@ class LocalAi:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
         stop = self._stop_answer = threading.Event()
         use_tools = bool(self.running and self.running["tools"])
+        operate = here and use_tools and self.settings.operate
+        caller = tools.OPERATOR if operate else tools.CALLER
 
         def emit(ev: dict[str, Any]) -> None:
             with contextlib.suppress(RuntimeError):  # the loop is closed: AIKENSA ends
                 loop.call_soon_threadsafe(queue.put_nowait, ev)
 
         def run(name: str, args: dict[str, Any]) -> Any:
-            job = self.state.assistant.run(name, args, tools.CALLER)
-            return asyncio.run_coroutine_threadsafe(job, loop).result(60).data
+            job = asyncio.run_coroutine_threadsafe(self.state.assistant.run(name, args, caller), loop)
+            end = time.monotonic() + COMMAND_S
+            while True:
+                try:
+                    return job.result(0.1).data
+                except concurrent.futures.TimeoutError:
+                    if job.done() or time.monotonic() > end:
+                        raise
+                if stop.is_set():  # only the question: what a person agreed to is finished
+                    loop.call_soon_threadsafe(self.state.assistant.withdraw_own)
 
         if think is None and not self.settings.think_why:
             think = False
 
         def work() -> None:
             try:
-                end = chat.ask(server, cid, question, lang, page, think, use_tools, run, emit, stop)
+                end = chat.ask(
+                    server, cid, question, lang, page, think, use_tools, run, emit, stop, operate, spoken
+                )
                 emit({"type": "done", **end})
             except Stopped:
                 emit({"type": "stopped"})
@@ -498,6 +633,19 @@ class LocalAi:
             self._test(mid, cancel)
 
         self._begin("install", name, work, total)
+
+    def install_voice(self) -> None:
+        """Download the voice pack; talking mode is switched on after it."""
+        pack = self.pack()
+        if pack.installed:
+            raise Refused("exists", "the voice pack is installed already")
+        downloads.need_disk(self.store.root, 2 * pack.spec.size)
+
+        def work(cancel: threading.Event) -> None:
+            pack.install(self._added, cancel)
+            self.switch(self.settings.model_copy(update={"voice": True}))
+
+        self._begin("voice", "voice", work, pack.spec.size)
 
     def install_catalog(self, mid: str) -> None:
         m = self.catalog().models[mid]
@@ -644,6 +792,8 @@ class LocalAi:
             "error": self.error,
             "model": self.running["name"] if self.running else None,
             "live_data": bool(self.running and self.running["tools"]),
+            "operate": bool(self.settings.operate and self.running and self.running["tools"]),
+            "voice": self.voice_state,
         }
 
     def overview(self) -> dict[str, Any]:
@@ -688,6 +838,14 @@ class LocalAi:
                 for k, x in cat.models.items()
             ],
             "installed": [x.model_dump() for x in self.store.installed()],
+            "voice": {
+                "installed": self.pack().installed,
+                "size": cat.voice.size,
+                "error": self.voice_error,
+                "on_cpu": self._voice is not None and self._voice.device == "cpu",
+                "speaker": cat.voice.speaker(self.settings.speaker).id,
+                "speakers": [s.model_dump(include={"id", "label", "credit"}) for s in cat.voice.speakers],
+            },
             "contexts": sorted({r.tokens for r in cat.limits.contexts} | {24576}),
             "disk_free": shutil.disk_usage(self.paths.data_dir).free,
             "job": dict(self.job),

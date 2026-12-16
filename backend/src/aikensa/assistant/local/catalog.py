@@ -64,6 +64,36 @@ class CatalogModel(BaseModel):
     mmproj: FileRef | None = None
 
 
+class VoiceFile(FileRef):
+    to: str = Field(pattern=r"^[\w-]+(/[\w.-]+)*$", description="File or folder inside the pack")
+    unpack: Literal["none", "zip", "tar"] = "none"
+
+
+class Speaker(BaseModel):
+    model_config = _STRICT
+    id: str = Field(pattern=r"^[\w-]+$")
+    style: int
+    label: dict[str, str]
+    credit: str = Field(description="Its terms ask for this line on the screen")
+
+
+class VoiceSpec(BaseModel):
+    """Speech to text and text to speech: one download (the voice pack)."""
+
+    model_config = _STRICT
+    version: str = Field(pattern=r"^[\w.-]+$")
+    gpu_gb: float
+    speakers: list[Speaker] = Field(min_length=1)
+    files: list[VoiceFile] = Field(min_length=1)
+
+    @property
+    def size(self) -> int:
+        return sum(f.size for f in self.files)
+
+    def speaker(self, sid: str | None) -> Speaker:
+        return next((s for s in self.speakers if s.id == sid), self.speakers[0])
+
+
 class ContextRule(BaseModel):
     model_config = _STRICT
     min_gpu_gb: float
@@ -86,6 +116,7 @@ class Catalog(BaseModel):
     model_config = _STRICT
     runtime: RuntimeSpec
     models: dict[str, CatalogModel]
+    voice: VoiceSpec
     limits: Limits
 
 
@@ -105,6 +136,11 @@ class LocalAiFile(BaseModel):
     previous: str | None = Field(None, description="The one before it (元に戻す)")
     context: Literal["auto"] | int = Field("auto", description="Reading memory in word-pieces")
     think_why: bool = Field(True, description="Think first when a question asks for a reason")
+    operate: bool = Field(False, description="It may propose operations; each one waits for a はい")
+    voice: bool = Field(False, description="Talking mode: she hears her name and answers aloud")
+    speaker: str | None = Field(
+        None, description="Japanese voice (config/models/assistant.yaml); None = first"
+    )
     updated_at: datetime | None = None
 
 

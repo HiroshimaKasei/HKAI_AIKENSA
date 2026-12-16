@@ -1922,6 +1922,7 @@ class AssistantCardOut(BaseModel):
     id: str
     command: str
     agent: str = Field(description="Name the agent gave itself")
+    own: bool = Field(description="Asked by the assistant of AIKENSA itself (the chat)")
     text: dict[str, str | None]
     left_s: float
     total_s: float
@@ -1962,6 +1963,8 @@ class LocalAiStatusOut(BaseModel):
     error: LocalAiErrorOut | None
     model: str | None
     live_data: bool = Field(description="It can look up today's numbers (the model can use commands)")
+    operate: bool = Field(description="It can propose operations (はい / いいえ) on the station PC itself")
+    voice: Literal["off", "starting", "ready", "error"] = Field(description="Talking mode")
 
 
 class LocalAiSettings(BaseModel):
@@ -1970,6 +1973,9 @@ class LocalAiSettings(BaseModel):
     previous: str | None
     context: Literal["auto"] | int
     think_why: bool
+    operate: bool
+    voice: bool
+    speaker: str | None
 
 
 class LocalAiRunningOut(BaseModel):
@@ -2011,7 +2017,7 @@ class LocalAiRecommendedOut(BaseModel):
 
 class LocalAiJobOut(BaseModel):
     state: Literal["idle", "running", "done", "cancelled", "error"]
-    kind: Literal["install", "test"] | None = None
+    kind: Literal["install", "test", "voice"] | None = None
     label: str | None = None
     step: Literal["download", "check", "test"] | None = None
     bytes: int = 0
@@ -2021,7 +2027,34 @@ class LocalAiJobOut(BaseModel):
     finished_at: str | None = None
 
 
+class LocalAiSpeakerOut(BaseModel):
+    id: str
+    label: dict[str, str]
+    credit: str = Field(description="Has to be shown where this voice is used")
+
+
+class LocalAiVoiceOut(BaseModel):
+    installed: bool
+    size: int
+    on_cpu: bool = Field(description="The card is full: speech is recognised by the processor, slower")
+    error: str | None
+    speaker: str
+    speakers: list[LocalAiSpeakerOut]
+
+
+class HeardOut(BaseModel):
+    called: bool = Field(description="Her name was said")
+    text: str | None = Field(description="What was said to her; null when it was not for her")
+    yes: bool | None = Field(description="A clear はい (true) or いいえ (false)")
+
+
+class SpeakIn(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    language: Literal["ja", "en", "id"] = "ja"
+
+
 class LocalAiOut(BaseModel):
+    voice: LocalAiVoiceOut
     here: bool = Field(description="This screen is on the station PC: it may change the settings")
     status: LocalAiStatusOut
     settings: LocalAiSettings
@@ -2039,6 +2072,9 @@ class LocalAiIn(BaseModel):
     enabled: bool
     context: Literal["auto"] | int = "auto"
     think_why: bool = True
+    operate: bool = Field(False, description="It may propose operations; nothing happens without a はい")
+    voice: bool = Field(False, description="Talking mode (needs the voice pack)")
+    speaker: str | None = None
 
 
 class LocalAiInstallIn(BaseModel):
@@ -2082,3 +2118,17 @@ class LocalAiAskIn(BaseModel):
     language: Literal["ja", "en", "id"] = "ja"
     page: str | None = Field(None, max_length=40, pattern=r"^[\w-]*$")
     think: bool | None = Field(None, description="True = think first; null = only for a question why")
+    spoken: bool = Field(False, description="Asked aloud: the answer is read aloud, so it has to be short")
+
+
+# -- 画像を書き出す (saved pictures of a part as a .zip) ------------------------------------------
+class ImageExportOut(BaseModel):
+    recipes: list[str] = Field(description="The part, and its variants when asked")
+    inspections: int = Field(description="Inspections with at least one picture in the .zip")
+    pictures: int
+    bytes: int
+    missing: int = Field(description="Pictures that were saved but no longer exist (deleted after N days)")
+    by_verdict: dict[str, int] = Field(
+        description="Every inspection of the part in the period, also the verdicts not chosen"
+    )
+    file_name: str

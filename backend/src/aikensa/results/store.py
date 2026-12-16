@@ -326,6 +326,38 @@ class ResultStore:
         with self._lock:
             return int(self._db.execute(f"SELECT COUNT(*) FROM inspections{where}", args).fetchone()[0])
 
+    @contextmanager
+    def _reader(self) -> Iterator[sqlite3.Connection]:
+        """A read-only connection of its own (WAL): a long read never holds up the inspection that writes."""
+        db = sqlite3.connect(f"{self.file.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            db.row_factory = sqlite3.Row
+            yield db
+        finally:
+            db.close()
+
+    def image_index(
+        self, recipes: Collection[str], *, day_from: str | None = None, day_to: str | None = None
+    ) -> list[sqlite3.Row]:
+        """Every inspection of these parts in the period, oldest first: verdict and where its pictures are."""
+        where, args = self._where(recipes=recipes, day_from=day_from, day_to=day_to)
+        with self._reader() as db:
+            return db.execute(
+                f"SELECT id, ts, recipe_id, status, image_raw, image_result FROM inspections{where}"
+                " ORDER BY id",
+                args,
+            ).fetchall()
+
+    def by_ids(self, ids: Collection[int]) -> Iterator[dict[str, Any]]:
+        """These inspections (without the step trace), oldest first, read in small groups."""
+        todo = sorted(ids)
+        with self._reader() as db:
+            for i in range(0, len(todo), 500):
+                part = todo[i : i + 500]
+                marks = ", ".join("?" * len(part))
+                rows = db.execute(f"SELECT * FROM inspections WHERE id IN ({marks}) ORDER BY id", part)
+                yield from [_row(r, with_trace=False) for r in rows]
+
     @staticmethod
     def _where(
         *,
