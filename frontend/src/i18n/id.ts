@@ -1169,6 +1169,9 @@ const id: Translation = {
     linkStep: "Tautkan ke",
     slot: "Slot model",
     emptySlot: "kosong (slot baru)",
+    slotOff: "pemeriksaan mati",
+    slotOffHelp: "Pemeriksaan ini mati. Setelah model ditautkan, nyalakan pemeriksaan {{slot}} dan simpan di halaman part.",
+    slotOffOpen: "Buka halaman part",
     forceLink:
       "Saya sudah memeriksa peringatan: tetap tautkan (referensi kelas di resep akan diperbaiki berikutnya)",
     note: "Catatan",

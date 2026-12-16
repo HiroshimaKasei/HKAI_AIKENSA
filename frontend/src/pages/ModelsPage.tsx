@@ -424,7 +424,13 @@ function PartCheck({ part, setPart }: { part: string | null; setPart: (id: strin
                         : "—"}
                     </Table.Td>
                     <Table.Td>
-                      <StatusBadge status={m.status} />
+                      {m.off ? (
+                        <Badge color="gray" variant="light">
+                          {t("models.slotOff")}
+                        </Badge>
+                      ) : (
+                        <StatusBadge status={m.status} />
+                      )}
                       {m.problem && (
                         <Text fz="xs" c="dimmed">
                           {m.problem}

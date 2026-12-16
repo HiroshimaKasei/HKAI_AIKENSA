@@ -51,7 +51,7 @@ def check_assignment(
     registry: Any, compiled: CompiledRecipe, model: str, sha256: str, for_check: str | None = None
 ) -> AssignCheck:
     """``for_check``: the model is linked from that check's panel together with a new class mapping: its own
-    ``classes`` are not checked (they are replaced), and it counts as using the slot even when it is off."""
+    ``classes`` are not checked (they are replaced)."""
     recipe = compiled.recipe
     if model not in recipe.models:
         raise KeyError(f"{compiled.recipe.id} has no model '{model}' (it has: {', '.join(recipe.models)})")
@@ -84,9 +84,10 @@ def check_assignment(
         chk.blocking.append(
             f"the checkpoint needs modules that are not installed: {', '.join(info['blocking'])}"
         )
+    off = model not in compiled.model_names  # its check is switched off: it gets its model before it is used
     refs = [
         r
-        for r in class_refs(compiled)
+        for r in class_refs(compiled, with_off=off)
         if r.model == model and not (r.step == for_check and r.field == "classes")
     ]
     chk.classes = check_classes(refs, {model: info["names"]})
@@ -96,6 +97,6 @@ def check_assignment(
             f"{len(bad)} class reference(s) of the recipe do not exist in this checkpoint: "
             + "; ".join(c.message or "" for c in bad)
         )
-    if model not in compiled.model_names and for_check is None:
-        chk.warnings.append(f"no enabled step of {compiled.recipe.id} uses model '{model}'")
+    if off and not any(getattr(s.params, "model", None) == model for s in compiled.steps):
+        chk.warnings.append(f"no step of {compiled.recipe.id} uses model '{model}'")
     return chk

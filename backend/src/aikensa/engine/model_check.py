@@ -47,11 +47,12 @@ def _model_of(steps: dict[str, CompiledStep], step_id: str, depth: int = 0) -> s
     return model if isinstance(model, str) else None
 
 
-def class_refs(c: CompiledRecipe) -> list[ClassRef]:
+def class_refs(c: CompiledRecipe, with_off: bool = False) -> list[ClassRef]:
+    """``with_off``: also the steps that are switched off."""
     steps = {s.cfg.id: s for s in c.steps}
     refs: list[ClassRef] = []
     for s in c.steps:
-        if not s.cfg.enabled:
+        if not s.cfg.enabled and not with_off:
             continue
         p, sid = s.params, s.cfg.id
         on = _model_of(steps, sid)
@@ -126,6 +127,7 @@ class ModelReport:
     sha256: str | None = None
     info: dict[str, Any] | None = None
     problem: str | None = None
+    off: bool = False  # no step that is switched on uses it
 
 
 def keypoints_used(compiled: CompiledRecipe) -> dict[str, int]:
@@ -143,18 +145,23 @@ def keypoints_used(compiled: CompiledRecipe) -> dict[str, int]:
 
 
 def part_model_report(
-    registry: Any, compiled: CompiledRecipe, info_cache: dict[str, Any] | None = None
+    registry: Any,
+    compiled: CompiledRecipe,
+    info_cache: dict[str, Any] | None = None,
+    with_off: bool = False,
 ) -> tuple[list[ModelReport], list[ClassCheck]]:
     """Every model of a recipe (registered? task? classes?) and every class id / name the recipe uses.
-    ``info_cache`` (SHA-256 -> checkpoint info) avoids reading a checkpoint again for each part using it."""
+    ``info_cache`` (SHA-256 -> checkpoint info) avoids reading a checkpoint again for each part using it.
+    ``with_off``: also the slots of checks that are switched off (a new check stays off until it has a model:
+    without this nobody could link one on the Models page); they never make the part "not ready"."""
     used = set(compiled.model_names)
     need = keypoints_used(compiled)
     reports: list[ModelReport] = []
     names: dict[str, dict[int, str] | None] = {}
     for name, ref in compiled.recipe.models.items():
-        if name not in used:
+        if name not in used and not with_off:
             continue
-        rep = ModelReport(name, ref.alias, ref.file, ref.task, "ok")
+        rep = ModelReport(name, ref.alias, ref.file, ref.task, "ok", off=name not in used)
         try:
             handle = registry.handle(name, ref)
             rep.sha256 = handle.sha256

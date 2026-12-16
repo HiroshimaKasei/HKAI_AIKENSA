@@ -217,3 +217,31 @@ def test_link_a_model_from_a_check(client: TestClient, checkpoints: dict[str, Pa
     assert (
         client.post("/api/parts/TP2/clip-chain/link-model", json={**body, "check": "nope"}).status_code == 404
     )
+
+
+def test_new_check_that_is_off_gets_its_model_on_the_models_page(
+    client: TestClient, checkpoints: dict[str, Path]
+) -> None:
+    """検査を追加 saves a check without a model switched off: its empty slot must be on the Models page."""
+    op = {"op": "add_check", "id": "flip", "model": "flip", "classes": {"OK": "OK", "HANIRE": "NG"},
+          "crop_size": 84, "reason": "KATABU_CLIP_FLIPPED"}  # fmt: skip
+    r = client.put("/api/parts/TP2/clip-chain", json={"ops": [op]})
+    assert r.status_code == 200, r.text
+    slots = {m["name"]: m for m in client.get("/api/parts/TP2/models").json()["models"]}
+    assert slots["flip"]["off"] and slots["flip"]["status"] == "not_registered"
+    assert not slots["hanire"]["off"]
+    # a check that is off never makes the part "not ready"
+    status = next(s for s in client.get("/api/part-status").json() if s["recipe_id"] == "TP2")
+    assert "flip" not in [m["name"] for m in status["models"]]
+
+    sha = _import(client, checkpoints["renamed"]).json()["sha256"]
+    body = {"recipe_id": "TP2", "model": "flip", "sha256": sha}
+    wrong = client.post("/api/models/assign", json=body).json()
+    assert not wrong["ok"] and "HANIRE" in wrong["warnings"][0]  # its classes are checked although it is off
+    sha = _import(client, checkpoints["good"]).json()["sha256"]
+    done = client.post("/api/models/assign", json={**body, "sha256": sha, "dry_run": False}).json()
+    assert done["ok"] and done["applied"]  # no "link despite the warnings"
+    on = {"ops": [{"op": "enable_check", "check": "flip", "on": True}]}
+    assert client.put("/api/parts/TP2/clip-chain", json=on).status_code == 200
+    slots = {m["name"]: m for m in client.get("/api/parts/TP2/models").json()["models"]}
+    assert not slots["flip"]["off"] and slots["flip"]["status"] == "ok"

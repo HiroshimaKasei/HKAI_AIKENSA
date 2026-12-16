@@ -340,7 +340,7 @@ async def part_models(recipe_id: str, state: AppState = Depends(get_state)) -> P
     insp = _insp(state)
 
     def load() -> PartModelsOut:
-        reports, checks = part_model_report(insp.registry, insp.compiled(recipe_id))
+        reports, checks = part_model_report(insp.registry, insp.compiled(recipe_id), with_off=True)
         return PartModelsOut.model_validate(
             {
                 "recipe_id": recipe_id,

@@ -7061,6 +7061,12 @@ export interface components {
             info?: components["schemas"]["ModelInfoOut"] | null;
             /** Problem */
             problem?: string | null;
+            /**
+             * Off
+             * @description Only checks that are switched off use it (a new check has no model yet)
+             * @default false
+             */
+            off: boolean;
         };
         /** ModelSlotOut */
         ModelSlotOut: {

@@ -450,6 +450,9 @@ class ModelReportOut(BaseModel):
     sha256: str | None = None
     info: ModelInfoOut | None = None
     problem: str | None = None
+    off: bool = Field(
+        False, description="Only checks that are switched off use it (a new check has no model yet)"
+    )
 
 
 class ClassCheckOut(BaseModel):

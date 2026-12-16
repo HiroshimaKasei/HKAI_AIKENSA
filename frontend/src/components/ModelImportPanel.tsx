@@ -3,6 +3,7 @@
 // can be restored with one click. The recipe file is not edited.
 import {
   Alert,
+  Anchor,
   Badge,
   Button,
   Card,
@@ -23,6 +24,7 @@ import { IconArrowBackUp, IconLink, IconUpload } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { api, type ModelDetail } from "@/api/client";
 import { partOptions } from "@/partLabel";
 
@@ -177,7 +179,14 @@ export function ModelImportPanel({
                           <Table.Td w={30}>
                             <Radio value={m.name} disabled={!m.alias} />
                           </Table.Td>
-                          <Table.Td ff="monospace">{m.name}</Table.Td>
+                          <Table.Td ff="monospace">
+                            {m.name}
+                            {m.off && (
+                              <Badge ml={8} size="sm" color="gray" variant="light">
+                                {t("models.slotOff")}
+                              </Badge>
+                            )}
+                          </Table.Td>
                           <Table.Td>
                             <Badge variant="outline" size="sm">
                               {m.task}
@@ -194,6 +203,14 @@ export function ModelImportPanel({
                     </Table.Tbody>
                   </Table>
                 </Radio.Group>
+              )}
+              {slotInfo?.off && (
+                <Alert color="blue" p="xs">
+                  {t("models.slotOffHelp", { slot: slotInfo.name })}{" "}
+                  <Anchor component={Link} to={`/engineering/parts?part=${encodeURIComponent(part ?? "")}`}>
+                    {t("models.slotOffOpen")}
+                  </Anchor>
+                </Alert>
               )}
               {check.error && <Alert color="red">{String(check.error.message)}</Alert>}
               {c && (

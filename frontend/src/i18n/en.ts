@@ -1167,6 +1167,9 @@ const en: Translation = {
     linkStep: "Link to",
     slot: "Model slot",
     emptySlot: "empty (new slot)",
+    slotOff: "check off",
+    slotOffHelp: "The check is off. After linking, switch the {{slot}} check on and save it on the part page.",
+    slotOffOpen: "Open the part page",
     forceLink:
       "I checked the warnings: link anyway (the recipe's class references will be fixed next)",
     note: "Note",
