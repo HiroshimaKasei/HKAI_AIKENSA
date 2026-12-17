@@ -448,7 +448,7 @@ Main reasons a view is refused:
 
 ## Parts & recipes {#parts}
 
-Every setting of a part, in the order you set them up. The tabs at the top switch between "Part settings" and "Export / import".
+Every setting of a part, in the order you set them up. The tabs at the top switch between "Part settings", "Export / import" and "Asset manager".
 
 ![Parts & recipes — Basics](img/e-parts-basic.jpg)
 
@@ -466,6 +466,7 @@ There are four ways to add a part.
 |---|---|
 | Variants → **Add** | A part inspected the same way (LH / RH, another length). The simplest. |
 | Export / import | A part another PC already has. |
+| Asset manager | A part the publishing PC published on the server. |
 | **New** (this section) | A new part file with other steps or checks. |
 | Write the file by hand | A new kind of inspection. Check it with `aikensa parts check`. |
 
@@ -649,6 +650,30 @@ The place the models come from ([Model updates](#updates)) goes along, without t
 2. Check the states: new / same / changed / different. Rows with missing models can only be ticked while **Get the models from …** is on (the models are downloaded after the import).
 3. If needed, turn on **Replace parts marked "changed"**. **Also import the camera offsets** and **Also import the settings per PC** are on by themselves while this PC has no such values yet. If it has its own, they are off; turning them on replaces those (the earlier ones stay in the history).
 4. Press **Import n**. The backup folder of replaced files is shown.
+
+### Asset manager {#assets}
+
+The publishing PC sends part settings (part file and pictures) to the same place as the AI models ([Model updates](#updates)). The other PCs see that a newer version is there and take it **by hand**. Nothing comes by itself, so a wrong setting on the server changes no PC until somebody takes it.
+
+The page reads the newest list from the server when it opens (**Check now** reads it again). State of each part:
+
+| State | Meaning |
+|---|---|
+| Up to date | The same as the newest version on the server. |
+| Newer version | This PC has an earlier version. The dashboard shows a notice too. |
+| Not on this PC | The part is only on the server. |
+| Changed on this PC | Differs from every version (changed here). Taking a version replaces it. |
+| Not published | The part is only on this PC. |
+
+**Take**:
+
+1. Press **Take version …**. It is downloaded and checked, and the files that would change are listed (nothing changed yet).
+2. If an orange "Models not published yet" appears, ask the publishing PC to publish them on [Models → Publish](#publish). Until then that part cannot be inspected. Published models come with the [model updates](#updates) after taking.
+3. Press **Take**. Replaced files are kept in data\backups.
+
+**Go back**: choose a version from **Earlier** and take it. Every earlier version stays on the server.
+
+**Publish** (publishing PC only): tick the parts, write **What changed** and press **Publish**. Drafts cannot be published. When you add a new check (e.g. half-inserted), publish its model on [Models → Publish](#publish) too (the row says "Model not published"). Publishing changes no other PC until it takes the version.
 
 ## Models {#models}
 

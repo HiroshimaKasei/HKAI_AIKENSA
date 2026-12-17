@@ -34,6 +34,22 @@ repository `HiroshimaKasei/aikensa-models`, and a simulated new PC took all 38 s
 **First client PC, 2026-12-16:** release 2 (one keypoint model) reached it with a restart (the SHA-256 in its モデル管理 is the released one). Since
 the same day a PC that keeps running looks again every 30 minutes.
 
+### Part settings on the same repository (アセット管理, 2026-12-18)
+
+User: "I also want it to save the part setting file … the client should have some kind of asset manager … better done manually …
+just in case wrong settings got updated to the server." Built:
+
+| Topic | Built |
+|---|---|
+| Where | The same repository and the same publisher keys as the models: `parts.json` (newest list, signed with its own context so a model release can never pass as a part list), `part-releases/<n>.json`, `parts/<sha256>.zip` (one part package per version: part file + pictures, NG reason texts, sounds; no models, no PC values). |
+| Taking | **Never automatic.** 品番・レシピ管理 → アセット管理 reads the list when it opens (and the 30-minute timer reads it with the models); the dashboard says when a part of this PC has a newer version. A person presses 「版 n を取り込む」, sees what changes (and in orange which models are not published), then 「取り込む」. Replaced files go to `data/backups/`. |
+| Versions | Up to 20 per part listed, every package kept: 「前の版」 takes an earlier one (the way back from a wrong publication). A version is its `content` (SHA-256 over part file + pictures), so the page can say 最新 / 新しい版あり / この PC で変更あり / この PC にない / 未公開. |
+| Publishing | Only the publishing PC; drafts and invalid parts are refused; a part using a model slot that is not in the model release is flagged (publish the model too). |
+
+Code: `model_updates/part_releases.py`, `api/routes/part_updates.py`, `frontend/src/components/PartAssetsPanel.tsx`; tests:
+`backend/tests/test_part_updates.py`. Tried with two simulated PCs and a shared folder (publish 2 versions, take, go back) [M];
+not yet on Hugging Face or a station.
+
 ### Structure of the repository
 
 One repository for all models of all parts. AIKENSA writes it; nobody sorts or uploads files by hand.

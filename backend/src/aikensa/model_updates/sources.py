@@ -1,6 +1,6 @@
 """Where releases are kept: a private Hugging Face repository (``owner/name``) or a folder (network share, USB
-stick). Both hold the same files (see ``release``). Stations only read; publishing adds files and never
-replaces a checkpoint."""
+stick). Both hold the same files (see ``release`` and ``part_releases``). Stations only read; publishing adds
+files and never replaces a checkpoint or a part package."""
 
 from __future__ import annotations
 
@@ -41,13 +41,27 @@ class Source(Protocol):
     def read_release(self) -> bytes | None:
         """The newest release file (None = nothing published yet)."""
 
+    def read_file(self, name: str) -> bytes | None:
+        """A small file of the repository (None = not there)."""
+
     def download(self, m: ReleasedModel, dest: Path, progress: Progress, cancel: threading.Event) -> None: ...
+
+    def fetch_file(
+        self, path: str, sha256: str, size: int, dest: Path, progress: Progress, cancel: threading.Event
+    ) -> None:
+        """Download ``path`` to ``dest``; refused unless its SHA-256 is ``sha256``."""
 
     def check_write(self) -> None:
         """Raises when this PC may not publish here."""
 
     def publish(self, release: Release, body: bytes, files: dict[str, Path], was: bytes | None) -> None:
         """Add ``files`` (SHA-256 -> file) and make ``release`` the newest one, if that still is ``was``."""
+
+    def publish_files(
+        self, head: str, numbered: str, body: bytes, files: dict[str, Path], was: bytes | None
+    ) -> None:
+        """Add ``files`` (path in the repository -> file, never replaced), write ``body`` as ``numbered`` and,
+        last, as ``head`` - if ``head`` still holds ``was``."""
 
 
 @dataclass(frozen=True)
@@ -95,8 +109,11 @@ class FolderSource:
             raise UpdateError("offline", f"the folder cannot be opened: {self.root}")
 
     def read_release(self) -> bytes | None:
+        return self.read_file(RELEASE_FILE)
+
+    def read_file(self, name: str) -> bytes | None:
         self._need()
-        f = self.root / RELEASE_FILE
+        f = self.root / name
         try:
             if not f.is_file():
                 return None
@@ -107,8 +124,20 @@ class FolderSource:
             raise UpdateError("offline", f"cannot read {f}: {exc}") from None
 
     def download(self, m: ReleasedModel, dest: Path, progress: Progress, cancel: threading.Event) -> None:
+        self.fetch_file(model_path(m.sha256), m.sha256, m.size, dest, progress, cancel, m.name)
+
+    def fetch_file(
+        self,
+        path: str,
+        sha256: str,
+        size: int,
+        dest: Path,
+        progress: Progress,
+        cancel: threading.Event,
+        name: str = "",
+    ) -> None:
         self._need()
-        src = self.root / model_path(m.sha256)
+        src = self.root / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".part")
         try:
@@ -120,9 +149,9 @@ class FolderSource:
                     progress(len(chunk))
         except OSError as exc:
             raise DownloadError(f"cannot copy {src.name}: {exc}") from None
-        if sha256_of(tmp, cancel) != m.sha256:
+        if sha256_of(tmp, cancel) != sha256:
             tmp.unlink()
-            raise DownloadError(f"{m.name}: the checksum is wrong, the copy was deleted")
+            raise DownloadError(f"{name or src.name}: the checksum is wrong, the copy was deleted")
         os.replace(tmp, dest)
 
     def check_write(self) -> None:
@@ -135,6 +164,19 @@ class FolderSource:
             raise UpdateError("no_write", f"cannot write into {self.root}: {exc}") from None
 
     def publish(self, release: Release, body: bytes, files: dict[str, Path], was: bytes | None) -> None:
+        self.publish_files(
+            RELEASE_FILE, release.file, body, {model_path(s): p for s, p in files.items()}, was
+        )
+
+    def publish_files(
+        self,
+        head: str,
+        numbered: str,
+        body: bytes,
+        files: dict[str, Path],
+        was: bytes | None,
+        message: str = "",
+    ) -> None:
         self.check_write()
         lock = self.root / ".publishing"
         try:
@@ -146,12 +188,13 @@ class FolderSource:
         except OSError as exc:
             raise UpdateError("no_write", str(exc)) from None
         try:
-            if self.read_release() != was:
+            if self.read_file(head) != was:
                 raise UpdateError(
                     "conflict", "another release was published meanwhile: check it and try again"
                 )
-            for sha, src in files.items():
-                dest = self.root / model_path(sha)
+            for path, src in files.items():
+                sha = sha256_of(src)
+                dest = self.root / path
                 if dest.is_file() and sha256_of(dest) == sha:
                     continue
                 dest.parent.mkdir(parents=True, exist_ok=True)
@@ -161,7 +204,7 @@ class FolderSource:
                     tmp.unlink()
                     raise UpdateError("upload", f"the copy of {src.name} is damaged")
                 os.replace(tmp, dest)
-            for name in (release.file, RELEASE_FILE):  # the newest one last: it makes the release visible
+            for name in (numbered, head):  # the newest one last: it makes the release visible
                 dest = self.root / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 tmp = dest.with_name(dest.name + ".part")
@@ -212,8 +255,11 @@ class HfSource:
         return UpdateError("offline", f"Hugging Face: {why(exc)}")
 
     def read_release(self) -> bytes | None:
+        return self.read_file(RELEASE_FILE)
+
+    def read_file(self, name: str) -> bytes | None:
         try:
-            with open_url(self._url(RELEASE_FILE), self.token, timeout=20) as r:
+            with open_url(self._url(name), self.token, timeout=20) as r:
                 body: bytes = r.read(MAX_RELEASE_BYTES + 1)
         except (OSError, DownloadError) as exc:
             if getattr(exc, "code", None) == 404 and self.token:
@@ -225,7 +271,19 @@ class HfSource:
         return body
 
     def download(self, m: ReleasedModel, dest: Path, progress: Progress, cancel: threading.Event) -> None:
-        fetch(_Remote(self._url(model_path(m.sha256)), m.sha256, m.size), dest, progress, cancel, self.token)
+        self.fetch_file(model_path(m.sha256), m.sha256, m.size, dest, progress, cancel)
+
+    def fetch_file(
+        self,
+        path: str,
+        sha256: str,
+        size: int,
+        dest: Path,
+        progress: Progress,
+        cancel: threading.Event,
+        name: str = "",
+    ) -> None:
+        fetch(_Remote(self._url(path), sha256, size), dest, progress, cancel, self.token)
 
     def _api(self):  # type: ignore[no-untyped-def]
         if os.environ.get(NO_NETWORK_ENV) == "1" and LOOPBACK not in HF:
@@ -262,6 +320,24 @@ class HfSource:
             raise self._hub_error(exc) from None
 
     def publish(self, release: Release, body: bytes, files: dict[str, Path], was: bytes | None) -> None:
+        self.publish_files(
+            RELEASE_FILE,
+            release.file,
+            body,
+            {model_path(s): p for s, p in files.items()},
+            was,
+            message=f"release {release.number}",
+        )
+
+    def publish_files(
+        self,
+        head: str,
+        numbered: str,
+        body: bytes,
+        files: dict[str, Path],
+        was: bytes | None,
+        message: str = "",
+    ) -> None:
         api = self._api()
         from huggingface_hub import CommitOperationAdd
 
@@ -269,24 +345,20 @@ class HfSource:
             info = api.model_info(self.repo)
             if not info.private:
                 raise UpdateError("public_repo", f"{self.repo} is public: make it private first")
-            if self.read_release() != was:
+            if self.read_file(head) != was:
                 raise UpdateError(
                     "conflict", "another release was published meanwhile: check it and try again"
                 )
-            paths = [model_path(s) for s in files]
+            paths = list(files)
             there = {f.path for f in api.get_paths_info(self.repo, paths)} if paths else set()
             ops = [
-                CommitOperationAdd(path_in_repo=model_path(s), path_or_fileobj=str(p))
-                for s, p in files.items()
-                if model_path(s) not in there
+                CommitOperationAdd(path_in_repo=n, path_or_fileobj=str(p))
+                for n, p in files.items()
+                if n not in there
             ]
-            ops += [
-                CommitOperationAdd(path_in_repo=n, path_or_fileobj=body) for n in (release.file, RELEASE_FILE)
-            ]
+            ops += [CommitOperationAdd(path_in_repo=n, path_or_fileobj=body) for n in (numbered, head)]
             # parent_commit: refused when somebody else committed since ``model_info``
-            api.create_commit(
-                self.repo, ops, commit_message=f"release {release.number}", parent_commit=info.sha
-            )
+            api.create_commit(self.repo, ops, commit_message=message or numbered, parent_commit=info.sha)
         except UpdateError:
             raise
         except Exception as exc:

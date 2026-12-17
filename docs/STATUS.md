@@ -1,10 +1,13 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-16**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-18**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
 
+- **2026-12-18, part settings on the server (アセット管理)** (docs/MODEL_UPDATE_PLAN.md §0, end): the publishing PC publishes part
+  files to the model repository; the other PCs see 新しい版あり (also on the dashboard) and take a version by hand, an earlier one too.
+  Tried with two simulated PCs and a folder. Not yet tried on Hugging Face or a station; manual pictures for the tab not made yet.
 - **2026-12-16, model updates are visible** (docs/MODEL_UPDATE_PLAN.md §0): a client PC took release 2 from Hugging Face, but nobody could
   see it. Now: green message on the dashboard, events there in words (`frontend/src/eventText.ts`; hover = the raw event, the I/O page
   stays raw), モデル管理 with 今すぐ確認, search and the release per model. Tried on a simulated server (release 1 → 2). A

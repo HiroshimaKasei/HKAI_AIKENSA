@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -94,6 +95,17 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def read_text(f: Path) -> str:
+    """A small state file that another thread may be replacing just now (Windows refuses to open a file
+    during ``os.replace``): try again for a moment."""
+    for _ in range(40):
+        try:
+            return f.read_text("utf-8")
+        except PermissionError:
+            time.sleep(0.025)
+    return f.read_text("utf-8")
+
+
 def _write(f: Path, data: bytes) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".tmp")
@@ -123,6 +135,7 @@ class ModelUpdates:
         self.job: dict[str, Any] = {"state": "idle"}
         self.problem: dict[str, str] | None = None  # why the last check / job failed
         self.slot_problems: dict[str, dict[str, str]] = {}  # alias -> why its model was not used
+        self.after_check: Callable[[], None] | None = None  # also looked at by the timer (part settings)
 
     # -- files --------------------------------------------------------------------------------------
     @property
@@ -137,7 +150,7 @@ class ModelUpdates:
         s = UpdateState()
         if self._state_file.is_file():
             try:
-                s = UpdateState.model_validate(yaml.safe_load(self._state_file.read_text("utf-8")) or {})
+                s = UpdateState.model_validate(yaml.safe_load(read_text(self._state_file)) or {})
             except (ValueError, yaml.YAMLError) as exc:
                 log.error("ignoring %s: %s", self._state_file, exc)
         if s.source != source:  # another repository counts its releases from 1
@@ -559,6 +572,11 @@ class ModelUpdates:
                 except UpdateError:  # another job runs
                     continue
                 first = False
+                if self.after_check is not None:
+                    try:
+                        self.after_check()
+                    except Exception:
+                        log.exception("looking for part settings failed")
                 if self.problem is None or self.problem["code"] not in ("offline", "download"):
                     wait = AGAIN_S
 

@@ -78,7 +78,7 @@ function helpLink(pathname: string, search: string): string {
   const ptab = q.get("ptab") ?? "";
   if (pathname === "/settings" && SETTINGS_TABS.includes(tab)) section = tab;
   if (pathname === "/engineering/parts") {
-    if (tab === "transfer") section = "transfer";
+    if (tab === "transfer" || tab === "assets") section = tab;
     else if (PART_TABS.includes(ptab)) section = `parts-${ptab}`;
   }
   if (pathname === "/engineering/models" && tab === "publish") section = "publish";

@@ -96,16 +96,26 @@ def check_public_key(key: str) -> str:
 
 
 # -- envelope ------------------------------------------------------------------------------------------
-def sign(release: Release, secret: str) -> bytes:
+def sign(release: BaseModel, secret: str, context: bytes = _CONTEXT) -> bytes:
+    """``context`` keeps a signed list of one kind (models, part settings) from passing as another."""
     text = json.dumps(release.model_dump(mode="json", by_alias=True), ensure_ascii=False, sort_keys=True)
     key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(secret))
-    sig = key.sign(_CONTEXT + text.encode("utf-8"))
+    sig = key.sign(context + text.encode("utf-8"))
     env = {"release": text, "key": public_key(secret), "signature": _b64(sig)}
     return json.dumps(env, ensure_ascii=False, indent=1).encode("utf-8")
 
 
 def verify(data: bytes, publishers: list[str]) -> Release:
     """The release, if one of ``publishers`` signed exactly this text. Nothing in it is used before that."""
+    text = verify_text(data, publishers)
+    try:
+        return Release.model_validate_json(text)
+    except ValidationError as exc:
+        raise UpdateError("bad_release", f"this AIKENSA cannot read the release: {exc}") from None
+
+
+def verify_text(data: bytes, publishers: list[str], context: bytes = _CONTEXT) -> str:
+    """The signed text, if one of ``publishers`` signed exactly it with this ``context``."""
     try:
         env = json.loads(data.decode("utf-8"))
         text, key, sig = str(env["release"]), str(env["key"]), base64.b64decode(env["signature"])
@@ -114,10 +124,7 @@ def verify(data: bytes, publishers: list[str]) -> Release:
     if key not in publishers:
         raise UpdateError("bad_signature", "the release was not signed by a publisher this PC knows")
     try:
-        Ed25519PublicKey.from_public_bytes(base64.b64decode(key)).verify(sig, _CONTEXT + text.encode("utf-8"))
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(key)).verify(sig, context + text.encode("utf-8"))
     except (InvalidSignature, ValueError):
         raise UpdateError("bad_signature", "the signature of the release is wrong") from None
-    try:
-        return Release.model_validate_json(text)
-    except ValidationError as exc:
-        raise UpdateError("bad_release", f"this AIKENSA cannot read the release: {exc}") from None
+    return text

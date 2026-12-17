@@ -448,7 +448,7 @@ Alasan utama tampilan ditolak:
 
 ## Part & resep {#parts}
 
-Semua pengaturan sebuah part, sesuai urutan penyiapannya. Tab di bagian atas beralih antara "Pengaturan part" dan "Ekspor / impor".
+Semua pengaturan sebuah part, sesuai urutan penyiapannya. Tab di bagian atas beralih antara "Pengaturan part", "Ekspor / impor", dan "Manajer aset".
 
 ![Part & resep — Dasar](img/e-parts-basic.jpg)
 
@@ -466,6 +466,7 @@ Ada empat cara untuk menambah part.
 |---|---|
 | Varian → **Tambah** | Part yang diinspeksi dengan cara yang sama (LH / RH, panjang lain). Cara paling sederhana. |
 | Ekspor / impor | Part yang sudah ada di PC lain. |
+| Manajer aset | Part yang diterbitkan PC penerbit di server. |
 | **Baru** (bagian ini) | File part baru dengan langkah atau pemeriksaan yang berbeda. |
 | Menulis file secara manual | Jenis inspeksi baru. Periksa dengan `aikensa parts check`. |
 
@@ -649,6 +650,30 @@ Sumber model ([Pembaruan model](#updates)) ikut disertakan, tanpa kunci akses. K
 2. Periksa statusnya: baru / sama / berubah / berbeda. Baris dengan model yang hilang hanya dapat dicentang saat **Ambil model dari …** aktif (model diunduh setelah impor).
 3. Jika perlu, aktifkan **Ganti part bertanda "berubah"**. **Impor juga offset kamera** dan **Impor juga pengaturan per PC** aktif dengan sendirinya selama PC ini belum memiliki nilai tersebut. Jika sudah ada, keduanya mati; mengaktifkannya akan mengganti nilai itu (nilai sebelumnya tetap ada di riwayat).
 4. Tekan **Impor n**. Folder cadangan dari file yang diganti akan ditampilkan.
+
+### Manajer aset {#assets}
+
+PC penerbit mengirim pengaturan part (file part dan gambar) ke tempat yang sama dengan model AI ([Pembaruan model](#updates)). PC lain melihat bahwa ada versi baru dan mengambilnya **secara manual**. Tidak ada yang masuk dengan sendirinya, jadi pengaturan yang salah di server tidak mengubah PC mana pun sampai seseorang mengambilnya.
+
+Halaman membaca daftar terbaru dari server saat dibuka (**Periksa sekarang** membacanya lagi). Status tiap part:
+
+| Status | Arti |
+|---|---|
+| Terbaru | Sama dengan versi terbaru di server. |
+| Versi baru | PC ini punya versi sebelumnya. Dasbor juga menampilkan pemberitahuan. |
+| Tidak ada di PC ini | Part hanya ada di server. |
+| Diubah di PC ini | Berbeda dari semua versi (diubah di sini). Mengambil versi akan menggantinya. |
+| Belum diterbitkan | Part hanya ada di PC ini. |
+
+**Ambil**:
+
+1. Tekan **Ambil versi …**. File diunduh dan diperiksa, lalu file yang akan berubah ditampilkan (belum ada yang berubah).
+2. Jika muncul tulisan oranye "Model belum diterbitkan", minta PC penerbit menerbitkannya di [Model → Terbitkan](#publish). Sampai saat itu part tersebut tidak bisa diperiksa. Model yang sudah diterbitkan datang lewat [pembaruan model](#updates) setelah diambil.
+3. Tekan **Ambil**. File yang diganti disimpan di data\backups.
+
+**Kembali**: pilih versi dari **Sebelumnya** lalu ambil. Semua versi sebelumnya tetap ada di server.
+
+**Terbitkan** (hanya PC penerbit): centang part, tulis **Apa yang berubah**, lalu tekan **Terbitkan**. Draf tidak bisa diterbitkan. Saat menambah pemeriksaan baru (mis. setengah masuk), terbitkan juga modelnya di [Model → Terbitkan](#publish) (baris menampilkan "Model belum diterbitkan"). Menerbitkan tidak mengubah PC lain sampai PC itu mengambil versinya.
 
 ## Model {#models}
 

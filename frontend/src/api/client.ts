@@ -137,6 +137,9 @@ export type ClipChainEdit = { ops: ClipOp[]; variant_only: boolean };
 export type ImportPlan = Schemas["ImportPlan"];
 export type ImportChoice = Schemas["ImportChoice"];
 export type ImportResult = Schemas["ImportResult"];
+export type PartUpdates = Schemas["PartUpdatesOut"];
+export type PartUpdateRow = Schemas["PartRowOut"];
+export type PartTake = Schemas["TakeOut"];
 export type PictureScope = "variant" | "file";
 /** Unsaved adjustment previewed on the merged canvas. */
 export interface AdjustDraft extends MergeAdjust {
@@ -503,6 +506,21 @@ export const api = {
   publishableModels: () => request<Schemas["PublishRowOut"][]>("/api/model-updates/publishable"),
   publishModels: (aliases: string[], note: string) =>
     request<ModelUpdates>("/api/model-updates/publish", { method: "POST", body: JSON.stringify({ aliases, note }) }),
+  // アセット管理: part settings on the model repository
+  partUpdates: (q: { check?: boolean; publishing?: boolean } = {}) =>
+    request<PartUpdates>(`/api/part-updates?check=${!!q.check}&publishing=${!!q.publishing}`),
+  takePart: (file_id: string, number?: number) =>
+    request<PartTake>("/api/part-updates/take", {
+      method: "POST",
+      body: JSON.stringify({ file_id, number: number ?? null }),
+    }),
+  applyPartTake: (token: string) =>
+    request<Schemas["TakenOut"]>(`/api/part-updates/take/${enc(token)}/apply`, { method: "POST" }),
+  publishParts: (file_ids: string[], note: string) =>
+    request<Schemas["PublishedOut"]>("/api/part-updates/publish", {
+      method: "POST",
+      body: JSON.stringify({ file_ids, note }),
+    }),
   imageSettings: () => request<ImageSettings>("/api/settings/images"),
   setImageSettings: (keep_images_days: number | null) =>
     request<ImageSettings>("/api/settings/images", {

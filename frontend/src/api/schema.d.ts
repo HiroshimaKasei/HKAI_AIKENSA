@@ -2851,6 +2851,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/part-updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Part Updates
+         * @description Every part of this PC and of the server, compared (from the list seen last, or read now).
+         */
+        get: operations["get_part_updates_api_part_updates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-updates/take": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take
+         * @description Download a version of a part and check it; nothing is changed yet (the plan says what would).
+         */
+        post: operations["take_api_part_updates_take_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-updates/take/{token}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Take
+         * @description Import the downloaded part (it replaces this PC's version; the old files go to data/backups).
+         */
+        post: operations["apply_take_api_part_updates_take__token__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-updates/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish
+         * @description Send part files of this (publishing) PC to the repository as a new list (no station takes them by
+         *     itself).
+         */
+        post: operations["publish_api_part_updates_publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/assistant": {
         parameters: {
             query?: never;
@@ -7840,6 +7921,49 @@ export interface components {
              */
             part_file?: string | null;
         };
+        /** PartRowOut */
+        PartRowOut: {
+            /** File Id */
+            file_id: string;
+            /** Vehicle */
+            vehicle: string | null;
+            /** Numbers */
+            numbers: string[];
+            /** Name */
+            name: {
+                [key: string]: string;
+            };
+            /**
+             * State
+             * @description only_here = not on the server; new = only on the server; update = the server has a newer version; changed = differs from every version on the server (edited on this PC)
+             * @enum {string}
+             */
+            state: "only_here" | "new" | "same" | "update" | "changed";
+            /** Draft */
+            draft: boolean;
+            /**
+             * Here Number
+             * @description Version on the server that this PC holds
+             */
+            here_number: number | null;
+            /**
+             * Taken
+             * @description Version this PC took last
+             */
+            taken: number | null;
+            /**
+             * Versions
+             * @description Newest first
+             */
+            versions: components["schemas"]["PartVersionOut"][];
+            /**
+             * Models Unpublished
+             * @description Model slots of the part that are not in the model release
+             */
+            models_unpublished: string[];
+            /** @description Why it cannot be published (publishing page only) */
+            problem: components["schemas"]["ProblemOut"] | null;
+        };
         /**
          * PartStatusOut
          * @description Is a part ready to inspect on this PC? (セットアップ / モデル pages, 品番選択 badge)
@@ -7942,6 +8066,37 @@ export interface components {
              * @description Time for one part; kept in the part file when off
              */
             seconds: number;
+        };
+        /** PartUpdatesOut */
+        PartUpdatesOut: {
+            /** Configured */
+            configured: boolean;
+            /** Source */
+            source: string | null;
+            /**
+             * Publisher
+             * @description Name of this PC when it may publish
+             */
+            publisher: string | null;
+            release: components["schemas"]["ReleaseOut"] | null;
+            /** Checked At */
+            checked_at: string | null;
+            problem: components["schemas"]["ProblemOut"] | null;
+            /** Rows */
+            rows: components["schemas"]["PartRowOut"][];
+        };
+        /** PartVersionOut */
+        PartVersionOut: {
+            /** Number */
+            number: number;
+            /** Created At */
+            created_at: string;
+            /** Publisher */
+            publisher: string;
+            /** Note */
+            note: string;
+            /** Size */
+            size: number;
         };
         /**
          * PitchSpecOut
@@ -8212,19 +8367,6 @@ export interface components {
              */
             local: boolean;
         };
-        /** PublishIn */
-        PublishIn: {
-            /**
-             * Aliases
-             * @default []
-             */
-            aliases: string[];
-            /**
-             * Note
-             * @default
-             */
-            note: string;
-        };
         /** PublishRowOut */
         PublishRowOut: {
             /** Alias */
@@ -8267,6 +8409,15 @@ export interface components {
              * @description Differs from the newest release
              */
             changed: boolean;
+        };
+        /** PublishedOut */
+        PublishedOut: {
+            /**
+             * Done
+             * @description Parts that got a new version
+             */
+            done: string[];
+            state: components["schemas"]["PartUpdatesOut"];
         };
         /** PublisherIn */
         PublisherIn: {
@@ -9167,6 +9318,42 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** TakeIn */
+        TakeIn: {
+            /** File Id */
+            file_id: string;
+            /**
+             * Number
+             * @description Version to take; none = the newest
+             */
+            number?: number | null;
+        };
+        /** TakeOut */
+        TakeOut: {
+            /**
+             * Token
+             * @description Pass to /api/transfer/import/{token}/apply
+             */
+            token: string;
+            /** File Name */
+            file_name: string;
+            plan: components["schemas"]["ImportPlan"];
+            /**
+             * Number
+             * @description Version downloaded
+             */
+            number: number;
+            /**
+             * Models Unreleased
+             * @description Model slots the part needs that are neither on this PC nor in the model release
+             */
+            models_unreleased: string[];
+        };
+        /** TakenOut */
+        TakenOut: {
+            result: components["schemas"]["ImportResult"];
+            state: components["schemas"]["PartUpdatesOut"];
+        };
         /** TestOut */
         TestOut: {
             /**
@@ -9776,6 +9963,29 @@ export interface components {
              * @default 255
              */
             pad_value: number;
+        };
+        /** PublishIn */
+        aikensa__api__routes__model_updates__PublishIn: {
+            /**
+             * Aliases
+             * @default []
+             */
+            aliases: string[];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** PublishIn */
+        aikensa__api__routes__part_updates__PublishIn: {
+            /** File Ids */
+            file_ids: string[];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
     };
     responses: never;
@@ -14665,7 +14875,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PublishIn"];
+                "application/json": components["schemas"]["aikensa__api__routes__model_updates__PublishIn"];
             };
         };
         responses: {
@@ -14676,6 +14886,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelUpdatesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_part_updates_api_part_updates_get: {
+        parameters: {
+            query?: {
+                /** @description Read the newest list from the repository first */
+                check?: boolean;
+                /** @description Also say why a part cannot be published */
+                publishing?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartUpdatesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_api_part_updates_take_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TakeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_take_api_part_updates_take__token__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TakenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_api_part_updates_publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["aikensa__api__routes__part_updates__PublishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishedOut"];
                 };
             };
             /** @description Validation Error */

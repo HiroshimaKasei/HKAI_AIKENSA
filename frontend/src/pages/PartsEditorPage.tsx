@@ -37,6 +37,7 @@ import { PartPictureCard } from "@/components/PartPictureCard";
 import { PartPitchCard } from "@/components/PartPitchCard";
 import { PartScaleCard } from "@/components/PartScaleCard";
 import { PartTransferPanel } from "@/components/PartTransferPanel";
+import { PartAssetsPanel } from "@/components/PartAssetsPanel";
 import { VariantsCard } from "@/components/VariantsCard";
 import { SIDE_COLOR, type Side, sideOf, variantColor } from "@/parts";
 import { partLabel, partName, partNumber, uiLang } from "@/partLabel";
@@ -151,6 +152,7 @@ export function PartsEditorPage() {
         <Tabs.List mb="md">
           <Tabs.Tab value="part">{t("parts.tabPart")}</Tabs.Tab>
           <Tabs.Tab value="transfer">{t("parts.tabTransfer")}</Tabs.Tab>
+          <Tabs.Tab value="assets">{t("parts.tabAssets")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="part">
           <Stack>
@@ -283,6 +285,9 @@ export function PartsEditorPage() {
         </Tabs.Panel>
         <Tabs.Panel value="transfer">
           <PartTransferPanel />
+        </Tabs.Panel>
+        <Tabs.Panel value="assets">
+          <PartAssetsPanel />
         </Tabs.Panel>
       </Tabs>
       <NewPartModal

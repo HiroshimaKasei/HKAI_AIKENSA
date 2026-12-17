@@ -70,6 +70,10 @@ export function eventLine(
       if (s("state") === "done") return { text: t("events.samDone") };
       if (s("state") === "error") return { text: t("events.samError"), color: "orange" };
       return null;
+    case "parts.updates": {
+      const n = ((d.waiting as string[] | undefined) ?? []).length;
+      return n ? { text: t("events.partsWaiting", { n }) } : null;
+    }
     case "models.updates": {
       const list = ((d.done as string[] | undefined) ?? []).map(slotName).join(", ");
       if (s("state") === "error") return { text: t("events.updateError"), color: "orange" };

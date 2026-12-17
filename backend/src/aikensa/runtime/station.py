@@ -44,6 +44,8 @@ from aikensa.hardware.io.factory import create_io
 from aikensa.hardware.io.monitor import IoMonitor
 from aikensa.hardware.io.sim import SimIo
 from aikensa.hardware.io.sio import SioIo
+from aikensa.model_updates.part_releases import PartUpdates
+from aikensa.model_updates.release import UpdateError
 from aikensa.model_updates.service import ModelUpdates
 from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter, resolve_credentials
 from aikensa.results.store import ResultStore
@@ -112,6 +114,9 @@ class StationRuntime:
         self.model_updates = ModelUpdates(
             paths, self.inspector, self.production.when_idle, self._models_changed, bus
         )
+        # part settings on the same repository (アセット管理): looked for with the models, taken by hand
+        self.part_updates = PartUpdates(paths, self.inspector.library, self.model_updates)
+        self.model_updates.after_check = self._look_for_parts
 
     # -- lifecycle -------------------------------------------------------------------------------
     def start(self) -> None:
@@ -152,6 +157,17 @@ class StationRuntime:
         self.model_updates.stop()
         log.info("station '%s' stopped", self.config.id)
         self.bus.publish("station.stopped", station=self.config.id)
+
+    def _look_for_parts(self) -> None:
+        """Read the newest part list; tell the screens when what waits here changed."""
+        before = self.part_updates.waiting()
+        try:
+            self.part_updates.check()
+        except UpdateError:
+            return  # shown on the page (``problem``)
+        now = self.part_updates.waiting()
+        if now != before:
+            self.bus.publish("parts.updates", waiting=now)
 
     def _models_changed(self, aliases: set[str]) -> None:
         """Other checkpoints are linked: load the selected part's now, not at the operator's next press."""

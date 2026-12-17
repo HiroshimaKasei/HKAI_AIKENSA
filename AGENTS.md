@@ -66,7 +66,7 @@ backend/src/aikensa/
                     assistant = switches, はい / いいえ card and log of the MCP server,
                     local_ai = the local AI assistant: chat (NDJSON stream), settings, models,
                     acquisition = データ収集, setup = セットアップ checklist + /api/part-status,
-                    model_updates = 設定 → モデル更新, モデル管理 → 公開,
+                    model_updates = 設定 → モデル更新, モデル管理 → 公開, part_updates = 品番・レシピ管理 → アセット管理,
                     uploads = big files in 8 MB pieces: the station window (WebView2) dies on a 1 GB request body),
                     schemas, deps, streams (every websocket stream ends as soon as its client goes:
                     stream_until_closed; otherwise 終了 waited 15 s for /ws/events)
@@ -127,7 +127,9 @@ backend/src/aikensa/
   model_updates/    released AI models (docs/MODEL_UPDATE_PLAN.md §0): release (signed list), sources (folder / Hugging Face),
                     settings (data/settings/model_updates.yaml; access + signing key DPAPI-encrypted), service (publish; on a
                     station: check 20 s after the start and every 30 min, download, switch between inspections, go back; `last` = what came last, told on the dashboard). Links models only,
-                    never edits a part file; state in data/models/updates.yaml
+                    never edits a part file; state in data/models/updates.yaml. part_releases = part settings on the same
+                    repository (アセット管理: signed parts.json + one part package per version; taken only by hand, earlier
+                    versions too; state in data/part_updates/)
   results/          export (画像を書き出す: saved nama / kekka pictures of a part as a .zip made while it is sent; /api/image-export),
                     store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer (state `offline` = server not reached: tried every 30 s, then sends all waiting rows)
