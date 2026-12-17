@@ -21,6 +21,8 @@ repository (``model_updates``).
 * missing NG reason codes are added to ``config/reasons.yaml`` and missing sounds to ``config/sounds/``; a
   code or sound that exists with other content keeps this machine's version (reported);
 * station settings are written only with ``settings`` (crops depend on this machine's calibration);
+* without ``crop`` a part that is replaced keeps this machine's crop (part image rectangle and rotation of
+  every variant it had);
 * every replaced file is copied first to ``data/backups/import-<time>/``.
 
 Not in a package: calibration, camera assignment, PLC timing, MySQL (they belong to one machine).
@@ -45,7 +47,7 @@ from aikensa.calibration.store import CalibrationStore
 from aikensa.core.paths import AppPaths
 from aikensa.domain.calibration import PartAdjust
 from aikensa.domain.reasons import ReasonCatalog, ReasonDef, load_reasons
-from aikensa.domain.recipe import PartFile, Recipe, load_part_file
+from aikensa.domain.recipe import ImageSource, PartFile, Recipe, load_part_file
 from aikensa.domain.sounds import sound_path
 from aikensa.engine import thumbnails
 from aikensa.engine.library import PartLibrary
@@ -397,6 +399,9 @@ class PartPlan(_M):
     builtin: bool = Field(
         False, description="The part comes with the program: its file is never imported, only its models"
     )
+    crop: Status | None = Field(
+        None, description="Crop of the package vs this machine's (None = a new part: it takes the package's)"
+    )
 
 
 class ModelPlan(_M):
@@ -510,6 +515,11 @@ def plan_import(
                 if not _same_file(pkg.path(zp), target_dir / name):
                     changed.append(name)
         error = None if builtin else _check_part(src, p, check_catalog)
+        crop: Status | None = None
+        if cur is not None and not builtin and error is None:
+            theirs = _crops(load_part_file(src, p.file_id))
+            mine = _crops(cur)
+            crop = _status(False, any(theirs.get(r) != c for r, c in mine.items() if r in theirs))
         settings: Status | None = None
         if p.settings and station:
             dest = regions_path(paths, station, p.file_id)
@@ -527,7 +537,7 @@ def plan_import(
             offsets = next((s for s in ("changed", "new") if s in states), "same")  # type: ignore[assignment]
         parts.append(PartPlan(
             file_id=p.file_id, target=target, recipes=p.recipes, status=_status(cur is None, bool(changed)),
-            builtin=builtin,
+            builtin=builtin, crop=crop,
             changed_files=changed, valid=error is None, error=error,
             models_missing=[a for a in p.aliases if a not in m.aliases and a not in aliases_here],
             settings=settings, offsets=offsets,
@@ -583,6 +593,7 @@ class ImportChoice(_M):
     overwrite: bool = Field(False, description="Replace parts that differ from this machine's")
     settings: bool = Field(False, description="Also write the exported station settings for this station")
     offsets: bool = Field(False, description="Also take the parts' camera offsets (手動補正, 品番毎)")
+    crop: bool = Field(True, description="Take the package's crop (false = a replaced part keeps this PC's)")
     model_repo: bool = Field(False, description="Use the package's model repository on this PC")
 
 
@@ -595,6 +606,7 @@ class ImportResult(_M):
     sounds_added: list[str] = []
     settings_written: list[str] = []
     offsets_written: list[str] = Field([], description="Recipes whose camera offset was taken")
+    crops_kept: list[str] = Field([], description="Part files that kept this PC's crop")
     model_repo: str | None = Field(None, description="Model repository this PC uses now (set by the import)")
     models_online: list[str] = Field([], description="Model slots waiting for the model repository")
     backup: str | None = Field(None, description="Folder with the files that were replaced")
@@ -617,6 +629,61 @@ class _Backup:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, dest)
         self.used = True
+
+
+def _crops(pf: PartFile) -> dict[str, ImageSource]:
+    """recipe id -> its crop (rectangle / warp and rotation), as the inspection uses it."""
+    out = {}
+    for rid in pf.recipe_ids():
+        try:
+            img = pf.resolve(rid.partition("/")[2] or None).image
+        except Exception:
+            continue
+        out[rid] = img.model_copy(update={"calibration_profile": "default"})
+    return out
+
+
+def _keep_crops(dest: Path, file_id: str, keep: dict[str, ImageSource]) -> bool:
+    """Write this machine's crops back into the imported part file (only those lines change). False = the
+    package's crop stays (a variant cut another way, e.g. legacy warp: changed only by hand)."""
+    from aikensa.engine import part_edit
+
+    data = dest.read_bytes()
+    text = data.decode("utf-8")
+
+    def parsed(t: str) -> PartFile:
+        return PartFile(raw=yaml.safe_load(t), file_id=file_id, path=dest)
+
+    def values(img: ImageSource) -> dict[tuple[str, ...], Any] | None:
+        if img.rect is None:
+            return None
+        return {("image", "rect"): list(img.rect), ("image", "rotation"): img.rotation}
+
+    try:
+        for only in (False, True):  # first where the value is written (base: once for all), then per variant
+            for rid, img in keep.items():
+                pf = parsed(text)
+                if rid not in pf.recipe_ids():
+                    continue
+                v = rid.partition("/")[2] or None
+                now = pf.resolve(v).image
+                if now.rect is None or values(img) is None:
+                    continue
+                if (tuple(now.rect), now.rotation) != (tuple(img.rect or ()), img.rotation):
+                    text = part_edit.edit_text(
+                        pf, text, v, values(img) or {}, variant_only=only and v is not None
+                    )
+        pf = parsed(text)
+        for rid in pf.recipe_ids():
+            pf.resolve(rid.partition("/")[2] or None)
+    except Exception:
+        return False
+    if text.encode("utf-8") == data:
+        return False
+    tmp = dest.with_name(dest.name + ".importing")
+    tmp.write_bytes(text.encode("utf-8"))
+    tmp.replace(dest)
+    return True
 
 
 def _copy(src: Path, dest: Path) -> None:
@@ -728,6 +795,7 @@ def apply_import(
         if pp.status != "same":
             backup.keep(dest)
             cur = PartLibrary(paths.parts_dir).files().get(pp.file_id)
+            keep = _crops(cur) if cur is not None and not choice.crop and pp.crop == "changed" else None
             incoming = {PurePosixPath(z).name for z in mp.pictures}
             if cur is not None:
                 for old in thumbnails.all_pictures(cur):
@@ -740,6 +808,8 @@ def apply_import(
                 if not _same_file(pkg.path(zp), pic):
                     backup.keep(pic)
                     _copy(pkg.path(zp), pic)
+            if keep and _keep_crops(dest, pp.file_id, keep):
+                res.crops_kept.append(pp.file_id)
         res.imported.append(pp.file_id)
         # 4. this station's settings (only when asked)
         if choice.settings and station and mp.settings and pp.settings != "same":

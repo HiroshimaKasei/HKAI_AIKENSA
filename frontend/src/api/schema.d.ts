@@ -2932,6 +2932,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/part-updates/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive
+         * @description Withdraw parts from the other PCs (publishing PC); every version stays, ``restore`` offers them.
+         */
+        post: operations["archive_api_part_updates_archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-updates/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore
+         * @description Offer archived parts to the other PCs again (publishing PC).
+         */
+        post: operations["restore_api_part_updates_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/part-updates/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete
+         * @description Remove parts and all their versions from the server (publishing PC). No PC loses its part file; this
+         *     PC can publish it again.
+         */
+        post: operations["delete_api_part_updates_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/assistant": {
         parameters: {
             query?: never;
@@ -5399,6 +5460,11 @@ export interface components {
              */
             offsets: number;
         };
+        /** FilesIn */
+        FilesIn: {
+            /** File Ids */
+            file_ids: string[];
+        };
         /**
          * GeometryCopyIn
          * @description Copy the source part's values to ``targets`` (recipe ids) on this station.
@@ -5713,6 +5779,12 @@ export interface components {
              */
             offsets: boolean;
             /**
+             * Crop
+             * @description Take the package's crop (false = a replaced part keeps this PC's)
+             * @default true
+             */
+            crop: boolean;
+            /**
              * Model Repo
              * @description Use the package's model repository on this PC
              * @default false
@@ -5796,6 +5868,12 @@ export interface components {
              * @default []
              */
             offsets_written: string[];
+            /**
+             * Crops Kept
+             * @description Part files that kept this PC's crop
+             * @default []
+             */
+            crops_kept: string[];
             /**
              * Model Repo
              * @description Model repository this PC uses now (set by the import)
@@ -7821,6 +7899,11 @@ export interface components {
              * @default false
              */
             builtin: boolean;
+            /**
+             * Crop
+             * @description Crop of the package vs this machine's (None = a new part: it takes the package's)
+             */
+            crop?: ("new" | "same" | "changed") | null;
         };
         /** PartRateOut */
         PartRateOut: {
@@ -7938,7 +8021,7 @@ export interface components {
              * @description only_here = not on the server; new = only on the server; update = the server has a newer version; changed = differs from every version on the server (edited on this PC)
              * @enum {string}
              */
-            state: "only_here" | "new" | "same" | "update" | "changed";
+            state: "only_here" | "new" | "same" | "update" | "changed" | "archived";
             /** Draft */
             draft: boolean;
             /**
@@ -7961,6 +8044,31 @@ export interface components {
              * @description Model slots of the part that are not in the model release
              */
             models_unpublished: string[];
+            /**
+             * Crop Same
+             * @description This PC's crop is the newest version's (None = not both there)
+             */
+            crop_same: boolean | null;
+            /**
+             * Offsets Same
+             * @description This PC's camera offsets of the part are the newest version's
+             */
+            offsets_same: boolean | null;
+            /**
+             * Server Offsets
+             * @description The newest version carries camera offsets
+             */
+            server_offsets: boolean;
+            /**
+             * Archived
+             * @description When the publishing PC archived it
+             */
+            archived: string | null;
+            /**
+             * Publishable
+             * @description Differs from the server (or is not there); see problem
+             */
+            publishable: boolean;
             /** @description Why it cannot be published (publishing page only) */
             problem: components["schemas"]["ProblemOut"] | null;
         };
@@ -9317,6 +9425,21 @@ export interface components {
             paths: {
                 [key: string]: string;
             };
+        };
+        /** TakeChoiceIn */
+        TakeChoiceIn: {
+            /**
+             * Crop
+             * @description Take the server's crop (false = keep this PC's)
+             * @default true
+             */
+            crop: boolean;
+            /**
+             * Offsets
+             * @description Take the camera offsets of the part (手動補正 品番毎)
+             * @default false
+             */
+            offsets: boolean;
         };
         /** TakeIn */
         TakeIn: {
@@ -14975,7 +15098,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TakeChoiceIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -15007,6 +15134,105 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["aikensa__api__routes__part_updates__PublishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_api_part_updates_archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_api_part_updates_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_api_part_updates_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesIn"];
             };
         };
         responses: {

@@ -648,7 +648,7 @@ The place the models come from ([Model updates](#updates)) goes along, without t
 
 1. Press **Choose .zip** and pick the package. It is checked first and the changes are listed; nothing changes yet.
 2. Check the states: new / same / changed / different. Rows with missing models can only be ticked while **Get the models from …** is on (the models are downloaded after the import).
-3. If needed, turn on **Replace parts marked "changed"**. **Also import the camera offsets** and **Also import the settings per PC** are on by themselves while this PC has no such values yet. If it has its own, they are off; turning them on replaces those (the earlier ones stay in the history).
+3. If needed, turn on **Replace parts marked "changed"**. When a part's crop differs, **Also import the crop** appears (off = this PC's crop stays). **Also import the camera offsets** and **Also import the settings per PC** are on by themselves while this PC has no such values yet. If it has its own, they are off; turning them on replaces those (the earlier ones stay in the history).
 4. Press **Import n**. The backup folder of replaced files is shown.
 
 ### Asset manager {#assets}
@@ -669,11 +669,17 @@ The page reads the newest list from the server when it opens (**Check now** read
 
 1. Press **Take version …**. It is downloaded and checked, and the files that would change are listed (nothing changed yet).
 2. If an orange "Models not published yet" appears, ask the publishing PC to publish them on [Models → Publish](#publish). Until then that part cannot be inspected. Published models come with the [model updates](#updates) after taking.
-3. Press **Take**. Replaced files are kept in data\backups.
+3. When this PC already has the part, choose **Also take the server's crop** (off = this PC's crop stays, only the other settings change) and **Also take the camera offsets (per part)** (on when this PC has none yet). A different crop or offset alone does not make a part "Changed on this PC" (the "This PC" column says "Crop: this PC's own").
+4. Press **Take**. Replaced files are kept in data\backups.
 
 **Go back**: choose a version from **Earlier** and take it. Every earlier version stays on the server.
 
-**Publish** (publishing PC only): tick the parts, write **What changed** and press **Publish**. Drafts cannot be published. When you add a new check (e.g. half-inserted), publish its model on [Models → Publish](#publish) too (the row says "Model not published"). Publishing changes no other PC until it takes the version.
+**Publish** (publishing PC only): the crop and this PC's camera offsets of the part (per part) are published with the part settings ("With camera offsets"). Tick the parts, write **What changed** and press **Publish**. Drafts cannot be published. When you add a new check (e.g. half-inserted), publish its model on [Models → Publish](#publish) too (the row says "Model not published"). Publishing changes no other PC until it takes the version.
+
+**Archive / restore / delete** (publishing PC only): choose it from **⋯** at the right of the row.
+
+- **Archive**: the other PCs no longer see the part (a PC that already has it sees "Archived"; its part file stays). Every version stays, and **Restore** shows it again.
+- **Delete from the server**: every version is removed from the server; this cannot be undone. The part files on the PCs stay, so this PC can publish it again.
 
 ## Models {#models}
 

@@ -58,10 +58,16 @@ class Source(Protocol):
         """Add ``files`` (SHA-256 -> file) and make ``release`` the newest one, if that still is ``was``."""
 
     def publish_files(
-        self, head: str, numbered: str, body: bytes, files: dict[str, Path], was: bytes | None
+        self,
+        head: str,
+        numbered: str,
+        body: bytes,
+        files: dict[str, Path],
+        was: bytes | None,
+        deletes: list[str] | None = None,
     ) -> None:
         """Add ``files`` (path in the repository -> file, never replaced), write ``body`` as ``numbered`` and,
-        last, as ``head`` - if ``head`` still holds ``was``."""
+        last, as ``head`` - if ``head`` still holds ``was``; then remove ``deletes``."""
 
 
 @dataclass(frozen=True)
@@ -176,6 +182,7 @@ class FolderSource:
         files: dict[str, Path],
         was: bytes | None,
         message: str = "",
+        deletes: list[str] | None = None,
     ) -> None:
         self.check_write()
         lock = self.root / ".publishing"
@@ -210,6 +217,8 @@ class FolderSource:
                 tmp = dest.with_name(dest.name + ".part")
                 tmp.write_bytes(body)
                 os.replace(tmp, dest)
+            for name in deletes or []:  # no longer named by the newest list
+                (self.root / name).unlink(missing_ok=True)
         except OSError as exc:
             raise UpdateError("upload", f"could not write the release: {exc}") from None
         finally:
@@ -337,9 +346,10 @@ class HfSource:
         files: dict[str, Path],
         was: bytes | None,
         message: str = "",
+        deletes: list[str] | None = None,
     ) -> None:
         api = self._api()
-        from huggingface_hub import CommitOperationAdd
+        from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 
         try:
             info = api.model_info(self.repo)
@@ -349,7 +359,7 @@ class HfSource:
                 raise UpdateError(
                     "conflict", "another release was published meanwhile: check it and try again"
                 )
-            paths = list(files)
+            paths = [*files, *(deletes or [])]
             there = {f.path for f in api.get_paths_info(self.repo, paths)} if paths else set()
             ops = [
                 CommitOperationAdd(path_in_repo=n, path_or_fileobj=str(p))
@@ -357,6 +367,7 @@ class HfSource:
                 if n not in there
             ]
             ops += [CommitOperationAdd(path_in_repo=n, path_or_fileobj=body) for n in (numbered, head)]
+            ops += [CommitOperationDelete(path_in_repo=n) for n in deletes or [] if n in there]
             # parent_commit: refused when somebody else committed since ``model_info``
             api.create_commit(self.repo, ops, commit_message=message or numbered, parent_commit=info.sha)
         except UpdateError:

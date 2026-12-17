@@ -128,8 +128,9 @@ backend/src/aikensa/
                     settings (data/settings/model_updates.yaml; access + signing key DPAPI-encrypted), service (publish; on a
                     station: check 20 s after the start and every 30 min, download, switch between inspections, go back; `last` = what came last, told on the dashboard). Links models only,
                     never edits a part file; state in data/models/updates.yaml. part_releases = part settings on the same
-                    repository (アセット管理: signed parts.json + one part package per version; taken only by hand, earlier
-                    versions too; state in data/part_updates/)
+                    repository (アセット管理: signed parts.json + one part package per version with crop + camera offsets;
+                    taken only by hand, earlier versions too, crop / offsets by choice; archive / restore / delete on the
+                    publishing PC; state in data/part_updates/)
   results/          export (画像を書き出す: saved nama / kekka pictures of a part as a .zip made while it is sent; /api/image-export),
                     store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer (state `offline` = server not reached: tried every 30 s, then sends all waiting rows)

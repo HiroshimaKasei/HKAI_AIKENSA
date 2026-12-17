@@ -115,7 +115,7 @@ class StationRuntime:
             paths, self.inspector, self.production.when_idle, self._models_changed, bus
         )
         # part settings on the same repository (アセット管理): looked for with the models, taken by hand
-        self.part_updates = PartUpdates(paths, self.inspector.library, self.model_updates)
+        self.part_updates = PartUpdates(paths, self.inspector.library, self.model_updates, config.id)
         self.model_updates.after_check = self._look_for_parts
 
     # -- lifecycle -------------------------------------------------------------------------------

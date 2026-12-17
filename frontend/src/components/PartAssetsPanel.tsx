@@ -10,6 +10,7 @@ import {
   Group,
   Loader,
   Menu,
+  Switch,
   Modal,
   SegmentedControl,
   Stack,
@@ -18,7 +19,17 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { IconChevronDown, IconCloudDownload, IconCloudUpload, IconRefresh, IconSearch } from "@tabler/icons-react";
+import {
+  IconArchive,
+  IconChevronDown,
+  IconCloudDownload,
+  IconCloudUpload,
+  IconDots,
+  IconRefresh,
+  IconRestore,
+  IconSearch,
+  IconTrash,
+} from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -34,6 +45,7 @@ const STATE_COLOR: Record<PartUpdateRow["state"], string> = {
   new: "blue",
   changed: "orange",
   only_here: "gray",
+  archived: "gray",
 };
 const when = (at: string) => at.slice(0, 16).replace("T", " ");
 const slot = (alias: string) => alias.split("@")[0];
@@ -65,13 +77,22 @@ export function PartAssetsPanel() {
     onSuccess: set,
   });
   const [search, setSearch] = useState("");
-  const [show, setShow] = useState<"all" | "waiting" | "here">("all");
+  const [show, setShow] = useState<"all" | "waiting" | "here" | "archived">("all");
   const [take, setTake] = useState<PartTake | null>(null);
   const fetch = useMutation({
     mutationFn: (v: { file: string; number?: number }) => api.takePart(v.file, v.number),
     onSuccess: setTake,
   });
   const [chosen, setChosen] = useState<string[]>([]);
+  const manage = useMutation({
+    mutationFn: (v: { kind: "archive" | "restore" | "delete"; file: string }) =>
+      v.kind === "archive"
+        ? api.archiveParts([v.file])
+        : v.kind === "restore"
+          ? api.restoreParts([v.file])
+          : api.deleteParts([v.file]),
+    onSuccess: (out) => set(out.state),
+  });
   const [note, setNote] = useState("");
   const publish = useMutation({
     mutationFn: () => api.publishParts(chosen, note),
@@ -101,13 +122,20 @@ export function PartAssetsPanel() {
         </Stack>
       </Alert>
     );
-  const sendable = (r: PartUpdateRow) => (r.state === "only_here" || r.state === "changed") && !r.draft && !r.problem;
+  const sendable = (r: PartUpdateRow) => r.publishable && !r.problem;
+  // a version can be taken: newer / missing here, or this PC's crop / camera offsets differ from the server's
+  const takable = (r: PartUpdateRow) =>
+    r.state === "update" ||
+    r.state === "new" ||
+    r.state === "changed" ||
+    (r.state === "same" && (r.crop_same === false || (r.server_offsets && r.offsets_same === false)));
   const rows = d.rows.filter(
     (r) =>
       matches(search, r.file_id, partRowLabel(r)) &&
       (show === "all" ||
         (show === "waiting" && (r.state === "update" || r.state === "new")) ||
-        (show === "here" && (r.state === "only_here" || r.state === "changed"))),
+        (show === "here" && (r.state === "only_here" || r.state === "changed")) ||
+        (show === "archived" && r.state === "archived")),
   );
   const waiting = d.rows.filter((r) => r.state === "update" || r.state === "new").length;
   const usable = rows.filter(sendable).map((r) => r.file_id);
@@ -167,6 +195,7 @@ export function PartAssetsPanel() {
               label: t("assets.showWaiting", { n: waiting }),
             },
             { value: "here", label: t("assets.showHere") },
+            ...(publishing ? [{ value: "archived", label: t("assets.showArchived") }] : []),
           ]}
         />
       </Group>
@@ -237,6 +266,16 @@ export function PartAssetsPanel() {
                     : r.here_number != null
                       ? t("assets.version", { n: r.here_number })
                       : t(r.draft ? "assets.draft" : "assets.ownVersion")}
+                  {r.crop_same === false && (
+                    <Text size="xs" c="dimmed">
+                      {t("assets.ownCrop")}
+                    </Text>
+                  )}
+                  {r.offsets_same === false && (
+                    <Text size="xs" c="dimmed">
+                      {t("assets.ownOffsets")}
+                    </Text>
+                  )}
                 </Table.Td>
                 <Table.Td fz="xs">
                   {newest ? (
@@ -247,6 +286,11 @@ export function PartAssetsPanel() {
                       {newest.note && (
                         <Text size="xs" c="dimmed">
                           {newest.note}
+                        </Text>
+                      )}
+                      {r.server_offsets && (
+                        <Text size="xs" c="dimmed">
+                          {t("assets.withOffsets")}
                         </Text>
                       )}
                     </>
@@ -262,7 +306,7 @@ export function PartAssetsPanel() {
                 <Table.Td>
                   {newest && (
                     <Group gap={4} wrap="nowrap">
-                      {r.state !== "same" && (
+                      {takable(r) && (
                         <Button
                           size="compact-sm"
                           leftSection={<IconCloudDownload size={14} />}
@@ -303,6 +347,48 @@ export function PartAssetsPanel() {
                           </Menu.Dropdown>
                         </Menu>
                       )}
+                      {publishing && (
+                        <Menu position="bottom-end" withinPortal>
+                          <Menu.Target>
+                            <Button
+                              size="compact-sm"
+                              variant="subtle"
+                              color="gray"
+                              aria-label={t("assets.manage")}
+                              px={6}
+                            >
+                              <IconDots size={16} />
+                            </Button>
+                          </Menu.Target>
+                          <Menu.Dropdown>
+                            {r.state === "archived" ? (
+                              <Menu.Item
+                                leftSection={<IconRestore size={14} />}
+                                onClick={() => manage.mutate({ kind: "restore", file: r.file_id })}
+                              >
+                                {t("assets.restore")}
+                              </Menu.Item>
+                            ) : (
+                              <Menu.Item
+                                leftSection={<IconArchive size={14} />}
+                                onClick={() => manage.mutate({ kind: "archive", file: r.file_id })}
+                              >
+                                {t("assets.archive")}
+                              </Menu.Item>
+                            )}
+                            <Menu.Item
+                              color="red"
+                              leftSection={<IconTrash size={14} />}
+                              onClick={() => {
+                                if (window.confirm(t("assets.deleteConfirm", { file: r.file_id, where: d.source })))
+                                  manage.mutate({ kind: "delete", file: r.file_id });
+                              }}
+                            >
+                              {t("assets.delete")}
+                            </Menu.Item>
+                          </Menu.Dropdown>
+                        </Menu>
+                      )}
                     </Group>
                   )}
                 </Table.Td>
@@ -312,7 +398,12 @@ export function PartAssetsPanel() {
         </Table.Tbody>
       </Table>
       {rows.length === 0 && <Text size="sm">{t("parts.searchNone")}</Text>}
-      <UpdateError error={fetch.error} />
+      <UpdateError error={fetch.error ?? manage.error} />
+      {manage.data && (
+        <Alert color="green" py={6}>
+          {t(`assets.done.${manage.variables?.kind}`, { list: manage.data.done.join(", ") })}
+        </Alert>
+      )}
 
       {publishing && (
         <Card withBorder>
@@ -383,8 +474,15 @@ function TakeModal({
   onDone: (s: PartUpdates) => void;
 }) {
   const { t } = useTranslation();
+  const p0 = take?.plan.parts[0];
+  const [crop, setCrop] = useState(true);
+  const [offsets, setOffsets] = useState(false);
+  useEffect(() => {
+    setCrop(true); // the server's crop; off keeps this PC's
+    setOffsets(p0?.offsets === "new"); // a PC with its own offsets keeps them unless asked
+  }, [p0]);
   const apply = useMutation({
-    mutationFn: () => api.applyPartTake(take!.token),
+    mutationFn: () => api.applyPartTake(take!.token, { crop, offsets }),
     onSuccess: (out) => onDone(out.state),
   });
   const close = () => {
@@ -427,6 +525,22 @@ function TakeModal({
                 </Text>
               )}
               {row?.state === "changed" && <Alert color="orange">{t("assets.overwritesHere")}</Alert>}
+              {p.crop === "changed" && (
+                <Switch
+                  checked={crop}
+                  onChange={(e) => setCrop(e.currentTarget.checked)}
+                  label={t("assets.takeCrop")}
+                  description={t(crop ? "assets.takeCropOn" : "assets.takeCropOff")}
+                />
+              )}
+              {p.offsets && (
+                <Switch
+                  checked={offsets}
+                  onChange={(e) => setOffsets(e.currentTarget.checked)}
+                  label={t("assets.takeOffsets")}
+                  description={t(p.offsets === "changed" ? "transfer.startReplaces" : "transfer.startHelp")}
+                />
+              )}
               {coming.length > 0 && (
                 <Text size="sm" c="dimmed">
                   {t("assets.modelsComing", { list: coming.map(slot).join(", ") })}

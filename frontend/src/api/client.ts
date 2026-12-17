@@ -514,8 +514,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ file_id, number: number ?? null }),
     }),
-  applyPartTake: (token: string) =>
-    request<Schemas["TakenOut"]>(`/api/part-updates/take/${enc(token)}/apply`, { method: "POST" }),
+  applyPartTake: (token: string, choice: Schemas["TakeChoiceIn"]) =>
+    request<Schemas["TakenOut"]>(`/api/part-updates/take/${enc(token)}/apply`, {
+      method: "POST",
+      body: JSON.stringify(choice),
+    }),
+  archiveParts: (file_ids: string[]) =>
+    request<Schemas["PublishedOut"]>("/api/part-updates/archive", { method: "POST", body: JSON.stringify({ file_ids }) }),
+  restoreParts: (file_ids: string[]) =>
+    request<Schemas["PublishedOut"]>("/api/part-updates/restore", { method: "POST", body: JSON.stringify({ file_ids }) }),
+  deleteParts: (file_ids: string[]) =>
+    request<Schemas["PublishedOut"]>("/api/part-updates/delete", { method: "POST", body: JSON.stringify({ file_ids }) }),
   publishParts: (file_ids: string[], note: string) =>
     request<Schemas["PublishedOut"]>("/api/part-updates/publish", {
       method: "POST",

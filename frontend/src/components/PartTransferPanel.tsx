@@ -140,6 +140,7 @@ function ImportCard() {
   const [overwrite, setOverwrite] = useState(false);
   const [settings, setSettings] = useState(false);
   const [offsets, setOffsets] = useState(false);
+  const [crop, setCrop] = useState(true);
   const [repo, setRepo] = useState(false);
   const [sent, setSent] = useState(0);
   const send = useMutation({
@@ -160,6 +161,7 @@ function ImportCard() {
       const start = (k: "offsets" | "settings") =>
         plan.parts.some((p) => p[k] === "new") && !plan.parts.some((p) => p[k] === "changed");
       setOffsets(start("offsets"));
+      setCrop(true);
       setSettings(start("settings"));
       setChosen(
         plan.parts
@@ -170,7 +172,7 @@ function ImportCard() {
     }
   }, [plan]);
   const apply = useMutation({
-    mutationFn: () => api.applyPackage(upload!.token, { parts: chosen, overwrite, settings, offsets, model_repo: repo }),
+    mutationFn: () => api.applyPackage(upload!.token, { parts: chosen, overwrite, settings, offsets, crop, model_repo: repo }),
     onSuccess: (r) => {
       setResult(r);
       setUpload(null);
@@ -318,6 +320,14 @@ function ImportCard() {
               />
             )}
             <Switch checked={overwrite} onChange={(e) => setOverwrite(e.currentTarget.checked)} label={t("transfer.overwrite")} />
+            {plan.parts.some((p) => p.crop === "changed") && (
+              <Switch
+                checked={crop}
+                onChange={(e) => setCrop(e.currentTarget.checked)}
+                label={t("transfer.importCrop")}
+                description={t(crop ? "transfer.importCropOn" : "assets.takeCropOff")}
+              />
+            )}
             {plan.parts.some((p) => p.offsets) && (
               <Switch
                 checked={offsets}
@@ -379,6 +389,9 @@ function ImportCard() {
               )}
               {result.settings_written.length > 0 && (
                 <Text size="xs">{t("transfer.settingsWritten", { list: result.settings_written.join(", ") })}</Text>
+              )}
+              {(result.crops_kept ?? []).length > 0 && (
+                <Text size="xs">{t("transfer.cropsKept", { list: result.crops_kept!.join(", ") })}</Text>
               )}
               {(result.offsets_written ?? []).length > 0 && (
                 <Text size="xs">{t("transfer.offsetsWritten", { list: result.offsets_written!.join(", ") })}</Text>

@@ -9,15 +9,20 @@ part-releases/0007.json      every list
 parts/<sha256>.zip           one part package per version (transfer/package.py, without models and without the
                              publishing PC's own values), never overwritten
 ```
-A version is known by ``content``: the SHA-256 over the part file and its pictures. The same files on two PCs
-give the same ``content``, so a station can tell "the same as the server", "an older version" or "changed on
-this PC". Models are not in the packages: they come from the model releases (the model slots of a new check
-must be published there too, which the publishing page says).
+A version is known by ``content``: the SHA-256 over the part file's settings (without the crop) and its
+pictures. The same part on two PCs gives the same ``content``, so a station can tell "the same as the server",
+"an older version" or "changed on this PC". The crop (``crop``) and the camera offsets of the part (手動補正
+品番毎, ``offsets``) travel in the package too, but each PC chooses whether to take them, so they are compared
+apart. The publishing PC can archive a part (the other PCs no longer see it; 復元 brings it back) or delete it
+from the server (its packages too). Models are not in the packages: they come from the model releases (the
+model slots of a new check must be published there too, which the publishing page says).
 """
 
 from __future__ import annotations
 
+import copy
 import hashlib
+import json
 import logging
 import os
 import tempfile
@@ -30,6 +35,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aikensa import __version__
+from aikensa.calibration.store import CalibrationStore
 from aikensa.core.fetch import Cancelled, DownloadError
 from aikensa.core.paths import AppPaths
 from aikensa.domain.reasons import load_reasons
@@ -60,7 +66,13 @@ class PartVersion(_M):
     note: str = ""
     package: str = Field(pattern=SHA, description="SHA-256 of parts/<package>.zip")
     size: int = Field(gt=0, le=MAX_PACKAGE)
-    content: str = Field(pattern=SHA, description="SHA-256 over the part file and its pictures")
+    content: str = Field(
+        pattern=SHA, description="SHA-256 over the part file (without crop) and its pictures"
+    )
+    crop: str | None = Field(None, description="SHA-256 of the crops of every variant")
+    offsets: str | None = Field(
+        None, description="SHA-256 of the camera offsets in the package (None = none)"
+    )
 
 
 class PartEntry(_M):
@@ -70,6 +82,7 @@ class PartEntry(_M):
     recipes: list[str] = []
     models: list[str] = Field([], description="Model slots (aliases) the part uses")
     versions: list[PartVersion] = Field(min_length=1, description="Oldest first")
+    archived: str | None = Field(None, description="When the publishing PC archived it (None = offered)")
 
     @property
     def newest(self) -> PartVersion:
@@ -120,13 +133,60 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+CROP_KEYS = ("rect", "rotation", "warp", "size")
+
+
+def _hash(data: Any) -> str:
+    text = json.dumps(data, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def content_of(pf: PartFile) -> str | None:
-    """The SHA-256 over the part file and its pictures (names and bytes)."""
+    """The SHA-256 over the part file's settings without the crop, and its pictures (names and bytes).
+    Comments and layout do not count."""
     if pf.path is None or not pf.path.is_file():
         return None
-    files = [pf.path, *thumbnails.all_pictures(pf)]
-    lines = sorted(f"{p.name}\t{_sha(p)}" for p in files)
-    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+    raw = copy.deepcopy(pf.raw)
+    for node in [raw, *((raw.get("variants") or {}).values())]:
+        image = node.get("image") if isinstance(node, dict) else None
+        if isinstance(image, dict):
+            for k in CROP_KEYS:
+                image.pop(k, None)
+            if not image:
+                node.pop("image")
+    pictures = sorted((p.name, _sha(p)) for p in thumbnails.all_pictures(pf))
+    return _hash({"part": raw, "pictures": pictures})
+
+
+def crop_of(pf: PartFile) -> str | None:
+    """The SHA-256 of the crop of every variant (as the inspection uses it)."""
+    out = {}
+    for rid in pf.recipe_ids():
+        try:
+            img = pf.resolve(rid.partition("/")[2] or None).image
+        except Exception:
+            return None
+        out[rid] = {k: getattr(img, k) for k in CROP_KEYS}
+    return _hash(out)
+
+
+def offsets_of(paths: AppPaths, station: str | None, pf: PartFile) -> str | None:
+    """The SHA-256 of the part's camera offsets on this PC (手動補正 品番毎; None = none)."""
+    from aikensa.transfer.package import _offset
+
+    if not station:
+        return None
+    store = CalibrationStore.for_station(paths.calibration_dir, station)
+    out = {}
+    for rid in pf.recipe_ids():
+        try:
+            r = pf.resolve(rid.partition("/")[2] or None)
+        except Exception:
+            continue
+        pa = _offset(store, rid, r.image.calibration_profile)
+        if pa is not None:
+            out[rid] = {c: a.model_dump(mode="json") for c, a in sorted(pa.cameras.items())}
+    return _hash(out) if out else None
 
 
 def _identity(pf: PartFile) -> dict[str, Any]:
@@ -152,6 +212,8 @@ def _identity(pf: PartFile) -> dict[str, Any]:
 def row_state(here: str | None, entry: PartEntry | None, taken: Taken | None) -> str:
     if entry is None:
         return "only_here"
+    if entry.archived:
+        return "archived"
     if here is None:
         return "new"
     if here == entry.newest.content:
@@ -162,9 +224,10 @@ def row_state(here: str | None, entry: PartEntry | None, taken: Taken | None) ->
 
 
 class PartUpdates:
-    def __init__(self, paths: AppPaths, library: Any, models: Any = None) -> None:
-        """``library``: this PC's PartLibrary; ``models``: the model updates (which slots are released)."""
-        self.paths, self.library, self.models = paths, library, models
+    def __init__(self, paths: AppPaths, library: Any, models: Any = None, station: str | None = None) -> None:
+        """``library``: this PC's PartLibrary; ``models``: the model updates (which slots are released);
+        ``station``: whose camera offsets are published."""
+        self.paths, self.library, self.models, self.station = paths, library, models, station
         self._lock = threading.Lock()
         self.problem: dict[str, str] | None = None
 
@@ -250,7 +313,11 @@ class PartUpdates:
         out = []
         for fid in sorted(set(local) | set(rel.parts if rel else {})):
             pf, e = local.get(fid), rel.parts.get(fid) if rel else None
+            if pf is None and e is not None and e.archived and not publishing:
+                continue  # withdrawn by the publishing PC: only a PC that has it sees it
             here = content_of(pf) if pf else None
+            crop = crop_of(pf) if pf and e else None
+            offsets = offsets_of(self.paths, self.station, pf) if pf and e else None
             ident = _identity(pf) if pf else e.model_dump(include={"vehicle", "numbers", "name", "models"})
             state = row_state(here, e, st.taken.get(fid))
             row = {
@@ -268,9 +335,18 @@ class PartUpdates:
                 if e
                 else [],
                 "models_unpublished": [a for a in ident["models"] if a not in released],
+                # a version published before 2026-12-18 has no crop / offsets record: not known
+                "crop_same": crop == e.newest.crop if pf and e and e.newest.crop else None,
+                "offsets_same": offsets == e.newest.offsets if pf and e and e.newest.crop else None,
+                "server_offsets": bool(e and e.newest.offsets),
+                "archived": e.archived if e else None,
                 "problem": None,
             }
-            if publishing and pf is not None and state in ("only_here", "changed", "update"):
+            row["publishable"] = pf is not None and (
+                state in ("only_here", "changed")
+                or (state == "same" and not (row["crop_same"] and row["offsets_same"]))
+            )
+            if publishing and row["publishable"]:
                 row["problem"] = self._problem(pf)
             out.append(row)
         return out
@@ -385,12 +461,17 @@ class PartUpdates:
                     raise UpdateError("unknown", f"{fid} is not a part of this PC")
                 if (p := self._problem(pf)) is not None:
                     raise UpdateError(p["code"], f"{fid}: {p['message']}")
-                content = content_of(pf)
+                content, crop = content_of(pf), crop_of(pf)
+                offsets = offsets_of(self.paths, self.station, pf)
                 old = parts.get(fid)
-                if content is None or (old is not None and old.newest.content == content):
+                if content is None or (
+                    old is not None
+                    and (old.newest.content, old.newest.crop, old.newest.offsets) == (content, crop, offsets)
+                ):
                     continue
                 zp = Path(tmp) / f"{fid}.zip"
-                plan = plan_export(self.paths, None, [fid], models=False, settings=False, repo=False)
+                # with this PC's camera offsets of the part (and old per-PC values): each PC chooses
+                plan = plan_export(self.paths, self.station, [fid], models=False, settings=True, repo=False)
                 write_package(plan, zp)
                 sha, size = _sha(zp), zp.stat().st_size
                 if size > MAX_PACKAGE:
@@ -398,7 +479,7 @@ class PartUpdates:
                 files[package_path(sha)] = zp
                 v = PartVersion(
                     number=number, created_at=now, publisher=s.publisher, note=note, package=sha, size=size,
-                    content=content,
+                    content=content, crop=crop, offsets=offsets,
                 )  # fmt: skip
                 versions = [*(old.versions if old else []), v][-MAX_VERSIONS:]
                 parts[fid] = PartEntry(**_identity(pf), versions=versions)
@@ -417,4 +498,63 @@ class PartUpdates:
             st.taken[fid] = Taken(number=number, content=parts[fid].newest.content, at=now)
         self._save_state(st)
         log.info("part list %d published: %s", number, ", ".join(done))
+        return done
+
+    # -- archive, restore, delete (publishing PC) -----------------------------------------------------
+    def archive(self, file_ids: list[str], archived: bool = True) -> list[str]:
+        """Withdraw parts from the other PCs (``archived``) or offer them again; every version stays."""
+
+        def change(parts: dict[str, PartEntry]) -> tuple[list[str], list[str]]:
+            done = []
+            for fid in file_ids:
+                e = parts.get(fid)
+                if e is None:
+                    raise UpdateError("unknown", f"{fid} is not on the server")
+                if bool(e.archived) != archived:
+                    parts[fid] = e.model_copy(update={"archived": _now() if archived else None})
+                    done.append(fid)
+            return done, []
+
+        return self._change_list(file_ids, change, "archived" if archived else "restored")
+
+    def delete(self, file_ids: list[str]) -> list[str]:
+        """Remove parts and every package of theirs from the server (this PC keeps its part files)."""
+
+        def change(parts: dict[str, PartEntry]) -> tuple[list[str], list[str]]:
+            gone: list[str] = []
+            for fid in file_ids:
+                e = parts.pop(fid, None)
+                if e is None:
+                    raise UpdateError("unknown", f"{fid} is not on the server")
+                gone += [package_path(v.package) for v in e.versions]
+            used = {package_path(v.package) for e in parts.values() for v in e.versions}
+            return list(file_ids), [p for p in dict.fromkeys(gone) if p not in used]
+
+        return self._change_list(file_ids, change, "deleted")
+
+    def _change_list(self, file_ids: list[str], change: Any, what: str) -> list[str]:
+        s = cfg.load(self.paths)
+        if not s.signing_key:
+            raise UpdateError("not_publisher", "this PC is not set up for publishing")
+        if not file_ids:
+            raise UpdateError("nothing", "choose at least one part")
+        with self._lock:
+            _, src, prev, st = self._read()
+            if prev is None:
+                raise UpdateError("unknown", "nothing is published yet")
+            was = (self.dir / HEAD).read_bytes()
+            parts = dict(prev.parts)
+            done, deletes = change(parts)
+            if not done:
+                raise UpdateError("nothing", "nothing to change")
+            rel = PartsRelease(
+                number=prev.number + 1, created_at=_now(), publisher=s.publisher, app_version=__version__,
+                parts=parts,  # no note: the page says it in the reader's language
+            )  # fmt: skip
+            body = sign(rel, s.secret("signing_key") or "", CONTEXT)
+            src.publish_files(HEAD, rel.file, body, {}, was, deletes=deletes)
+            self._write(self.dir / HEAD, body)
+            st.number, st.checked_at = rel.number, _now()
+            self._save_state(st)
+        log.info("part list %d: %s %s", rel.number, what, ", ".join(done))
         return done

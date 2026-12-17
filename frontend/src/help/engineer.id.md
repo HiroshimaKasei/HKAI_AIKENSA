@@ -648,7 +648,7 @@ Sumber model ([Pembaruan model](#updates)) ikut disertakan, tanpa kunci akses. K
 
 1. Tekan **Pilih .zip** dan pilih paketnya. Paket diperiksa terlebih dahulu dan perubahannya ditampilkan; belum ada yang berubah.
 2. Periksa statusnya: baru / sama / berubah / berbeda. Baris dengan model yang hilang hanya dapat dicentang saat **Ambil model dari …** aktif (model diunduh setelah impor).
-3. Jika perlu, aktifkan **Ganti part bertanda "berubah"**. **Impor juga offset kamera** dan **Impor juga pengaturan per PC** aktif dengan sendirinya selama PC ini belum memiliki nilai tersebut. Jika sudah ada, keduanya mati; mengaktifkannya akan mengganti nilai itu (nilai sebelumnya tetap ada di riwayat).
+3. Jika perlu, aktifkan **Ganti part bertanda "berubah"**. Jika potongan sebuah part berbeda, muncul **Impor juga potongan** (mati = potongan PC ini tetap). **Impor juga offset kamera** dan **Impor juga pengaturan per PC** aktif dengan sendirinya selama PC ini belum memiliki nilai tersebut. Jika sudah ada, keduanya mati; mengaktifkannya akan mengganti nilai itu (nilai sebelumnya tetap ada di riwayat).
 4. Tekan **Impor n**. Folder cadangan dari file yang diganti akan ditampilkan.
 
 ### Manajer aset {#assets}
@@ -669,11 +669,17 @@ Halaman membaca daftar terbaru dari server saat dibuka (**Periksa sekarang** mem
 
 1. Tekan **Ambil versi …**. File diunduh dan diperiksa, lalu file yang akan berubah ditampilkan (belum ada yang berubah).
 2. Jika muncul tulisan oranye "Model belum diterbitkan", minta PC penerbit menerbitkannya di [Model → Terbitkan](#publish). Sampai saat itu part tersebut tidak bisa diperiksa. Model yang sudah diterbitkan datang lewat [pembaruan model](#updates) setelah diambil.
-3. Tekan **Ambil**. File yang diganti disimpan di data\backups.
+3. Jika PC ini sudah punya part tersebut, pilih **Ambil juga potongan dari server** (mati = potongan PC ini tetap, hanya pengaturan lain yang berubah) dan **Ambil juga koreksi kamera (per part)** (menyala jika PC ini belum punya koreksi). Potongan atau koreksi yang berbeda saja tidak membuat part menjadi "Diubah di PC ini" (kolom "PC ini" menampilkan "Potongan: milik PC ini").
+4. Tekan **Ambil**. File yang diganti disimpan di data\backups.
 
 **Kembali**: pilih versi dari **Sebelumnya** lalu ambil. Semua versi sebelumnya tetap ada di server.
 
-**Terbitkan** (hanya PC penerbit): centang part, tulis **Apa yang berubah**, lalu tekan **Terbitkan**. Draf tidak bisa diterbitkan. Saat menambah pemeriksaan baru (mis. setengah masuk), terbitkan juga modelnya di [Model → Terbitkan](#publish) (baris menampilkan "Model belum diterbitkan"). Menerbitkan tidak mengubah PC lain sampai PC itu mengambil versinya.
+**Terbitkan** (hanya PC penerbit): potongan dan koreksi kamera PC ini (per part) ikut diterbitkan bersama pengaturan part ("Dengan koreksi kamera"). Centang part, tulis **Apa yang berubah**, lalu tekan **Terbitkan**. Draf tidak bisa diterbitkan. Saat menambah pemeriksaan baru (mis. setengah masuk), terbitkan juga modelnya di [Model → Terbitkan](#publish) (baris menampilkan "Model belum diterbitkan"). Menerbitkan tidak mengubah PC lain sampai PC itu mengambil versinya.
+
+**Arsipkan / pulihkan / hapus** (hanya PC penerbit): pilih dari **⋯** di kanan baris.
+
+- **Arsipkan**: PC lain tidak lagi melihat part tersebut (PC yang sudah punya part itu melihat "Diarsipkan"; file part-nya tetap ada). Semua versi tetap ada, dan **Pulihkan** menampilkannya lagi.
+- **Hapus dari server**: semua versi dihapus dari server; tidak bisa dibatalkan. File part di setiap PC tetap ada, jadi PC ini bisa menerbitkannya lagi.
 
 ## Model {#models}
 

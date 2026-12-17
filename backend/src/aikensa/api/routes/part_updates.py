@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import shutil
 import uuid
+from collections.abc import Callable
 from typing import Literal
 
 import yaml
@@ -46,7 +47,7 @@ class PartRowOut(BaseModel):
     vehicle: str | None
     numbers: list[str]
     name: dict[str, str]
-    state: Literal["only_here", "new", "same", "update", "changed"] = Field(
+    state: Literal["only_here", "new", "same", "update", "changed", "archived"] = Field(
         description="only_here = not on the server; new = only on the server; update = the server has a "
         "newer version; changed = differs from every version on the server (edited on this PC)"
     )
@@ -57,6 +58,15 @@ class PartRowOut(BaseModel):
     models_unpublished: list[str] = Field(
         description="Model slots of the part that are not in the model release"
     )
+    crop_same: bool | None = Field(
+        description="This PC's crop is the newest version's (None = not both there)"
+    )
+    offsets_same: bool | None = Field(
+        description="This PC's camera offsets of the part are the newest version's"
+    )
+    server_offsets: bool = Field(description="The newest version carries camera offsets")
+    archived: str | None = Field(description="When the publishing PC archived it")
+    publishable: bool = Field(description="Differs from the server (or is not there); see problem")
     problem: ProblemOut | None = Field(description="Why it cannot be published (publishing page only)")
 
 
@@ -80,6 +90,15 @@ class TakeOut(ImportUploadOut):
     models_unreleased: list[str] = Field(
         description="Model slots the part needs that are neither on this PC nor in the model release"
     )
+
+
+class TakeChoiceIn(BaseModel):
+    crop: bool = Field(True, description="Take the server's crop (false = keep this PC's)")
+    offsets: bool = Field(False, description="Take the camera offsets of the part (手動補正 品番毎)")
+
+
+class FilesIn(BaseModel):
+    file_ids: list[str] = Field(max_length=500)
 
 
 class TakenOut(BaseModel):
@@ -166,7 +185,9 @@ async def take(body: TakeIn, state: AppState = Depends(get_state)) -> TakeOut:
 
 
 @router.post("/take/{token}/apply", response_model=TakenOut)
-async def apply_take(token: str, state: AppState = Depends(get_state)) -> TakenOut:
+async def apply_take(
+    token: str, body: TakeChoiceIn | None = None, state: AppState = Depends(get_state)
+) -> TakenOut:
     """Import the downloaded part (it replaces this PC's version; the old files go to data/backups)."""
     d = _staging(state, token)
     rt = state.runtime
@@ -175,7 +196,10 @@ async def apply_take(token: str, state: AppState = Depends(get_state)) -> TakenO
         raise HTTPException(404, "not a part from the server")
 
     def work() -> ImportResult:
-        choice = ImportChoice(parts=[meta["file_id"]], overwrite=True)
+        b = body or TakeChoiceIn()
+        choice = ImportChoice(
+            parts=[meta["file_id"]], overwrite=True, crop=b.crop, offsets=b.offsets, settings=b.crop
+        )
         res = apply_import(
             rt.paths, rt.config.id, _package(d), choice, rt.production.enabled,
             note=f"server {meta['file_id']} version {meta['number']}",
@@ -192,6 +216,8 @@ async def apply_take(token: str, state: AppState = Depends(get_state)) -> TakenO
     if res.imported:  # the models of a new check come with the model updates
         with contextlib.suppress(UpdateError):
             rt.model_updates.check()
+    for rid in res.offsets_written:
+        rt.bus.publish("calibration.saved", kind="part_adjust", recipe_id=rid)
     rt.bus.publish("parts.changed", imported=res.imported)
     rt.bus.publish("production.settings", part=None)
     return TakenOut(result=res, state=await _state(state))
@@ -206,3 +232,30 @@ async def publish(body: PublishIn, state: AppState = Depends(get_state)) -> Publ
     except UpdateError as exc:
         raise _err(exc) from None
     return PublishedOut(done=done, state=await _state(state, publishing=True))
+
+
+async def _change(state: AppState, fn: Callable[[], list[str]]) -> PublishedOut:
+    try:
+        done = await run_in_threadpool(fn)
+    except UpdateError as exc:
+        raise _err(exc) from None
+    return PublishedOut(done=done, state=await _state(state, publishing=True))
+
+
+@router.post("/archive", response_model=PublishedOut)
+async def archive(body: FilesIn, state: AppState = Depends(get_state)) -> PublishedOut:
+    """Withdraw parts from the other PCs (publishing PC); every version stays, ``restore`` offers them."""
+    return await _change(state, lambda: state.runtime.part_updates.archive(body.file_ids, True))
+
+
+@router.post("/restore", response_model=PublishedOut)
+async def restore(body: FilesIn, state: AppState = Depends(get_state)) -> PublishedOut:
+    """Offer archived parts to the other PCs again (publishing PC)."""
+    return await _change(state, lambda: state.runtime.part_updates.archive(body.file_ids, False))
+
+
+@router.post("/delete", response_model=PublishedOut)
+async def delete(body: FilesIn, state: AppState = Depends(get_state)) -> PublishedOut:
+    """Remove parts and all their versions from the server (publishing PC). No PC loses its part file; this
+    PC can publish it again."""
+    return await _change(state, lambda: state.runtime.part_updates.delete(body.file_ids))

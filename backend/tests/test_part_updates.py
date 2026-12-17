@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import threading
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -142,3 +143,117 @@ def test_only_part_lists_of_known_publishers(maker: Pc, line: Pc, share: Path) -
         assert c.get("/api/part-updates", params={"check": True}).json()["problem"] is None
         (share / HEAD).write_bytes(good)  # list 1 again after list 3: refused
         assert c.get("/api/part-updates", params={"check": True}).json()["problem"]["code"] == "older"
+
+
+def write(pc: Pc, **changes: Any) -> None:
+    pc.part_file.write_text(yaml.safe_dump({**PART, **changes}, allow_unicode=True), encoding="utf-8")
+
+
+def crop(pc: Pc) -> list[int]:
+    return yaml.safe_load(pc.part_file.read_text("utf-8"))["image"]["rect"]
+
+
+def take_with(c: TestClient, **choice: Any) -> dict[str, Any]:
+    up = c.post("/api/part-updates/take", json={"file_id": "TP2"}).json()
+    res = c.post(f"/api/part-updates/take/{up['token']}/apply", json=choice)
+    assert res.status_code == 200, res.text
+    return {"plan": up["plan"]["parts"][0], **res.json()}
+
+
+def test_archive_restore_and_delete(maker: Pc, line: Pc, share: Path) -> None:  # noqa: F811
+    with app(maker.paths.home) as c:
+        c.post("/api/part-updates/publish", json={"file_ids": ["TP2"]})
+        packages = list((share / "parts").iterdir())
+        assert len(packages) == 1
+        out = c.post("/api/part-updates/archive", json={"file_ids": ["TP2"]}).json()
+        assert out["done"] == ["TP2"] and out["state"]["rows"][0]["state"] == "archived"
+    with app(line.paths.home) as c:
+        assert "TP2" not in rows(c, check=True)  # withdrawn: a PC without it no longer sees it
+    with app(maker.paths.home) as c:
+        assert c.post("/api/part-updates/restore", json={"file_ids": ["TP2"]}).json()["done"] == ["TP2"]
+    with app(line.paths.home) as c:
+        assert rows(c, check=True)["TP2"]["state"] == "new"
+        take(c)
+    with app(maker.paths.home) as c:
+        c.post("/api/part-updates/archive", json={"file_ids": ["TP2"]})
+    with app(line.paths.home) as c:
+        r = rows(c, check=True)["TP2"]  # a PC that has it sees that it was withdrawn, and keeps its file
+        assert r["state"] == "archived" and r["archived"] and line.part_file.is_file()
+
+    with app(maker.paths.home) as c:
+        out = c.post("/api/part-updates/delete", json={"file_ids": ["TP2"]}).json()
+        assert out["done"] == ["TP2"] and out["state"]["rows"][0]["state"] == "only_here"
+        assert not packages[0].exists() and maker.part_file.is_file()  # gone from the server, not from the PC
+        again = c.post("/api/part-updates/delete", json={"file_ids": ["TP2"]})
+        assert again.status_code == 409 and again.json()["detail"]["code"] == "unknown"
+        assert c.post("/api/part-updates/publish", json={"file_ids": ["TP2"]}).json()["done"] == ["TP2"]
+    with app(line.paths.home) as c:
+        r = rows(c, check=True)["TP2"]
+        assert r["state"] == "same" and [v["number"] for v in r["versions"]] == [6]
+
+
+def test_crop_and_camera_offsets_are_chosen_per_pc(maker: Pc, line: Pc) -> None:  # noqa: F811
+    from aikensa.calibration.store import CalibrationStore
+    from aikensa.domain.calibration import MergeAdjust, PartAdjust
+
+    def offset(pc: Pc, dx: float) -> None:
+        store = CalibrationStore.for_station(pc.paths.calibration_dir, "test")
+        store.save_part_adjust(
+            PartAdjust(
+                recipe_id="TP2",
+                profile="default",
+                cameras={"cam1": MergeAdjust(dx=dx)},
+                updated_at=datetime.now(),
+            )
+        )
+
+    def own_offset(pc: Pc) -> float | None:
+        pa = CalibrationStore.for_station(pc.paths.calibration_dir, "test").load_part_adjust("TP2")
+        return pa.cameras["cam1"].dx if pa else None
+
+    offset(maker, 12.0)
+    with app(maker.paths.home) as c:
+        c.post("/api/part-updates/publish", json={"file_ids": ["TP2"]})
+    with app(line.paths.home) as c:
+        rows(c, check=True)
+        res = take_with(c, crop=True, offsets=True)
+        assert res["plan"]["offsets"] == "new" and res["result"]["offsets_written"] == ["TP2"]
+        assert own_offset(line) == 12.0
+        r = rows(c)["TP2"]
+        assert r["server_offsets"] and r["offsets_same"] and r["crop_same"]
+
+        write(line, image={"rect": [5, 5, 200, 60]})  # this PC's own crop is no change of the part
+        r = rows(c)["TP2"]
+        assert r["state"] == "same" and r["crop_same"] is False
+
+    write(maker, image={"rect": [10, 0, 200, 60]}, mm_per_px=0.4)
+    offset(maker, 20.0)
+    with app(maker.paths.home) as c:
+        assert rows(c, publishing=True)["TP2"]["publishable"]
+        c.post("/api/part-updates/publish", json={"file_ids": ["TP2"], "note": "mm/px"})
+    with app(line.paths.home) as c:
+        assert rows(c, check=True)["TP2"]["state"] == "update"
+        res = take_with(c, crop=False, offsets=False)  # the new values, this PC's crop and offset
+        assert res["plan"]["crop"] == "changed" and res["result"]["crops_kept"] == ["TP2"]
+        assert crop(line) == [5, 5, 200, 60] and own_offset(line) == 12.0
+        assert yaml.safe_load(line.part_file.read_text("utf-8"))["mm_per_px"] == 0.4
+        r = rows(c)["TP2"]
+        assert r["state"] == "same" and r["crop_same"] is False and r["offsets_same"] is False
+        take_with(c, crop=True, offsets=True)
+        assert crop(line) == [10, 0, 200, 60] and own_offset(line) == 20.0
+
+
+def test_zip_import_can_keep_this_pcs_crop(maker: Pc, line: Pc) -> None:  # noqa: F811
+    with app(maker.paths.home) as c:
+        package = c.get("/api/transfer/export", params={"models": False}).content
+    write(line, image={"rect": [7, 7, 200, 60]}, mm_per_px=0.3)
+    with app(line.paths.home) as c:
+        up = c.post("/api/transfer/import", content=package).json()
+        assert up["plan"]["parts"][0]["crop"] == "changed"
+        res = c.post(
+            f"/api/transfer/import/{up['token']}/apply",
+            json={"overwrite": True, "crop": False, "model_repo": True},
+        ).json()
+        assert res["crops_kept"] == ["TP2"]
+    raw = yaml.safe_load(line.part_file.read_text("utf-8"))
+    assert raw["image"]["rect"] == [7, 7, 200, 60] and raw["mm_per_px"] == 0.5
