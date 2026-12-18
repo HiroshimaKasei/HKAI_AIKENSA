@@ -680,6 +680,12 @@ Halaman membaca daftar terbaru dari server saat dibuka (**Periksa sekarang** mem
 
 **Terbitkan** (hanya PC penerbit): potongan dan koreksi kamera PC ini (per part) ikut diterbitkan bersama pengaturan part ("Dengan koreksi kamera"). Centang part, tulis **Apa yang berubah**, lalu tekan **Terbitkan**. Draf tidak bisa diterbitkan. Saat menambah pemeriksaan baru (mis. setengah masuk), terbitkan juga modelnya di [Model → Terbitkan](#publish) (baris menampilkan "Model belum diterbitkan"). Menerbitkan tidak mengubah PC lain sampai PC itu mengambil versinya.
 
+**Gauge pemeriksaan harian**: gauge ikut dengan program, jadi file-nya tidak pernah diterbitkan atau diganti. Barisnya menampilkan "Pemeriksaan harian: ikut dengan program", dan yang diterbitkan dan diambil hanya **posisi** tiap PC (potongan, rotasi, jendela, mm/px: nilai dari Pemeriksaan harian → setel posisi) dan **koreksi kamera** (per part). Nilai AI (batas SAM, [SAM 2](#sam)) tetap milik tiap PC.
+
+- PC penerbit: setelah posisi diatur, centang gauge seperti part lain lalu tekan **Terbitkan**. Setiap perubahan posisi atau koreksi menjadi versi baru.
+- Tiap PC: **Ambil versi …**, lalu pilih **Pakai juga posisi pemeriksaan harian dari server** (mati = posisi PC ini tetap) dan **Ambil juga koreksi kamera (per part)**. Posisi sekarang tetap ada di riwayat pengaturan. Setelah versi terbaru diambil, gauge berstatus "Terbaru" walaupun PC ini mempertahankan posisinya sendiri (kolom "PC ini" menampilkan versi yang diambil).
+- Kembali ke versi sebelumnya dan arsipkan / pulihkan / hapus sama seperti part lain.
+
 **Arsipkan / pulihkan / hapus** (hanya PC penerbit): pilih dari **⋯** di kanan baris.
 
 - **Arsipkan**: PC lain tidak lagi melihat part tersebut (PC yang sudah punya part itu melihat "Diarsipkan"; file part-nya tetap ada). Semua versi tetap ada, dan **Pulihkan** menampilkannya lagi.

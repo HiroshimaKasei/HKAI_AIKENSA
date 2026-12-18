@@ -7974,7 +7974,7 @@ export interface components {
             builtin: boolean;
             /**
              * Crop
-             * @description Crop of the package vs this machine's (None = a new part: it takes the package's)
+             * @description Crop of the package vs this machine's (None = a new part: it takes the package's); a part that comes with the program: its crop values in the package's PC settings vs this PC's
              */
             crop?: ("new" | "same" | "changed") | null;
         };
@@ -8097,6 +8097,11 @@ export interface components {
             state: "only_here" | "new" | "same" | "update" | "changed" | "archived";
             /** Draft */
             draft: boolean;
+            /**
+             * Builtin
+             * @description Comes with the program (日常点検 gauge): only this PC's crop values (crop, rotation, mm/px, windows) and camera offsets are published and taken, never its file
+             */
+            builtin: boolean;
             /**
              * Here Number
              * @description Version on the server that this PC holds
@@ -9509,7 +9514,7 @@ export interface components {
         TakeChoiceIn: {
             /**
              * Crop
-             * @description Take the server's crop (false = keep this PC's)
+             * @description Take the server's crop (false = keep this PC's); the gauge: its crop, rotation, mm/px and windows
              * @default true
              */
             crop: boolean;

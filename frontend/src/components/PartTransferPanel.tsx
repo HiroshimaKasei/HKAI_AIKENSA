@@ -320,7 +320,7 @@ function ImportCard() {
               />
             )}
             <Switch checked={overwrite} onChange={(e) => setOverwrite(e.currentTarget.checked)} label={t("transfer.overwrite")} />
-            {plan.parts.some((p) => p.crop === "changed") && (
+            {plan.parts.some((p) => p.crop === "changed" && !p.builtin) && (
               <Switch
                 checked={crop}
                 onChange={(e) => setCrop(e.currentTarget.checked)}

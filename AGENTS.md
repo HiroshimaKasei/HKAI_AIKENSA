@@ -132,7 +132,8 @@ backend/src/aikensa/
                     never edits a part file; state in data/models/updates.yaml. part_releases = part settings on the same
                     repository (アセット管理: signed parts.json + one part package per version with crop + camera offsets;
                     taken only by hand, earlier versions too, crop / offsets by choice; archive / restore / delete on the
-                    publishing PC; state in data/part_updates/)
+                    publishing PC; the 日常点検 gauge: only its crop values (crop, rotation, windows, mm/px) + camera
+                    offsets, never its file nor its AI values; state in data/part_updates/)
   results/          export (画像を書き出す: saved nama / kekka pictures of a part as a .zip made while it is sent; /api/image-export),
                     store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer (state `offline` = server not reached: tried every 30 s, then sends all waiting rows)

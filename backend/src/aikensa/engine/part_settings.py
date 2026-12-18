@@ -32,6 +32,7 @@ a ``git pull`` of the part library never conflicts with them). Every save keeps 
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 from datetime import datetime
@@ -134,6 +135,25 @@ def save_regions(paths: AppPaths, station: str, file_id: str, data: PartRegions)
     tmp.write_text(yaml.safe_dump(body, sort_keys=True, allow_unicode=True), encoding="utf-8")
     os.replace(tmp, p)
     return p
+
+
+# The crop of a part that comes with the program (日常点検 gauge) and what is measured on it: the canvas crop
+# (rectangle or corners) and its rotation, mm/px and the windows of the positions. They travel together
+# (package ``settings``, アセット管理): a window is in pixels of its crop and mm/px was measured on it. The AI
+# values (``steps``: SAM border …) belong to this PC's SAM model and stay.
+CROP_FIELDS = ("image_rect", "image_quad", "rotation", "scale", "regions")
+
+
+def crop_values(data: PartRegions) -> dict[str, Any]:
+    """The crop values of a PC settings file (empty ones left out: the same as none)."""
+    body = data.model_dump(mode="json", include=set(CROP_FIELDS))
+    body["regions"] = {v: steps for v, steps in body["regions"].items() if steps}
+    return {k: v for k, v in body.items() if v}
+
+
+def with_crop_values(mine: PartRegions, theirs: PartRegions) -> PartRegions:
+    """This PC's settings with the crop values of ``theirs`` (everything else stays this PC's)."""
+    return mine.model_copy(update={k: copy.deepcopy(getattr(theirs, k)) for k in CROP_FIELDS})
 
 
 def leftover_fields(data: PartRegions, key: str) -> list[str]:

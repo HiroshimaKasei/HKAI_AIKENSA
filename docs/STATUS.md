@@ -10,6 +10,10 @@ Last updated **2026-12-18**. Read this first when you pick the work up again, th
   outfit on waking and every 2 h; 17 days with their own outfit + animations (お正月, クリスマス 12/15–12/25, HUT RI …);
   after 10 min without mouse / keyboard she flies left and sleeps. Preview on 設定 → アシスタント. Tried on a simulated
   server with the assistant shown by a test override; not yet on a station.
+- **2026-12-18, the 日常点検 position on the server (アセット管理)** (docs/MODEL_UPDATE_PLAN.md §0, 日常点検 gauge): the
+  publishing PC publishes the gauge's position (crop, rotation, windows, mm/px) and its camera offsets as versions; each PC takes
+  them by hand (position and offsets chosen apart), an earlier one too; the gauge file (comes with the program) and the AI values
+  (SAM border) are never sent. Tested with two simulated PCs and a folder repository (pytest). Not tried on Hugging Face or a station.
 - **2026-12-18, delete a part on this PC** (品番・レシピ管理 → 削除, `engine/part_trash.py`): for a part made by mistake; it goes to
   「削除した品番」 and 元に戻す puts it back. Drafts use the same place. Tried on a simulated server.
 - **2026-12-18, part settings on the server (アセット管理)** (docs/MODEL_UPDATE_PLAN.md §0, end): the publishing PC publishes part

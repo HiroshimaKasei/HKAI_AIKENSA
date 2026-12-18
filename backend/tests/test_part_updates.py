@@ -5,7 +5,9 @@ part settings by a known PC are read."""
 from __future__ import annotations
 
 import json
+import shutil
 import threading
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -257,3 +259,144 @@ def test_zip_import_can_keep_this_pcs_crop(maker: Pc, line: Pc) -> None:  # noqa
         assert res["crops_kept"] == ["TP2"]
     raw = yaml.safe_load(line.part_file.read_text("utf-8"))
     assert raw["image"]["rect"] == [7, 7, 200, 60] and raw["mm_per_px"] == 0.5
+
+
+# -- the 日常点検 gauge: comes with the program, only its PC values travel --------------------------------
+GAUGE = "GAUGE_100MM"
+
+
+def with_gauge(pc: Pc) -> Path:
+    """The gauge as it comes with the program (config/builtin_parts); returns its file."""
+    from tests.conftest import REPO_ROOT
+
+    shutil.copytree(REPO_ROOT / "config" / "builtin_parts", pc.paths.builtin_parts_dir)
+    return next(pc.paths.builtin_parts_dir.rglob(f"{GAUGE}.yaml"))
+
+
+def gauge_values(pc: Pc, **values: Any) -> None:
+    from aikensa.engine.part_settings import PartRegions, save_regions
+
+    save_regions(pc.paths, "test", GAUGE, PartRegions.model_validate(values))
+
+
+def gauge_file(pc: Pc) -> dict[str, Any]:
+    from aikensa.engine.part_settings import regions_path
+
+    return yaml.safe_load(regions_path(pc.paths, "test", GAUGE).read_text("utf-8"))
+
+
+def gauge_offset(pc: Pc, dx: float | None = None) -> float | None:
+    from aikensa.calibration.store import CalibrationStore
+    from aikensa.domain.calibration import MergeAdjust, PartAdjust
+
+    store = CalibrationStore.for_station(pc.paths.calibration_dir, "test")
+    rid = f"{GAUGE}/1_LEFT"
+    if dx is not None:
+        cams = {"cam1": MergeAdjust(dx=dx)}
+        store.save_part_adjust(
+            PartAdjust(recipe_id=rid, profile="default", cameras=cams, updated_at=datetime.now())
+        )
+    pa = store.load_part_adjust(rid)
+    return pa.cameras["cam1"].dx if pa else None
+
+
+def take_gauge(c: TestClient, number: int | None = None, **choice: Any) -> dict[str, Any]:
+    up = c.post("/api/part-updates/take", json={"file_id": GAUGE, "number": number})
+    assert up.status_code == 200, up.text
+    res = c.post(f"/api/part-updates/take/{up.json()['token']}/apply", json=choice)
+    assert res.status_code == 200, res.text
+    return {"plan": up.json()["plan"]["parts"][0], **res.json()}
+
+
+V1 = {"image_rect": {"*": [500, 1300, 6000, 1300]}, "scale": {"*": 0.16},
+      "regions": {"2_SEAM": {"gauge": [2000, 0, 1800, 1300]}}}  # fmt: skip
+V2 = {"image_rect": {"*": [520, 1310, 6000, 1300]}, "scale": {"*": 0.161}, "rotation": {"*": 0.3}}
+
+
+def test_daily_check_gauge_values_are_published_and_taken_by_hand(
+    maker: Pc,  # noqa: F811
+    line: Pc,
+    share: Path,  # noqa: F811
+) -> None:
+    program = with_gauge(maker)
+    shipped = program.read_bytes()
+    gauge_values(maker, **V1, steps={"refine": {"margin_px": 20}})  # AI values stay on each PC
+    gauge_offset(maker, 5.0)
+    with app(maker.paths.home) as c:
+        r = rows(c, publishing=True)[GAUGE]
+        assert r["builtin"] and r["state"] == "only_here" and r["publishable"] and r["problem"] is None
+        assert r["models_unpublished"] == []  # its models come with the model releases, not from here
+        out = c.post("/api/part-updates/publish", json={"file_ids": [GAUGE], "note": "位置"}).json()
+        assert out["done"] == [GAUGE]
+        assert (
+            c.post("/api/part-updates/publish", json={"file_ids": [GAUGE]}).json()["detail"]["code"]
+            == "nothing"
+        )
+    with zipfile.ZipFile(next((share / "parts").iterdir())) as z:  # never the program's file
+        names = z.namelist()
+        assert (
+            not [n for n in names if n.startswith("parts/")]
+            and len([n for n in names if "offsets/" in n]) == 1
+        )
+        sent = yaml.safe_load(z.read(f"settings/parts/{GAUGE}.yaml"))
+        assert "steps" not in sent and sent["image_rect"] == V1["image_rect"]
+    assert program.read_bytes() == shipped
+
+    line_program = with_gauge(line)
+    gauge_values(line, image_rect={"*": [1, 1, 100, 100]}, steps={"refine": {"margin": 0.3}})
+    with app(line.paths.home) as c:
+        r = rows(c, check=True)[GAUGE]
+        assert r["builtin"] and r["state"] == "changed" and r["crop_same"] is False and r["server_offsets"]
+        line.updates.check(wait=True)  # nothing changes by itself
+        assert gauge_file(line)["image_rect"] == {"*": [1, 1, 100, 100]} and gauge_offset(line) is None
+
+        res = take_gauge(c, crop=False, offsets=True)  # only the camera offsets
+        assert res["plan"]["builtin"] and res["plan"]["crop"] == "changed" and res["plan"]["offsets"] == "new"
+        assert (
+            res["result"]["offsets_written"] == [f"{GAUGE}/1_LEFT"]
+            and res["result"]["settings_written"] == []
+        )
+        assert gauge_offset(line) == 5.0 and gauge_file(line)["image_rect"] == {"*": [1, 1, 100, 100]}
+        r = rows(c)[GAUGE]  # it took the newest version and kept its own crop
+        assert r["state"] == "same" and r["crop_same"] is False and r["offsets_same"] and r["taken"] == 1
+
+        res = take_gauge(c, crop=True, offsets=False)  # now the crop values too
+        assert res["result"]["settings_written"] == [GAUGE]
+        mine = gauge_file(line)
+        assert {k: mine.get(k) for k in V1} == V1 and mine["steps"] == {"refine": {"margin": 0.3}}
+        insp = c.app.state.aikensa.runtime.inspector  # type: ignore[attr-defined]
+        assert list(insp.recipe(f"{GAUGE}/2_SEAM").image.rect) == V1["image_rect"]["*"]
+        r = rows(c)[GAUGE]
+        assert r["state"] == "same" and r["crop_same"] and r["here_number"] == 1
+    assert line_program.read_bytes() == shipped and not (line.paths.parts_dir / "DAILY_CHECK").exists()
+
+    gauge_values(maker, **V2, steps={"refine": {"margin_px": 20}})
+    with app(maker.paths.home) as c:
+        r = rows(c, publishing=True)[GAUGE]
+        assert r["state"] == "same" and r["crop_same"] is False and r["publishable"]
+        assert c.post("/api/part-updates/publish", json={"file_ids": [GAUGE]}).json()["done"] == [GAUGE]
+    with app(line.paths.home) as c:
+        r = rows(c, check=True)[GAUGE]
+        assert (
+            r["state"] == "update"
+            and r["here_number"] == 1
+            and [v["number"] for v in r["versions"]] == [2, 1]
+        )
+        take_gauge(c, crop=True)
+        assert gauge_file(line)["rotation"] == {"*": 0.3} and rows(c)[GAUGE]["here_number"] == 2
+        take_gauge(c, number=1, crop=True)  # the wrong one came: back to version 1
+        mine = gauge_file(line)
+        assert {k: mine.get(k) for k in V1} == V1 and not mine.get("rotation")
+        r = rows(c)[GAUGE]
+        assert r["state"] == "update" and r["here_number"] == 1
+
+    with app(maker.paths.home) as c:
+        assert c.post("/api/part-updates/archive", json={"file_ids": [GAUGE]}).json()["done"] == [GAUGE]
+    with app(line.paths.home) as c:
+        assert rows(c, check=True)[GAUGE]["state"] == "archived"
+    with app(maker.paths.home) as c:
+        c.post("/api/part-updates/restore", json={"file_ids": [GAUGE]})
+        out = c.post("/api/part-updates/delete", json={"file_ids": [GAUGE]}).json()
+        assert out["done"] == [GAUGE] and rows(c)[GAUGE]["state"] == "only_here"
+        assert not list((share / "parts").iterdir())
+    assert program.read_bytes() == shipped and line_program.read_bytes() == shipped

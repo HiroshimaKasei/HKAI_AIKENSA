@@ -1,6 +1,7 @@
 // 品番・レシピ管理 → アセット管理: part settings on the model repository. Every PC sees which of its parts are the
 // same as on the server, older, changed here or missing, and takes a version by hand (also an earlier one). The
-// publishing PC sends its parts from here. Nothing is installed by itself.
+// publishing PC sends its parts from here. Nothing is installed by itself. The 日常点検 gauge comes with the
+// program: only its position on this PC (crop, rotation, windows, mm/px) and its camera offsets travel.
 import {
   Alert,
   Badge,
@@ -245,6 +246,11 @@ export function PartAssetsPanel() {
                   <Text size="xs" c="dimmed" ff="monospace">
                     {r.file_id}
                   </Text>
+                  {r.builtin && (
+                    <Text size="xs" c="dimmed">
+                      {t("assets.gaugeRow")}
+                    </Text>
+                  )}
                   {publishing && r.models_unpublished.length > 0 && (
                     <Text size="xs" c="orange">
                       {t("assets.modelsUnpublished", {
@@ -265,8 +271,15 @@ export function PartAssetsPanel() {
                     ? "—"
                     : r.here_number != null
                       ? t("assets.version", { n: r.here_number })
-                      : t(r.draft ? "assets.draft" : "assets.ownVersion")}
-                  {r.crop_same === false && (
+                      : r.builtin
+                        ? t("assets.ownValues")
+                        : t(r.draft ? "assets.draft" : "assets.ownVersion")}
+                  {r.builtin && r.here_number == null && r.taken != null && (
+                    <Text size="xs" c="dimmed">
+                      {t("assets.takenVersion", { n: r.taken })}
+                    </Text>
+                  )}
+                  {r.crop_same === false && !r.builtin && (
                     <Text size="xs" c="dimmed">
                       {t("assets.ownCrop")}
                     </Text>
@@ -494,7 +507,7 @@ function TakeModal({
   const v = row?.versions.find((x) => x.number === take?.number);
   const extras = take ? [...take.plan.reasons, ...take.plan.sounds].filter((x) => x.status === "new") : [];
   const done = apply.data?.result;
-  const coming = (p?.models_missing ?? []).filter((a) => !take?.models_unreleased.includes(a));
+  const coming = p?.builtin ? [] : (p?.models_missing ?? []).filter((a) => !take?.models_unreleased.includes(a));
   return (
     <Modal
       opened={take != null}
@@ -513,9 +526,15 @@ function TakeModal({
           )}
           {!done && (
             <>
-              <Badge color={p.status === "new" ? "green" : p.status === "same" ? "gray" : "orange"} tt="none">
-                {t(`transfer.status.${p.status}`)}
-              </Badge>
+              {p.builtin ? (
+                <Alert color="blue" variant="light" py={6}>
+                  {t("assets.gaugeTake")}
+                </Alert>
+              ) : (
+                <Badge color={p.status === "new" ? "green" : p.status === "same" ? "gray" : "orange"} tt="none">
+                  {t(`transfer.status.${p.status}`)}
+                </Badge>
+              )}
               {p.error && <Alert color="red">{p.error}</Alert>}
               {p.changed_files.length > 0 && (
                 <Text size="sm">
@@ -524,15 +543,24 @@ function TakeModal({
                   })}
                 </Text>
               )}
-              {row?.state === "changed" && <Alert color="orange">{t("assets.overwritesHere")}</Alert>}
-              {p.crop === "changed" && (
-                <Switch
-                  checked={crop}
-                  onChange={(e) => setCrop(e.currentTarget.checked)}
-                  label={t("assets.takeCrop")}
-                  description={t(crop ? "assets.takeCropOn" : "assets.takeCropOff")}
-                />
-              )}
+              {row?.state === "changed" && !p.builtin && <Alert color="orange">{t("assets.overwritesHere")}</Alert>}
+              {p.crop === "changed" &&
+                (p.builtin ? (
+                  <Switch
+                    checked={crop}
+                    onChange={(e) => setCrop(e.currentTarget.checked)}
+                    label={t("assets.takeGauge")}
+                    description={t(crop ? "assets.takeGaugeOn" : "assets.takeGaugeOff")}
+                  />
+                ) : (
+                  <Switch
+                    checked={crop}
+                    onChange={(e) => setCrop(e.currentTarget.checked)}
+                    label={t("assets.takeCrop")}
+                    description={t(crop ? "assets.takeCropOn" : "assets.takeCropOff")}
+                  />
+                ))}
+              {p.builtin && p.crop === "same" && !p.offsets && <Text size="sm">{t("assets.gaugeSame")}</Text>}
               {p.offsets && (
                 <Switch
                   checked={offsets}
@@ -563,9 +591,11 @@ function TakeModal({
                   {t("transfer.notEnabled", { list: p.not_enabled.join(", ") })}
                 </Text>
               )}
-              <Text size="xs" c="dimmed">
-                {t("assets.backupNote")}
-              </Text>
+              {!p.builtin && (
+                <Text size="xs" c="dimmed">
+                  {t("assets.backupNote")}
+                </Text>
+              )}
               <Group justify="flex-end">
                 <Button variant="default" onClick={close}>
                   {t("assets.cancel")}

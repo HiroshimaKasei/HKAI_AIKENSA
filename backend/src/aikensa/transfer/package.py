@@ -20,7 +20,9 @@ repository (``model_updates``).
   them; the previous target stays in the alias history (rollback on the Models page);
 * missing NG reason codes are added to ``config/reasons.yaml`` and missing sounds to ``config/sounds/``; a
   code or sound that exists with other content keeps this machine's version (reported);
-* station settings are written only with ``settings`` (crops depend on this machine's calibration);
+* station settings are written only with ``settings`` (crops depend on this machine's calibration); for a
+  part that comes with the program (日常点検 gauge) ``settings`` takes only its crop values (crop, rotation,
+  mm/px, windows: ``part_settings.CROP_FIELDS``) and this PC's AI values stay;
 * without ``crop`` a part that is replaced keeps this machine's crop (part image rectangle and rotation of
   every variant it had);
 * every replaced file is copied first to ``data/backups/import-<time>/``.
@@ -51,7 +53,14 @@ from aikensa.domain.recipe import ImageSource, PartFile, Recipe, load_part_file
 from aikensa.domain.sounds import sound_path
 from aikensa.engine import thumbnails
 from aikensa.engine.library import PartLibrary
-from aikensa.engine.part_settings import PartRegions, regions_path, save_regions
+from aikensa.engine.part_settings import (
+    PartRegions,
+    crop_values,
+    load_regions,
+    regions_path,
+    save_regions,
+    with_crop_values,
+)
 from aikensa.engine.runner import compile_recipe
 from aikensa.inference.registry import ModelRegistry, sha256_file
 from aikensa.model_updates import settings as repo_settings
@@ -265,6 +274,22 @@ def plan_export(
     return plan
 
 
+def values_only(plan: ExportPlan, file_id: str, settings: Path) -> ExportPlan:
+    """A package of a part that comes with the program (日常点検 gauge) for the asset manager: this PC's
+    crop values (``settings``: a PC settings file with only ``CROP_FIELDS``) and the camera offsets of the
+    part. Its part file and pictures come with the program and are never in it, nor are reasons or sounds."""
+    m = plan.manifest
+    mp = next(p for p in m.parts if p.file_id == file_id)
+    for zp in [mp.path, *mp.pictures, *(m.sounds.values() if len(m.parts) == 1 else ())]:
+        plan.entries.pop(zp, None)
+    mp.pictures, mp.reasons, mp.sounds = [], [], []
+    if len(m.parts) == 1:
+        m.reasons, m.sounds = {}, {}
+    mp.settings = f"settings/parts/{file_id}.yaml"
+    plan.entries[mp.settings] = settings
+    return plan
+
+
 def _sha(p: Path) -> str:
     if p.suffix == ".pt":
         return sha256_file(p)  # cached by size / mtime
@@ -400,7 +425,9 @@ class PartPlan(_M):
         False, description="The part comes with the program: its file is never imported, only its models"
     )
     crop: Status | None = Field(
-        None, description="Crop of the package vs this machine's (None = a new part: it takes the package's)"
+        None,
+        description="Crop of the package vs this machine's (None = a new part: it takes the package's); "
+        "a part that comes with the program: its crop values in the package's PC settings vs this PC's",
     )
 
 
@@ -472,6 +499,14 @@ def _read_offset(pkg: Package, p: ManifestPart, recipe_id: str) -> PartAdjust:
     return pa
 
 
+def _read_settings(pkg: Package, zp: str) -> PartRegions:
+    try:
+        raw: Any = yaml.safe_load(pkg.path(zp).read_text(encoding="utf-8")) or {}
+        return PartRegions.model_validate(raw)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        raise PackageError(f"the PC settings in the package cannot be read: {exc}") from None
+
+
 def _same_offset(a: PartAdjust, b: PartAdjust | None) -> bool:
     return b is not None and (a.profile, a.cameras) == (b.profile, b.cameras)
 
@@ -524,9 +559,15 @@ def plan_import(
         if p.settings and station:
             dest = regions_path(paths, station, p.file_id)
             here_settings = dest.is_file()
-            settings = _status(
-                not here_settings, here_settings and not _same_file(pkg.path(p.settings), dest)
-            )
+            if builtin:  # only its crop values are taken: compared alone
+                theirs_crop = crop_values(_read_settings(pkg, p.settings))
+                differs = theirs_crop != crop_values(load_regions(paths, station, p.file_id))
+                crop = _status(False, differs)
+                settings = _status(not here_settings, differs)
+            else:
+                settings = _status(
+                    not here_settings, here_settings and not _same_file(pkg.path(p.settings), dest)
+                )
         offsets: Status | None = None
         if p.offsets and store:
             states = []
@@ -813,8 +854,9 @@ def apply_import(
         res.imported.append(pp.file_id)
         # 4. this station's settings (only when asked)
         if choice.settings and station and mp.settings and pp.settings != "same":
-            raw: Any = yaml.safe_load(pkg.path(mp.settings).read_text(encoding="utf-8")) or {}
-            data = PartRegions.model_validate(raw)
+            data = _read_settings(pkg, mp.settings)
+            if pp.builtin:  # its crop values; this PC's AI values stay
+                data = with_crop_values(load_regions(paths, station, pp.file_id), data)
             save_regions(paths, station, pp.file_id, data)  # the old file goes to settings history
             res.settings_written.append(pp.file_id)
         # 5. the part's camera offsets (only when asked; used as soon as this PC has its own homography)
