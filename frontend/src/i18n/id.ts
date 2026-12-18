@@ -1535,7 +1535,7 @@ const id: Translation = {
   },
   assets: {
     title: "Pengaturan part di server",
-    help: "PC penerbit mengirim pengaturan part (file part dan gambar) ke tempat yang sama dengan model. Tidak ada yang masuk ke PC ini dengan sendirinya: hanya part yang Anda periksa dan ambil yang berubah. Versi sebelumnya bisa diambil lagi kapan saja.",
+    help: "PC penerbit mengirim pengaturan part (file part dan gambar) ke tempat yang sama dengan model. Tidak ada yang masuk ke PC ini dengan sendirinya: hanya part yang Anda periksa dan ambil yang berubah. Versi sebelumnya bisa diambil lagi kapan saja. Gauge pemeriksaan harian ikut dengan program: yang diterbitkan dan diambil hanya posisi tiap PC (potongan, rotasi, jendela, mm/px) dan koreksi kamera.",
     notSet: "Sumber model belum diatur. Pengaturan part datang dari tempat yang sama dengan model.",
     release: "Terbaru: {{n}} ({{at}}, {{by}}) · {{where}}",
     noRelease: "Belum ada pengaturan part yang diterbitkan di {{where}}.",
@@ -1561,6 +1561,14 @@ const id: Translation = {
     takeCropOn: "Potongan dari server dipakai.",
     takeCropOff: "Potongan PC ini tetap; pengaturan lain diperbarui.",
     takeOffsets: "Ambil juga koreksi kamera (per part)",
+    gaugeRow: "Pemeriksaan harian: ikut dengan program. Hanya posisi PC ini (potongan, rotasi, jendela, mm/px) dan koreksi kamera yang diterbitkan dan diambil",
+    ownValues: "Nilai PC ini",
+    takenVersion: "Versi {{n}} diambil (posisi: nilai PC ini)",
+    gaugeTake: "Gauge pemeriksaan harian ikut dengan program. Yang diambil hanya posisinya (potongan, rotasi, jendela, mm/px) dan koreksi kamera. File gauge dan nilai AI (batas SAM) tetap milik PC ini.",
+    takeGauge: "Pakai juga posisi pemeriksaan harian dari server (potongan, rotasi, jendela, mm/px)",
+    takeGaugeOn: "Posisi dari server dipakai. Nilai sekarang tetap ada di riwayat pengaturan.",
+    takeGaugeOff: "Posisi PC ini tetap.",
+    gaugeSame: "Posisi PC ini sama dengan versi ini.",
     part: "Part",
     here: "PC ini",
     server: "Server (terbaru)",
@@ -1599,6 +1607,7 @@ const id: Translation = {
     problem: {
       draft: "Masih draf: terbitkan dulu di halaman part-nya.",
       invalid: "Pengaturan ada kesalahan.",
+      no_station: "PC ini tidak punya stasiun.",
     },
   },
   transfer: {

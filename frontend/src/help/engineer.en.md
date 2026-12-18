@@ -678,6 +678,12 @@ The page reads the newest list from the server when it opens (**Check now** read
 
 **Publish** (publishing PC only): the crop and this PC's camera offsets of the part (per part) are published with the part settings ("With camera offsets"). Tick the parts, write **What changed** and press **Publish**. Drafts cannot be published. When you add a new check (e.g. half-inserted), publish its model on [Models → Publish](#publish) too (the row says "Model not published"). Publishing changes no other PC until it takes the version.
 
+**Daily-check gauge**: the gauge comes with the program, so its file is never published nor replaced. Its row says "Daily check: comes with the program", and what is published and taken is only each PC's **position** (crop, rotation, windows, mm/px: the values of Daily check → adjust position) and its **camera offsets** (per part). The AI values (SAM border, [SAM 2](#sam)) stay each PC's.
+
+- Publishing PC: after setting the position, tick the gauge like any part and press **Publish**. Every change of the position or the offsets makes a new version.
+- Each PC: **Take version …**, then choose **Also use the server's daily-check position** (off = this PC's position stays) and **Also take the camera offsets (per part)**. The current position stays in the settings history. After taking the newest version the gauge is "Up to date" also when this PC keeps its own position (the "This PC" column says which version was taken).
+- Going back to an earlier version and archive / restore / delete work as for any part.
+
 **Archive / restore / delete** (publishing PC only): choose it from **⋯** at the right of the row.
 
 - **Archive**: the other PCs no longer see the part (a PC that already has it sees "Archived"; its part file stays). Every version stays, and **Restore** shows it again.

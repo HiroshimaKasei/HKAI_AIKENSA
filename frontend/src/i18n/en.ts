@@ -1533,7 +1533,7 @@ const en: Translation = {
   },
   assets: {
     title: "Part settings on the server",
-    help: "The publishing PC sends part settings (part file and pictures) to the same place as the models. Nothing comes to this PC by itself: only a part you check and take changes. Earlier versions can be taken again at any time.",
+    help: "The publishing PC sends part settings (part file and pictures) to the same place as the models. Nothing comes to this PC by itself: only a part you check and take changes. Earlier versions can be taken again at any time. The daily-check gauge comes with the program: of it only each PC's position (crop, rotation, windows, mm/px) and camera offsets are published and taken.",
     notSet: "No model repository is set yet. Part settings come from the same place as the models.",
     release: "Newest: {{n}} ({{at}}, {{by}}) · {{where}}",
     noRelease: "No part settings are published on {{where}} yet.",
@@ -1559,6 +1559,14 @@ const en: Translation = {
     takeCropOn: "The server's crop is used.",
     takeCropOff: "This PC's crop stays; the other settings are updated.",
     takeOffsets: "Also take the camera offsets (per part)",
+    gaugeRow: "Daily check: comes with the program. Only this PC's position (crop, rotation, windows, mm/px) and camera offsets are published and taken",
+    ownValues: "This PC's values",
+    takenVersion: "Version {{n}} taken (position: this PC's values)",
+    gaugeTake: "The daily-check gauge comes with the program. Only its position (crop, rotation, windows, mm/px) and camera offsets are taken. The gauge file and the AI values (SAM border) stay this PC's.",
+    takeGauge: "Also use the server's daily-check position (crop, rotation, windows, mm/px)",
+    takeGaugeOn: "The server's position is used. The current values stay in the settings history.",
+    takeGaugeOff: "This PC's position stays.",
+    gaugeSame: "This PC's position is the same as in this version.",
     part: "Part",
     here: "This PC",
     server: "Server (newest)",
@@ -1597,6 +1605,7 @@ const en: Translation = {
     problem: {
       draft: "A draft: publish it on its part page first.",
       invalid: "The settings have an error.",
+      no_station: "This PC has no station.",
     },
   },
   transfer: {

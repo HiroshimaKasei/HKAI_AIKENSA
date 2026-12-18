@@ -16,6 +16,14 @@ pictures. The same part on two PCs gives the same ``content``, so a station can 
 apart. The publishing PC can archive a part (the other PCs no longer see it; 復元 brings it back) or delete it
 from the server (its packages too). Models are not in the packages: they come from the model releases (the
 model slots of a new check must be published there too, which the publishing page says).
+
+The 日常点検 gauge comes with the program (``config/builtin_parts``): its part file is never published nor
+replaced. What the publishing PC sends of it are its own values - the crop values of its PC settings
+(crop, rotation, mm/px, the windows of the positions: ``part_settings.CROP_FIELDS``; the AI values stay on
+each PC) and its camera offsets - so ``content`` and ``crop`` of a gauge version are both the SHA-256 of
+those crop values, and a station takes them, or one of them, by hand like the crop and offsets of any part.
+A station that took the newest version of the gauge holds it, also when it kept (or since moved) its own
+crop: then only "own crop" is shown, like for any part.
 """
 
 from __future__ import annotations
@@ -41,6 +49,7 @@ from aikensa.core.paths import AppPaths
 from aikensa.domain.reasons import load_reasons
 from aikensa.domain.recipe import PartFile
 from aikensa.engine import thumbnails
+from aikensa.engine.part_settings import CROP_FIELDS, PartRegions, crop_values, load_regions
 from aikensa.engine.runner import compile_recipe
 from aikensa.model_updates import settings as cfg
 from aikensa.model_updates.release import SHA, UpdateError, sign, verify_text
@@ -67,7 +76,9 @@ class PartVersion(_M):
     package: str = Field(pattern=SHA, description="SHA-256 of parts/<package>.zip")
     size: int = Field(gt=0, le=MAX_PACKAGE)
     content: str = Field(
-        pattern=SHA, description="SHA-256 over the part file (without crop) and its pictures"
+        pattern=SHA,
+        description="SHA-256 over the part file (without crop) and its pictures; a part that comes with the "
+        "program (日常点検 gauge): over its crop values",
     )
     crop: str | None = Field(None, description="SHA-256 of the crops of every variant")
     offsets: str | None = Field(
@@ -189,6 +200,12 @@ def offsets_of(paths: AppPaths, station: str | None, pf: PartFile) -> str | None
     return _hash(out) if out else None
 
 
+def gauge_values_of(paths: AppPaths, station: str | None, pf: PartFile) -> str:
+    """A part that comes with the program: the SHA-256 of this PC's crop values of it (crop, rotation, mm/px,
+    windows; none = the program's values)."""
+    return _hash({"builtin": pf.file_id, **crop_values(load_regions(paths, station, pf.file_id))})
+
+
 def _identity(pf: PartFile) -> dict[str, Any]:
     numbers, name, vehicle, recipes, models = [], {}, None, [], []
     for rid in pf.recipe_ids():
@@ -206,10 +223,20 @@ def _identity(pf: PartFile) -> dict[str, Any]:
         for ref in r.models.values():
             if ref.alias and ref.task != "sam" and ref.alias not in models:
                 models.append(ref.alias)
+    if pf.builtin:  # its file and models come with the program and the model releases
+        models = []
+        name = {k: v for k, v in (pf.raw.get("name") or {}).items() if v} or name  # not a position's name
     return {"vehicle": vehicle, "numbers": numbers, "name": name, "recipes": recipes, "models": models}
 
 
-def row_state(here: str | None, entry: PartEntry | None, taken: Taken | None) -> str:
+def _crop_file(data: PartRegions) -> bytes:
+    """A PC settings file with only the crop values (what a gauge version carries)."""
+    body = data.model_dump(mode="json", by_alias=True, include={"schema_", *CROP_FIELDS})
+    PartRegions.model_validate(body)
+    return yaml.safe_dump(body, sort_keys=True, allow_unicode=True).encode("utf-8")
+
+
+def row_state(here: str | None, entry: PartEntry | None, taken: Taken | None, builtin: bool = False) -> str:
     if entry is None:
         return "only_here"
     if entry.archived:
@@ -218,6 +245,10 @@ def row_state(here: str | None, entry: PartEntry | None, taken: Taken | None) ->
         return "new"
     if here == entry.newest.content:
         return "same"
+    if builtin and taken is not None:
+        # the gauge has only this PC's values: a PC that took the newest version and kept (or since changed)
+        # its own crop holds the newest one, like a part with its own crop; an older one = a newer is there
+        return "same" if taken.number >= entry.newest.number else "update"
     if (taken is not None and taken.content == here) or any(v.content == here for v in entry.versions):
         return "update"
     return "changed"
@@ -283,7 +314,16 @@ class PartUpdates:
 
     # -- this PC's parts ----------------------------------------------------------------------------
     def _local(self) -> dict[str, PartFile]:
-        return {f: pf for f, pf in self.library.files().items() if not pf.builtin}
+        """This PC's parts and the ones that come with the program (of those only this PC's values)."""
+        return dict(self.library.files())
+
+    def _content(self, pf: PartFile) -> str | None:
+        if pf.builtin:
+            return gauge_values_of(self.paths, self.station, pf)
+        return content_of(pf)
+
+    def _crop(self, pf: PartFile) -> str | None:
+        return self._content(pf) if pf.builtin else crop_of(pf)
 
     def _released_models(self) -> set[str]:
         rel = self.models.release() if self.models is not None else None
@@ -293,6 +333,10 @@ class PartUpdates:
         """Why this part cannot be published (None = it can)."""
         if pf.raw.get("status") == "draft":
             return {"code": "draft", "message": "a draft: 公開 it on its part page first"}
+        if pf.builtin:
+            if not self.station:
+                return {"code": "no_station", "message": "this PC has no station"}
+            return None  # the program's file: only this PC's values are sent
         try:
             catalog = load_reasons(self.paths.reasons_file)
         except (FileNotFoundError, ValueError):
@@ -315,11 +359,11 @@ class PartUpdates:
             pf, e = local.get(fid), rel.parts.get(fid) if rel else None
             if pf is None and e is not None and e.archived and not publishing:
                 continue  # withdrawn by the publishing PC: only a PC that has it sees it
-            here = content_of(pf) if pf else None
-            crop = crop_of(pf) if pf and e else None
+            here = self._content(pf) if pf else None
+            crop = self._crop(pf) if pf and e else None
             offsets = offsets_of(self.paths, self.station, pf) if pf and e else None
             ident = _identity(pf) if pf else e.model_dump(include={"vehicle", "numbers", "name", "models"})
-            state = row_state(here, e, st.taken.get(fid))
+            state = row_state(here, e, st.taken.get(fid), bool(pf and pf.builtin))
             row = {
                 "file_id": fid,
                 "vehicle": ident["vehicle"],
@@ -327,6 +371,7 @@ class PartUpdates:
                 "name": ident["name"],
                 "state": state,
                 "draft": bool(pf and pf.raw.get("status") == "draft"),
+                "builtin": bool(pf and pf.builtin),
                 "here_number": next((v.number for v in reversed(e.versions) if v.content == here), None)
                 if e and here
                 else None,
@@ -426,7 +471,7 @@ class PartUpdates:
         s = cfg.load(self.paths)
         st = self._load_state(s.source)
         pf = self.library.files().get(file_id)
-        here = content_of(pf) if pf else None
+        here = self._content(pf) if pf else None
         if here:
             st.taken[file_id] = Taken(number=number, content=here, at=_now())
             self._save_state(st)
@@ -444,7 +489,7 @@ class PartUpdates:
             return self._publish(s, file_ids, note)
 
     def _publish(self, s: cfg.UpdateSettings, file_ids: list[str], note: str) -> list[str]:
-        from aikensa.transfer.package import plan_export, write_package
+        from aikensa.transfer.package import plan_export, values_only, write_package
 
         _, src, prev, st = self._read()  # never on top of a list that is not signed by a known PC
         was = (self.dir / HEAD).read_bytes() if prev else None
@@ -461,7 +506,7 @@ class PartUpdates:
                     raise UpdateError("unknown", f"{fid} is not a part of this PC")
                 if (p := self._problem(pf)) is not None:
                     raise UpdateError(p["code"], f"{fid}: {p['message']}")
-                content, crop = content_of(pf), crop_of(pf)
+                content, crop = self._content(pf), self._crop(pf)
                 offsets = offsets_of(self.paths, self.station, pf)
                 old = parts.get(fid)
                 if content is None or (
@@ -472,6 +517,10 @@ class PartUpdates:
                 zp = Path(tmp) / f"{fid}.zip"
                 # with this PC's camera offsets of the part (and old per-PC values): each PC chooses
                 plan = plan_export(self.paths, self.station, [fid], models=False, settings=True, repo=False)
+                if pf.builtin:  # never the program's file: this PC's crop values and offsets of it
+                    values = Path(tmp) / f"{fid}.values.yaml"
+                    self._write(values, _crop_file(load_regions(self.paths, self.station, fid)))
+                    values_only(plan, fid, values)
                 write_package(plan, zp)
                 sha, size = _sha(zp), zp.stat().st_size
                 if size > MAX_PACKAGE:

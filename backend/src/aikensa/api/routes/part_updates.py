@@ -52,6 +52,10 @@ class PartRowOut(BaseModel):
         "newer version; changed = differs from every version on the server (edited on this PC)"
     )
     draft: bool
+    builtin: bool = Field(
+        description="Comes with the program (日常点検 gauge): only this PC's crop values (crop, rotation, "
+        "mm/px, windows) and camera offsets are published and taken, never its file"
+    )
     here_number: int | None = Field(description="Version on the server that this PC holds")
     taken: int | None = Field(description="Version this PC took last")
     versions: list[PartVersionOut] = Field(description="Newest first")
@@ -93,7 +97,11 @@ class TakeOut(ImportUploadOut):
 
 
 class TakeChoiceIn(BaseModel):
-    crop: bool = Field(True, description="Take the server's crop (false = keep this PC's)")
+    crop: bool = Field(
+        True,
+        description="Take the server's crop (false = keep this PC's); the gauge: its crop, rotation, mm/px "
+        "and windows",
+    )
     offsets: bool = Field(False, description="Take the camera offsets of the part (手動補正 品番毎)")
 
 
@@ -174,7 +182,8 @@ async def take(body: TakeIn, state: AppState = Depends(get_state)) -> TakeOut:
     except BaseException:
         shutil.rmtree(d, ignore_errors=True)
         raise
-    missing = plan.parts[0].models_missing if plan.parts else []
+    # the gauge's models come with the model releases / SAM 2 of this PC, not with its position
+    missing = plan.parts[0].models_missing if plan.parts and not plan.parts[0].builtin else []
     return TakeOut(
         token=token,
         file_name=f"{body.file_id} ({number})",
