@@ -26,6 +26,7 @@ import { PartSelect } from "@/components/PartSelect";
 import { InferenceSettingsCard } from "@/components/InferenceSettingsCard";
 import { NewPartModal } from "@/components/NewPartModal";
 import { PartDraftCard } from "@/components/PartDraftCard";
+import { DeletedPartsButton, DeletePartButton } from "@/components/PartDeleteButtons";
 import { useSearchParams } from "react-router-dom";
 import { api, type PartOperator } from "@/api/client";
 import { CanvasSourcePicker } from "@/components/CanvasSourcePicker";
@@ -77,7 +78,15 @@ export function PartsEditorPage() {
     const lang = uiLang();
     const m = new Map<
       string,
-      { id: string; part_number: string; label: string; variants: string[]; items: VariantItem[]; draft: boolean }
+      {
+        id: string;
+        part_number: string;
+        label: string;
+        variants: string[];
+        items: VariantItem[];
+        draft: boolean;
+        builtin: boolean;
+      }
     >();
     for (const p of parts.data ?? []) {
       if (!p.valid) continue;
@@ -89,6 +98,7 @@ export function PartsEditorPage() {
         variants: [],
         items: [],
         draft: false,
+        builtin: p.builtin ?? false,
       };
       if (p.status === "draft") e.draft = true;
       if (variant) {
@@ -167,6 +177,10 @@ export function PartsEditorPage() {
               <Button variant="light" leftSection={<IconFilePlus size={16} />} onClick={() => setCreating(true)}>
                 {t("newPart.newButton")}
               </Button>
+              {sel && !sel.builtin && (
+                <DeletePartButton fileId={sel.file} label={sel.label} onDeleted={() => setFile(null)} />
+              )}
+              <DeletedPartsButton onRestored={(f) => setFile(f)} />
               {sel && sel.variants.length > 0 && (
                 <Stack gap={2}>
                   <Text size="sm" fw={500}>

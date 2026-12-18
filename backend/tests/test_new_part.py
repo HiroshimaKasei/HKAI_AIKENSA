@@ -129,11 +129,19 @@ def test_copy_is_a_hidden_draft_until_published(new_home: Path) -> None:
         assert client.put("/api/production/part", json={"recipe_id": "NEW1"}).status_code == 200
         assert client.delete("/api/part-files/NEW1").status_code == 409  # selected
         client.put("/api/production/part", json={"recipe_id": None})
-        assert client.delete("/api/part-files/NEW1").status_code == 422  # not a draft
+        # a released part made by mistake: deleted (to the part history) and put back
+        before = f.read_bytes()
+        assert client.delete("/api/part-files/NEW1").status_code == 200 and not f.exists()
+        gone = client.get("/api/deleted-parts").json()
+        assert [(d["file_id"], d["draft"], d["exists"]) for d in gone] == [("NEW1", False, False)]
+        r = client.post(f"/api/deleted-parts/NEW1/{gone[0]['stamp']}/restore")
+        assert r.status_code == 200 and f.read_bytes() == before
+        assert client.get("/api/deleted-parts").json() == []
         assert client.post("/api/part-files/NEW1/undo").status_code == 200
         assert yaml.safe_load(f.read_text(encoding="utf-8"))["status"] == "draft"
         r = client.delete("/api/part-files/NEW1")
         assert r.status_code == 200 and not f.exists() and Path(r.json()["moved_to"]).is_file()
+        assert [d["draft"] for d in client.get("/api/deleted-parts").json()] == [True]
 
 
 def results_empty(rt: Any) -> bool:
@@ -210,3 +218,31 @@ def test_dataset_images_match_the_whole_part_name(tmp_path: Path) -> None:
         ("NG_HANIRE_20261214_101530_124_TP1.png", "NG"),
         ("OK_20261214_101530_123_TP1.png", "OK"),
     ]
+
+
+def test_deleted_part_comes_back_with_pictures_and_never_over_another(new_home: Path) -> None:
+    from aikensa.core.paths import AppPaths
+    from aikensa.engine import part_trash
+    from aikensa.engine.library import PartLibrary
+    from aikensa.engine.part_edit import PartEditError
+
+    paths = AppPaths(home=new_home, data_dir=new_home / "data")
+    files = PartLibrary.of(paths).files()
+    fid, pf = next((k, v) for k, v in files.items() if not v.builtin)
+    assert pf.path is not None
+    pic = pf.path.with_suffix(".jpg")
+    pic.write_bytes(b"jpeg")
+    text = pf.path.read_bytes()
+    e = part_trash.delete(paths, pf, paths.parts_dir)
+    assert not pf.path.exists() and not pic.exists() and e.files == [pf.path.name, pic.name]
+    builtin = next((v for v in PartLibrary.of(paths).files().values() if v.builtin), None)
+    if builtin is not None:
+        with pytest.raises(PartEditError):
+            part_trash.delete(paths, builtin, paths.parts_dir)
+
+    pf.path.write_bytes(text)  # a new part with the same file id meanwhile
+    with pytest.raises(PartEditError):
+        part_trash.restore(paths, fid, e.stamp, {fid}, paths.parts_dir)
+    pf.path.unlink()
+    part_trash.restore(paths, fid, e.stamp, set(), paths.parts_dir)
+    assert pf.path.read_bytes() == text and pic.read_bytes() == b"jpeg" and part_trash.deleted(paths) == []

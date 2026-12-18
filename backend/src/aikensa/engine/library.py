@@ -76,6 +76,7 @@ class RecipeInfo:
     kind: str = "part"  # part / daily_check
     image_size: tuple[int, int] | None = None  # part image [w, h] (part file); copy a crop only to the same
     status: str = "released"  # draft = a new part being set up (not on 品番選択, not inspected)
+    builtin: bool = False  # comes with the program (config/builtin_parts): never edited or deleted here
 
     def to_json(self) -> dict[str, Any]:
         out = self.__dict__.copy()
@@ -185,7 +186,7 @@ class PartLibrary:
                         rid, rel, r.part_number, {"ja": r.name.ja, "en": r.name.en, "id": r.name.id},
                         r.customer, r.vehicle,
                         True, None, c.model_names, r.image.calibration_profile, **pic_info, side=r.side,
-                        kind=r.kind, image_size=part_image_size(r), status=r.status,
+                        kind=r.kind, image_size=part_image_size(r), status=r.status, builtin=pf.builtin,
                     ))  # fmt: skip
                 except Exception as exc:
                     raw = pf.raw
@@ -194,6 +195,7 @@ class PartLibrary:
                         raw.get("customer"), raw.get("vehicle"), False, str(exc), [],
                         "default", **pic_info,
                         kind=str(raw.get("kind") or "part"), status=str(raw.get("status") or "released"),
+                        builtin=pf.builtin,
                     ))  # fmt: skip
         return out
 

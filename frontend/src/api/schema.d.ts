@@ -2040,10 +2040,53 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Remove Draft
-         * @description 下書きを削除: only a draft (it was never inspected); the file goes to part_history/<file>/deleted/.
+         * Remove Part
+         * @description 品番を削除 (a draft or a released part of this PC): the part file and its pictures go to
+         *     part_history/<file>/deleted/<time>/ and can be put back (/api/deleted-parts/.../restore). Results, models,
+         *     camera offsets and versions on the server stay. Refused for a part that comes with the program and for the
+         *     part selected for inspection.
          */
-        delete: operations["remove_draft_api_part_files__file_id__delete"];
+        delete: operations["remove_part_api_part_files__file_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deleted-parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deleted Parts
+         * @description Parts deleted on this PC that can be put back, newest first.
+         */
+        get: operations["deleted_parts_api_deleted_parts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deleted-parts/{file_id}/{stamp}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Part
+         * @description Put a deleted part back where it was.
+         */
+        post: operations["restore_part_api_deleted_parts__file_id___stamp__restore_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5192,6 +5235,36 @@ export interface components {
             error?: string | null;
             /** @description Latest measurement today */
             today?: components["schemas"]["DailyLastOut"] | null;
+        };
+        /** DeletedPartOut */
+        DeletedPartOut: {
+            /** File Id */
+            file_id: string;
+            /**
+             * Stamp
+             * @description Pass to restore
+             */
+            stamp: string;
+            /**
+             * Path
+             * @description Where it was, relative to the parts folder
+             */
+            path: string;
+            /** Deleted At */
+            deleted_at: string;
+            /** Draft */
+            draft: boolean;
+            /** Part Numbers */
+            part_numbers: string[];
+            /** Name */
+            name: {
+                [key: string]: string;
+            };
+            /**
+             * Exists
+             * @description A part with this file id is on this PC again (restore refused)
+             */
+            exists: boolean;
         };
         /** DetectionOut */
         DetectionOut: {
@@ -8684,6 +8757,12 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "released";
+            /**
+             * Builtin
+             * @description Comes with the program (日常点検 gauge): cannot be deleted
+             * @default false
+             */
+            builtin: boolean;
         };
         /** RegionDetectionOut */
         RegionDetectionOut: {
@@ -13752,12 +13831,66 @@ export interface operations {
             };
         };
     };
-    remove_draft_api_part_files__file_id__delete: {
+    remove_part_api_part_files__file_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deleted_parts_api_deleted_parts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedPartOut"][];
+                };
+            };
+        };
+    };
+    restore_part_api_deleted_parts__file_id___stamp__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+                stamp: string;
             };
             cookie?: never;
         };

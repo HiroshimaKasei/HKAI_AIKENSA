@@ -111,7 +111,9 @@ backend/src/aikensa/
                     pitch columns / checks per clip / clip heights / part ends by keypoint or segmentation mask /
                     markings between clips or in windows, edited as operations; WORKFLOW_DESIGN.md §3.6–§3.9),
                     window_checks (ウィンドウ検査: a detector + count or a window classifier on one window; §5.6),
-                    new_part (新規: a part file as a 下書き from a copy or a template, checklist, test, 公開; §3.4)
+                    new_part (新規: a part file as a 下書き from a copy or a template, checklist, test, 公開; §3.4),
+                    part_trash (削除 / 削除した品番: a part file + pictures moved to data/part_history/<file>/deleted/<time>/,
+                    元に戻す puts it back; results, models, offsets and server versions stay; built-in parts refused)
   assistant/        commands for agents: core (registry: @command(area, kind); kinds R read / T test / O operate),
                     commands/ (read, operate, engineer), service (switches, confirmation card, log, redaction: the
                     only way to run a command), analyze (facts about NG), manual (search in frontend/src/help),

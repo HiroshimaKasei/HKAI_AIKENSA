@@ -1223,6 +1223,18 @@ const id: Translation = {
     help: "Resep menyebut kelas dengan ID (keep_classes, clip_ids, …) atau dengan nama (kelas klasifikasi). Periksa ID dan nama sebenarnya dari tiap model di sini.",
     none: "Tidak ada model terdaftar (aikensa models add / import-legacy)",
   },
+  partDelete: {
+    button: "Hapus",
+    confirm: "Hapus {{label}} dari PC ini? File part dan gambarnya dipindah ke \"Part yang dihapus\" dan bisa dikembalikan. Hasil, model, koreksi kamera, dan versi di server tetap ada.",
+    deleted: "Part yang dihapus ({{n}})",
+    title: "Part yang dihapus",
+    help: "Part yang dihapus di PC ini. \"Kembalikan\" menaruh part kembali ke tempat asalnya.",
+    none: "Tidak ada part yang dihapus.",
+    part: "Part",
+    when: "Dihapus",
+    restore: "Kembalikan",
+    exists: "Part {{file}} dengan nama file yang sama ada di PC ini. Hapus yang itu dulu.",
+  },
   newPart: {
     newButton: "Baru",
     title: "Part baru (draf)",

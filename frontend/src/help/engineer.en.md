@@ -457,6 +457,8 @@ Every setting of a part, in the order you set them up. The tabs at the top switc
 - **Sections**: 1. Basics, 2. Area & windows, 3. Clips & pitch, 4. Detection settings.
 
 - **New**: makes a new part file as a draft ("New parts" below).
+- **Delete**: deletes the chosen part from this PC (e.g. a part made by mistake). The part file and its pictures go to "Deleted parts". Results, models, camera offsets and versions on the server stay. The part selected for inspection and the 日常点検 gauge that comes with the program cannot be deleted.
+- **Deleted parts (n)**: the parts deleted on this PC. **Restore** puts a part back where it was (if a part with the same file name is there, delete that one first).
 
 ### New parts {#parts-new}
 

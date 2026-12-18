@@ -1220,6 +1220,18 @@ const ja = {
     help: "レシピの keep_classes / clip_ids などはクラスID、classes はクラス名で指定します。ここで実際のモデルの ID と名前を確認できます。",
     none: "登録されたモデルはありません (aikensa models add / import-legacy)",
   },
+  partDelete: {
+    button: "削除",
+    confirm: "{{label}} をこの PC から削除しますか？ 品番ファイルと写真は「削除した品番」に移り、元に戻せます。検査結果・モデル・カメラの補正・サーバーの版は残ります。",
+    deleted: "削除した品番 ({{n}})",
+    title: "削除した品番",
+    help: "この PC で削除した品番です。「元に戻す」で、もとの場所に戻ります。",
+    none: "削除した品番はありません。",
+    part: "品番",
+    when: "削除した日時",
+    restore: "元に戻す",
+    exists: "同じファイル名の品番 {{file}} がこの PC にあります。先にそちらを削除してください。",
+  },
   newPart: {
     newButton: "新規",
     title: "新しい品番 (下書き)",

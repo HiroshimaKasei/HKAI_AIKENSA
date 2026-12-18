@@ -21,7 +21,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -538,18 +537,11 @@ def publish(insp: Inspector, pf: PartFile, dataset_root: Path) -> Path | None:
 
 
 def remove_draft(paths: AppPaths, pf: PartFile) -> Path:
-    """下書きを削除: the draft file and its pictures go to ``part_history/<file>/deleted/`` (put back by
-    hand)."""
+    """下書きを削除: the draft file and its pictures go to ``part_history/<file>/deleted/<time>/``, like
+    any deleted part (engine/part_trash: 元に戻す on the part page)."""
+    from aikensa.engine import part_trash
+
     if pf.path is None or not is_draft(pf):
         raise PartEditError(f"{pf.file_id}: only a draft can be removed here")
-    d = history_dir(paths, pf.file_id) / "deleted"
-    d.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    dest = d / f"{stamp}-{pf.path.name}"
-    head = f"{pf.file_id}."
-    for p in pf.path.parent.iterdir():  # its pictures: <file>.jpg, <file>.<variant>.jpg
-        mine = p.stem == pf.file_id or p.name.startswith(head)
-        if p.is_file() and p != pf.path and mine and p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
-            shutil.move(str(p), d / f"{stamp}-{p.name}")
-    os.replace(pf.path, dest)
-    return dest
+    e = part_trash.delete(paths, pf, paths.parts_dir)
+    return history_dir(paths, pf.file_id) / "deleted" / e.stamp / e.files[0]

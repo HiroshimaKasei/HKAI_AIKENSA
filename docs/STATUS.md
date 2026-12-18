@@ -5,6 +5,8 @@ Last updated **2026-12-18**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-18, delete a part on this PC** (品番・レシピ管理 → 削除, `engine/part_trash.py`): for a part made by mistake; it goes to
+  「削除した品番」 and 元に戻す puts it back. Drafts use the same place. Tried on a simulated server.
 - **2026-12-18, part settings on the server (アセット管理)** (docs/MODEL_UPDATE_PLAN.md §0, end): the publishing PC publishes part
   files to the model repository; the other PCs see 新しい版あり (also on the dashboard) and take a version by hand, an earlier one too.
   Tried with two simulated PCs and a folder. Not yet tried on Hugging Face or a station; manual pictures for the tab not made yet.

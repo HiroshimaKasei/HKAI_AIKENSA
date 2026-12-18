@@ -457,6 +457,8 @@ Semua pengaturan sebuah part, sesuai urutan penyiapannya. Tab di bagian atas ber
 - **Bagian**: 1. Dasar, 2. Area & jendela, 3. Klip & pitch, 4. Pengaturan deteksi.
 
 - **Baru**: membuat file part baru sebagai draf ("Part baru" di bawah).
+- **Hapus**: menghapus part yang dipilih dari PC ini (mis. part yang dibuat karena salah). File part dan gambarnya dipindah ke "Part yang dihapus". Hasil, model, koreksi kamera, dan versi di server tetap ada. Part yang dipilih untuk pemeriksaan dan gauge 日常点検 bawaan program tidak bisa dihapus.
+- **Part yang dihapus (n)**: daftar part yang dihapus di PC ini. **Kembalikan** menaruh part kembali ke tempat asalnya (jika ada part dengan nama file yang sama, hapus yang itu dulu).
 
 ### Part baru {#parts-new}
 

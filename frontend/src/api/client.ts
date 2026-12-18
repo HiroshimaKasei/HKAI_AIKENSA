@@ -687,6 +687,11 @@ export const api = {
   testPartDraft: (fileId: string) =>
     request<PartDraft>(`/api/part-files/${enc(fileId)}/draft/test`, { method: "POST" }),
   publishPart: (fileId: string) => request<PartDraft>(`/api/part-files/${enc(fileId)}/publish`, { method: "POST" }),
+  deletePart: (fileId: string) =>
+    request<{ moved_to: string }>(`/api/part-files/${enc(fileId)}`, { method: "DELETE" }),
+  deletedParts: () => request<Schemas["DeletedPartOut"][]>("/api/deleted-parts"),
+  restorePart: (fileId: string, stamp: string) =>
+    request<{ restored_to: string }>(`/api/deleted-parts/${enc(fileId)}/${enc(stamp)}/restore`, { method: "POST" }),
   removeDraft: (fileId: string) =>
     request<{ moved_to: string }>(`/api/part-files/${enc(fileId)}`, { method: "DELETE" }),
   /** 元に戻す on the variants card: the part file's last change; the inspected part follows. */

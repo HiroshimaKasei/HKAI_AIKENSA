@@ -13,6 +13,8 @@ from pydantic import BaseModel, Field
 from aikensa.api.deps import AppState, get_state
 from aikensa.api.routes.variants import _call, _file
 from aikensa.engine import new_part as N
+from aikensa.engine import part_trash
+from aikensa.engine.part_edit import history_dir
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["parts"])
@@ -169,16 +171,63 @@ async def publish_part(file_id: str, state: AppState = Depends(get_state)) -> Dr
 
 
 @router.delete("/api/part-files/{file_id}", response_model=dict[str, str])
-async def remove_draft(file_id: str, state: AppState = Depends(get_state)) -> dict[str, str]:
-    """下書きを削除: only a draft (it was never inspected); the file goes to part_history/<file>/deleted/."""
+async def remove_part(file_id: str, state: AppState = Depends(get_state)) -> dict[str, str]:
+    """品番を削除 (a draft or a released part of this PC): the part file and its pictures go to
+    part_history/<file>/deleted/<time>/ and can be put back (/api/deleted-parts/.../restore). Results, models,
+    camera offsets and versions on the server stay. Refused for a part that comes with the program and for the
+    part selected for inspection."""
 
     def work() -> dict[str, str]:
         pf = _file(state, file_id)
         if state.runtime.production.part and state.runtime.production.part.split("/")[0] == file_id:
             raise HTTPException(409, f"{file_id} is selected for inspection: select another part first")
-        dest = N.remove_draft(state.runtime.inspector.paths, pf)
-        log.info("draft %s removed: %s", file_id, dest)
+        paths = state.runtime.inspector.paths
+        e = part_trash.delete(paths, pf, paths.parts_dir)
+        dest = history_dir(paths, file_id) / "deleted" / e.stamp / e.files[0]
+        log.info("part %s deleted: moved to %s", file_id, dest)
+        state.runtime.bus.publish("parts.changed", deleted=[file_id])
         state.runtime.bus.publish("production.settings", part=file_id)
         return {"moved_to": str(dest)}
+
+    return await _call(work)
+
+
+class DeletedPartOut(BaseModel):
+    file_id: str
+    stamp: str = Field(description="Pass to restore")
+    path: str = Field(description="Where it was, relative to the parts folder")
+    deleted_at: str
+    draft: bool
+    part_numbers: list[str]
+    name: dict[str, str]
+    exists: bool = Field(description="A part with this file id is on this PC again (restore refused)")
+
+
+@router.get("/api/deleted-parts", response_model=list[DeletedPartOut])
+async def deleted_parts(state: AppState = Depends(get_state)) -> list[DeletedPartOut]:
+    """Parts deleted on this PC that can be put back, newest first."""
+
+    def work() -> list[DeletedPartOut]:
+        here = set(state.runtime.inspector.library.files())
+        return [
+            DeletedPartOut(**e.model_dump(exclude={"files"}), exists=e.file_id in here)
+            for e in part_trash.deleted(state.runtime.inspector.paths)
+        ]
+
+    return await _call(work)
+
+
+@router.post("/api/deleted-parts/{file_id}/{stamp}/restore", response_model=dict[str, str])
+async def restore_part(file_id: str, stamp: str, state: AppState = Depends(get_state)) -> dict[str, str]:
+    """Put a deleted part back where it was."""
+
+    def work() -> dict[str, str]:
+        paths = state.runtime.inspector.paths
+        here = set(state.runtime.inspector.library.files())
+        dest = part_trash.restore(paths, file_id, stamp, here, paths.parts_dir)
+        log.info("part %s restored: %s", file_id, dest)
+        state.runtime.bus.publish("parts.changed", restored=[file_id])
+        state.runtime.bus.publish("production.settings", part=file_id)
+        return {"restored_to": str(dest)}
 
     return await _call(work)

@@ -1221,6 +1221,18 @@ const en: Translation = {
     help: "Recipes name classes by ID (keep_classes, clip_ids, …) or by name (classifier classes). Check the real IDs and names of each model here.",
     none: "No models registered (aikensa models add / import-legacy)",
   },
+  partDelete: {
+    button: "Delete",
+    confirm: "Delete {{label}} from this PC? The part file and its pictures go to \"Deleted parts\" and can be put back. Results, models, camera offsets and versions on the server stay.",
+    deleted: "Deleted parts ({{n}})",
+    title: "Deleted parts",
+    help: "Parts deleted on this PC. \"Restore\" puts a part back where it was.",
+    none: "No deleted parts.",
+    part: "Part",
+    when: "Deleted",
+    restore: "Restore",
+    exists: "A part {{file}} with the same file name is on this PC. Delete that one first.",
+  },
   newPart: {
     newButton: "New",
     title: "New part (draft)",

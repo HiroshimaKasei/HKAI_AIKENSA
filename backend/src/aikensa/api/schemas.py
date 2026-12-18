@@ -394,6 +394,7 @@ class RecipeInfoOut(BaseModel):
     status: Literal["draft", "released"] = Field(
         "released", description="draft = a new part being set up: not on 品番選択, cannot be inspected"
     )
+    builtin: bool = Field(False, description="Comes with the program (日常点検 gauge): cannot be deleted")
 
 
 class RecipeDetailOut(BaseModel):
