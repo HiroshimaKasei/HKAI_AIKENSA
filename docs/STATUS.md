@@ -5,6 +5,12 @@ Last updated **2026-12-18**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-18, 日常点検 gauge tolerances on this PC and in アセット管理**: the gauge's file comes with the program, so
+  「公差を品番ファイルに保存」 was refused. Now its tolerance card saves on this PC (`data/settings/<station>/parts/
+  GAUGE_100MM.yaml`, `pitch`, every position or one; 「プログラムの値に戻す」), its nominal is read-only, and the
+  tolerances are gauge values (`part_settings.GAUGE_FIELDS`) published and taken with the position. Test:
+  `test_daily_check_gauge_tolerances_are_this_pcs_and_published`. Note: taking a gauge version published before this
+  also takes its (no) tolerances = the program's. Not yet on Hugging Face / a station.
 - **2026-12-18, あい-ちゃん: sleep, wake up, 60 outfits, 60 animations, special days** (`frontend/src/components/aichan/`):
   at the start she sleeps on the left, wakes up and flies off; animations now and then (not near the live picture), a new
   outfit on waking and every 2 h; 17 days with their own outfit + animations (お正月, クリスマス 12/15–12/25, HUT RI …);

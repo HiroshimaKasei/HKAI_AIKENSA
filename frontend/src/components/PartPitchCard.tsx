@@ -1,5 +1,7 @@
 // Pitch table of one variant: nominal values, the tolerance that decides OK / NG and the tolerance shown to the
 // operator, all saved into the part file (every station). Old per-PC tolerances still apply until discarded.
+// A part that comes with the program (日常点検 gauge): its file is never edited, so its nominal value is fixed
+// and its tolerances are this PC's (sent to other PCs with the asset manager).
 import { Alert, Badge, Button, Card, Group, NumberInput, Stack, Switch, Table, Text, Title } from "@mantine/core";
 import { IconArrowBackUp, IconDeviceFloppy } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -51,6 +53,7 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
   const [variantOnly, setVariantOnly] = useState(false);
   useEffect(() => setVariantOnly(false), [recipeId]);
   const variantName = recipeId.split("/")[1] ?? "";
+  const builtin = !!data.builtin;
   const sharedBy = (data.applies_to ?? []).filter(Boolean);
   useEffect(() => {
     setNominal(table.spec);
@@ -114,7 +117,7 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           </Text>
           {local && (
             <Badge color="orange" size="xs">
-              {t("parts.local")}
+              {builtin ? t("settings.areaLocal") : t("parts.local")}
             </Badge>
           )}
         </Group>
@@ -181,8 +184,8 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
                   <Text size="sm" fw={700}>
                     {t("parts.nominal")}
                   </Text>
-                  <Badge color="blue" size="xs" variant="light">
-                    {t("parts.inPartFile")}
+                  <Badge color={builtin ? "gray" : "blue"} size="xs" variant="light">
+                    {builtin ? t("parts.builtinBadge") : t("parts.inPartFile")}
                   </Badge>
                 </Group>
               </Table.Td>
@@ -197,6 +200,7 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
                     step={0.5}
                     decimalScale={3}
                     hideControls
+                    disabled={builtin}
                     value={nominal[i] ?? 0}
                     onChange={(v) => setNominal(nominal.map((x, j) => (j === i ? Number(v) || 0 : x)))}
                     styles={{
@@ -222,6 +226,11 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
+      {builtin ? (
+        <Text size="xs" c="dimmed">
+          {t("parts.builtinNominal")}
+        </Text>
+      ) : (
       <Group gap="xs" align="center">
         <Button
           size="xs"
@@ -254,13 +263,14 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           {t("parts.nominalWhere", { file: data.part_file ?? "—" })}
         </Text>
       </Group>
+      )}
       {(saveNominal.error || undoNominal.error) && (
         <Text size="sm" c="red">
           {errText(saveNominal.error ?? undoNominal.error)}
         </Text>
       )}
       <Text size="xs" c="dimmed">
-        {t("parts.tolFile", {
+        {t(builtin ? "parts.tolProgram" : "parts.tolFile", {
           judge: tolText(data.file_judge_tol, fileJm),
           shown: data.file_display_tol || data.file_display_tol_minus ? tolText(fileDisplay, fileDisplayM) : t("parts.sameAsJudge"),
         })}
@@ -279,11 +289,13 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           loading={save.isPending}
           onClick={() => {
             const applies = (variantOnly ? [variantName] : sharedBy).join(", ") || recipeId;
-            if (window.confirm(t("parts.tolConfirm", { file: data.part_file ?? "", applies })))
-              save.mutate(body());
+            const ask = builtin
+              ? t("parts.tolLocalConfirm", { applies })
+              : t("parts.tolConfirm", { file: data.part_file ?? "", applies });
+            if (window.confirm(ask)) save.mutate(body());
           }}
         >
-          {t("parts.saveTol")}
+          {builtin ? t("parts.saveTolLocal") : t("parts.saveTol")}
         </Button>
         <Button
           size="xs"
@@ -292,7 +304,7 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           disabled={!data.local_judge_tol}
           onClick={() => save.mutate({ tol: null })}
         >
-          {t("parts.judgeBack")}
+          {builtin ? t("parts.judgeBackProgram") : t("parts.judgeBack")}
         </Button>
         <Button
           size="xs"
@@ -301,9 +313,13 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           disabled={!data.local_display_tol}
           onClick={() => save.mutate({ display_tol: null })}
         >
-          {t("parts.displayBack")}
+          {builtin ? t("parts.displayBackProgram") : t("parts.displayBack")}
         </Button>
-        <SaveTargetBadge storage="part_file" appliesTo={variantOnly ? [variantName] : data.applies_to} />
+        {builtin ? (
+          <SaveTargetBadge storage="pc" local />
+        ) : (
+          <SaveTargetBadge storage="part_file" appliesTo={variantOnly ? [variantName] : data.applies_to} />
+        )}
         {sharedBy.length > 1 && (
           <Switch
             size="sm"
@@ -313,6 +329,11 @@ function PitchEditor({ recipeId, data }: { recipeId: string; data: PartPitch }) 
           />
         )}
       </Group>
+      {builtin && (
+        <Text size="xs" c="dimmed">
+          {t("parts.tolLocalWhere")}
+        </Text>
+      )}
       {save.error && (
         <Text size="sm" c="red">
           {errText(save.error)}

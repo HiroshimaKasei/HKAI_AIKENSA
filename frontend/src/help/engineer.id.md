@@ -613,6 +613,7 @@ Bentuk jendela dan sekitarnya juga diubah di sini (file part tidak perlu diedit 
 - **Tampilan ±**: hanya ditampilkan di layar inspeksi dan gambar hasil.
 - **Atur − dan + terpisah (toleransi asimetris)**: rentang OK = nominal − (sisi −) sampai nominal + (sisi +).
 - Simpan dengan **Simpan toleransi di file part**.
+- Gauge pemeriksaan harian (GAUGE_100MM) ikut dengan program, jadi file-nya tidak diubah. Nominalnya tidak bisa diubah; toleransinya disimpan di pengaturan PC ini dengan **Simpan toleransi di PC ini** (**kembali ke nilai program** membatalkannya). Kirim ke PC lain lewat baris pemeriksaan harian di [manajer aset](#assets).
 
 > [!WARNING]
 > Jika toleransi penilaian lebih besar daripada toleransi tampilan, part lolos dalam rentang yang lebih lebar daripada yang ditampilkan. Periksa peringatan kuning bila muncul. Menyimpan nominal atau toleransi akan mengubah keputusan di setiap stasiun yang memakai file part ini.
@@ -680,10 +681,10 @@ Halaman membaca daftar terbaru dari server saat dibuka (**Periksa sekarang** mem
 
 **Terbitkan** (hanya PC penerbit): potongan dan koreksi kamera PC ini (per part) ikut diterbitkan bersama pengaturan part ("Dengan koreksi kamera"). Centang part, tulis **Apa yang berubah**, lalu tekan **Terbitkan**. Draf tidak bisa diterbitkan. Saat menambah pemeriksaan baru (mis. setengah masuk), terbitkan juga modelnya di [Model → Terbitkan](#publish) (baris menampilkan "Model belum diterbitkan"). Menerbitkan tidak mengubah PC lain sampai PC itu mengambil versinya.
 
-**Gauge pemeriksaan harian**: gauge ikut dengan program, jadi file-nya tidak pernah diterbitkan atau diganti. Barisnya menampilkan "Pemeriksaan harian: ikut dengan program", dan yang diterbitkan dan diambil hanya **posisi** tiap PC (potongan, rotasi, jendela, mm/px: nilai dari Pemeriksaan harian → setel posisi) dan **koreksi kamera** (per part). Nilai AI (batas SAM, [SAM 2](#sam)) tetap milik tiap PC.
+**Gauge pemeriksaan harian**: gauge ikut dengan program, jadi file-nya tidak pernah diterbitkan atau diganti. Barisnya menampilkan "Pemeriksaan harian: ikut dengan program", dan yang diterbitkan dan diambil hanya **posisi dan toleransi** tiap PC (potongan, rotasi, jendela, mm/px: nilai dari Pemeriksaan harian → setel posisi; toleransi: **Simpan toleransi di PC ini** di halaman part) dan **koreksi kamera** (per part). Nilai AI (batas SAM, [SAM 2](#sam)) tetap milik tiap PC.
 
-- PC penerbit: setelah posisi diatur, centang gauge seperti part lain lalu tekan **Terbitkan**. Setiap perubahan posisi atau koreksi menjadi versi baru.
-- Tiap PC: **Ambil versi …**, lalu pilih **Pakai juga posisi pemeriksaan harian dari server** (mati = posisi PC ini tetap) dan **Ambil juga koreksi kamera (per part)**. Posisi sekarang tetap ada di riwayat pengaturan. Setelah versi terbaru diambil, gauge berstatus "Terbaru" walaupun PC ini mempertahankan posisinya sendiri (kolom "PC ini" menampilkan versi yang diambil).
+- PC penerbit: setelah posisi dan toleransi diatur, centang gauge seperti part lain lalu tekan **Terbitkan**. Setiap perubahan posisi, toleransi atau koreksi menjadi versi baru.
+- Tiap PC: **Ambil versi …**, lalu pilih **Pakai juga posisi dan toleransi pemeriksaan harian dari server** (mati = nilai PC ini tetap) dan **Ambil juga koreksi kamera (per part)**. Posisi sekarang tetap ada di riwayat pengaturan. Setelah versi terbaru diambil, gauge berstatus "Terbaru" walaupun PC ini mempertahankan posisinya sendiri (kolom "PC ini" menampilkan versi yang diambil).
 - Kembali ke versi sebelumnya dan arsipkan / pulihkan / hapus sama seperti part lain.
 
 **Arsipkan / pulihkan / hapus** (hanya PC penerbit): pilih dari **⋯** di kanan baris.

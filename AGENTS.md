@@ -98,7 +98,7 @@ backend/src/aikensa/
                     model (config/models/sam2.yaml sources, in order; error when all fail, nothing linked) and links it
                     to every part's `sam` slot; at the start (auto_download) only slots without a model;
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
-                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing + SiO address, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px only (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
+                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing + SiO address, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px / tolerances only (its file comes with the program) (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
                     data/settings/mysql.yaml = MySQL connection of this PC; local_ai.yaml = AI assistant of this PC);
                     gpu_priority.py: inspection first: the AI process is frozen from the press to the result
   vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic
@@ -132,7 +132,7 @@ backend/src/aikensa/
                     never edits a part file; state in data/models/updates.yaml. part_releases = part settings on the same
                     repository (アセット管理: signed parts.json + one part package per version with crop + camera offsets;
                     taken only by hand, earlier versions too, crop / offsets by choice; archive / restore / delete on the
-                    publishing PC; the 日常点検 gauge: only its crop values (crop, rotation, windows, mm/px) + camera
+                    publishing PC; the 日常点検 gauge: only its values (crop, rotation, windows, mm/px, tolerances: part_settings.GAUGE_FIELDS) + camera
                     offsets, never its file nor its AI values; state in data/part_updates/)
   results/          export (画像を書き出す: saved nama / kekka pictures of a part as a .zip made while it is sent; /api/image-export),
                     store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /

@@ -137,23 +137,25 @@ def save_regions(paths: AppPaths, station: str, file_id: str, data: PartRegions)
     return p
 
 
-# The crop of a part that comes with the program (日常点検 gauge) and what is measured on it: the canvas crop
-# (rectangle or corners) and its rotation, mm/px and the windows of the positions. They travel together
-# (package ``settings``, アセット管理): a window is in pixels of its crop and mm/px was measured on it. The AI
-# values (``steps``: SAM border …) belong to this PC's SAM model and stay.
-CROP_FIELDS = ("image_rect", "image_quad", "rotation", "scale", "regions")
+# The values of a part that comes with the program (日常点検 gauge) that a PC sets and another PC may take:
+# the canvas crop (rectangle or corners) and its rotation, mm/px, the windows of the positions and the
+# tolerances (its file is never edited, so they are saved here). They travel together (package ``settings``,
+# アセット管理): a window is in pixels of its crop and mm/px was measured on it. The AI values (``steps``: SAM
+# border …) belong to this PC's SAM model and stay.
+GAUGE_FIELDS = ("image_rect", "image_quad", "rotation", "scale", "regions", "pitch")
 
 
-def crop_values(data: PartRegions) -> dict[str, Any]:
-    """The crop values of a PC settings file (empty ones left out: the same as none)."""
-    body = data.model_dump(mode="json", include=set(CROP_FIELDS))
-    body["regions"] = {v: steps for v, steps in body["regions"].items() if steps}
+def gauge_values(data: PartRegions) -> dict[str, Any]:
+    """The gauge values of a PC settings file (empty ones left out: the same as none)."""
+    body = data.model_dump(mode="json", include=set(GAUGE_FIELDS), exclude_none=True)
+    body["regions"] = {v: steps for v, steps in body.get("regions", {}).items() if steps}
+    body["pitch"] = {v: steps for v, steps in body.get("pitch", {}).items() if steps}
     return {k: v for k, v in body.items() if v}
 
 
-def with_crop_values(mine: PartRegions, theirs: PartRegions) -> PartRegions:
-    """This PC's settings with the crop values of ``theirs`` (everything else stays this PC's)."""
-    return mine.model_copy(update={k: copy.deepcopy(getattr(theirs, k)) for k in CROP_FIELDS})
+def with_gauge_values(mine: PartRegions, theirs: PartRegions) -> PartRegions:
+    """This PC's settings with the gauge values of ``theirs`` (everything else stays this PC's)."""
+    return mine.model_copy(update={k: copy.deepcopy(getattr(theirs, k)) for k in GAUGE_FIELDS})
 
 
 def leftover_fields(data: PartRegions, key: str) -> list[str]:

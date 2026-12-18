@@ -681,6 +681,9 @@ class PartPitchOut(BaseModel):
     file: str | None = Field(None, description="The station's settings file, if any")
     part_file: str | None = Field(None, description="The part file the nominal values are saved in")
     nominal_backups: int = Field(0, description="Earlier versions of the part file kept for undo")
+    builtin: bool = Field(
+        False, description="Comes with the program (日常点検 gauge): tolerances are this PC's, nominal fixed"
+    )
 
 
 class ClipColumnOut(BaseModel):

@@ -613,6 +613,7 @@ The window's shape and its surroundings are all changed here too (no hand edits 
 - **Displayed ±**: only shown on the inspection screen and the result image.
 - **Set − and + separately (asymmetric tolerance)**: OK range = nominal − (− side) to nominal + (+ side).
 - Save with **Save tolerances in the part file**.
+- The daily-check gauge (GAUGE_100MM) comes with the program, so its file is not changed. Its nominal cannot be changed; its tolerances are saved in this PC's settings with **Save tolerances on this PC** (**back to the program's value** undoes it). Send them to the other PCs with the daily-check row of the [asset manager](#assets).
 
 > [!WARNING]
 > If the judging tolerance is larger than the displayed one, parts pass over a wider range than shown. Check the yellow warning when it appears. Saving nominals or tolerances changes the verdict on every station that uses this part file.
@@ -680,10 +681,10 @@ The page reads the newest list from the server when it opens (**Check now** read
 
 **Publish** (publishing PC only): the crop and this PC's camera offsets of the part (per part) are published with the part settings ("With camera offsets"). Tick the parts, write **What changed** and press **Publish**. Drafts cannot be published. When you add a new check (e.g. half-inserted), publish its model on [Models → Publish](#publish) too (the row says "Model not published"). Publishing changes no other PC until it takes the version.
 
-**Daily-check gauge**: the gauge comes with the program, so its file is never published nor replaced. Its row says "Daily check: comes with the program", and what is published and taken is only each PC's **position** (crop, rotation, windows, mm/px: the values of Daily check → adjust position) and its **camera offsets** (per part). The AI values (SAM border, [SAM 2](#sam)) stay each PC's.
+**Daily-check gauge**: the gauge comes with the program, so its file is never published nor replaced. Its row says "Daily check: comes with the program", and what is published and taken is only each PC's **position and tolerances** (crop, rotation, windows, mm/px: the values of Daily check → adjust position; tolerances: **Save tolerances on this PC** on the part page) and its **camera offsets** (per part). The AI values (SAM border, [SAM 2](#sam)) stay each PC's.
 
-- Publishing PC: after setting the position, tick the gauge like any part and press **Publish**. Every change of the position or the offsets makes a new version.
-- Each PC: **Take version …**, then choose **Also use the server's daily-check position** (off = this PC's position stays) and **Also take the camera offsets (per part)**. The current position stays in the settings history. After taking the newest version the gauge is "Up to date" also when this PC keeps its own position (the "This PC" column says which version was taken).
+- Publishing PC: after setting the position and tolerances, tick the gauge like any part and press **Publish**. Every change of the position, tolerances or offsets makes a new version.
+- Each PC: **Take version …**, then choose **Also use the server's daily-check position and tolerances** (off = this PC's values stay) and **Also take the camera offsets (per part)**. The current position stays in the settings history. After taking the newest version the gauge is "Up to date" also when this PC keeps its own position (the "This PC" column says which version was taken).
 - Going back to an earlier version and archive / restore / delete work as for any part.
 
 **Archive / restore / delete** (publishing PC only): choose it from **⋯** at the right of the row.

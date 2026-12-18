@@ -400,3 +400,47 @@ def test_daily_check_gauge_values_are_published_and_taken_by_hand(
         assert out["done"] == [GAUGE] and rows(c)[GAUGE]["state"] == "only_here"
         assert not list((share / "parts").iterdir())
     assert program.read_bytes() == shipped and line_program.read_bytes() == shipped
+
+
+def test_daily_check_gauge_tolerances_are_this_pcs_and_published(
+    maker: Pc,  # noqa: F811
+    line: Pc,
+    share: Path,  # noqa: F811
+) -> None:
+    """The gauge's file comes with the program: its tolerances are saved on the PC (never in the file) and
+    travel with its values in the asset manager."""
+    program = with_gauge(maker)
+    shipped = program.read_bytes()
+    seam = f"{GAUGE}/2_SEAM"
+    with app(maker.paths.home) as c:
+        before = c.get(f"/api/parts/{seam}/pitch").json()
+        assert before["builtin"] and not before["local_judge_tol"] and before["nominal_backups"] == 0
+        assert sorted(before["applies_to"]) == ["1_LEFT", "2_SEAM", "3_RIGHT"]
+        n = len(before["table"]["spec"])
+        r = c.put(f"/api/parts/{seam}/pitch", json={"tol": [0.5] * n, "tol_minus": None})
+        assert r.status_code == 200, r.text
+        assert r.json()["local_judge_tol"] and r.json()["table"]["judge_tol"] == [0.5] * n
+        for v in ("1_LEFT", "2_SEAM", "3_RIGHT"):  # every position (the table is what the check judges with)
+            assert c.get(f"/api/parts/{GAUGE}/{v}/pitch").json()["table"]["judge_tol"] == [0.5] * n
+        only = c.put(f"/api/parts/{GAUGE}/3_RIGHT/pitch", json={"tol": [0.7] * n, "variant_only": True})
+        assert only.status_code == 200, only.text
+        assert c.get(f"/api/parts/{seam}/pitch").json()["table"]["judge_tol"] == [0.5] * n
+        assert c.post("/api/part-updates/publish", json={"file_ids": [GAUGE]}).json()["done"] == [GAUGE]
+    assert program.read_bytes() == shipped
+    with zipfile.ZipFile(next((share / "parts").iterdir())) as z:
+        sent = yaml.safe_load(z.read(f"settings/parts/{GAUGE}.yaml"))
+        assert [s["tol"] for s in sent["pitch"]["3_RIGHT"].values()] == [[0.7] * n]
+
+    with_gauge(line)
+    with app(line.paths.home) as c:
+        n = len(c.get(f"/api/parts/{seam}/pitch").json()["table"]["spec"])
+        program_tol = c.get(f"/api/parts/{seam}/pitch").json()["file_judge_tol"]
+        assert rows(c, check=True)[GAUGE]["state"] == "changed"
+        take_gauge(c, crop=True, offsets=False)
+        assert c.get(f"/api/parts/{seam}/pitch").json()["table"]["judge_tol"] == [0.5] * n
+        assert c.get(f"/api/parts/{GAUGE}/3_RIGHT/pitch").json()["table"]["judge_tol"] == [0.7] * n
+        assert rows(c)[GAUGE]["crop_same"]
+        back = c.put(f"/api/parts/{seam}/pitch", json={"tol": None})  # back to the program's value
+        assert back.status_code == 200, back.text
+        assert not back.json()["local_judge_tol"] and back.json()["table"]["judge_tol"] == program_tol
+        assert rows(c)[GAUGE]["crop_same"] is False  # changed on this PC

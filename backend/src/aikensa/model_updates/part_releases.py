@@ -18,12 +18,12 @@ from the server (its packages too). Models are not in the packages: they come fr
 model slots of a new check must be published there too, which the publishing page says).
 
 The 日常点検 gauge comes with the program (``config/builtin_parts``): its part file is never published nor
-replaced. What the publishing PC sends of it are its own values - the crop values of its PC settings
-(crop, rotation, mm/px, the windows of the positions: ``part_settings.CROP_FIELDS``; the AI values stay on
-each PC) and its camera offsets - so ``content`` and ``crop`` of a gauge version are both the SHA-256 of
-those crop values, and a station takes them, or one of them, by hand like the crop and offsets of any part.
-A station that took the newest version of the gauge holds it, also when it kept (or since moved) its own
-crop: then only "own crop" is shown, like for any part.
+replaced. What the publishing PC sends of it are its own values - the gauge values of its PC settings
+(crop, rotation, mm/px, the windows of the positions, the tolerances: ``part_settings.GAUGE_FIELDS``; the AI
+values stay on each PC) and its camera offsets - so ``content`` and ``crop`` of a gauge version are both the
+SHA-256 of those values, and a station takes them, or one of them, by hand like the crop and offsets of any
+part. A station that took the newest version of the gauge holds it, also when it kept (or since moved) its
+own crop: then only "own crop" is shown, like for any part.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ from aikensa.core.paths import AppPaths
 from aikensa.domain.reasons import load_reasons
 from aikensa.domain.recipe import PartFile
 from aikensa.engine import thumbnails
-from aikensa.engine.part_settings import CROP_FIELDS, PartRegions, crop_values, load_regions
+from aikensa.engine.part_settings import GAUGE_FIELDS, PartRegions, gauge_values, load_regions
 from aikensa.engine.runner import compile_recipe
 from aikensa.model_updates import settings as cfg
 from aikensa.model_updates.release import SHA, UpdateError, sign, verify_text
@@ -201,9 +201,9 @@ def offsets_of(paths: AppPaths, station: str | None, pf: PartFile) -> str | None
 
 
 def gauge_values_of(paths: AppPaths, station: str | None, pf: PartFile) -> str:
-    """A part that comes with the program: the SHA-256 of this PC's crop values of it (crop, rotation, mm/px,
-    windows; none = the program's values)."""
-    return _hash({"builtin": pf.file_id, **crop_values(load_regions(paths, station, pf.file_id))})
+    """A part that comes with the program: the SHA-256 of this PC's values of it (crop, rotation, mm/px,
+    windows, tolerances; none = the program's values)."""
+    return _hash({"builtin": pf.file_id, **gauge_values(load_regions(paths, station, pf.file_id))})
 
 
 def _identity(pf: PartFile) -> dict[str, Any]:
@@ -229,9 +229,9 @@ def _identity(pf: PartFile) -> dict[str, Any]:
     return {"vehicle": vehicle, "numbers": numbers, "name": name, "recipes": recipes, "models": models}
 
 
-def _crop_file(data: PartRegions) -> bytes:
-    """A PC settings file with only the crop values (what a gauge version carries)."""
-    body = data.model_dump(mode="json", by_alias=True, include={"schema_", *CROP_FIELDS})
+def _gauge_file(data: PartRegions) -> bytes:
+    """A PC settings file with only the gauge values (what a gauge version carries)."""
+    body = data.model_dump(mode="json", by_alias=True, include={"schema_", *GAUGE_FIELDS})
     PartRegions.model_validate(body)
     return yaml.safe_dump(body, sort_keys=True, allow_unicode=True).encode("utf-8")
 
@@ -519,7 +519,7 @@ class PartUpdates:
                 plan = plan_export(self.paths, self.station, [fid], models=False, settings=True, repo=False)
                 if pf.builtin:  # never the program's file: this PC's crop values and offsets of it
                     values = Path(tmp) / f"{fid}.values.yaml"
-                    self._write(values, _crop_file(load_regions(self.paths, self.station, fid)))
+                    self._write(values, _gauge_file(load_regions(self.paths, self.station, fid)))
                     values_only(plan, fid, values)
                 write_package(plan, zp)
                 sha, size = _sha(zp), zp.stat().st_size

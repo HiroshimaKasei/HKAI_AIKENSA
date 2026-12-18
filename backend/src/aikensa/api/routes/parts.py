@@ -102,7 +102,9 @@ from aikensa.engine.part_edit import (
 from aikensa.engine.part_edit import backups as part_backups
 from aikensa.engine.part_image import make_part_image
 from aikensa.engine.part_settings import (
+    GAUGE_FIELDS,
     SHARED_KEY,
+    PitchOverride,
     apply_regions,
     check_image_quad,
     check_image_rect,
@@ -825,6 +827,11 @@ def _pitch(state: AppState, recipe_id: str) -> PartPitchOut:
     path = regions_path(insp.paths, station, file_id)
     pf, variant = _part_file(state, recipe_id)
     tol_at = _tol_locations(pf.resolve(variant), fs["step"])["tol"] or ("steps", fs["step"], "tol")
+    applies = (
+        _local_pitch_keys(state, pf, fs["step"], len(fs["spec"]))
+        if pf.builtin
+        else where_written(pf, variant, tol_at)
+    )
     return PartPitchOut.model_validate(
         {
             "recipe_id": recipe_id,
@@ -839,8 +846,9 @@ def _pitch(state: AppState, recipe_id: str) -> PartPitchOut:
             ),
             "file": str(path) if path.is_file() else None,
             "part_file": _part_file_rel(insp, file_id),
-            "nominal_backups": len(part_backups(insp.paths, file_id)),
-            "applies_to": where_written(pf, variant, tol_at),
+            "nominal_backups": 0 if pf.builtin else len(part_backups(insp.paths, file_id)),
+            "applies_to": applies,
+            "builtin": pf.builtin,
         }
     )
 
@@ -856,6 +864,63 @@ def _tol_locations(rec: Any, sid: str) -> dict[str, tuple[str, ...] | None]:
         v = get_value(rec, ("steps", sid, f))
         out[f] = ("spec", v) if isinstance(v, str) else (("steps", sid, f) if v is not None else None)
     return out
+
+
+def _local_pitch_keys(state: AppState, pf: PartFile, sid: str, n: int) -> list[str]:
+    """Variants (keys of this PC's settings) whose pitch check is ``sid`` with ``n`` columns."""
+    insp = _insp(state)
+    keys = []
+    for rid in pf.recipe_ids():
+        try:
+            fs = pitch_spec(compile_recipe(insp.recipe(rid, local=False), insp.library.reasons))
+        except Exception:  # an invalid variant is reported on its own page
+            continue
+        if fs is not None and fs["step"] == sid and len(fs["spec"]) == n:
+            keys.append(variant_key(rid))
+    return keys
+
+
+def _pitch_to_local(
+    state: AppState, recipe_id: str, want: dict[str, list[float] | None], variant_only: bool
+) -> None:
+    """A part that comes with the program (日常点検 gauge): its file is never edited, so its tolerances are
+    this PC's (``data/settings/<station>/parts/<file>.yaml``, ``pitch``; アセット管理 sends them with its
+    crop). Written for every variant with the same pitch columns, or with ``variant_only`` for this one. A
+    + side sent as None goes back to the program's value; a - side None = symmetric."""
+    insp = _insp(state)
+    station = state.runtime.config.id
+    pf, _ = _part_file(state, recipe_id)
+    fs = pitch_spec(compile_recipe(insp.recipe(recipe_id, local=False), insp.library.reasons))
+    if fs is None:
+        raise HTTPException(409, f"{recipe_id} has no pitch check (tolerance_check step)")
+    sid, n = fs["step"], len(fs["spec"])
+    keys = [variant_key(recipe_id)] if variant_only else _local_pitch_keys(state, pf, sid, n)
+    upd: dict[str, list[float] | None] = {}
+    for plus, minus in _TOL_PAIRS:
+        if plus not in want and minus not in want:
+            continue
+        pv, mv = want.get(plus), want.get(minus)
+        if pv is None and mv is not None:
+            raise HTTPException(422, f"send {plus} together with {minus}")
+        for f, v in ((plus, pv), (minus, mv)):
+            if v is not None:
+                check_tolerances(v, n, f)
+            upd[f] = None if v is None else [float(x) for x in v]
+    if not upd:
+        return
+    data = load_regions(insp.paths, station, pf.file_id)
+    pitch = {k: dict(v) for k, v in data.pitch.items()}
+    for key in keys:
+        new = (pitch.get(key, {}).get(sid) or PitchOverride()).model_copy(update=upd)
+        steps = pitch.setdefault(key, {})
+        if new.empty():
+            steps.pop(sid, None)
+        else:
+            steps[sid] = new
+        if not steps:
+            pitch.pop(key)
+    save_regions(insp.paths, station, pf.file_id, data.model_copy(update={"pitch": pitch}))
+    log.info("%s: this PC's tolerances %s saved for %s", pf.file_id, sorted(upd), keys)
 
 
 def _pitch_to_file(
@@ -1129,7 +1194,12 @@ async def set_part_pitch(
         if fs is None:
             raise HTTPException(409, f"{recipe_id} has no pitch check (tolerance_check step)")
         sent = body.model_fields_set - {"variant_only"}
-        _pitch_to_file(state, recipe_id, {f: getattr(body, f) for f in sent}, bool(body.variant_only))
+        want = {f: getattr(body, f) for f in sent}
+        if _part_file(state, recipe_id)[0].builtin:  # its file comes with the program: this PC's values
+            _pitch_to_local(state, recipe_id, want, bool(body.variant_only))
+            state.runtime.bus.publish("production.settings", part=recipe_id)
+            return _pitch(state, recipe_id)
+        _pitch_to_file(state, recipe_id, want, bool(body.variant_only))
         data = load_regions(insp.paths, station, file_id)
         key, step = variant_key(recipe_id), fs["step"]
         cur = data.pitch.get(key, {}).get(step)
@@ -1716,7 +1786,7 @@ def _geometry(state: AppState, recipe_id: str) -> PartGeometryOut:
     )
 
 
-_PC_ONLY = {"scale", "image_rect", "image_quad", "rotation", "regions"}  # 日常点検: per PC on purpose
+_PC_ONLY = set(GAUGE_FIELDS)  # 日常点検: per PC on purpose (its file comes with the program)
 
 
 def _leftovers(base: Any, data: Any, recipe_id: str) -> list[str]:

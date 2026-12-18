@@ -7917,6 +7917,12 @@ export interface components {
              * @default 0
              */
             nominal_backups: number;
+            /**
+             * Builtin
+             * @description Comes with the program (日常点検 gauge): tolerances are this PC's, nominal fixed
+             * @default false
+             */
+            builtin: boolean;
         };
         /** PartPlan */
         PartPlan: {
