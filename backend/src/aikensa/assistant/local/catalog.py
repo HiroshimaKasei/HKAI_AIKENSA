@@ -146,6 +146,9 @@ def load_catalog(paths: AppPaths) -> Catalog:
     return Catalog.model_validate(yaml.safe_load(catalog_file(paths).read_text(encoding="utf-8")))
 
 
+VOLUME_MIN, VOLUME_MAX = 25, 250  # % of her voice (設定 → アシスタント)
+
+
 class LocalAiFile(BaseModel):
     model_config = _STRICT
 
@@ -158,6 +161,9 @@ class LocalAiFile(BaseModel):
     voice: bool = Field(False, description="Talking mode: she hears her name and answers aloud")
     speaker: str | None = Field(
         None, description="Japanese voice (config/models/assistant.yaml); None = first"
+    )
+    voice_volume: int = Field(
+        100, ge=VOLUME_MIN, le=VOLUME_MAX, description="How loud she speaks, % (sentences evened out first)"
     )
     ears: str | None = Field(
         None, description="Whisper model (config/models/assistant.yaml); None = the first, in the voice pack"

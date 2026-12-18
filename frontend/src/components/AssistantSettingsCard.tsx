@@ -13,6 +13,7 @@ import {
   Progress,
   ScrollArea,
   Select,
+  Slider,
   Stack,
   Switch,
   Table,
@@ -31,7 +32,7 @@ import {
   IconTrash,
  IconVolume } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, speakLocalAi, sendInPieces, type LocalAi, type LocalAiIn, type LocalAiInstall, type LocalAiModel } from "@/api/client";
@@ -101,9 +102,40 @@ export function AssistantSettingsPanel() {
 }
 
 const setter = (s: LocalAi["settings"], run: Run) => (change: Partial<LocalAiIn>) => {
-  const { enabled, context, think_why, operate, voice, speaker, ears } = s;
-  run(() => api.setLocalAi({ enabled, context, think_why, operate, voice, speaker, ears, ...change }));
+  const { enabled, context, think_why, operate, voice, speaker, voice_volume, ears } = s;
+  run(() => api.setLocalAi({ enabled, context, think_why, operate, voice, speaker, voice_volume, ears, ...change }));
 };
+
+/** How loud she speaks on this PC (every sentence is evened out first; the OK / NG sounds stay as they are). */
+function VoiceVolume(props: { value: number; range: [number, number]; disabled: boolean; onSave: (v: number) => void }) {
+  const { t } = useTranslation();
+  const [lo, hi] = props.range;
+  const [shown, setShown] = useState(props.value); // follows the hand; the saved value when that one changes
+  useEffect(() => setShown(props.value), [props.value]);
+  return (
+    <Stack gap={4} maw={520}>
+      <Text size="sm" fw={500}>
+        {t("assistant.voice.volume")}: {shown} %
+      </Text>
+      <Text size="xs" c="dimmed">
+        {t("assistant.voice.volumeHelp")}
+      </Text>
+      <Slider
+        min={lo}
+        max={hi}
+        step={25}
+        disabled={props.disabled}
+        value={shown}
+        onChange={setShown}
+        onChangeEnd={(x) => x !== props.value && props.onSave(x)}
+        label={(x) => `${x} %`}
+        marks={[lo, 100, hi].map((x) => ({ value: x, label: `${x} %` }))}
+        mb="lg"
+        aria-label={t("assistant.voice.volume")}
+      />
+    </Stack>
+  );
+}
 
 /** One sentence through the speaker: is it connected and loud enough? */
 function TryVoice({ ready }: { ready: boolean }) {
@@ -185,6 +217,12 @@ function VoiceCard({ d, locked, run }: CardProps) {
               value={v.speaker}
               data={v.speakers.map((x) => ({ value: x.id, label: localText(x.label, uiLang(i18n.language)) ?? x.id }))}
               onChange={(x) => x && set({ speaker: x })}
+            />
+            <VoiceVolume
+              value={s.voice_volume}
+              range={v.volume_range}
+              disabled={locked}
+              onSave={(x) => set({ voice_volume: x })}
             />
             <TryVoice ready={status.voice === "ready"} />
             <EarsList d={d} locked={locked} run={run} />

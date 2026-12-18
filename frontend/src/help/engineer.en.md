@@ -320,7 +320,7 @@ An AI that runs only on this PC answers the workers' questions, typed or spoken 
 **Talking** (off at first):
 
 1. Press **Download the voice program** (about 2.2 GB). Speech is recognised by Whisper; the Japanese voice is VOICEVOX, the English and Indonesian voice Supertonic. Everything runs on this PC.
-2. Connect a speaker, and a microphone for spoken questions (without one, the answers to typed questions are still read aloud). Switch on **Use the voice** and press **Try the voice** to hear her (speaker and volume are set in Windows). When a worker presses the microphone beside Ai-chan for the first time, allow the use of the microphone.
+2. Connect a speaker, and a microphone for spoken questions (without one, the answers to typed questions are still read aloud). Switch on **Use the voice** and press **Try the voice** to hear her (the speaker is set in Windows). If she is too quiet or too loud, change **Voice volume** (100 % ≈ as loud as the OK / NG sounds; those do not change). When a worker presses the microphone beside Ai-chan for the first time, allow the use of the microphone.
 3. She answers aloud, only when called "Ai-chan". Typed questions are answered in text only. What is said without her name becomes text, is thrown away at once, and is neither shown nor stored.
 
 - It needs about 1.1 GB more GPU memory. When that is short, the processor listens instead (1 to 2 seconds slower). The memory of the inspection is never used.

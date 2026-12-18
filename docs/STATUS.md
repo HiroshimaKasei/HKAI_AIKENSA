@@ -5,6 +5,11 @@ Last updated **2026-12-18**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-18, あい-ちゃん voice volume** (設定 → アシスタント → 声の大きさ, `assistant/local/loudness.py`): her voice came out at
+  the voice programs' own level, quieter than the OK / NG sounds, and only the Windows volume (for every sound) changed it.
+  Now every sentence is evened out to about the OK / NG sounds and set to this PC's volume (25–250 %); peaks are rounded off.
+  Measured on the real voices: before −21 to −23 dBFS (VOICEVOX) and −23 to −24 (Supertonic), after −18 for all at 100 %.
+  Not yet heard through a station's speaker.
 - **2026-12-18, 日常点検 gauge tolerances on this PC and in アセット管理**: the gauge's file comes with the program, so
   「公差を品番ファイルに保存」 was refused. Now its tolerance card saves on this PC (`data/settings/<station>/parts/
   GAUGE_100MM.yaml`, `pitch`, every position or one; 「プログラムの値に戻す」), its nominal is read-only, and the

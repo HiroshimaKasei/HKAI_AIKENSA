@@ -25,7 +25,7 @@ from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from aikensa.assistant.local import downloads, hearing, tools
+from aikensa.assistant.local import downloads, hearing, loudness, tools
 from aikensa.assistant.local.catalog import (
     Catalog,
     EarsSpec,
@@ -340,7 +340,8 @@ class LocalAi:
 
     def say(self, text: str, lang: str) -> bytes:
         voice, spec = self._talking(), self.catalog().voice
-        return voice.speak(text, lang, spec.speaker(self.settings.speaker).style)
+        sound = voice.speak(text, lang, spec.speaker(self.settings.speaker).style)
+        return loudness.adjust(sound, self.settings.voice_volume)
 
     def _new_server(self, mid: str, context: int, mmproj: bool = False) -> LlamaServer:
         cat = self.catalog()

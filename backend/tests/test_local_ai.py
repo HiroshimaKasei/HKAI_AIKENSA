@@ -22,7 +22,7 @@ import pytest
 import yaml
 
 from aikensa.assistant.core import COMMANDS
-from aikensa.assistant.local import downloads, hearing, service, tools
+from aikensa.assistant.local import downloads, hearing, loudness, service, tools
 from aikensa.assistant.local.catalog import FileRef, load_catalog
 from aikensa.assistant.local.chat import Conversation, _Screen, asked_day, which_result
 from aikensa.assistant.local.gguf import GgufError, read_gguf
@@ -890,6 +890,10 @@ def test_talking(ai: Ai) -> None:
     assert http.post("/api/local-ai/listen", content=b"x").status_code == 422
     wav = http.post("/api/local-ai/speak", json={"text": "OKです。"})
     assert wav.headers["content-type"] == "audio/wav" and wav.content.decode() == "ja 8 オーケーです。"
+    ai.put(voice=True, voice_volume=150).raise_for_status()  # how loud she speaks: this PC's, kept
+    assert ai.get()["settings"]["voice_volume"] == 150 and ai.get()["voice"]["volume_range"] == [25, 250]
+    assert ai.put(voice=True, voice_volume=300).status_code == 422
+    assert ai.get()["settings"]["voice_volume"] == 150
 
     (voice,) = [x for x in FakeVoice.made if x.p is not None]
     ai.st.ready()
@@ -924,6 +928,46 @@ def test_talking(ai: Ai) -> None:
     ai.put(voice=False).raise_for_status()
     wait(lambda: voice.p is None)
     assert ai.ai.status_ == "ready" and ai.ai.voice_state == "off"
+
+
+def _wav(x: Any, rate: int = 24000) -> bytes:
+    import wave
+
+    import numpy as np
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((np.asarray(x) * 32767).astype("<i2").tobytes())
+    return out.getvalue()
+
+
+def _samples(wav: bytes) -> Any:
+    import wave
+
+    import numpy as np
+
+    with wave.open(io.BytesIO(wav)) as w:
+        return np.frombuffer(w.readframes(w.getnframes()), "<i2") / 32768
+
+
+def test_her_voice_is_evened_out_and_as_loud_as_set() -> None:
+    import numpy as np
+
+    t = np.arange(24000) / 24000
+    quiet = 0.045 * np.sin(2 * np.pi * 220 * t)  # about -30 dBFS, like a soft voice
+    quiet[:6000] = 0  # a pause: not counted
+    level = loudness.speech_db(_samples(loudness.adjust(_wav(quiet), 100)), 24000)
+    assert level is not None and abs(level - loudness.TARGET_DB) < 0.5
+    loud = _samples(loudness.adjust(_wav(quiet), 250))
+    assert np.abs(loud).max() < 1.0  # rounded off, never cut
+    half = loudness.speech_db(_samples(loudness.adjust(_wav(quiet), 50)), 24000)
+    assert half is not None and abs(half - (loudness.TARGET_DB - 6.02)) < 0.5
+    silence = _wav(np.zeros(2400))
+    assert loudness.adjust(silence, 200) == silence
+    assert loudness.adjust(b"not a wav", 100) == b"not a wav"
 
 
 def test_the_voice_leaves_the_card_to_the_inspection(ai: Ai) -> None:

@@ -320,7 +320,7 @@ AI yang hanya berjalan di PC ini menjawab pertanyaan pekerja, tertulis atau lisa
 **Bicara** (awalnya mati):
 
 1. Tekan **Unduh program suara** (sekitar 2,2 GB). Suara dikenali oleh Whisper; suara bahasa Jepang memakai VOICEVOX, bahasa Inggris dan Indonesia memakai Supertonic. Semuanya berjalan di PC ini.
-2. Sambungkan speaker, dan mikrofon untuk pertanyaan lisan (tanpa mikrofon pun jawaban pertanyaan tertulis tetap dibacakan). Nyalakan **Gunakan suara** dan tekan **Coba suara** untuk mendengarnya (speaker dan volume diatur di Windows). Saat pekerja pertama kali menekan mikrofon di samping Ai-chan, izinkan penggunaan mikrofon.
+2. Sambungkan speaker, dan mikrofon untuk pertanyaan lisan (tanpa mikrofon pun jawaban pertanyaan tertulis tetap dibacakan). Nyalakan **Gunakan suara** dan tekan **Coba suara** untuk mendengarnya (speaker diatur di Windows). Jika suaranya terlalu pelan atau keras, ubah **Volume suara** (100 % ≈ sekeras bunyi OK / NG; bunyi itu tidak berubah). Saat pekerja pertama kali menekan mikrofon di samping Ai-chan, izinkan penggunaan mikrofon.
 3. Ai-chan menjawab dengan suara, hanya jika dipanggil "Ai-chan". Pertanyaan tertulis dijawab dengan teks saja. Ucapan tanpa namanya langsung dibuang setelah menjadi teks, tidak ditampilkan dan tidak disimpan.
 
 - Perlu sekitar 1,1 GB memori GPU lagi. Jika kurang, prosesor yang mendengarkan (1 sampai 2 detik lebih lambat). Memori untuk inspeksi tidak pernah dipakai.

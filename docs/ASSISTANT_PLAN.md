@@ -874,6 +874,10 @@ download of the voice pack on a station, RTX 3060, the voices in English / Indon
 
 **Without a microphone** typed answers are read aloud too (default while the voice is on; speaker button in her window, kept per browser).
 `hooks/voicePlayer.ts` plays everything; her mouth follows the loudness of the sound. During an inspection the sound pauses.
+**Voice volume** (設定 → アシスタント, `voice_volume` in local_ai.yaml, 25–250 %, default 100): `assistant/local/loudness.py`
+brings every sentence to −18 dBFS while she speaks (about the OK / NG sounds of config/sounds; VOICEVOX and Supertonic come
+out at their own, lower levels), multiplies it by the volume and rounds the peaks off above 0.7 (never cut). The OK / NG
+sounds stay as they are; the Windows volume changes everything.
 Voice and Whisper use the language chosen in the header; she does not detect the language by herself.
 
 **Not over the picture.** On 検査 and 日常点検 her window and bubble open over the menu, and she never flies across the live view.

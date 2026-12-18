@@ -6808,6 +6808,12 @@ export interface components {
             /** Speaker */
             speaker?: string | null;
             /**
+             * Voice Volume
+             * @description How loud she speaks, % (100 = about as loud as the OK / NG sounds)
+             * @default 100
+             */
+            voice_volume: number;
+            /**
              * Ears
              * @description Whisper model; it has to be installed
              */
@@ -6951,6 +6957,11 @@ export interface components {
             voice: boolean;
             /** Speaker */
             speaker: string | null;
+            /**
+             * Voice Volume
+             * @description How loud she speaks, %
+             */
+            voice_volume: number;
             /** Ears */
             ears: string | null;
         };
@@ -7014,6 +7025,18 @@ export interface components {
             speaker: string;
             /** Speakers */
             speakers: components["schemas"]["LocalAiSpeakerOut"][];
+            /**
+             * Volume Range
+             * @description Lowest and highest voice_volume, %
+             * @default [
+             *       25,
+             *       250
+             *     ]
+             */
+            volume_range: [
+                number,
+                number
+            ];
             /**
              * Ears
              * @description Speech recognition (Whisper model) in use

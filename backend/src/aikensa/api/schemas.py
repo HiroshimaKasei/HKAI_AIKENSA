@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from aikensa.assistant.local.catalog import VOLUME_MAX, VOLUME_MIN
 from aikensa.assistant.local.models import ModelInfo
 from aikensa.domain.acquisition import AcquisitionSettings
 from aikensa.domain.assistant import Area
@@ -1983,6 +1984,7 @@ class LocalAiSettings(BaseModel):
     operate: bool
     voice: bool
     speaker: str | None
+    voice_volume: int = Field(description="How loud she speaks, %")
     ears: str | None
 
 
@@ -2057,6 +2059,9 @@ class LocalAiVoiceOut(BaseModel):
     error: str | None
     speaker: str
     speakers: list[LocalAiSpeakerOut]
+    volume_range: tuple[int, int] = Field(
+        (VOLUME_MIN, VOLUME_MAX), description="Lowest and highest voice_volume, %"
+    )
     ears: str = Field(description="Speech recognition (Whisper model) in use")
     ears_models: list[LocalAiEarsOut]
 
@@ -2094,6 +2099,12 @@ class LocalAiIn(BaseModel):
     operate: bool = Field(False, description="It may propose operations; nothing happens without a はい")
     voice: bool = Field(False, description="Talking mode (needs the voice pack)")
     speaker: str | None = None
+    voice_volume: int = Field(
+        100,
+        ge=VOLUME_MIN,
+        le=VOLUME_MAX,
+        description="How loud she speaks, % (100 = about as loud as the OK / NG sounds)",
+    )
     ears: str | None = Field(None, description="Whisper model; it has to be installed")
 
 

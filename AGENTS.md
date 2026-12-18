@@ -121,7 +121,8 @@ backend/src/aikensa/
                     local/ = the local AI assistant: service (on / off, jobs, voice),
                     llama (llama-server child process), chat (instructions, earlier questions, look-ups, operations, what may be
                     shown; a "done" is only said when it was done), tools (commands it may use, what counts as an order),
-                    voice + voice_program (Whisper large-v3-turbo / small / base + voices in a child process of their own), hearing (her name, はい / いいえ),
+                    voice + voice_program (Whisper large-v3-turbo / small / base + voices in a child process of their own), loudness (her voice
+                    evened out + this PC's volume), hearing (her name, はい / いいえ),
                     numbers (no invented numbers), models / downloads / gguf / catalog / selftest (model page), gpu, winproc
   transfer/         package.py: part packages (.zip: parts, pictures, models, reasons, sounds, PC settings, camera offsets per
                     part (手動補正 品番毎; never the lens / homography calibration), and where models come
