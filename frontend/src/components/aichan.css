@@ -9,11 +9,16 @@
 .aichan-wing.left { transform-origin: 100% 60%; }
 .aichan-wing.right { --side: -1; transform-origin: 0 60%; }
 .aichan-tails { transform-origin: 50% 0; animation: aichan-sway 4.4s ease-in-out -1.1s infinite; }
-.aichan-arm { transform-origin: 100% 0; animation: aichan-sway 4.4s ease-in-out infinite; }
-.aichan-wave { transform-origin: 0 100%; animation: aichan-wave 7s ease-in-out infinite; }
+.aichan-act { transform-box: view-box; transform-origin: 60px 84px; }
+/* arms turn at the shoulder, with their sleeve (and what she holds) */
+.aichan-armL { transform-box: view-box; transform-origin: 48px 100px; animation: aichan-sway 4.4s ease-in-out infinite; }
+.aichan-armR { transform-box: view-box; transform-origin: 72px 100px; animation: aichan-wave 7s ease-in-out infinite; }
 .aichan-look { transition: transform 0.25s ease-out; }
 .aichan-lid { transform: scaleY(0); transform-origin: top; animation: aichan-blink 5.2s linear infinite; }
-.aichan-closed, .aichan-mouth, .aichan-dots, .aichan-hear, .aichan-zzz, .aichan-trail { display: none; }
+.aichan-closed, .aichan-mouth, .aichan-dots, .aichan-hear, .aichan-zzz, .aichan-trail, .aichan-happy, .aichan-spiral, .aichan-grin,
+.aichan-staricon, .aichan-hearticon { display: none; }
+.aichan-turn { transform-origin: 50% 50%; animation: aichan-turn 3s linear infinite; }
+.aichan-spark { transform-origin: 50% 50%; animation: aichan-spark 0.5s ease-in-out infinite alternate; }
 
 .aichan[data-mood="listen"] .aichan-hear { display: inline; }
 .aichan[data-mood="listen"] .aichan-hear path { animation: aichan-dot 1.4s ease-in-out infinite; }
@@ -30,7 +35,96 @@
 .aichan[data-mood="wait"] .aichan-eye, .aichan[data-mood="sleep"] .aichan-eye { display: none; }
 .aichan[data-mood="wait"] .aichan-closed, .aichan[data-mood="sleep"] .aichan-closed { display: inline; }
 .aichan[data-mood="sleep"] .aichan-zzz { display: inline; }
+.aichan-zzz text { transform-box: fill-box; transform-origin: center; animation: aichan-z 3s ease-in-out infinite; }
+.aichan-zzz text:nth-child(2) { animation-delay: 1s; }
+.aichan-zzz text:nth-child(3) { animation-delay: 2s; }
 .aichan[data-mood="wait"] * { animation: none !important; transition: none !important; }
+.aichan[data-mood="wait"] .aichan-fx, .aichan[data-still] .aichan-fx { display: none; }
+.aichan[data-still] * { animation: none !important; transition: none !important; }
+
+/* ---- asleep on the left (at the start, and when nobody is at the PC) ---- */
+.aichan[data-phase="nap"] .aichan-eye { display: none; }
+.aichan[data-phase="nap"] .aichan-closed, .aichan[data-phase="nap"] .aichan-zzz { display: inline; }
+.aichan[data-phase="nap"] .aichan-act { animation: act-nap 5s ease-in-out infinite; }
+.aichan[data-phase="nap"] .aichan-float { animation-duration: 8s; }
+.aichan[data-phase="nap"] .aichan-wing { animation-duration: 6s; }
+.aichan[data-phase="nap"] .aichan-armL, .aichan[data-phase="nap"] .aichan-armR { animation: none; transform: rotate(14deg); }
+
+/* ---- an animation (aichan/actions.ts): each part runs once, --act-ms long ---- */
+.aichan[data-body] .aichan-act { animation: none var(--act-ms) ease-in-out both; }
+.aichan[data-body="hop"] .aichan-act { animation-name: act-hop; }
+.aichan[data-body="hop3"] .aichan-act { animation-name: act-hop3; }
+.aichan[data-body="jump"] .aichan-act { animation-name: act-jump; }
+.aichan[data-body="spin"] .aichan-act { animation-name: act-spin; }
+.aichan[data-body="roll"] .aichan-act { animation-name: act-roll; }
+.aichan[data-body="flip"] .aichan-act { animation-name: act-flip; }
+.aichan[data-body="nod"] .aichan-act { animation-name: act-nod; }
+.aichan[data-body="bow"] .aichan-act { animation-name: act-bow; }
+.aichan[data-body="dance"] .aichan-act { animation-name: act-dance; }
+.aichan[data-body="sway"] .aichan-act { animation-name: act-sway; }
+.aichan[data-body="zoom"] .aichan-act { animation-name: act-zoom; }
+.aichan[data-body="dive"] .aichan-act { animation-name: act-dive; }
+.aichan[data-body="loop"] .aichan-act { animation-name: act-loop; transform-origin: 60px 20px; }
+.aichan[data-body="wobble"] .aichan-act { animation-name: act-wobble; }
+.aichan[data-body="shiver"] .aichan-act { animation-name: act-shiver; }
+.aichan[data-body="pulse"] .aichan-act { animation-name: act-pulse; }
+.aichan[data-body="twirl"] .aichan-act { animation-name: act-twirl; }
+.aichan[data-body="dizzy"] .aichan-act { animation-name: act-dizzy; }
+.aichan[data-body="stretch"] .aichan-act { animation-name: act-stretch; }
+.aichan[data-body="sneeze"] .aichan-act { animation-name: act-sneeze; }
+.aichan[data-body="tilt"] .aichan-act { animation-name: act-tilt; transform-origin: 60px 110px; }
+.aichan[data-body="jitter"] .aichan-act { animation-name: act-jitter; }
+.aichan[data-body="drift"] .aichan-act { animation-name: act-drift; }
+.aichan[data-body="rise"] .aichan-act { animation-name: act-rise; }
+.aichan[data-body="dash"] .aichan-act { animation-name: act-dash; }
+.aichan[data-body="swing"] .aichan-act { animation-name: act-swing; transform-origin: 60px -40px; }
+.aichan[data-body="wake"] .aichan-act { animation-name: act-wake; }
+
+.aichan[data-arms] .aichan-armL, .aichan[data-arms] .aichan-armR { animation: none var(--act-ms) ease-in-out both; }
+.aichan[data-arms="up"] .aichan-armL { animation-name: arm-l-up; }
+.aichan[data-arms="up"] .aichan-armR { animation-name: arm-r-up; }
+.aichan[data-arms="cheer"] .aichan-armL { animation-name: arm-l-cheer; }
+.aichan[data-arms="cheer"] .aichan-armR { animation-name: arm-r-cheer; }
+.aichan[data-arms="clap"] .aichan-armL { animation-name: arm-l-clap; }
+.aichan[data-arms="clap"] .aichan-armR { animation-name: arm-r-clap; }
+.aichan[data-arms="hug"] .aichan-armL { animation-name: arm-l-hug; }
+.aichan[data-arms="hug"] .aichan-armR { animation-name: arm-r-hug; }
+.aichan[data-arms="wave"] .aichan-armL { animation: aichan-sway 4.4s ease-in-out infinite; }
+.aichan[data-arms="wave"] .aichan-armR { animation-name: arm-r-wave; }
+.aichan[data-arms="salute"] .aichan-armL { animation: aichan-sway 4.4s ease-in-out infinite; }
+.aichan[data-arms="salute"] .aichan-armR { animation-name: arm-r-salute; }
+.aichan[data-arms="throw"] .aichan-armL { animation: aichan-sway 4.4s ease-in-out infinite; }
+.aichan[data-arms="throw"] .aichan-armR { animation-name: arm-r-throw; }
+.aichan[data-wings="fast"] .aichan-wing { animation-duration: 0.45s; }
+
+.aichan[data-eye="happy"] .aichan-eye, .aichan[data-eye="closed"] .aichan-eye { display: none; }
+.aichan[data-eye="happy"] .aichan-happy, .aichan[data-eye="closed"] .aichan-closed { display: inline; }
+.aichan[data-eye="star"] .aichan-staricon, .aichan[data-eye="heart"] .aichan-hearticon { display: inline; transform-origin: center; animation: act-pulse 0.8s ease-in-out infinite; }
+.aichan[data-eye="star"] .aichan-iris, .aichan[data-eye="heart"] .aichan-iris { opacity: 0.4; }
+.aichan[data-eye="big"] .aichan-iris { transform-origin: center; transform: scale(1.2); transition: transform 0.2s; }
+.aichan[data-eye="up"] .aichan-iris { transform: translate(0, -7px); transition: transform 0.4s; }
+.aichan[data-eye="dizzy"] .aichan-eye { display: none; }
+.aichan[data-eye="dizzy"] .aichan-spiral { display: inline; }
+.aichan[data-eye="dizzy"] .aichan-spiral path { transform-origin: center; animation: aichan-turn 0.9s linear infinite; }
+.aichan[data-eye="wink"] .aichan-lid { animation: eye-wink var(--act-ms) linear both; }
+.aichan[data-eye="wake"] .aichan-lid { animation: eye-wake var(--act-ms) linear both; }
+
+.aichan[data-mouth] .aichan-smile { display: none; }
+.aichan[data-mouth="grin"] .aichan-grin { display: inline; }
+.aichan[data-mouth="open"] .aichan-mouth, .aichan[data-mouth="yawn"] .aichan-mouth { display: inline; transform-origin: center; }
+.aichan[data-mouth="open"] .aichan-mouth { transform: scale(0.75, 0.7); }
+.aichan[data-mouth="yawn"] .aichan-mouth { animation: mouth-yawn var(--act-ms) ease-in-out both; }
+.aichan[data-mouth="open"] .aichan-eye, .aichan[data-mouth="yawn"] .aichan-eye { translate: 0 -6px; }
+
+/* what flies around her: --fx-ms long, each one a little later */
+.aichan-fx .fx-i { transform-origin: center; animation: none calc(var(--fx-ms) * 0.72ms) ease-out both; }
+.fx-rise .fx-i { animation-name: fx-rise; }
+.fx-fall .fx-i { animation-name: fx-fall; animation-timing-function: linear; }
+.fx-burst .fx-i { animation-name: fx-burst; }
+.fx-twinkle .fx-i { animation-name: fx-twinkle; }
+.fx-pop .fx-i { animation-name: fx-pop; animation-duration: calc(var(--fx-ms) * 1ms); }
+.fx-swim .fx-i { animation-name: fx-swim; animation-duration: calc(var(--fx-ms) * 0.8ms); animation-timing-function: linear; }
+.fx-show .fx-i { animation-name: fx-show; animation-duration: calc(var(--fx-ms) * 1ms); }
 
 @keyframes aichan-float { 0%, 100% { transform: translate(0, 0) rotate(-1deg); } 25% { transform: translate(1.5px, -4px); } 50% { transform: translate(0, -7px) rotate(1deg); } 75% { transform: translate(-1.5px, -4px); } }
 @keyframes aichan-shadow { 50% { transform: scaleX(0.7); opacity: 0.09; } }
@@ -40,6 +134,58 @@
 @keyframes aichan-blink { 0%, 95%, 100% { transform: scaleY(0); } 97%, 98% { transform: scaleY(1); } }
 @keyframes aichan-dot { 50% { opacity: 0.2; } }
 @keyframes aichan-talk { from { transform: scale(0.8, 0.2); } to { transform: scale(1, 0.95); } }
+@keyframes aichan-turn { to { transform: rotate(360deg); } }
+@keyframes aichan-spark { from { transform: scale(0.8); opacity: 0.7; } to { transform: scale(1.15); opacity: 1; } }
+@keyframes aichan-z { 0%, 100% { opacity: 0; transform: translate(-4px, 6px) scale(0.6); } 30%, 70% { opacity: 1; transform: none; } }
+@keyframes act-nap { 0%, 100% { transform: translateY(6px) rotate(-7deg) scale(1, 0.98); } 50% { transform: translateY(7px) rotate(-7deg) scale(1.02, 1); } }
+@keyframes act-hop { 0%, 100% { transform: none; } 30% { transform: translateY(-14px) scale(0.98, 1.03); } 50% { transform: scale(1.06, 0.94); } 65% { transform: translateY(-5px); } 80% { transform: none; } }
+@keyframes act-hop3 { 0%, 33%, 66%, 100% { transform: scale(1.05, 0.95); } 16%, 50%, 83% { transform: translateY(-16px) scale(0.97, 1.04); } }
+@keyframes act-jump { 0%, 100% { transform: none; } 15% { transform: translateY(4px) scale(1.08, 0.9); } 40% { transform: translateY(-34px) scale(0.95, 1.06); } 70% { transform: scale(1.08, 0.92); } 85% { transform: translateY(-4px); } }
+@keyframes act-spin { 0%, 100% { transform: scaleX(1); } 25%, 75% { transform: scaleX(0.05); } 50% { transform: scaleX(-1); } }
+@keyframes act-roll { 0% { transform: none; } 50% { transform: translateY(-12px) rotate(180deg); } 100% { transform: rotate(360deg); } }
+@keyframes act-flip { 0%, 100% { transform: none; } 20% { transform: translateY(4px) scale(1.05, 0.92); } 50% { transform: translateY(-30px) rotate(-180deg); } 80% { transform: rotate(-360deg); } }
+@keyframes act-nod { 0%, 40%, 80%, 100% { transform: none; } 20%, 60% { transform: translateY(4px) scale(1, 0.97); } }
+@keyframes act-bow { 0%, 100% { transform: none; } 30%, 70% { transform: translateY(8px) scale(1, 0.9); } }
+@keyframes act-dance { 0%, 50%, 100% { transform: none; } 12%, 62% { transform: translateX(-5px) rotate(-10deg); } 25%, 75% { transform: translateY(-7px); } 37%, 87% { transform: translateX(5px) rotate(10deg); } }
+@keyframes act-sway { 0%, 100% { transform: none; } 25%, 75% { transform: rotate(-8deg); } 50% { transform: rotate(8deg); } }
+@keyframes act-zoom { 0%, 100% { transform: none; } 35%, 65% { transform: scale(1.35); } }
+@keyframes act-dive { 0%, 100% { transform: none; opacity: 1; } 30% { transform: translateY(40px) scale(0.6); opacity: 0; } 55% { transform: translateY(40px) scale(0.6); opacity: 0; } 70% { transform: translateY(-8px) scale(1.15); opacity: 1; } 85% { transform: none; } }
+@keyframes act-loop { from { transform: rotate(0); } to { transform: rotate(-360deg); } }
+@keyframes act-wobble { 0%, 100% { transform: none; } 20% { transform: translateX(-6px) rotate(-12deg); } 40% { transform: translateX(5px) rotate(9deg); } 60% { transform: translateX(-4px) rotate(-7deg); } 80% { transform: translateX(3px) rotate(5deg); } }
+@keyframes act-shiver { 0%, 100% { transform: none; } 10%, 30%, 50%, 70%, 90% { transform: translateX(-1.6px); } 20%, 40%, 60%, 80% { transform: translateX(1.6px); } }
+@keyframes act-pulse { 0%, 50%, 100% { transform: scale(1); } 25%, 75% { transform: scale(1.12); } }
+@keyframes act-twirl { 0%, 100% { transform: none; } 12%, 37%, 62%, 87% { transform: translateY(-10px) scaleX(0.05); } 25%, 75% { transform: translateY(-14px) scaleX(-1); } 50% { transform: translateY(-14px); } }
+@keyframes act-dizzy { 0%, 100% { transform: none; } 12% { transform: translate(5px, 0) rotate(4deg); } 25% { transform: translate(0, 5px); } 37% { transform: translate(-5px, 0) rotate(-4deg); } 50% { transform: translate(0, -5px); } 62% { transform: translate(5px, 0) rotate(4deg); } 75% { transform: translate(0, 5px); } 87% { transform: translate(-5px, 0) rotate(-4deg); } }
+@keyframes act-stretch { 0%, 100% { transform: none; } 35%, 65% { transform: translateY(-4px) scale(0.95, 1.1); } }
+@keyframes act-sneeze { 0%, 100% { transform: none; } 35% { transform: translateY(-3px) scale(1, 1.05) rotate(-4deg); } 45% { transform: translate(-4px, 4px) scale(1.06, 0.9) rotate(6deg); } 60% { transform: none; } }
+@keyframes act-tilt { 0%, 100% { transform: none; } 25%, 75% { transform: rotate(-14deg); } }
+@keyframes act-jitter { 0%, 100% { transform: none; } 12% { transform: translateY(-12px) scale(1.04); } 20%, 32%, 44% { transform: translate(-2px, -6px); } 26%, 38%, 50% { transform: translate(2px, -6px); } 65% { transform: none; } }
+@keyframes act-drift { 0%, 100% { transform: none; } 25% { transform: translate(-10px, -6px) rotate(-4deg); } 75% { transform: translate(10px, -6px) rotate(4deg); } }
+@keyframes act-rise { 0%, 100% { transform: none; } 40%, 70% { transform: translateY(-36px); } }
+@keyframes act-dash { 0%, 100% { transform: none; } 20% { transform: translateX(-30px) rotate(-10deg); } 50% { transform: translateX(30px) rotate(10deg); } 75% { transform: translateX(-8px); } }
+@keyframes act-swing { 0%, 100% { transform: none; } 25% { transform: rotate(14deg); } 75% { transform: rotate(-14deg); } }
+@keyframes act-wake { 0%, 8% { transform: translateY(6px) rotate(-7deg); } 30%, 42% { transform: translateY(-4px) scale(0.95, 1.1); } 55% { transform: translateY(2px) scale(1.04, 0.96); } 75% { transform: translateY(-14px); } 90%, 100% { transform: none; } }
+@keyframes arm-l-up { 0%, 100% { transform: none; } 20%, 75% { transform: rotate(100deg); } }
+@keyframes arm-r-up { 0%, 100% { transform: none; } 20%, 75% { transform: rotate(-55deg); } }
+@keyframes arm-l-cheer { 0%, 50%, 100% { transform: rotate(10deg); } 25%, 75% { transform: rotate(105deg); } }
+@keyframes arm-r-cheer { 0%, 50%, 100% { transform: rotate(-55deg); } 25%, 75% { transform: rotate(10deg); } }
+@keyframes arm-l-clap { 0%, 100% { transform: none; } 15%, 35%, 55%, 75% { transform: rotate(-75deg); } 25%, 45%, 65%, 85% { transform: rotate(-35deg); } }
+@keyframes arm-r-clap { 0%, 100% { transform: none; } 15%, 35%, 55%, 75% { transform: rotate(125deg); } 25%, 45%, 65%, 85% { transform: rotate(85deg); } }
+@keyframes arm-l-hug { 0%, 100% { transform: none; } 20%, 80% { transform: rotate(-70deg); } }
+@keyframes arm-r-hug { 0%, 100% { transform: none; } 20%, 80% { transform: rotate(118deg); } }
+@keyframes arm-r-wave { 0%, 100% { transform: none; } 10%, 30%, 50%, 70% { transform: rotate(-35deg); } 20%, 40%, 60%, 80% { transform: rotate(10deg); } }
+@keyframes arm-r-salute { 0%, 100% { transform: none; } 20%, 80% { transform: rotate(-80deg); } }
+@keyframes arm-r-throw { 0%, 100% { transform: none; } 20%, 55% { transform: rotate(35deg); } 32%, 67% { transform: rotate(-70deg); } }
+@keyframes eye-wink { 0%, 20%, 65%, 100% { transform: scaleY(0); } 32%, 52% { transform: scaleY(1); } }
+@keyframes eye-wake { 0%, 45% { transform: scaleY(1); } 52% { transform: scaleY(0.3); } 58% { transform: scaleY(1); } 70%, 100% { transform: scaleY(0); } }
+@keyframes mouth-yawn { 0% { transform: scale(0.2, 0.1); } 15%, 35% { transform: scale(1, 1.15); } 45%, 100% { transform: scale(0); } }
+@keyframes fx-rise { 0% { opacity: 0; transform: translateY(6px) scale(0.4); } 15% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translate(var(--dx), -56px) scale(0.9); } }
+@keyframes fx-fall { 0% { opacity: 0; transform: none; } 10%, 85% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--r)); } }
+@keyframes fx-burst { 0% { opacity: 0; transform: scale(0.3); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--r)) scale(1.1); } }
+@keyframes fx-twinkle { 0%, 100% { opacity: 0; transform: scale(0); } 30%, 60% { opacity: 1; transform: scale(1) rotate(45deg); } }
+@keyframes fx-pop { 0% { opacity: 0; transform: scale(0); } 12% { opacity: 1; transform: scale(1.25); } 22%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-5px); } }
+@keyframes fx-swim { 0% { opacity: 0; transform: none; } 10%, 90% { opacity: 1; } 50% { transform: translate(calc(var(--dx) / 2), -6px); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+@keyframes fx-show { 0% { opacity: 0; transform: translateY(18px) scale(0.8); } 25%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 @keyframes aichan-trail { from { transform: translateY(-6px) scale(1); opacity: 0.9; } to { transform: translateY(16px) scale(0.3); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {

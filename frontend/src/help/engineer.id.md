@@ -334,6 +334,8 @@ AI yang hanya berjalan di PC ini menjawab pertanyaan pekerja, tertulis atau lisa
 - Program mencocokkan angka dan alasan NG dalam jawaban dengan data, dan tidak menampilkan kalimat yang tidak cocok. **AI tetap bisa salah**: keputusan yang benar ada di layar inspeksi.
 - Catatan data yang dicari dan log program AI ada di `data\logs\assistant`. Model ada di `data\models\assistant`.
 
+**Baju dan animasi Ai-chan** (di bagian bawah halaman ini): lihat 60 baju dan putar salah satu dari 60 animasi. **Pakaikan ke Ai-chan** memakaikan baju itu ke Ai-chan di layar (sampai ia tidur lagi; tidak disimpan). Hari-hari khusus (Tahun Baru 1/1–1/7, Natal 12/15–12/25, dan lainnya) juga ada di sini: pada hari itu ia memakai baju hari itu dan sebagian besar animasinya dari hari itu. Ia tidak bergerak saat pemeriksaan.
+
 ### Agen (MCP) {#agents}
 
 ![Pengaturan → Agen](img/e-settings-agents.jpg)

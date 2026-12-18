@@ -37,6 +37,7 @@ import { useTranslation } from "react-i18next";
 import { api, speakLocalAi, sendInPieces, type LocalAi, type LocalAiIn, type LocalAiInstall, type LocalAiModel } from "@/api/client";
 import { playVoice, wakeSpeaker } from "@/hooks/voicePlayer";
 import { localText, uiLang } from "@/i18n";
+import { AiChanLookCard } from "@/components/AiChanLookCard";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
@@ -90,7 +91,10 @@ export function AssistantSettingsPanel() {
           <VoiceCard {...props} />
           <InstalledCard {...props} />
         </Stack>
-        <GetModelCard {...props} />
+        <Stack>
+          <GetModelCard {...props} />
+          <AiChanLookCard />
+        </Stack>
       </Box>
     </Stack>
   );

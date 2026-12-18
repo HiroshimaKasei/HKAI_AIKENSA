@@ -2,6 +2,9 @@
 // window. She never stays on text, fields, buttons or pictures, and stands still with her eye closed while an inspection runs.
 // On the pages with a live picture (data-keep-clear) nothing of her covers it: not she, not her way, bubble or window.
 // The symbol beside her starts the talking mode (useTalking.ts): what was said and her answer stand in a bubble then.
+// At the start she sleeps on the left, wakes up and flies off; now and then she plays an animation or puts on another
+// outfit (aichan/: 60 of each, the days of an event have their own), and after a long time without anybody at the PC she
+// flies back to the left and sleeps until somebody comes.
 import { ActionIcon, CloseButton, Group, Paper, ScrollArea, Stack, Text, Tooltip } from "@mantine/core";
 import { IconMicrophone, IconMicrophoneOff, IconPlayerStopFilled } from "@tabler/icons-react";
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -11,6 +14,9 @@ import { useLocation } from "react-router-dom";
 
 import { AgentQuestion } from "@/components/AgentCard";
 import { AiChan, type Mood } from "@/components/AiChan";
+import { type Action, ACTIONS, actionById } from "@/components/aichan/actions";
+import { pickAction } from "@/components/aichan/calendar";
+import { changeOutfit, getLook, outfitDue, setLook, useLook as useWearing } from "@/components/aichan/look";
 import { AssistantChat, MIC_SLOT, TurnView } from "@/components/AssistantChat";
 import { type Conversation, useConversation } from "@/hooks/useConversation";
 import { useNewEvents, useProduction } from "@/hooks/useProduction";
@@ -35,6 +41,12 @@ const STAY_MS = { min: 9000, max: 18000 };
 const WINDOW: Box = { x: -1, y: -1, w: 420, h: 580 };
 const LIVE = /^\/(inspection|daily-check)/; // pages with the live picture: her window opens over the menu there
 const MENU_W = 272; // px: the menu, as far as it can be covered
+const NAP_MS = 6000; // at the start she sleeps this long
+const DOZE_MS = 10 * 60 * 1000; // nobody touched the PC this long: she flies to the left and sleeps
+const ACT_MS = { min: 25000, max: 70000 }; // between two animations
+const ROOM = 70; // px around her free of the live picture before she plays an animation
+const WAKE = actionById("wake") as Action;
+const CHANGE = actionById("change") as Action;
 const KEY = { window: "aikensa.aichan.window", live: "aikensa.aichan.window.live", still: "aikensa.aichan.still", place: "aikensa.aichan.place" };
 
 function load<T>(key: string, fallback: T): T {
@@ -77,6 +89,13 @@ function freeWay(a: Point, b: Point): boolean {
   return true;
 }
 const onPicture = (p: Point) => !freeWay(p, p);
+/** Room around her for an animation: what flies around her never comes over the live picture. */
+function roomAround(p: Point): boolean {
+  return ![...document.querySelectorAll("[data-keep-clear]")].some((e) => {
+    const r = e.getBoundingClientRect();
+    return p.x - ROOM < r.right && p.x + SIZE + ROOM > r.left && p.y - ROOM < r.bottom && p.y + HEIGHT + ROOM > r.top;
+  });
+}
 /** ``fly``: the way there is free; else she leaves here and appears there. */
 function newPlace(from: Point, far: boolean): { to: Point; fly: boolean } | null {
   let spare: Point | null = null;
@@ -325,7 +344,14 @@ interface RoamingProps {
 
 function Roaming(p: RoamingProps) {
   const home = () => ({ x: 94, y: window.innerHeight - HEIGHT - 130 }); // the empty part of the menu
-  const [at, setAt] = useState<Point>(() => inside(load<Point>(KEY.place, home()), SIZE, HEIGHT));
+  const look = useWearing();
+  // asleep (the start or nobody at the PC): on the left; else where she was
+  const [at, setAt] = useState<Point>(() =>
+    inside(getLook().phase === "awake" ? load<Point>(KEY.place, home()) : home(), SIZE, HEIGHT),
+  );
+  const [act, setAct] = useState<Action | null>(null);
+  const acting = useRef(false);
+  acting.current = !!act;
   const [flyMs, setFlyMs] = useState(0);
   const [gone, setGone] = useState(false); // for a moment: she changes her place without flying
   const [lean, setLean] = useState(0); // degrees: she bends into the direction she flies to
@@ -356,6 +382,84 @@ function Roaming(p: RoamingProps) {
     };
   }, [at, flyMs]);
 
+  // ---- asleep, waking up, an animation now and then, another outfit, asleep again ----
+  const flying = flyMs > 0;
+  const play = useCallback((a: Action, then?: () => void) => {
+    setAct(a);
+    setTimeout(() => {
+      setAct((now) => (now === a ? null : now));
+      then?.();
+    }, a.ms);
+  }, []);
+  const busyMood = p.mood === "listen" || p.mood === "think" || p.mood === "talk";
+  const wake = useCallback(
+    (dressAgain: boolean) => {
+      if (getLook().phase !== "nap") return;
+      if (dressAgain) changeOutfit(); // after a long sleep another outfit
+      setLook({ phase: "wake" });
+      play(WAKE, () => {
+        setLook({ phase: "awake", woke: true });
+        next.current = 0; // and off she flies
+        nextAct.current = Date.now() + 15000;
+      });
+    },
+    [play],
+  );
+  const lastSeen = useRef(Date.now()); // somebody moved the mouse or typed
+  const nextAct = useRef(Date.now() + 15000);
+  useEffect(() => {
+    const seen = () => (lastSeen.current = Date.now());
+    const opts = { passive: true, capture: true };
+    window.addEventListener("pointermove", seen, opts);
+    window.addEventListener("pointerdown", seen, opts);
+    window.addEventListener("keydown", seen, opts);
+    return () => {
+      window.removeEventListener("pointermove", seen, opts);
+      window.removeEventListener("pointerdown", seen, opts);
+      window.removeEventListener("keydown", seen, opts);
+    };
+  }, []);
+  useEffect(() => {
+    if (look.phase !== "nap" || stop) return;
+    const since = Date.now();
+    if (busyMood) return wake(false); // she is asked something
+    const first = !getLook().woke; // the sleep since the window opened
+    const timer = setInterval(() => {
+      // at the start she sleeps a while whatever happens; later somebody coming wakes her
+      if (first ? Date.now() > since + NAP_MS : lastSeen.current > since + 1000) wake(!first);
+    }, 500);
+    return () => clearInterval(timer);
+  }, [look.phase, stop, busyMood, wake]);
+  useEffect(() => {
+    if (stop || p.mood !== "idle") setAct((a) => (a === WAKE ? a : null)); // an inspection or a question: no animation
+  }, [stop, p.mood]);
+  useEffect(() => {
+    if (look.phase !== "awake" || stop) return;
+    const timer = setInterval(() => {
+      if (acting.current || flying || dragged.current || document.hidden || p.mood !== "idle") return;
+      if (Date.now() - lastSeen.current > DOZE_MS && !p.bubble) {
+        // nobody here: back to the left, to sleep
+        const to = inside(home(), SIZE, HEIGHT);
+        const from = here.current;
+        if (!still && (to.x !== from.x || to.y !== from.y)) {
+          const ms = freeWay(from, to) ? Math.round(Math.min(6500, 1300 + Math.hypot(to.x - from.x, to.y - from.y) * 6)) : 0;
+          go(to, ms);
+          setTimeout(() => setLook({ phase: "nap" }), ms + 400);
+        } else setLook({ phase: "nap" });
+        return;
+      }
+      if (outfitDue()) {
+        play(CHANGE);
+        setTimeout(() => changeOutfit(), CHANGE.ms * 0.45);
+        return;
+      }
+      if (still || Date.now() < nextAct.current || !roomAround(here.current)) return;
+      nextAct.current = Date.now() + ACT_MS.min + Math.random() * (ACT_MS.max - ACT_MS.min);
+      play(pickAction(ACTIONS, new Date()));
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [look.phase, stop, flying, still, p.mood, p.bubble, play, go]);
+
   useEffect(() => {
     const onResize = () => go(inside(here.current, SIZE, HEIGHT), 0);
     window.addEventListener("resize", onResize);
@@ -375,8 +479,9 @@ function Roaming(p: RoamingProps) {
       return;
     }
     let last = 0;
-    const look = () => {
+    const roam = () => {
       if (dragged.current || document.hidden || Date.now() < last) return;
+      if (getLook().phase !== "awake" || acting.current) return; // asleep, waking up, or in an animation
       const from = here.current;
       const inTheWay = !freePlace(from);
       if (!inTheWay) setAway(false);
@@ -401,8 +506,8 @@ function Roaming(p: RoamingProps) {
       last = Date.now() + ms;
       go(to, ms);
     };
-    const first = setTimeout(look, 250); // a new page is drawn first
-    const timer = setInterval(look, 1500);
+    const first = setTimeout(roam, 250); // a new page is drawn first
+    const timer = setInterval(roam, 1500);
     return () => {
       clearTimeout(first);
       clearInterval(timer);
@@ -444,7 +549,14 @@ function Roaming(p: RoamingProps) {
           onPointerDown={onPointerDown}
           onClick={() => !dragged.current && p.onClick()}
         >
-          <AiChan size={SIZE} mood={p.mood} eye={eye} />
+          <AiChan
+            size={SIZE}
+            mood={p.mood}
+            eye={eye}
+            outfit={look.outfit}
+            action={act}
+            phase={look.phase === "nap" ? "nap" : null}
+          />
         </button>
         {p.talkButton}
       </div>

@@ -29,6 +29,7 @@ Invoke-Check 'station configs'   { Invoke-Native $Backend $VenvPy @('-m', 'aiken
 Invoke-Check 'OpenAPI export'    { Invoke-Native $Backend $VenvPy @('-m', 'aikensa', 'openapi', '--out', 'openapi.json') }
 
 Invoke-Check 'API types (gen:api)'  { Invoke-Npm run gen:api }
+Invoke-Check 'UI tests'           { Invoke-Npm run test }
 Invoke-Check 'UI typecheck + build' { Invoke-Npm run build }
 
 Write-Host ''

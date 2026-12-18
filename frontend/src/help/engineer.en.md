@@ -334,6 +334,8 @@ An AI that runs only on this PC answers the workers' questions, typed or spoken 
 - The program compares the numbers and NG reasons of an answer with the data and leaves out sentences that do not fit. **The AI can still be wrong**: the inspection screen has the right verdict.
 - What it looked up and the log of the AI program are in `data\logs\assistant`. Models are in `data\models\assistant`.
 
+**Ai-chan's outfits and animations** (at the bottom of this page): see the 60 outfits and play any of the 60 animations. **Put it on Ai-chan** dresses the Ai-chan on the screen in that outfit (until she sleeps again; it is not saved). The special days (New Year 1/1–1/7, Christmas 12/15–12/25 and others) are listed here too: on those days she wears that day's outfit and mostly plays its animations. She does not move during an inspection.
+
 ### Agents (MCP) {#agents}
 
 ![Settings → Agents](img/e-settings-agents.jpg)

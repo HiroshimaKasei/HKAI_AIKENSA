@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import { AgentQuestion } from "@/components/AgentCard";
 import { AiChan, type Mood } from "@/components/AiChan";
+import { useLook } from "@/components/aichan/look";
 import type { Conversation, Turn } from "@/hooks/useConversation";
 import { canTalk, type Talking } from "@/hooks/useTalking";
 
@@ -19,6 +20,7 @@ const NO = /^(いいえ|no|tidak)[。.!！]?$/i;
 export const MIC_SLOT = "aichan-menu-mic";
 
 export function AssistantButton({ open, onClick }: { open: boolean; onClick: () => void }) {
+  const { outfit } = useLook();
   const { t } = useTranslation();
   return (
     <Group gap="xs" mb="sm" wrap="nowrap">
@@ -27,7 +29,7 @@ export function AssistantButton({ open, onClick }: { open: boolean; onClick: () 
         size="md"
         justify="flex-start"
         variant={open ? "filled" : "light"}
-        leftSection={<AiChan size={28} />}
+        leftSection={<AiChan size={28} outfit={outfit} still />}
         onClick={onClick}
         aria-expanded={open}
       >
@@ -53,6 +55,7 @@ interface ChatProps {
 
 export function AssistantChat({ open, onClose, mood, conv, talk, talkButton, drag, still, setStill }: ChatProps) {
   const { t } = useTranslation();
+  const { outfit } = useLook();
   const { status, turns, busy, question } = conv;
   const [text, setText] = useState("");
   const [think, setThink] = useState(false);
@@ -105,7 +108,7 @@ export function AssistantChat({ open, onClose, mood, conv, talk, talkButton, dra
     >
       <Group justify="space-between" gap={4} className="aichan-bar" onPointerDown={drag}>
         <Group gap="xs" wrap="nowrap">
-          <AiChan size={52} mood={mood} />
+          <AiChan size={52} mood={mood} outfit={outfit} />
           <Text fw={700} size="lg">
             {t("chat.title")}
           </Text>

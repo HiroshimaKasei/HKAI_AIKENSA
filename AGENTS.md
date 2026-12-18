@@ -146,6 +146,8 @@ backend/tests/      pytest (uses temp install roots; no hardware needed); fixtur
                     legacy-parity references (KENGEN)
 frontend/src/       main.tsx (routes + Mantine theme: font sizes two steps over the default; badges in theme.css),
                     components/PartSelect.tsx (the box to choose a part, with search: use it for every part list),
+                    components/aichan/ (あい-ちゃん: 60 outfits, 60 animations, the days with their own outfit; calendar.test.ts
+                    runs with `npm test` = node --test, also in check.ps1),
                     eventText.ts (events of the dashboard in words: a new event type needs its text there),
                     api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en, id),
                     help/ = the in-app manual 取扱説明書 (worker / engineer × ja / en / id Markdown, page /help, header
@@ -186,7 +188,7 @@ data/               runtime output, gitignored (db, images, models, calibration,
 .\scripts\run.ps1 -Station dev             # simulated hardware, http://127.0.0.1:8000
 .\scripts\run.ps1 -App                     # this PC's station + full-screen station window
 .\scripts\run.ps1 -Mode dev -Station dev   # hot reload: backend window + Vite on :5173
-.\scripts\check.ps1                        # lint, format, tests, configs, API types, UI build  (-Fix to autofix)
+.\scripts\check.ps1                        # lint, format, tests, configs, API types, UI tests + build  (-Fix to autofix)
 .\scripts\install-autostart.ps1            # start at Windows logon (-WhatIf / -Uninstall)
 .\scripts\update.ps1 -DryRun               # boot-time git fast-forward (run.ps1 prod + autostart; AIKENSA_AUTO_UPDATE=0 = off;
                                            # GitHub not reached in AIKENSA_UPDATE_WAIT_S = 60 s: starts offline)
