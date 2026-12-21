@@ -369,8 +369,11 @@ class AgcStore:
             )
 
     def outbox_status(self) -> dict[str, Any]:
-        ((waiting,),) = [tuple(r) for r in self._q("SELECT COUNT(*) FROM agc_outbox WHERE sent IS NULL")]
-        return {"waiting": int(waiting)}
+        """Same keys as the platform's outbox (設定 → MySQL shows them)."""
+        ((n, oldest),) = [
+            tuple(r) for r in self._q("SELECT COUNT(*), MIN(created) FROM agc_outbox WHERE sent IS NULL")
+        ]
+        return {"pending": int(n), "oldest": oldest}
 
     # -- legacy ------------------------------------------------------------------------------------
     def import_legacy(self, legacy_db: Path) -> dict[str, int]:

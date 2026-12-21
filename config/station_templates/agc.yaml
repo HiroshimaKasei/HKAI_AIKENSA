@@ -1,0 +1,39 @@
+# Kind of machine: the AGC tray machine (branch agc, docs/AGC_PLAN.md).
+# One IC4 camera sees the tray of 5 parts; a plain USB camera shows the tape (view only). The PLC talks to
+# AIKENSA over Modbus TCP: AIKENSA is the server (address, port and every other AGC value: 設定 → AGC).
+label: { ja: "AGC 検査機 (IC4 カメラ + テープカメラ + PLC Modbus)", en: "AGC machine (IC4 camera + tape camera + PLC Modbus)" }
+description: AGC window-seal tray inspection, 1 x DFK 33UX178 (IC4) + 1 USB tape camera, PLC over Modbus TCP.
+
+cameras:
+  - id: cam1
+    driver: ic4
+    serial: ""          # per PC: 設定 → カメラ (legacy: 37420968)
+    resolution: [3072, 2048]
+    fps: 25
+    rotate_180: false
+  - id: cam2
+    driver: opencv
+    index: 0
+    resolution: [1280, 720]
+    fps: 30
+
+# no push button: the PLC's instructions arrive over Modbus (agc below)
+io:
+  driver: sim
+  poll_interval_ms: 50
+
+agc:
+  camera: cam1
+  tape_camera: cam2
+  plc_host: 0.0.0.0
+  plc_port: 502
+  allow_shutdown: true    # PLC instruction 5 turns the PC off (legacy behaviour); 設定 → AGC
+  pause_ms: 150
+  mysql_database: aikensa_agc
+  mysql_table: inspection_results
+
+mysql:
+  enabled: true   # login: 設定 → MySQL
+
+inference:
+  device: cuda:0

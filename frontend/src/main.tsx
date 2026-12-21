@@ -17,6 +17,8 @@ import { ResultsPage } from "@/pages/ResultsPage";
 import { DailyCheckPage } from "@/pages/DailyCheckPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { InspectionPage } from "@/pages/InspectionPage";
+import { AgcInspectionPage } from "@/pages/AgcInspectionPage";
+import { useStatus } from "@/hooks/useStatus";
 import { IoPage } from "@/pages/IoPage";
 import { PartSelectPage } from "@/pages/PartSelectPage";
 import { DetectionPage } from "@/pages/DetectionPage";
@@ -57,6 +59,13 @@ const theme = createTheme({
   },
 });
 
+/** 検査: the AGC machine (branch agc) has its own screen: the PLC drives a tray of 5 parts. */
+function StationInspection() {
+  const { data } = useStatus();
+  if (!data) return null;
+  return data.agc ? <AgcInspectionPage /> : <InspectionPage />;
+}
+
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
@@ -78,7 +87,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="/help" element={<HelpPage />} />
                   <Route index element={<DashboardPage />} />
                   <Route path="/parts" element={<PartSelectPage />} />
-                  <Route path="/inspection" element={<InspectionPage />} />
+                  <Route path="/inspection" element={<StationInspection />} />
                   <Route path="/daily-check" element={<DailyCheckPage />} />
                   <Route
                     path="/engineering/acquisition"

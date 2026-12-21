@@ -16,6 +16,7 @@ import yaml
 from aikensa.core.paths import AppPaths
 from aikensa.domain.assistant import AssistantFile
 from aikensa.domain.station import (
+    AgcSettingsFile,
     CameraAssignment,
     CameraControlsFile,
     DailyRuleFile,
@@ -106,7 +107,42 @@ def load_effective_station(paths: AppPaths, station_id: str) -> StationConfig:
         cfg = apply_io_timing(cfg, load_io_timing(paths, station_id))
     except ValueError as exc:
         log.error("ignoring local I/O timing of station %s: %s", station_id, exc)
+    cfg = with_agc_settings(paths, cfg)
     return with_local_controls(paths, cfg)
+
+
+def with_agc_settings(paths: AppPaths, cfg: StationConfig) -> StationConfig:
+    """AGC station: the station file's ``agc`` section with this PC's 設定 → AGC values (agc.yaml)."""
+    if cfg.agc is None:
+        return cfg
+    local = load_agc_settings(paths, cfg.id)
+    if local is None:
+        return cfg
+    try:
+        return StationConfig.model_validate({**cfg.model_dump(), "agc": local.apply(cfg.agc).model_dump()})
+    except ValueError as exc:
+        log.error("ignoring AGC settings of station %s: %s", cfg.id, exc)
+        return cfg
+
+
+def _agc_file(paths: AppPaths, station_id: str) -> Path:
+    return settings_dir(paths, station_id) / "agc.yaml"
+
+
+def load_agc_settings(paths: AppPaths, station_id: str) -> AgcSettingsFile | None:
+    f = _agc_file(paths, station_id)
+    if not f.is_file():
+        return None
+    try:
+        return AgcSettingsFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+    except ValueError as exc:
+        log.error("ignoring %s: %s", f, exc)
+        return None
+
+
+def save_agc_settings(paths: AppPaths, station_id: str, values: AgcSettingsFile) -> Path:
+    body = values.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
+    return _write_yaml(_agc_file(paths, station_id), body.model_dump(mode="json"))
 
 
 def with_local_controls(paths: AppPaths, cfg: StationConfig) -> StationConfig:

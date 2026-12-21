@@ -191,6 +191,15 @@ Adjust exposure, gain, white balance, hue, saturation, gamma, black level, sharp
 
 With the defaults, the shortest recognised press is 90 ms.
 
+### AGC {#agc}
+
+Shown only on an AGC machine (instead of the PLC input tab). The values are saved on this PC (`data/settings/<station ID>/agc.yaml`) and apply at once.
+
+- **PLC (Modbus TCP server)**: AIKENSA is the server; the PLC connects to it. **Listen address** (0.0.0.0 = every address of this PC; the old AGC used 192.168.3.11) and **Port** (default 502). Saving switches the server at once (not during an inspection). It shows "listening" and the number of PLC connections.
+- **Cameras**: the **inspection camera** (IC4) that sees the tray, and the **tape camera**, view only (or none).
+- **Inspection cycle**: **PLC instruction 5 shuts the PC down** (as the old AGC; off = only logged) and the **pause before writing the results** (default 150 ms).
+- **MySQL (AGC results)**: the **database** (default aikensa_agc) and **table** (default inspection_results) that get OK / NG per lot and serial. Login and on / off are on the MySQL tab; its connection test checks this database.
+
 ### Inspection screen {#display}
 
 ![Settings → Inspection screen](img/e-settings-display.jpg)

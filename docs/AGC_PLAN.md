@@ -32,7 +32,20 @@ register codec, Modbus server (real pymodbus client in the test), the check port
 shutdown only when allowed, manual part, screen inspections), `aikensa agc import-legacy` (dry run / `--apply`,
 `--results`). Smoke run with the 22 real checkpoints on the GPU (synthetic frame): ~150–180 ms per tray phase.
 
-**B. Station wiring (next)**
+**B. Station wiring + 検査 + 設定 → AGC (done 2026-12-21, `tests/test_agc_api.py`; tried in the browser on `agcdev`
+with the 22 real models: PLC words through the virtual PLC, a real Modbus client read the answers)**
+- the station file's `agc:` section (camera, tape camera, plc_host / plc_port, allow_shutdown, pause_ms, MySQL database /
+  table, virtual_plc for development) instead of an I/O driver; every value but virtual_plc can be changed per PC on
+  設定 → AGC (`data/settings/<station>/agc.yaml`), applied at once (a new address restarts the server, refused while
+  a tray is inspected). The AGC tab replaces PLC入力 on an AGC station; MySQL login / on-off stay on 設定 → MySQL
+  and drive the AGC sender (its 接続テスト checks the AGC table);
+- 検査 on an AGC station = the AGC screen (5 positions live / result, status per position, lot / serial, PLC
+  instruction and connection, lot / today counts, 時間当たり, 本日合計, +/−, リセット, 社員番号, 検査 / テープ検査,
+  manual part for 日常点検, tape camera). Manual sections worker#inspection-agc and engineer#agc (ja / en / id);
+- a part change loads and runs the part's models once in the background (the first tray is not slowed down by model
+  loading: ~20 s cold when the tray comes right after the part).
+
+What was planned for B (kept for reference):
 - station template `config/station_templates/agc.yaml`: cam1 = IC4 (inspection), cam2 = OpenCV USB (tape camera, view
   only), I/O driver `modbus_server` (host / port per PC), `agc:` section (allow shutdown on instruction 5, pause_ms);
 - `StationRuntime`: when the station is an AGC station, start the register bank + Modbus server + `AgcController`
@@ -42,9 +55,8 @@ shutdown only when allowed, manual part, screen inspections), `aikensa agc impor
 - API: `/api/agc/status`, `/api/agc/strips/{i}.jpg` (live / last result), `/api/agc/inspect` (screen buttons),
   `/api/agc/counters` (+/−, リセット), `/api/agc/manual-part`, `/api/agc/registers` (I/O page), websocket events.
 
-**C. Screens (same menus and style as main)**
-- 検査: AGC layout (5 strips with status, tray marker crops, tape camera, lot / serial, counters, 時間当たり, 本日合計,
-  PLC connection, 検査員, +/−, リセット, 検査 / テープ検査 buttons);
+**C. Screens (same menus and style as main)** — 検査 is done (B); still to do:
+- 検査: tray marker crops;
 - 日常点検: manual part choice (overrides the PLC) + inspection of a reference tray;
 - 品番選択: shows the part the PLC chose (read-only) and the manual choice;
 - I/O page: the registers (PLC words decoded, AIKENSA's answers), a virtual PLC on simulated stations;

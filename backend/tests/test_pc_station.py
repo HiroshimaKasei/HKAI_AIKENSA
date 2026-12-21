@@ -138,7 +138,7 @@ def test_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             "simulated",
         )
         assert r["file"] == "data/station/station.yaml"
-        assert {t["key"] for t in r["templates"]} == {"ic4x2-sio", "simulated"}
+        assert {t["key"] for t in r["templates"]} == {"agc", "ic4x2-sio", "simulated"}  # agc: branch agc
         steps = c.get("/api/setup").json()["steps"]
         assert steps[0]["key"] == "pc" and steps[0]["status"] == "todo"
 

@@ -10,9 +10,14 @@ Last updated **2026-12-21** (branch `agc`). Read this first when you pick the wo
   the JXX_KENSA check on the platform's backend, trays, results with the legacy table's rules, the cycle controller) +
   `aikensa agc import-legacy` (4 part files, 22 checkpoints, results DB) + `tests/test_agc.py`. Tried: a real pymodbus
   client against the server; the 22 real checkpoints on the GPU with a synthetic frame (~150–180 ms per tray phase).
-  **Not done yet: the station wiring (phase B: the controller is not started by `aikensa serve`), the AGC 検査 screen
-  (phase C), the MySQL sender for `aikensa_agc`.** Not tried: real AGC images (the legacy folder has none), the PLC,
-  the camera. pyproject: `pymodbus` (base) and `albumentations` (ml: several AGC checkpoints need it to load).
+  Phase B done the same day: a station file with `agc:` starts the AGC machine with `aikensa serve` (Modbus server,
+  cycle, AGC MySQL sender), `/api/agc/…`, the AGC 検査 screen, 設定 → AGC (every AGC value of the PC: Modbus address /
+  port, cameras, instruction-5 shutdown, pause, MySQL database / table) + manual sections; station template `agc`,
+  dev station `agcdev` (run: `.\scripts\run.ps1 -Station agcdev`, after `aikensa agc import-legacy ..\AIKENSA_AGC -s
+  agcdev --apply`). Tried in the browser on `agcdev` with the 22 real models (virtual PLC, a real Modbus client).
+  **Not done yet: the rest of phase C (日常点検 / 品番選択 / I/O page / part editor / 検査結果 for AGC), the
+  open decisions in docs/AGC_PLAN.md.** Not tried: real AGC images (the legacy folder has none), the PLC, the camera,
+  the AGC MySQL table. pyproject: `pymodbus` (base) and `albumentations` (ml: several AGC checkpoints need it to load).
 - **2026-12-21, white balance from an area + 日常点検 before inspecting**: 設定 → 画質 → 範囲でホワイトバランス: a box drawn
   on the live view over something white / grey; red / blue ratios are set so it comes out neutral (a few rounds on new
   frames), auto white balance off, saved (`vision/white_balance.py`, `StationRuntime.white_balance_area`). 設定 → 検査画面 →

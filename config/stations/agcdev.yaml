@@ -1,0 +1,40 @@
+# AGC development station (branch agc): no camera, no PLC needed.
+#   cam1: synthetic 3072 x 2048 frames (there are no saved AGC images yet), cam2: synthetic tape camera.
+#   The Modbus server listens on 127.0.0.1:15020; the I/O page has a virtual PLC (agc.virtual_plc).
+#   Parts + models: backend\.venv\Scripts\python.exe -m aikensa agc import-legacy ..\AIKENSA_AGC -s agcdev --apply
+id: agcdev
+name: AGC 開発用 (シミュレーション)
+description: Simulated AGC machine for development on any Windows PC.
+
+cameras:
+  - id: cam1
+    name: 合成画像 / Synthetic tray
+    driver: synthetic
+    resolution: [3072, 2048]
+    fps: 5
+  - id: cam2
+    name: 合成画像 / Synthetic tape
+    driver: synthetic
+    resolution: [1280, 720]
+    fps: 5
+
+io:
+  driver: sim
+  poll_interval_ms: 50
+
+agc:
+  camera: cam1
+  tape_camera: cam2
+  plc_host: 127.0.0.1
+  plc_port: 15020
+  allow_shutdown: false
+  virtual_plc: true
+
+inference:
+  device: cuda:0
+
+ui:
+  language: ja
+
+mysql:
+  enabled: false

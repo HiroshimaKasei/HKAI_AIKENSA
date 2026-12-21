@@ -50,6 +50,12 @@ class StationRef(BaseModel):
     name: str
 
 
+class AgcBriefOut(BaseModel):
+    plc_connected: bool
+    listening: bool
+    part: str | None
+
+
 class StatusOut(BaseModel):
     station: StationRef
     running: bool
@@ -62,6 +68,7 @@ class StatusOut(BaseModel):
     camera_problems: list[CameraProblemOut] = Field(
         [], description="The same problems, typed: the screen shows what to check and do for each kind"
     )
+    agc: AgcBriefOut | None = Field(None, description="AGC machine (branch agc); None = not an AGC station")
 
 
 class EventOut(BaseModel):

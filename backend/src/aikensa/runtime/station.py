@@ -12,7 +12,7 @@ import logging
 import threading
 import time
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
@@ -74,6 +74,9 @@ from aikensa.runtime.production import ProductionController
 from aikensa.runtime.sam_models import SamModels
 from aikensa.vision.white_balance import Rect, WhiteBalanceError, balance
 
+if TYPE_CHECKING:
+    from aikensa.agc.machine import AgcMachine
+
 log = logging.getLogger(__name__)
 
 TriggerSource = Literal["io", "ui", "api", "assistant"]  # assistant = an agent, confirmed by a person
@@ -122,6 +125,12 @@ class StationRuntime:
         # part settings on the same repository (アセット管理): looked for with the models, taken by hand
         self.part_updates = PartUpdates(paths, self.inspector.library, self.model_updates, config.id)
         self.model_updates.after_check = self._look_for_parts
+        # AGC machine (branch agc): Modbus server + tray cycle instead of the button-triggered one
+        self.agc: AgcMachine | None = None
+        if config.agc is not None:
+            from aikensa.agc.machine import AgcMachine
+
+            self.agc = AgcMachine(self)
         # 画像の共有: a share of the images to one place, in the background; the collecting PC takes them
         self.image_share = ImageShare(
             paths, config.id, self.results, self.images_root, lambda: self.production.state == "busy", bus
@@ -147,6 +156,8 @@ class StationRuntime:
         self.model_updates.start()
         self.image_share.start()
         self.daily_gate.start()
+        if self.agc is not None:
+            self.agc.start()
         if self.production.part:  # the part remembered from the last run
             self.production.warm_up(self.production.part)
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
@@ -162,6 +173,8 @@ class StationRuntime:
                 s.stop()
             self._started = False
         self.acquisition.close()
+        if self.agc is not None:
+            self.agc.stop()
         self.daily_gate.stop()
         self.mysql.stop()
         self.image_retention.stop()
@@ -355,7 +368,7 @@ class StationRuntime:
         return n, accepted, why
 
     def mysql_status(self) -> dict[str, Any]:
-        return self.mysql.status()
+        return self.agc.mysql.status() if self.agc else self.mysql.status()
 
     # -- MySQL connection (Settings page) --------------------------------------------------------
     def _apply_mysql_local(self) -> MySqlCredentials:
@@ -446,11 +459,11 @@ class StationRuntime:
             "user": creds.user,
             "password_set": bool(creds.password),
             "sources": dict(self._mysql_sources),
-            "database": cfg.database,
-            "table": cfg.table,
+            "database": self.agc.cfg.mysql_database if self.agc else cfg.database,
+            "table": self.agc.cfg.mysql_table if self.agc else cfg.table,
             "part_name_override": cfg.part_name_override,
             "machine_no": self._machine_no,
-            "status": self.mysql.status(),
+            "status": self.agc.mysql.status() if self.agc else self.mysql.status(),
         }
 
     def set_mysql(self, values: dict[str, Any]) -> dict[str, Any]:
@@ -468,6 +481,8 @@ class StationRuntime:
         save_mysql_connection(self.paths, cur.model_copy(update=upd))
         creds = self._apply_mysql_local()
         self.mysql.reconfigure(self.config.mysql, creds, self._machine_no)
+        if self.agc is not None:
+            self.agc.reconfigure_mysql()
         log.info("MySQL settings saved (host=%s user=%s enabled=%s)", creds.host, creds.user,
                  self.config.mysql.enabled)  # fmt: skip
         return self.mysql_settings()
@@ -484,6 +499,8 @@ class StationRuntime:
                 pw,
                 int(values.get("port") or creds.port),
             )
+        if self.agc is not None:  # AGC: its own database / table (設定 → AGC)
+            return self.agc.mysql.check(creds)
         return self.mysql.check(self.config.mysql, creds)
 
     # -- PLC input timing (Settings page) --------------------------------------------------------
@@ -621,6 +638,13 @@ class StationRuntime:
             "production": self.production.state,
             "camera_warnings": self.camera_warnings(),
             "camera_problems": self.camera_problems(),
+            "agc": None
+            if self.agc is None
+            else {
+                "plc_connected": self.agc.server.clients > 0,
+                "listening": self.agc.server.listening,
+                "part": self.agc.controller.part.id if self.agc.controller.part else None,
+            },
         }
 
     def camera_problems(self) -> list[dict[str, str | None]]:

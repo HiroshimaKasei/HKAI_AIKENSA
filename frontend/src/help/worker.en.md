@@ -310,6 +310,20 @@ After a set number of OK parts, a prompt appears in the middle of the screen wit
 
 Press **OK** when the work is done. Prompts only count OK parts. For some parts the current count goes back to 0 by itself after packing.
 
+### AGC machine {#inspection-agc}
+
+On the AGC machine the inspection screen shows a tray of 5 parts. The part, lot, serial and the instructions come from the PLC: there is no inspect button and no part selection.
+
+- **Top row**: part, lot, serial, the PLC's instruction (1 set check, 2 tape check, 3 re-inspection) and the PLC connection (green = connected).
+- **Left**: the picture and result of positions 1–5: **none** (orange), **Set OK / Tape OK** (green), **NG** (red). Before an inspection the live picture, after it the result picture. The small text is the left / right offset (px).
+- **Right**: OK / NG of the lot and of today, per hour, today's total. **Correct the counts** (+1 / −1 / +10 / −10) and **Reset the lot counts** work only once the PLC has sent a lot.
+- **Inspect** / **Tape check**: inspect from the screen. The result is shown and stored but never sent to the PLC.
+- **Part (daily check)**: inspect as the chosen part instead of the PLC's. Set it back to **The PLC's part** afterwards.
+- **Tape camera**: only shows the tape (not used for the inspection).
+
+> [!NOTE]
+> When the PLC stays "waiting", check the PLC's power and cable, and the listen address on Settings → AGC.
+
 ## Results {#results}
 
 The inspections stored on this PC, newest first. The list refreshes every 10 seconds.

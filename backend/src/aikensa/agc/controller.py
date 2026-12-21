@@ -91,6 +91,7 @@ class AgcController:
         station: str = "agc",
         pause_ms: int = 150,
         idle_s: float = 0.5,
+        on_part: Callable[[AgcPart | None], None] | None = None,
     ) -> None:
         self.bank = bank
         self.map = regmap
@@ -102,6 +103,7 @@ class AgcController:
         self.station = station
         self.pause_s = pause_ms / 1000
         self.idle_s = idle_s
+        self.on_part = on_part  # a new part is selected (the station loads its models)
         self.lot_serial = LotSerial()
         self.part: AgcPart | None = None
         self.manual_part: str | None = None  # 日常点検: the operator's choice wins over the PLC
@@ -117,9 +119,9 @@ class AgcController:
         self._dirty = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._ui_request: tuple[Phase, str] | None = (
-            None  # (phase, source): an inspection asked on the screen
-        )
+        self._live: tuple[str, float, list[bytes]] | None = None  # (part, when, strips): live view
+        # (phase, source): an inspection asked on the screen
+        self._ui_request: tuple[Phase, str] | None = None
         bank.subscribe(self._on_registers)
 
     # -- lifecycle ----------------------------------------------------------------------------------
@@ -230,6 +232,11 @@ class AgcController:
             self.statuses = [None] * len(new.positions) if new else [None] * 5
             log.info("AGC part: %s", new.id if new else None)
             self._publish("agc.part", part=new.id if new else None, code=code, manual=manual is not None)
+            if self.on_part is not None:
+                try:
+                    self.on_part(new)
+                except Exception:
+                    log.exception("part change hook failed")
 
     # -- one inspection -----------------------------------------------------------------------------
     def _run(self, part: AgcPart, phase: Phase, code: int, w: PlcWords, source: str, write_plc: bool) -> None:
@@ -322,9 +329,6 @@ class AgcController:
                 "image_dir": image_dir,
             }
         )
-        if tray is not None:
-            kind = "set" if phase == "set" else "tape"
-            self.statuses = ["absent" if p.state == "absent" else f"{kind}_{p.state}" for p in tray.positions]
         view = PhaseView(
             phase=phase,
             ts=ts.isoformat(timespec="milliseconds"),
@@ -335,7 +339,12 @@ class AgcController:
             source=source,
             jpegs=[encode_jpeg(a, 85, STRIP_JPEG_WIDTH) for a in tray.annotated] if tray else [],
         )
-        with self._lock:
+        with self._lock:  # the screen sees the statuses and their pictures together
+            if tray is not None:
+                kind = "set" if phase == "set" else "tape"
+                self.statuses = [
+                    "absent" if p.state == "absent" else f"{kind}_{p.state}" for p in tray.positions
+                ]
             self.last[phase] = view
         self.busy = None
         if write_plc:
@@ -427,12 +436,21 @@ class AgcController:
             "per_hour": self.store.parts_per_hour(all_parts),
         }
 
-    def live_strips(self, width: int = STRIP_JPEG_WIDTH) -> list[bytes]:
-        """The positions of the selected part in a fresh frame (the live view of the 検査 page)."""
+    def live_strips(self, width: int = STRIP_JPEG_WIDTH, max_age_s: float = 0.4) -> list[bytes]:
+        """The positions of the selected part in a fresh frame (the live view of the 検査 page); the five
+        strips of one frame are kept ``max_age_s`` so the screen's five requests cut the frame once."""
         part = self.part
         if part is None:
             return []
-        return [encode_jpeg(s, 80, width) for s in position_strips(self.hooks.grab(), part)]
+        now = time.monotonic()
+        with self._lock:
+            cached = self._live
+        if cached is not None and cached[0] == part.id and now - cached[1] < max_age_s:
+            return cached[2]
+        jpegs = [encode_jpeg(s, 80, width) for s in position_strips(self.hooks.grab(), part)]
+        with self._lock:
+            self._live = (part.id, now, jpegs)
+        return jpegs
 
     def status(self) -> dict[str, Any]:
         w = self.words

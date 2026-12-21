@@ -16,6 +16,7 @@ from aikensa import __version__
 from aikensa.api.deps import AppState
 from aikensa.api.routes import (
     acquisition,
+    agc,
     assistant,
     calibration,
     cameras,
@@ -120,6 +121,7 @@ def create_app(
     app.include_router(part_updates.router)
     app.include_router(assistant.router)
     app.include_router(local_ai.router)
+    app.include_router(agc.router)
     app.router.routes.append(Route("/mcp", endpoint=state.mcp, include_in_schema=False))
     _mount_frontend(app, paths.frontend_dist)
     return app

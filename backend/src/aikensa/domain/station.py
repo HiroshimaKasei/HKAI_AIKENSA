@@ -309,6 +309,60 @@ class StorageFile(_Strict):
     updated_at: datetime | None = None
 
 
+# --------------------------------------------------------------------------------------------
+# AGC machine (branch agc): docs/AGC_PLAN.md
+# --------------------------------------------------------------------------------------------
+class AgcSettings(_Strict):
+    """What 設定 → AGC changes. In the station file every field has its default; a PC's own values are in
+    ``data/settings/<station>/agc.yaml`` (:class:`AgcSettingsFile`, None = the station file's value)."""
+
+    camera: str = Field("cam1", description="Camera that sees the tray (inspection)")
+    tape_camera: str | None = Field(
+        None, description="Camera shown as the tape camera (view only); None = none"
+    )
+    plc_host: str = Field(
+        "0.0.0.0", description="Address the Modbus TCP server listens on (0.0.0.0 = every one)"
+    )
+    plc_port: int = Field(502, ge=1, le=65535)
+    allow_shutdown: bool = Field(False, description="PLC instruction 5 shuts this PC down (legacy behaviour)")
+    pause_ms: int = Field(150, ge=0, le=2000, description="Pause before the result words (legacy 150 ms)")
+    mysql_database: str = "aikensa_agc"
+    mysql_table: str = "inspection_results"
+
+
+class AgcStationConfig(AgcSettings):
+    """The station is an AGC machine: the AGC cycle runs instead of the button-triggered one."""
+
+    virtual_plc: bool = Field(
+        False, description="Development only: the I/O page may write the PLC's words (a virtual PLC)"
+    )
+
+
+class AgcSettingsFile(_Strict):
+    """data/settings/<station>/agc.yaml (設定 → AGC). None = the station file's value."""
+
+    camera: str | None = None
+    tape_camera: str | None = None
+    no_tape_camera: bool = False  # True = no tape camera on this PC (None above means "station file")
+    plc_host: str | None = None
+    plc_port: int | None = Field(None, ge=1, le=65535)
+    allow_shutdown: bool | None = None
+    pause_ms: int | None = Field(None, ge=0, le=2000)
+    mysql_database: str | None = None
+    mysql_table: str | None = None
+    updated_at: datetime | None = None
+
+    def apply(self, base: AgcStationConfig) -> AgcStationConfig:
+        upd = {
+            k: v
+            for k, v in self.model_dump(exclude={"updated_at", "no_tape_camera"}).items()
+            if v is not None
+        }
+        if self.no_tape_camera:
+            upd["tape_camera"] = None
+        return base.model_copy(update=upd)
+
+
 class StationConfig(_Strict):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
     name: str = Field(description="Shown in the header; this PC's own station: set on セットアップ / 設定")
@@ -326,6 +380,7 @@ class StationConfig(_Strict):
     metrics: MetricsConfig = MetricsConfig()
     calibration: CalibrationConfig = CalibrationConfig()
     camera_requirements: CameraRequirements = CameraRequirements()
+    agc: AgcStationConfig | None = Field(None, description="AGC machine (branch agc): docs/AGC_PLAN.md")
 
     @field_validator("cameras")
     @classmethod
@@ -352,13 +407,28 @@ class StationConfig(_Strict):
         return self
 
     @model_validator(mode="after")
+    def _agc_cameras_exist(self) -> StationConfig:
+        if self.agc is not None:
+            known = {c.id for c in self.cameras}
+            for name in ("camera", "tape_camera"):
+                cid = getattr(self.agc, name)
+                if cid is not None and cid not in known:
+                    raise ValueError(f"agc.{name}: unknown camera id '{cid}'")
+            if self.agc.camera == self.agc.tape_camera:
+                raise ValueError("agc: the tape camera cannot be the inspection camera")
+        return self
+
+    @model_validator(mode="after")
     def _real_camera_resolution(self) -> StationConfig:
         req = self.camera_requirements
         if not req.enforce:
             return self
+        tape = self.agc.tape_camera if self.agc else None
         for c in self.cameras:
             if not isinstance(c, IC4CameraConfig | OpenCVCameraConfig):
                 continue  # simulators are exempt
+            if c.id == tape:
+                continue  # AGC: the tape camera is a plain USB camera, only shown
             if c.driver not in req.drivers:
                 raise ValueError(
                     f"camera {c.id}: driver '{c.driver}' is not allowed (camera_requirements.drivers: "

@@ -191,6 +191,15 @@ Atur exposure, gain, white balance, hue, saturasi, gamma, black level, ketajaman
 
 Dengan nilai default, penekanan terpendek yang dikenali adalah 90 ms.
 
+### AGC {#agc}
+
+Hanya tampil di mesin AGC (menggantikan tab Input PLC). Nilai disimpan di PC ini (`data/settings/<ID stasiun>/agc.yaml`) dan langsung berlaku.
+
+- **PLC (server Modbus TCP)**: AIKENSA adalah server; PLC terhubung ke sini. **Alamat dengar** (0.0.0.0 = semua alamat PC ini; AGC lama memakai 192.168.3.11) dan **Port** (bawaan 502). Menyimpan langsung memindahkan server (tidak saat pemeriksaan). Tampil "mendengarkan" dan jumlah koneksi PLC.
+- **Kamera**: **kamera inspeksi** (IC4) yang melihat tray, dan **kamera tape** hanya tampilan (atau tidak ada).
+- **Siklus inspeksi**: **Instruksi PLC 5 mematikan PC** (seperti AGC lama; off = hanya dicatat) dan **jeda sebelum menulis hasil** (bawaan 150 ms).
+- **MySQL (hasil AGC)**: **database** (bawaan aikensa_agc) dan **tabel** (bawaan inspection_results) yang menerima OK / NG per lot dan serial. Login dan on / off ada di tab MySQL; tes koneksinya memeriksa database ini.
+
 ### Layar inspeksi {#display}
 
 ![Pengaturan → Layar inspeksi](img/e-settings-display.jpg)

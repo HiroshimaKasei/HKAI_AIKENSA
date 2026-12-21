@@ -3586,6 +3586,186 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agc/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agc Status */
+        get: operations["agc_status_api_agc_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/strips/{index}.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agc Strip
+         * @description One position (1..n): ``live`` = cut from a fresh frame; otherwise the result picture of that phase.
+         */
+        get: operations["agc_strip_api_agc_strips__index__jpg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agc Inspect
+         * @description Inspect the tray now (検査 / テープ検査 buttons): stored and shown, never written to the PLC.
+         */
+        post: operations["agc_inspect_api_agc_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/counters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Agc Adjust */
+        post: operations["agc_adjust_api_agc_counters_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/counters/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Agc Reset */
+        post: operations["agc_reset_api_agc_counters_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/manual-part": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Agc Manual Part */
+        put: operations["agc_manual_part_api_agc_manual_part_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agc Runs */
+        get: operations["agc_runs_api_agc_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agc Settings */
+        get: operations["agc_settings_api_agc_settings_get"];
+        /** Agc Set Settings */
+        put: operations["agc_set_settings_api_agc_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/registers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agc Registers */
+        get: operations["agc_registers_api_agc_registers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/virtual-plc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agc Virtual Plc
+         * @description Development stations (``agc.virtual_plc``): write words as the PLC would.
+         */
+        post: operations["agc_virtual_plc_api_agc_virtual_plc_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3788,6 +3968,317 @@ export interface components {
             reason: string | null;
             /** Detected */
             detected: number;
+        };
+        /** AgcAdjustIn */
+        AgcAdjustIn: {
+            /**
+             * Ok Delta
+             * @default 0
+             */
+            ok_delta: number;
+            /**
+             * Ng Delta
+             * @default 0
+             */
+            ng_delta: number;
+        };
+        /** AgcBriefOut */
+        AgcBriefOut: {
+            /** Plc Connected */
+            plc_connected: boolean;
+            /** Listening */
+            listening: boolean;
+            /** Part */
+            part: string | null;
+        };
+        /** AgcCameraRef */
+        AgcCameraRef: {
+            /** Id */
+            id: string;
+            /** Driver */
+            driver: string;
+        };
+        /** AgcCountersOut */
+        AgcCountersOut: {
+            /** Part */
+            part: number;
+            /** Lot */
+            lot: string | null;
+            lot_counts: components["schemas"]["AgcPair"];
+            today: components["schemas"]["AgcPair"];
+            /**
+             * Today Total
+             * @description 本日合計: OK + NG positions of today, every AGC part
+             */
+            today_total: number;
+            /**
+             * Per Hour
+             * @description 時間当たり (breaks taken out)
+             */
+            per_hour: number;
+        };
+        /** AgcInspectIn */
+        AgcInspectIn: {
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "set" | "tape" | "reinspection";
+        };
+        /** AgcManualPartIn */
+        AgcManualPartIn: {
+            /**
+             * Part Id
+             * @description 日常点検: this part instead of the PLC's; None = the PLC's
+             */
+            part_id?: string | null;
+        };
+        /** AgcMySqlOut */
+        AgcMySqlOut: {
+            /** State */
+            state: string;
+            /** Last Error */
+            last_error: string | null;
+            /** Database */
+            database: string;
+            /** Table */
+            table: string;
+            /** Pending */
+            pending: number;
+            /** Oldest */
+            oldest: string | null;
+        };
+        /** AgcPair */
+        AgcPair: {
+            /** Ok */
+            ok: number;
+            /** Ng */
+            ng: number;
+        };
+        /** AgcPartRef */
+        AgcPartRef: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: {
+                [key: string]: string | null;
+            };
+            /** Plc Code */
+            plc_code: number;
+            /** Positions */
+            positions?: number | null;
+        };
+        /** AgcPhaseOut */
+        AgcPhaseOut: {
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "set" | "tape" | "reinspection";
+            /** Ts */
+            ts: string;
+            /** Part Id */
+            part_id: string;
+            /** Lot */
+            lot: string | null;
+            /** Serial */
+            serial: string | null;
+            /** Source */
+            source: string;
+            /** Jpegs */
+            jpegs: number;
+            /**
+             * Result
+             * @description positions, words, counts (agc/tray.py TrayResult.to_json)
+             */
+            result: {
+                [key: string]: unknown;
+            };
+        };
+        /** AgcPlcWords */
+        AgcPlcWords: {
+            /** Part Number */
+            part_number: number;
+            /** Instruction */
+            instruction: number;
+            /** Iv4 Lot */
+            iv4_lot: boolean;
+        };
+        /** AgcPlcWriteIn */
+        AgcPlcWriteIn: {
+            /**
+             * Words
+             * @description register address -> value (0..65535)
+             */
+            words: {
+                [key: string]: number;
+            };
+        };
+        /** AgcRegistersOut */
+        AgcRegistersOut: {
+            /** Read */
+            read: {
+                [key: string]: number | number[];
+            };
+            /** Write */
+            write: {
+                [key: string]: number;
+            };
+            /** Decoded */
+            decoded: {
+                [key: string]: unknown;
+            };
+            /** Map */
+            map: {
+                [key: string]: unknown;
+            };
+            /** Ts */
+            ts: string;
+        };
+        /** AgcRunOut */
+        AgcRunOut: {
+            /** Id */
+            id: number;
+            /** Ts */
+            ts: string;
+            /** Part Id */
+            part_id: string;
+            /** Partname */
+            partName: number;
+            /** Phase */
+            phase: string;
+            /** Instruction */
+            instruction: number;
+            /** Trigger */
+            trigger: string;
+            /** Lotnumber */
+            lotNumber: string | null;
+            /** Serialnumber */
+            serialNumber: string | null;
+            /** Inspector */
+            inspector: string | null;
+            /** Ok */
+            ok: number;
+            /** Ng */
+            ng: number;
+            /** Absent */
+            absent: number;
+            /** Pallet Error */
+            pallet_error: number;
+            /** Source */
+            source: string;
+            /** Duration Ms */
+            duration_ms: number | null;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+        };
+        /** AgcServerOut */
+        AgcServerOut: {
+            /** Host */
+            host: string;
+            /** Port */
+            port: number;
+            /** Listening */
+            listening: boolean;
+            /** Clients */
+            clients: number;
+            /** Connected */
+            connected: boolean;
+            /** Error */
+            error: string | null;
+        };
+        /** AgcSettingValues */
+        AgcSettingValues: {
+            /** Camera */
+            camera: string;
+            /** Tape Camera */
+            tape_camera: string | null;
+            /** Plc Host */
+            plc_host: string;
+            /** Plc Port */
+            plc_port: number;
+            /** Allow Shutdown */
+            allow_shutdown: boolean;
+            /** Pause Ms */
+            pause_ms: number;
+            /** Mysql Database */
+            mysql_database: string;
+            /** Mysql Table */
+            mysql_table: string;
+        };
+        /**
+         * AgcSettingsIn
+         * @description Only the keys sent change. null = back to the station file; tape_camera "" = no tape camera.
+         */
+        AgcSettingsIn: {
+            /** Camera */
+            camera?: string | null;
+            /** Tape Camera */
+            tape_camera?: string | null;
+            /** Plc Host */
+            plc_host?: string | null;
+            /** Plc Port */
+            plc_port?: number | null;
+            /** Allow Shutdown */
+            allow_shutdown?: boolean | null;
+            /** Pause Ms */
+            pause_ms?: number | null;
+            /** Mysql Database */
+            mysql_database?: string | null;
+            /** Mysql Table */
+            mysql_table?: string | null;
+        };
+        /** AgcSettingsOut */
+        AgcSettingsOut: {
+            values: components["schemas"]["AgcSettingValues"];
+            /** @description the station file's values (what 元に戻す gives) */
+            station: components["schemas"]["AgcSettingValues"];
+            /**
+             * Local
+             * @description settings this PC changed
+             */
+            local: string[];
+            /** Cameras */
+            cameras: components["schemas"]["AgcCameraRef"][];
+            /** Virtual Plc */
+            virtual_plc: boolean;
+            server: components["schemas"]["AgcServerOut"];
+            mysql: components["schemas"]["AgcMySqlOut"];
+        };
+        /** AgcStatusOut */
+        AgcStatusOut: {
+            part: components["schemas"]["AgcPartRef"] | null;
+            /** Manual Part */
+            manual_part: string | null;
+            /** Lot */
+            lot: string | null;
+            /** Serial */
+            serial: string | null;
+            plc: components["schemas"]["AgcPlcWords"] | null;
+            /** Busy */
+            busy: ("set" | "tape" | "reinspection") | null;
+            /**
+             * Statuses
+             * @description per position: absent / set_ok / set_ng / tape_ok / tape_ng
+             */
+            statuses: (string | null)[];
+            /** Last */
+            last: {
+                [key: string]: components["schemas"]["AgcPhaseOut"];
+            };
+            counters: components["schemas"]["AgcCountersOut"] | null;
+            /** Camera */
+            camera: string;
+            /** Tape Camera */
+            tape_camera: string | null;
+            server: components["schemas"]["AgcServerOut"];
+            mysql: components["schemas"]["AgcMySqlOut"];
+            /** Parts */
+            parts: components["schemas"]["AgcPartRef"][];
+            /** Virtual Plc */
+            virtual_plc: boolean;
         };
         /** AliasDetailOut */
         AliasDetailOut: {
@@ -9923,6 +10414,8 @@ export interface components {
              * @default []
              */
             camera_problems: components["schemas"]["CameraProblemOut"][];
+            /** @description AGC machine (branch agc); None = not an AGC station */
+            agc?: components["schemas"]["AgcBriefOut"] | null;
         };
         /** StepTypeOut */
         StepTypeOut: {
@@ -16727,6 +17220,312 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HfFilesOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_status_api_agc_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgcStatusOut"];
+                };
+            };
+        };
+    };
+    agc_strip_api_agc_strips__index__jpg_get: {
+        parameters: {
+            query?: {
+                source?: "live" | "set" | "tape" | "reinspection";
+            };
+            header?: never;
+            path: {
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_inspect_api_agc_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgcInspectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_adjust_api_agc_counters_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgcAdjustIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgcCountersOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_reset_api_agc_counters_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgcCountersOut"] | null;
+                };
+            };
+        };
+    };
+    agc_manual_part_api_agc_manual_part_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgcManualPartIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_runs_api_agc_runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgcRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_settings_api_agc_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgcSettingsOut"];
+                };
+            };
+        };
+    };
+    agc_set_settings_api_agc_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgcSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgcSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_registers_api_agc_registers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgcRegistersOut"];
+                };
+            };
+        };
+    };
+    agc_virtual_plc_api_agc_virtual_plc_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgcPlcWriteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

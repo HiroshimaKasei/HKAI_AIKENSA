@@ -31,6 +31,7 @@ import { FitScreen, fillStyle, useFitScreen } from "@/components/FitScreen";
 import { FpsText } from "@/components/FpsText";
 import { LivePreview } from "@/components/LivePreview";
 import { AgentSettingsCard } from "@/components/AgentSettingsCard";
+import { AgcSettingsCards } from "@/components/AgcSettingsCard";
 import { AssistantSettingsPanel } from "@/components/AssistantSettingsCard";
 import { DailyRuleCard } from "@/components/DailyCheckNotice";
 import { ImageSharePanel } from "@/components/ImageSharePanel";
@@ -378,6 +379,8 @@ export function DevicesCard({ data }: { data: CameraSettings }) {
 
 export function SettingsPage() {
   const { t } = useTranslation();
+  const { data: status } = useStatus();
+  const agc = !!status?.agc; // AGC machine (branch agc): 設定 → AGC instead of the SiO / button page
   const [params] = useSearchParams(); // ?tab=… (links from セットアップ)
   const q = useQuery({
     queryKey: ["cameraSettings"],
@@ -410,7 +413,11 @@ export function SettingsPage() {
           <Tabs.Tab value="pc">{t("settings.tabPc")}</Tabs.Tab>
           <Tabs.Tab value="cameras">{t("settings.tabCameras")}</Tabs.Tab>
           <Tabs.Tab value="image">{t("settings.tabImage")}</Tabs.Tab>
-          <Tabs.Tab value="plc">{t("settings.tabPlc")}</Tabs.Tab>
+          {agc ? (
+            <Tabs.Tab value="agc">{t("settings.tabAgc")}</Tabs.Tab>
+          ) : (
+            <Tabs.Tab value="plc">{t("settings.tabPlc")}</Tabs.Tab>
+          )}
           <Tabs.Tab value="display">{t("settings.tabDisplay")}</Tabs.Tab>
           <Tabs.Tab value="metrics">{t("settings.tabMetrics")}</Tabs.Tab>
           <Tabs.Tab value="storage">{t("settings.tabStorage")}</Tabs.Tab>
@@ -449,6 +456,9 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="image" style={fit ? fillStyle() : undefined}>
           {q.data && <CameraControlsCard cameraIds={q.data.cameras.map((c) => c.id)} fit={fit} />}
+        </Tabs.Panel>
+        <Tabs.Panel value="agc" style={panel}>
+          {agc && <AgcSettingsCards />}
         </Tabs.Panel>
         <Tabs.Panel value="plc" style={panel}>
           <SioAddressCard />

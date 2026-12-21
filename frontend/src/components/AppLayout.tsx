@@ -67,9 +67,9 @@ const HELP: [string, string][] = [
   ["/system", "engineer#system"],
 ];
 /** Tabs with a section of their own: settings tabs keep their name, part sections are parts-<ptab>. */
-const SETTINGS_TABS = ["pc", "cameras", "image", "plc", "display", "metrics", "storage", "share", "mysql", "updates", "sam", "assistant", "agents"];
+const SETTINGS_TABS = ["pc", "cameras", "image", "plc", "agc", "display", "metrics", "storage", "share", "mysql", "updates", "sam", "assistant", "agents"];
 const PART_TABS = ["basic", "area", "clips", "detect"];
-function helpLink(pathname: string, search: string): string {
+function helpLink(pathname: string, search: string, agc = false): string {
   if (pathname.startsWith("/help")) return "/help";
   const hit = HELP.find(([p]) => pathname === p || pathname.startsWith(p + "/"));
   const [doc, base] = (hit?.[1] ?? (pathname === "/" ? "worker#dashboard" : "worker")).split("#");
@@ -78,6 +78,7 @@ function helpLink(pathname: string, search: string): string {
   const tab = q.get("tab") ?? "";
   const ptab = q.get("ptab") ?? "";
   if (pathname === "/settings" && SETTINGS_TABS.includes(tab)) section = tab;
+  if (pathname === "/inspection" && agc) section = "inspection-agc"; // AGC machine (branch agc)
   if (pathname === "/engineering/parts") {
     if (tab === "transfer" || tab === "assets") section = tab;
     else if (PART_TABS.includes(ptab)) section = `parts-${ptab}`;
@@ -222,7 +223,7 @@ export function AppLayout() {
             ))}
             <Button
               component={Link}
-              to={helpLink(pathname, search)}
+              to={helpLink(pathname, search, !!status?.agc)}
               size="xs"
               variant="light"
               leftSection={<IconBook2 size={16} />}
@@ -278,7 +279,7 @@ export function AppLayout() {
         <CameraProblems problems={status?.camera_problems ?? []} />
         {/* a new PC has no parts until a part package (.zip) is imported */}
         <NoNameBanner showButton={pathname !== "/engineering/setup"} />
-        <NoPartsBanner showButton={pathname !== "/engineering/parts"} />
+        {!status?.agc && <NoPartsBanner showButton={pathname !== "/engineering/parts"} />}
         {/* a page that crashes shows its error instead of a blank window; another page clears it */}
         <ErrorBoundary key={pathname}>
           <Outlet />

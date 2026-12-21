@@ -14,6 +14,15 @@ export type NewPartOut = Schemas["NewPartOut"];
 export type PartDraft = Schemas["DraftOut"];
 export type PartDraftItem = Schemas["DraftItemOut"];
 export type Status = Schemas["StatusOut"];
+export type AgcStatus = Schemas["AgcStatusOut"];
+export type AgcSettings = Schemas["AgcSettingsOut"];
+export type AgcSettingsIn = Schemas["AgcSettingsIn"];
+export type AgcRegisters = Schemas["AgcRegistersOut"];
+export type AgcCounters = Schemas["AgcCountersOut"];
+export type AgcPhase = Schemas["AgcInspectIn"]["phase"];
+/** One position's picture: live (cut from a fresh frame) or the result of a phase; `v` defeats caching. */
+export const agcStripUrl = (index: number, source: "live" | AgcPhase, v: string | number = Date.now()) =>
+  `/api/agc/strips/${index}.jpg?source=${source}&v=${encodeURIComponent(String(v))}`;
 export type AgentSettings = Schemas["AssistantSettingsOut"];
 export type AgentSettingsIn = Required<Schemas["AssistantSettingsIn"]>;
 export type AgentCard = Schemas["AssistantCardOut"];
@@ -277,6 +286,23 @@ export const boardImageUrl = (board: BoardKind, px = 24) =>
 
 export const api = {
   status: () => request<Status>("/api/status"),
+  agcStatus: () => request<AgcStatus>("/api/agc/status"),
+  agcInspect: (phase: AgcPhase) =>
+    request<void>("/api/agc/inspect", { method: "POST", body: JSON.stringify({ phase }) }),
+  agcAdjust: (ok_delta: number, ng_delta: number) =>
+    request<AgcCounters | null>("/api/agc/counters", {
+      method: "POST",
+      body: JSON.stringify({ ok_delta, ng_delta }),
+    }),
+  agcReset: () => request<AgcCounters | null>("/api/agc/counters/reset", { method: "POST" }),
+  agcManualPart: (part_id: string | null) =>
+    request<void>("/api/agc/manual-part", { method: "PUT", body: JSON.stringify({ part_id }) }),
+  agcSettings: () => request<AgcSettings>("/api/agc/settings"),
+  setAgcSettings: (body: AgcSettingsIn) =>
+    request<AgcSettings>("/api/agc/settings", { method: "PUT", body: JSON.stringify(body) }),
+  agcRegisters: () => request<AgcRegisters>("/api/agc/registers"),
+  agcVirtualPlc: (words: Record<number, number>) =>
+    request<void>("/api/agc/virtual-plc", { method: "POST", body: JSON.stringify({ words }) }),
   systemInfo: () => request<SystemInfo>("/api/system/info"),
   quitInfo: () => request<QuitInfo>("/api/system/quit"),
   quit: () => request<QuitInfo>("/api/system/quit", { method: "POST" }),

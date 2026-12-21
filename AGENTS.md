@@ -161,7 +161,13 @@ backend/src/aikensa/
                     modbus (RegisterBank + pymodbus TCP server), parts (data/agc/parts/<id>.yaml), check (JXX_KENSA
                     port: Δx of keypoint classes 0 / 1 per end tile, centre tiles), tray (crops, part-exist, markers,
                     PLC words), store (agc_* tables: counts per part / lot / serial, runs, adjustments, MySQL outbox),
-                    controller (instruction edges 0 / 1 / 2 / 3 / 5), legacy (import from ..\AIKENSA_AGC)
+                    controller (instruction edges 0 / 1 / 2 / 3 / 5), legacy (import from ..\AIKENSA_AGC),
+                    machine (StationRuntime.agc when the station file has `agc:`: bank + server + controller + store +
+                    MySQL; 設定 → AGC values in data/settings/<station>/agc.yaml, applied live), mysql (agc_outbox →
+                    aikensa_agc.inspection_results, login from 設定 → MySQL); routes in api/routes/agc.py (/api/agc/…);
+                    screens pages/AgcInspectionPage.tsx (検査 on an AGC station), components/AgcSettingsCard.tsx;
+                    station template config/station_templates/agc.yaml, dev station config/stations/agcdev.yaml
+                    (synthetic cameras, Modbus on 127.0.0.1:15020, virtual PLC = POST /api/agc/virtual-plc)
 backend/tests/      pytest (uses temp install roots; no hardware needed); fixtures/library = the part files as they
                     left git on 2026-12-11 (reference recipes for tests); fixtures/parts = retired recipes kept as
                     legacy-parity references (KENGEN)

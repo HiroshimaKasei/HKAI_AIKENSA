@@ -13,7 +13,7 @@ export interface EventLine {
 export const slotName = (alias: string) => (alias.split("@")[0] ?? alias).replace("/", " / ");
 
 const HIDDEN =
-  /^(production\.(state|counters|settings|prompt_done)|inspection\.trigger|io\.(input|outputs)|local_ai\.job|calibration\.view|acquisition\.(trigger|armed)|assistant\.|system\.|station\.(stopped|renamed))/;
+  /^(production\.(state|counters|settings|prompt_done)|inspection\.trigger|io\.(input|outputs)|local_ai\.job|calibration\.view|acquisition\.(trigger|armed)|assistant\.|system\.|station\.(stopped|renamed)|agc\.(lot|busy|idle|counters|settings|warmed))/;
 
 export function eventLine(
   e: AikensaEvent,
@@ -47,6 +47,20 @@ export function eventLine(
       const color = { OK: "green", NG: "red" }[s("status")] ?? "orange";
       return { text: `${part(s("recipe_id"))}: ${s("status")}${why && s("status") !== "OK" ? ` (${why})` : ""}`, color };
     }
+    case "agc.result": {
+      const r = d.result as { ok?: number; ng?: number } | undefined;
+      const ng = r?.ng ?? 0;
+      const phase = t(`agc.phase_${s("phase")}`);
+      return { text: t("agc.evResult", { part: part(s("part")), phase, ok: r?.ok ?? 0, ng }), color: ng ? "red" : "green" };
+    }
+    case "agc.part":
+      return d.part ? { text: t("agc.evPart", { part: part(s("part")) }) } : null;
+    case "agc.plc":
+      return { text: t(d.connected ? "agc.evPlcOn" : "agc.evPlcOff"), color: d.connected ? undefined : "red" };
+    case "agc.shutdown":
+      return { text: t(d.allowed ? "agc.evShutdown" : "agc.evShutdownOff"), color: "orange" };
+    case "agc.error":
+      return { text: t("events.error", { message: s("message") }), color: "red" };
     case "production.warmed":
       return { text: t("events.warmed", { part: part(s("part")) }) };
     case "production.rejected":
