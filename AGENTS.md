@@ -102,7 +102,8 @@ backend/src/aikensa/
                     data/settings/mysql.yaml = MySQL connection of this PC; local_ai.yaml = AI assistant of this PC);
                     gpu_priority.py: inspection first: the AI process is frozen from the press to the result;
                     daily_gate.py: 日常点検 before inspecting (設定 → 検査画面, off by default; daily_check.yaml): every gauge
-                    position OK within N h (24), else the 検査 button is refused with `daily_check`
+                    position OK within N h (24), else the 検査 button is refused with `daily_check`; when a complete
+                    日常点検 runs out the 検査員 number is cleared once (daily_check_state.yaml)
   vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic,
                     white_balance (設定 → 画質: balance ratios from a box on the live view, auto off, saved)
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import

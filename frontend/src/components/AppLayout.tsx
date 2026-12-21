@@ -38,6 +38,7 @@ import { AgentScreen } from "@/components/AgentCard";
 import { AssistantButton } from "@/components/AssistantChat";
 import { AssistantFloat } from "@/components/AssistantFloat";
 import { AikensaLogo, CompanyLogo } from "@/components/Brand";
+import { HeaderClock } from "@/components/HeaderClock";
 import { QuitButton } from "@/components/QuitButton";
 import { CameraProblems } from "@/components/CameraProblems";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -201,6 +202,7 @@ export function AppLayout() {
             </Text>
           </Group>
           <Group gap="sm" wrap="nowrap">
+            <HeaderClock />
             <StateBadge
               state={wsState}
               label={`${t("app.backend")}: ${t(`state.${wsState}`)}`}

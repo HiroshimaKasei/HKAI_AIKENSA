@@ -197,7 +197,7 @@ With the defaults, the shortest recognised press is 90 ms.
 
 - **Display time**: seconds the result image stays on screen after an inspection (default 3 s, 0 = until switched by hand). A part's own value wins.
 - **Result image line width**: thickness of measurement lines and frames (default ×0.6). Applies from the next inspection.
-- **Daily check** (default off): with **Daily check before inspecting** on, parts can be inspected only for **A daily check is valid for** (default 24 h) after the daily check was OK at every position. When that time has passed, when no daily check was done yet, or when the last one was NG, the inspection and part selection screens show a red "**Do the daily check first**" with the steps, and the inspect button is refused (the daily check itself is always possible). A gauge position whose model was updated must be measured again. A station without a daily check part only gets a notice; nothing is stopped.
+- **Daily check** (default off): with **Daily check before inspecting** on, parts can be inspected only for **A daily check is valid for** (default 24 h) after the daily check was OK at every position. When that time has passed, when no daily check was done yet, or when the last one was NG, the inspection and part selection screens show a red "**Do the daily check first**" with the steps, and the inspect button is refused (the daily check itself is always possible). When it runs out, the employee number is cleared once too, and the next person enters theirs (PPMS stays). A gauge position whose model was updated must be measured again. A station without a daily check part only gets a notice; nothing is stopped.
 
 ### Running time {#metrics}
 

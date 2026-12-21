@@ -49,7 +49,7 @@ This manual is for the workers who inspect parts on the line. A normal day goes 
 
 The screen has three parts:
 
-1. **Header** (top): connection states, the manual, the language switch and the Quit button
+1. **Header** (top): date and time, connection states, the manual, the language switch and the Quit button
 2. **Menu** (left): switches between screens
 3. **Work area** (right): the screen you chose
 
@@ -58,12 +58,13 @@ The screen has three parts:
 ![Header](img/w-header.jpg)
 
 1. **Inspection Software**: move the mouse over it to see this PC's station name.
-2. **Server**: the link to AIKENSA itself. "Connected" (green) is normal.
-3. **I/O**: the link to the PLC (inspect button). "Connected" (green) is normal.
-4. **cam1 / cam2**: the two cameras. "Running" (green) is normal.
-5. **Manual**: opens this manual, at the part about the screen you are on.
-6. **日本語 / EN / ID**: switches the language of the screen (Japanese, English, Indonesian).
-7. **Quit**: quits AIKENSA.
+2. **Date and time**: today's date (weekday) and the time now, from this PC's clock. Shown on every screen.
+3. **Server**: the link to AIKENSA itself. "Connected" (green) is normal.
+4. **I/O**: the link to the PLC (inspect button). "Connected" (green) is normal.
+5. **cam1 / cam2**: the two cameras. "Running" (green) is normal.
+6. **Manual**: opens this manual, at the part about the screen you are on.
+7. **日本語 / EN / ID**: switches the language of the screen (Japanese, English, Indonesian).
+8. **Quit**: quits AIKENSA.
 
 > [!TIP] Before you start work
 > Check that Server, I/O, cam1 and cam2 in the header are all **green**. If one is red or grey, see [Troubleshooting](#trouble).
@@ -136,7 +137,7 @@ Frame colours:
 > [!NOTE] How the daily check works
 > - A daily-check measurement is recorded like a normal inspection (it needs the employee number), but it is never counted as production.
 > - You may measure a position again as often as you like. The last result of the day counts.
-> - On a station where "Daily check before inspecting" is on, the inspection and part selection screens show a red "Do the daily check first" 24 hours (the set time) after the daily check, and inspection stops. Press **Go to the daily check**, measure, and go back to inspecting when all are OK.
+> - On a station where "Daily check before inspecting" is on, the inspection and part selection screens show a red "Do the daily check first" 24 hours (the set time) after the daily check, and inspection stops. Press **Go to the daily check**, measure, and go back to inspecting when all are OK. When it runs out, **the employee number is cleared too**: the next person to work enters their own number again.
 > - While the daily check screen is open, the inspect button measures the gauge too. When you leave the screen, the previous part is selected again.
 
 ### When it is NG {#daily-ng}

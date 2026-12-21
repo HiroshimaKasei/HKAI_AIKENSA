@@ -49,7 +49,7 @@ Buku panduan ini untuk operator yang menginspeksi part di lini produksi. Satu ha
 
 Layar terdiri dari tiga bagian:
 
-1. **Header** (atas): status koneksi, buku panduan, pengalih bahasa, dan tombol Keluar
+1. **Header** (atas): tanggal dan waktu, status koneksi, buku panduan, pengalih bahasa, dan tombol Keluar
 2. **Menu** (kiri): berpindah antarlayar
 3. **Area kerja** (kanan): layar yang Anda pilih
 
@@ -58,12 +58,13 @@ Layar terdiri dari tiga bagian:
 ![Header](img/w-header.jpg)
 
 1. **Software Inspeksi**: arahkan mouse ke tulisan ini untuk melihat nama stasiun PC ini.
-2. **Server**: koneksi ke AIKENSA itu sendiri. "Terhubung" (hijau) berarti normal.
-3. **I/O**: koneksi ke PLC (tombol inspeksi). "Terhubung" (hijau) berarti normal.
-4. **cam1 / cam2**: dua kamera. "Berjalan" (hijau) berarti normal.
-5. **Manual**: membuka buku panduan ini, pada bagian tentang layar yang sedang Anda buka.
-6. **日本語 / EN / ID**: mengganti bahasa layar (Jepang, Inggris, Indonesia).
-7. **Keluar**: keluar dari AIKENSA.
+2. **Tanggal dan waktu**: tanggal hari ini (hari) dan waktu sekarang, dari jam PC ini. Tampil di setiap layar.
+3. **Server**: koneksi ke AIKENSA itu sendiri. "Terhubung" (hijau) berarti normal.
+4. **I/O**: koneksi ke PLC (tombol inspeksi). "Terhubung" (hijau) berarti normal.
+5. **cam1 / cam2**: dua kamera. "Berjalan" (hijau) berarti normal.
+6. **Manual**: membuka buku panduan ini, pada bagian tentang layar yang sedang Anda buka.
+7. **日本語 / EN / ID**: mengganti bahasa layar (Jepang, Inggris, Indonesia).
+8. **Keluar**: keluar dari AIKENSA.
 
 > [!TIP] Sebelum mulai bekerja
 > Pastikan Server, I/O, cam1, dan cam2 di header semuanya **hijau**. Jika ada yang merah atau abu-abu, lihat [Pemecahan masalah](#trouble).
@@ -136,7 +137,7 @@ Warna bingkai:
 > [!NOTE] Cara kerja pemeriksaan harian
 > - Pengukuran pemeriksaan harian dicatat seperti inspeksi biasa (memerlukan nomor karyawan), tetapi tidak pernah dihitung sebagai produksi.
 > - Anda boleh mengukur ulang suatu posisi sesering yang Anda mau. Hasil terakhir pada hari itu yang berlaku.
-> - Di stasiun yang menyalakan "Pemeriksaan harian sebelum inspeksi", layar inspeksi dan pemilihan part menampilkan "Lakukan pemeriksaan harian dulu" berwarna merah 24 jam (waktu yang diatur) setelah pemeriksaan harian, dan inspeksi berhenti. Tekan **Ke pemeriksaan harian**, ukur, lalu kembali ke inspeksi jika semua OK.
+> - Di stasiun yang menyalakan "Pemeriksaan harian sebelum inspeksi", layar inspeksi dan pemilihan part menampilkan "Lakukan pemeriksaan harian dulu" berwarna merah 24 jam (waktu yang diatur) setelah pemeriksaan harian, dan inspeksi berhenti. Tekan **Ke pemeriksaan harian**, ukur, lalu kembali ke inspeksi jika semua OK. Saat waktunya habis, **nomor karyawan juga dihapus**: orang berikutnya yang bekerja memasukkan lagi nomornya sendiri.
 > - Selama layar pemeriksaan harian terbuka, tombol inspeksi juga mengukur gauge. Saat Anda meninggalkan layar ini, part sebelumnya dipilih kembali.
 
 ### Jika NG {#daily-ng}

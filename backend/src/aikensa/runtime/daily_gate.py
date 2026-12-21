@@ -7,14 +7,24 @@ screens say what to do: go to 日常点検 and measure the gauge. A measurement 
 than the gauge has now (a model update) does not count. Without any 日常点検 position on this station
 nothing is refused (the screens say that the gauge is missing). Off by default; the 日常点検 itself is
 never refused.
+
+When the 日常点検 runs out (rule on), the 検査員 number (社員番号) is cleared once, so whoever works next
+enters their own number again (a background check every 15 s, also right after the start: a PC switched
+on the next morning). Only the end of a complete 日常点検 counts; when it ended and which end was handled
+are kept in ``daily_check_state.yaml``, so a restart in the middle of the 日常点検 clears nothing again.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import yaml
+
+from aikensa.domain.results import OperatorEntry
 from aikensa.domain.station import DailyRuleFile
 from aikensa.engine.library import Inspector
 from aikensa.runtime.local_settings import load_daily_rule, save_daily_rule
@@ -25,6 +35,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 BLOCKING = ("never", "expired", "ng")
+CHECK_S = 15.0  # how often the background thread looks whether the 日常点検 ran out
 
 
 def other_models(insp: Inspector, recipe_id: str, used: dict[str, str] | None) -> bool:
@@ -41,6 +52,76 @@ def other_models(insp: Inspector, recipe_id: str, used: dict[str, str] | None) -
 class DailyGate:
     def __init__(self, rt: StationRuntime) -> None:
         self.rt = rt
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    # -- the 検査員 number is entered again after the 日常点検 ran out ------------------------------
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name="daily_gate", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=5)
+        self._thread = None
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.check_expiry()
+            except Exception:  # never stop checking for one bad read
+                log.exception("日常点検 expiry check failed")
+            self._stop.wait(CHECK_S)
+
+    @property
+    def _state_file(self) -> Path:
+        return self.rt.paths.settings_dir / self.rt.config.id / "daily_check_state.yaml"
+
+    def _read_state(self) -> dict[str, Any]:
+        try:
+            raw = yaml.safe_load(self._state_file.read_text(encoding="utf-8")) or {}
+            return raw if isinstance(raw, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _write_state(self, **values: Any) -> None:
+        f = self._state_file
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(yaml.safe_dump({**self._read_state(), **values}), encoding="utf-8")
+        tmp.replace(f)
+
+    def check_expiry(self, now: datetime | None = None) -> bool:
+        """Clear the 検査員 number once when a complete 日常点検 has run out (rule on). True when cleared.
+
+        Only the end of a period in which every position was OK counts (``valid_until`` seen while OK):
+        a first 日常点検 that is only half done, or one measured again half-way, clears nothing."""
+        if not self.rule().required:
+            return False
+        now = now or datetime.now()
+        st = self.status(now)
+        state = self._read_state()
+        if st["state"] == "ok":
+            if st["valid_until"] and st["valid_until"] != state.get("valid_until"):
+                self._write_state(valid_until=st["valid_until"])
+            return False
+        until = state.get("valid_until")
+        if st["state"] != "expired" or not until or until == state.get("inspector_cleared_for"):
+            return False
+        if datetime.fromisoformat(until) > now:
+            return False  # not run out yet (e.g. a gauge position added since)
+        self._write_state(inspector_cleared_for=until)
+        prod = self.rt.production
+        if not prod.operator.inspector_id:
+            return False
+        prod.set_operator(OperatorEntry(inspector_id=None, ppms=prod.operator.ppms))
+        log.info("日常点検 ran out (%s): 検査員 number cleared", until)
+        self.rt.bus.publish("daily_check.expired", since=until)
+        return True
 
     def rule(self) -> DailyRuleFile:
         return load_daily_rule(self.rt.paths, self.rt.config.id)

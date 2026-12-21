@@ -146,6 +146,7 @@ class StationRuntime:
         self.sam.start()
         self.model_updates.start()
         self.image_share.start()
+        self.daily_gate.start()
         if self.production.part:  # the part remembered from the last run
             self.production.warm_up(self.production.part)
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
@@ -161,6 +162,7 @@ class StationRuntime:
                 s.stop()
             self._started = False
         self.acquisition.close()
+        self.daily_gate.stop()
         self.mysql.stop()
         self.image_retention.stop()
         self.sam.stop()

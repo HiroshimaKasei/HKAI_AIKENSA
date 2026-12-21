@@ -10,7 +10,8 @@ Last updated **2026-12-18**. Read this first when you pick the work up again, th
   frames), auto white balance off, saved (`vision/white_balance.py`, `StationRuntime.white_balance_area`). 設定 → 検査画面 →
   日常点検 (off by default, `runtime/daily_gate.py`, data/settings/<station>/daily_check.yaml): every gauge position needs
   an OK from the last 24 h (set), else the 検査 button is refused (`daily_check`) and 検査 / 品番選択 show a red notice with
-  the steps and a button to 日常点検. Tested with a simulated camera model and fake gauge results; **white balance not yet
+  the steps and a button to 日常点検. When a complete 日常点検 runs out, the 社員番号 is cleared once (the next worker
+  enters theirs; PPMS stays). Header: date and time on every page (`HeaderClock.tsx`, this PC's clock). Tested with a simulated camera model and fake gauge results; **white balance not yet
   tried on a real DFK 33UX178** (its balance ratio range and how many rounds it needs).
 - **2026-12-21, 画像の共有** (設定 → 画像の共有, `image_share/`, docs/IMAGE_SHARE.md): every station sends every NG / RECHECK
   and 30 % of the other inspections (nama + kekka) to a private Hugging Face Storage Bucket `<owner>/aikensa-images` next to

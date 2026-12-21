@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aikensa.core.paths import AppPaths
+from aikensa.domain.results import OperatorEntry
 from aikensa.results.store import InspectionRow, ResultStore
 from aikensa.runtime.daily_gate import DailyGate
 from aikensa.vision.white_balance import WhiteBalanceError, area_colour, balance, corrected
@@ -43,9 +44,20 @@ def runtime(tmp_path: Path, gauges: bool = True) -> Any:
         config=SimpleNamespace(id="line1"),
         results=ResultStore(tmp_path / "data" / "db" / "results.db"),
         inspector=SimpleNamespace(library=lib),
-        production=SimpleNamespace(enabled=lambda rid: True),
+        production=Production(),
         bus=SimpleNamespace(publish=lambda *a, **k: None),
     )
+
+
+class Production:
+    def __init__(self) -> None:
+        self.operator = OperatorEntry(inspector_id="1234", ppms="P1")
+
+    def enabled(self, rid: str) -> bool:
+        return True
+
+    def set_operator(self, entry: OperatorEntry) -> None:
+        self.operator = entry
 
 
 def measure(rt: Any, rid: str, status: str, ts: datetime) -> None:
@@ -91,6 +103,44 @@ def test_daily_check_before_inspecting(tmp_path: Path) -> None:
 
     gate.set_rule(False, 24)
     assert not gate.blocks("TP1/RH")
+
+
+def test_inspector_number_cleared_when_the_daily_check_runs_out(tmp_path: Path) -> None:
+    rt = runtime(tmp_path)
+    gate = DailyGate(rt)
+    t0 = datetime.now().replace(microsecond=0)
+    measure(rt, "GAUGE/1", "OK", t0)
+    measure(rt, "GAUGE/2", "OK", t0)
+    assert not gate.check_expiry(t0 + timedelta(hours=30))  # rule off: nothing is cleared
+    gate.set_rule(True, 24)
+
+    assert not gate.check_expiry(t0 + timedelta(hours=1))  # OK: remembers until when
+    assert not gate.check_expiry(t0 + timedelta(hours=23))
+    assert rt.production.operator.inspector_id == "1234"
+    assert gate.check_expiry(t0 + timedelta(hours=24, seconds=5))  # ran out: entered again
+    assert rt.production.operator == OperatorEntry(inspector_id=None, ppms="P1")  # PPMS stays
+
+    rt.production.set_operator(OperatorEntry(inspector_id="5678", ppms="P1"))  # the next worker
+    measure(rt, "GAUGE/1", "OK", t0 + timedelta(hours=25))  # half of the new 日常点検
+    assert not gate.check_expiry(t0 + timedelta(hours=25, minutes=1))  # cleared once only
+    assert not DailyGate(rt).check_expiry(t0 + timedelta(hours=25, minutes=2))  # also after a restart
+    assert rt.production.operator.inspector_id == "5678"
+    measure(rt, "GAUGE/2", "OK", t0 + timedelta(hours=25, minutes=3))
+    assert not gate.check_expiry(t0 + timedelta(hours=25, minutes=4))  # OK again
+    assert gate.check_expiry(t0 + timedelta(hours=49, seconds=1))  # the next day: again
+    assert rt.production.operator.inspector_id is None
+
+
+def test_first_daily_check_half_done_clears_nothing(tmp_path: Path) -> None:
+    rt = runtime(tmp_path)
+    gate = DailyGate(rt)
+    gate.set_rule(True, 24)
+    t0 = datetime.now().replace(microsecond=0)
+    measure(rt, "GAUGE/1", "OK", t0)  # never OK at every position yet
+    assert gate.status(t0 + timedelta(hours=30))["state"] == "expired"
+    assert not gate.check_expiry(t0 + timedelta(minutes=1))
+    assert not gate.check_expiry(t0 + timedelta(hours=30))
+    assert rt.production.operator.inspector_id == "1234"
 
 
 def test_no_gauge_on_this_station_refuses_nothing(tmp_path: Path) -> None:

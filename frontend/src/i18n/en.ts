@@ -232,6 +232,9 @@ const en: Translation = {
     partsWaiting: "New part settings on the server ({{n}})",
     started: "AIKENSA started",
     cameras: "Camera roles changed",
+    dailyExpired: "The daily check ran out. The employee number was cleared (the next person enters theirs)",
+    dailyRuleOn: "Daily check before inspecting: on ({{hours}} h)",
+    dailyRuleOff: "Daily check before inspecting: off",
     warmed: "{{part}}: ready to inspect",
     rejected: {
       no_part: "No inspection: no part is selected",
@@ -1469,11 +1472,11 @@ const en: Translation = {
     needTitle: "Do the daily check first",
     why: {
       never: "The daily check has not been done yet. Inspection is not possible until it is done.",
-      expired: "More than {{hours}} hours have passed since the last daily check ({{at}}). Inspection is not possible until it is done.",
+      expired: "More than {{hours}} hours have passed since the last daily check ({{at}}). Enter your employee number again and do the daily check. Inspection is not possible until it is done.",
       ng: "The last daily check was NG. Put the gauge back and measure again.",
     },
     step1: "Press \"Go to the daily check\" below",
-    step2: "Put the gauge and measure every position",
+    step2: "Enter your employee number, put the gauge and measure every position",
     step3: "When all are OK, come back to this screen and inspect",
     missing: "Positions still to do: {{list}}",
     go: "Go to the daily check",

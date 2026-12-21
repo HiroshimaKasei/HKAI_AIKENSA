@@ -60,6 +60,10 @@ export function eventLine(
       return { text: t("events.parts") };
     case "calibration.saved":
       return { text: t("events.calibration") };
+    case "daily_check.expired":
+      return { text: t("events.dailyExpired"), color: "orange" };
+    case "daily_check.rule":
+      return { text: t(d.required ? "events.dailyRuleOn" : "events.dailyRuleOff", { hours: s("hours") }) };
     case "images.cleanup":
       return { text: t("events.cleanup", { n: s("deleted_files") }) };
     case "local_ai.state":

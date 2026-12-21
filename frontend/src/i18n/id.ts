@@ -234,6 +234,9 @@ const id: Translation = {
     partsWaiting: "Ada pengaturan part baru di server ({{n}})",
     started: "AIKENSA dimulai",
     cameras: "Peran kamera diubah",
+    dailyExpired: "Pemeriksaan harian sudah habis waktunya. Nomor karyawan dihapus (orang berikutnya memasukkan nomornya)",
+    dailyRuleOn: "Pemeriksaan harian sebelum inspeksi: menyala ({{hours}} jam)",
+    dailyRuleOff: "Pemeriksaan harian sebelum inspeksi: mati",
     warmed: "{{part}}: siap diinspeksi",
     rejected: {
       no_part: "Tidak diinspeksi: part belum dipilih",
@@ -1471,11 +1474,11 @@ const id: Translation = {
     needTitle: "Lakukan pemeriksaan harian dulu",
     why: {
       never: "Pemeriksaan harian belum dilakukan. Inspeksi tidak bisa dilakukan sampai selesai.",
-      expired: "Sudah lebih dari {{hours}} jam sejak pemeriksaan harian terakhir ({{at}}). Inspeksi tidak bisa dilakukan sampai selesai.",
+      expired: "Sudah lebih dari {{hours}} jam sejak pemeriksaan harian terakhir ({{at}}). Masukkan lagi nomor karyawan Anda dan lakukan pemeriksaan harian. Inspeksi tidak bisa dilakukan sampai selesai.",
       ng: "Pemeriksaan harian terakhir NG. Letakkan ulang gauge dan ukur lagi.",
     },
     step1: "Tekan \"Ke pemeriksaan harian\" di bawah",
-    step2: "Letakkan gauge dan ukur setiap posisi",
+    step2: "Masukkan nomor karyawan Anda, letakkan gauge, dan ukur setiap posisi",
     step3: "Jika semua OK, kembali ke layar ini dan lakukan inspeksi",
     missing: "Posisi yang belum: {{list}}",
     go: "Ke pemeriksaan harian",
