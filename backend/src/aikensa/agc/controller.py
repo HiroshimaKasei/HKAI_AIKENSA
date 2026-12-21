@@ -62,6 +62,8 @@ class AgcHooks:
     inspector: Callable[[], str | None] = lambda: None  # 検査員 number on the screen
     on_shutdown: Callable[[], None] | None = None  # instruction 5; None = ignored (logged)
     gpu: Callable[[], Any] | None = None  # context manager: inspection has the GPU
+    # DIO outputs: ("busy", True / False), ("result", "OK" / "NG" / None = no part), ("error", True)
+    signal: Callable[[str, Any], None] | None = None
 
 
 @dataclass
@@ -246,6 +248,7 @@ class AgcController:
         ts = datetime.now()
         t0 = time.monotonic()
         self.busy = phase
+        self._signal("busy", True)
         self._publish("agc.busy", phase=phase, part=part.id, source=source)
         try:
             tray: TrayResult | None = None
@@ -273,6 +276,8 @@ class AgcController:
             duration = (time.monotonic() - t0) * 1000
         except Exception as exc:
             self.busy = None
+            self._signal("error", True)
+            self._signal("busy", False)
             log.exception("AGC %s inspection of %s failed", phase, part.id)
             self._publish("agc.error", phase=phase, part=part.id, message=f"{type(exc).__name__}: {exc}")
             return
@@ -347,6 +352,12 @@ class AgcController:
                 ]
             self.last[phase] = view
         self.busy = None
+        if tray is not None:
+            verdict = "NG" if tray.ng_count else "OK" if tray.ok_count else None
+        else:
+            verdict = "NG" if w.iv4_ng else "OK" if w.iv4_ok else None
+        self._signal("result", verdict)
+        self._signal("busy", False)
         if write_plc:
             time.sleep(self.pause_s)
         self._publish(
@@ -384,6 +395,14 @@ class AgcController:
 
     def _write(self, address: int, value: int) -> None:
         self.bank.write(address, [int(value)], source="aikensa")
+
+    def _signal(self, kind: str, value: Any) -> None:
+        if self.hooks.signal is None:
+            return
+        try:
+            self.hooks.signal(kind, value)
+        except Exception:
+            log.exception("DIO output %s failed", kind)
 
     def _publish(self, type_: str, **data: Any) -> None:
         if self.bus is not None:

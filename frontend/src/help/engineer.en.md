@@ -197,8 +197,15 @@ Shown only on an AGC machine (instead of the PLC input tab). The values are save
 
 - **PLC (Modbus TCP server)**: AIKENSA is the server; the PLC connects to it. **Listen address** (0.0.0.0 = every address of this PC; the old AGC used 192.168.3.11) and **Port** (default 502). Saving switches the server at once (not during an inspection). It shows "listening" and the number of PLC connections.
 - **Cameras**: the **inspection camera** (IC4) that sees the tray, and the **tape camera**, view only (or none).
-- **Inspection cycle**: **PLC instruction 5 shuts the PC down** (as the old AGC; off = only logged) and the **pause before writing the results** (default 150 ms).
+- **Inspection cycle**: **PLC instruction 5 shuts the PC down** (off by default; on = as the old AGC, off = only logged) and the **pause before writing the results** (default 150 ms).
 - **MySQL (AGC results)**: the **database** (default aikensa_agc) and **table** (default inspection_results) that get OK / NG per lot and serial. Login and on / off are on the MySQL tab; its connection test checks this database.
+
+### DIO {#dio}
+
+Shown only on an AGC machine: the digital I/O unit (SiO), saved on this PC and applied at once.
+
+- **DIO (SiO unit)**: **Not used** (default) / **Used**. To use one, enter the **IP address** and **port** (default 40001), check it with **Connection test** (reads the inputs once, never writes an output), then **Save and connect**. The current inputs and outputs are shown below. On the AGC the inputs are only shown.
+- **Output bits**: which output bit means **OK** / **NG** / **Busy** / **Error** (empty = not used; all empty by default). Busy is on while a tray is inspected, OK / NG is the last tray's result (both off when no part), Error = could not inspect. Cleared by the next tray. A bit no longer used is switched off.
 
 ### Inspection screen {#display}
 

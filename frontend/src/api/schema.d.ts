@@ -1471,6 +1471,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/io/dio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Dio
+         * @description DIO (SiO unit) on / off on this PC, with its address. Saved, then the I/O reconnects at once.
+         *     409 while an inspection is running, 422 for an address missing.
+         */
+        put: operations["put_dio_api_settings_io_dio_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/io/outputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Io Outputs
+         * @description Which output bit means OK / NG / busy / error on this PC (null = station file).
+         */
+        put: operations["put_io_outputs_api_settings_io_outputs_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/io/test": {
         parameters: {
             query?: never;
@@ -5990,6 +6031,21 @@ export interface components {
             /** Image Jpeg B64 */
             image_jpeg_b64: string;
         };
+        /**
+         * DioIn
+         * @description DIO (SiO unit) on this PC. enabled: true = used, false = none, null = the station file's choice.
+         */
+        DioIn: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /**
+             * Host
+             * @description IPv4 address or host name
+             */
+            host?: string | null;
+            /** Port */
+            port?: number | null;
+        };
         /** DiscoverOut */
         DiscoverOut: {
             /** Ic4 */
@@ -7073,6 +7129,27 @@ export interface components {
             /** Port */
             port?: number | null;
         };
+        /**
+         * IoOutputsBits
+         * @description Output bits the program drives; None = not used.
+         */
+        IoOutputsBits: {
+            /** Ok */
+            ok?: number | null;
+            /** Ng */
+            ng?: number | null;
+            /** Busy */
+            busy?: number | null;
+            /** Error */
+            error?: number | null;
+        };
+        /**
+         * IoOutputsIn
+         * @description Output bits on this PC; outputs null = back to the station file's.
+         */
+        IoOutputsIn: {
+            outputs?: components["schemas"]["IoOutputsBits"] | null;
+        };
         /** IoStatusOut */
         IoStatusOut: {
             /** Driver */
@@ -7182,6 +7259,36 @@ export interface components {
             connected: boolean;
             /** Last Error */
             last_error: string | null;
+            /**
+             * Dio
+             * @description A DIO (SiO unit) is used (driver sio)
+             * @default false
+             */
+            dio: boolean;
+            /**
+             * Station Dio
+             * @description The station file uses a SiO unit
+             * @default false
+             */
+            station_dio: boolean;
+            /**
+             * Dio Local
+             * @description This PC switches the DIO on / off itself
+             * @default false
+             */
+            dio_local: boolean;
+            outputs?: components["schemas"]["IoOutputsBits"];
+            station_outputs?: components["schemas"]["IoOutputsBits"];
+            /**
+             * Outputs Local
+             * @default false
+             */
+            outputs_local: boolean;
+            /**
+             * Output Count
+             * @default 16
+             */
+            output_count: number;
         };
         /** LastResultOut */
         LastResultOut: {
@@ -13791,6 +13898,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["IoAddressIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IoTimingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_dio_api_settings_io_dio_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DioIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IoTimingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_io_outputs_api_settings_io_outputs_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IoOutputsIn"];
             };
         };
         responses: {

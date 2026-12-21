@@ -32,6 +32,7 @@ import { FpsText } from "@/components/FpsText";
 import { LivePreview } from "@/components/LivePreview";
 import { AgentSettingsCard } from "@/components/AgentSettingsCard";
 import { AgcSettingsCards } from "@/components/AgcSettingsCard";
+import { DioSettingsCards } from "@/components/DioSettingsCard";
 import { AssistantSettingsPanel } from "@/components/AssistantSettingsCard";
 import { DailyRuleCard } from "@/components/DailyCheckNotice";
 import { ImageSharePanel } from "@/components/ImageSharePanel";
@@ -414,7 +415,10 @@ export function SettingsPage() {
           <Tabs.Tab value="cameras">{t("settings.tabCameras")}</Tabs.Tab>
           <Tabs.Tab value="image">{t("settings.tabImage")}</Tabs.Tab>
           {agc ? (
-            <Tabs.Tab value="agc">{t("settings.tabAgc")}</Tabs.Tab>
+            <>
+              <Tabs.Tab value="agc">{t("settings.tabAgc")}</Tabs.Tab>
+              <Tabs.Tab value="dio">{t("settings.tabDio")}</Tabs.Tab>
+            </>
           ) : (
             <Tabs.Tab value="plc">{t("settings.tabPlc")}</Tabs.Tab>
           )}
@@ -459,6 +463,9 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="agc" style={panel}>
           {agc && <AgcSettingsCards />}
+        </Tabs.Panel>
+        <Tabs.Panel value="dio" style={panel}>
+          {agc && <DioSettingsCards />}
         </Tabs.Panel>
         <Tabs.Panel value="plc" style={panel}>
           <SioAddressCard />

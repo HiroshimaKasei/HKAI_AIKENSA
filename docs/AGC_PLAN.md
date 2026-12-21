@@ -69,7 +69,9 @@ the legacy app (same trays, compare the PLC words), then the switch.
 
 ## Decisions to confirm with the user / the line
 
-1. Instruction 5 (PC shutdown): keep it on the AGC station (legacy behaviour) — planned: on, per station switch.
+1. Instruction 5 (PC shutdown): **decided 2026-12-21: a switch on 設定 → AGC, OFF by default** (template too).
+   DIO (SiO unit): **decided 2026-12-21: 設定 → DIO on AGC stations** (used / not used + address, output bits for
+   OK / NG / busy / error driven by the AGC cycle; none by default; the button input is not used on the AGC).
 2. Failed inspection (no frame / model missing): nothing is written to the PLC (legacy: the same in effect). Should the
    PLC instead get "all NG"?
 3. The checks the legacy ran bypassed (set-right, tape-right, tape-centre) stay off. Retrain the centre as a

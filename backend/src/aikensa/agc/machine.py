@@ -69,6 +69,7 @@ class AgcMachine:
             inspector=lambda: rt.production.operator.inspector_id,
             on_shutdown=shutdown_pc if self.cfg.allow_shutdown else None,
             gpu=rt.gpu.inspection,
+            signal=self._outputs,
         )
         self.controller = AgcController(
             self.bank,
@@ -152,6 +153,28 @@ class AgcMachine:
                 log.warning("AGC warm-up of %s failed: %s", part.id, exc)
 
         threading.Thread(target=run, name="agc-warm-up", daemon=True).start()
+
+    def _outputs(self, kind: str, value: object) -> None:
+        """DIO outputs on the bits set on 設定 → DIO only (none by default). A new tray clears the last
+        verdict and error; OK = every part there passed, NG = at least one failed, nothing = no part."""
+        io, bits = self.rt.io, self.rt.config.io.outputs
+        if io is None:
+            return
+
+        def put(bit: int | None, on: bool) -> None:
+            if bit is not None:
+                io.set_output(bit, on)
+
+        if kind == "busy":
+            put(bits.busy, bool(value))
+            if value:
+                for b in (bits.ok, bits.ng, bits.error):
+                    put(b, False)
+        elif kind == "result":
+            put(bits.ok, value == "OK")
+            put(bits.ng, value == "NG")
+        elif kind == "error":
+            put(bits.error, bool(value))
 
     def _connection(self, clients: int) -> None:
         self.rt.bus.publish("agc.plc", connected=clients > 0, clients=clients)

@@ -197,8 +197,15 @@ Hanya tampil di mesin AGC (menggantikan tab Input PLC). Nilai disimpan di PC ini
 
 - **PLC (server Modbus TCP)**: AIKENSA adalah server; PLC terhubung ke sini. **Alamat dengar** (0.0.0.0 = semua alamat PC ini; AGC lama memakai 192.168.3.11) dan **Port** (bawaan 502). Menyimpan langsung memindahkan server (tidak saat pemeriksaan). Tampil "mendengarkan" dan jumlah koneksi PLC.
 - **Kamera**: **kamera inspeksi** (IC4) yang melihat tray, dan **kamera tape** hanya tampilan (atau tidak ada).
-- **Siklus inspeksi**: **Instruksi PLC 5 mematikan PC** (seperti AGC lama; off = hanya dicatat) dan **jeda sebelum menulis hasil** (bawaan 150 ms).
+- **Siklus inspeksi**: **Instruksi PLC 5 mematikan PC** (bawaan off; on = seperti AGC lama, off = hanya dicatat) dan **jeda sebelum menulis hasil** (bawaan 150 ms).
 - **MySQL (hasil AGC)**: **database** (bawaan aikensa_agc) dan **tabel** (bawaan inspection_results) yang menerima OK / NG per lot dan serial. Login dan on / off ada di tab MySQL; tes koneksinya memeriksa database ini.
+
+### DIO {#dio}
+
+Hanya tampil di mesin AGC: unit I/O digital (SiO), disimpan di PC ini dan langsung berlaku.
+
+- **DIO (unit SiO)**: **Tidak dipakai** (bawaan) / **Dipakai**. Untuk memakainya, isi **alamat IP** dan **port** (bawaan 40001), periksa dengan **Tes koneksi** (membaca input sekali, tidak pernah menulis output), lalu **Simpan dan sambungkan**. Input dan output saat ini tampil di bawah. Di AGC input hanya ditampilkan.
+- **Bit output**: bit output mana untuk **OK** / **NG** / **Sibuk** / **Error** (kosong = tidak dipakai; bawaan semua kosong). Sibuk menyala selama tray diperiksa, OK / NG adalah hasil tray terakhir (keduanya mati jika tidak ada part), Error = tidak dapat memeriksa. Dihapus oleh tray berikutnya. Bit yang tidak dipakai lagi dimatikan.
 
 ### Layar inspeksi {#display}
 

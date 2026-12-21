@@ -17,7 +17,8 @@ cameras:
     resolution: [1280, 720]
     fps: 30
 
-# no push button: the PLC's instructions arrive over Modbus (agc below)
+# DIO (SiO unit): none by default (the PLC's instructions arrive over Modbus, agc below). 設定 → DIO switches a
+# SiO unit on per PC (address) and says which output bit means OK / NG / busy / error.
 io:
   driver: sim
   poll_interval_ms: 50
@@ -27,7 +28,7 @@ agc:
   tape_camera: cam2
   plc_host: 0.0.0.0
   plc_port: 502
-  allow_shutdown: true    # PLC instruction 5 turns the PC off (legacy behaviour); 設定 → AGC
+  allow_shutdown: false   # PLC instruction 5 turns the PC off only when switched on (設定 → AGC; legacy: always)
   pause_ms: 150
   mysql_database: aikensa_agc
   mysql_table: inspection_results

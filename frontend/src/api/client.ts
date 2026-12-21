@@ -626,6 +626,10 @@ export const api = {
     }),
   setIoAddress: (body: Schemas["IoAddressIn"]) =>
     request<IoTiming>("/api/settings/io/address", { method: "PUT", body: JSON.stringify(body) }),
+  setDio: (body: Schemas["DioIn"]) =>
+    request<IoTiming>("/api/settings/io/dio", { method: "PUT", body: JSON.stringify(body) }),
+  setIoOutputs: (outputs: Schemas["IoOutputsBits"] | null) =>
+    request<IoTiming>("/api/settings/io/outputs", { method: "PUT", body: JSON.stringify({ outputs }) }),
   testIoAddress: (body: Schemas["IoTestIn"]) =>
     request<Schemas["IoTestOut"]>("/api/settings/io/test", { method: "POST", body: JSON.stringify(body) }),
   mysqlSettings: () => request<MySqlSettings>("/api/settings/mysql"),

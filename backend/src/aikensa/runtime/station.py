@@ -359,6 +359,9 @@ class StationRuntime:
         with self._lock:
             self._trigger_count += 1
             n = self._trigger_count
+        if source == "io" and self.agc is not None:  # AGC: the PLC starts the inspections over Modbus
+            log.info("DIO input ignored on an AGC station (trigger %d)", n)
+            return n, False, "agc"
         if source == "io" and self.acquisition.armed():  # データ収集 page open: the button captures
             self.bus.publish("acquisition.trigger", source=source, count=n)
             accepted, why = self.acquisition.trigger(source)
@@ -536,14 +539,21 @@ class StationRuntime:
             "address_local": sio and (local.host is not None or local.port is not None),
             "connected": bool(self.io and self.io.status.connected),
             "last_error": self.io.status.last_error if self.io else None,
+            "dio": sio,
+            "station_dio": isinstance(base, SioIoConfig),
+            "dio_local": local.dio is not None,
+            "outputs": io.outputs.model_dump(),
+            "station_outputs": base.outputs.model_dump(),
+            "outputs_local": local.outputs is not None,
+            "output_count": len(self.io.status.outputs) if self.io else 16,
         }
 
     def _apply_io_local(self, local: IoTimingFile, reconnect: bool) -> None:
         """Rebuild the ``io`` section from the station file + ``local`` and apply it to the running monitor:
         timing live; a new address replaces the monitor (it connects to the new unit)."""
         base = base_station(self.paths, self.config.id).io
-        base = base.model_copy(update={"outputs": self.config.io.outputs})
         io = apply_io_timing(self.config.model_copy(update={"io": base}), local).io
+        reconnect = reconnect or io.driver != self.config.io.driver
         with self._lock:
             self.config = self.config.model_copy(update={"io": io})
             if not self.io:
@@ -580,6 +590,45 @@ class StationRuntime:
         io = self.config.io
         assert isinstance(io, SioIoConfig)
         log.info("I/O address: SiO %s:%d", io.host, io.port)
+        return self.io_timing()
+
+    def _refuse_while_busy(self) -> None:
+        if self.production.state == "busy" or (self.agc is not None and self.agc.controller.busy):
+            raise RuntimeError("an inspection is running; try again when it has finished")
+
+    def set_dio(self, enabled: bool | None, host: str | None, port: int | None) -> dict[str, Any]:
+        """DIO (SiO unit) on this PC: on with an address, off (simulated I/O, nothing connected) or the
+        station file's choice (None). Reconnects at once; refused while an inspection is running."""
+        self._refuse_while_busy()
+        local = load_io_timing(self.paths, self.config.id) or IoTimingFile()
+        base = base_station(self.paths, self.config.id).io
+        new = IoTimingFile.model_validate({**local.model_dump(), "dio": enabled, "host": host, "port": port})
+        apply_io_timing(self.config.model_copy(update={"io": base}), new)  # raises on a bad combination
+        save_io_timing(self.paths, self.config.id, new)
+        self._apply_io_local(new, reconnect=True)
+        io = self.config.io
+        log.info("DIO: %s", f"SiO {io.host}:{io.port}" if isinstance(io, SioIoConfig) else "none (simulated)")
+        return self.io_timing()
+
+    def set_io_outputs(self, outputs: dict[str, int | None] | None) -> dict[str, Any]:
+        """Output bits on this PC (None = the station file's). Every bit used is switched off first, so no
+        output stays on from its old meaning."""
+        self._refuse_while_busy()
+        local = load_io_timing(self.paths, self.config.id) or IoTimingFile()
+        new = IoTimingFile.model_validate({**local.model_dump(), "outputs": outputs})
+        n = len(self.io.status.outputs) if self.io else 16
+        bits = [b for b in (new.outputs.model_dump().values() if new.outputs else []) if b is not None]
+        if any(b >= n for b in bits):
+            raise ValueError(f"output bits go from 0 to {n - 1}")
+        if len(bits) != len(set(bits)):
+            raise ValueError("two outputs on the same bit")
+        old = [b for b in self.config.io.outputs.model_dump().values() if b is not None]
+        save_io_timing(self.paths, self.config.id, new)
+        if self.io:
+            for b in old:
+                self.io.set_output(b, False)
+        self._apply_io_local(new, reconnect=False)
+        log.info("I/O outputs: %s", self.config.io.outputs.model_dump())
         return self.io_timing()
 
     def test_io_address(self, host: str, port: int) -> dict[str, Any]:

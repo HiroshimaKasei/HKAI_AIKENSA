@@ -214,3 +214,35 @@ def test_virtual_plc_only_where_allowed(tmp_path: Path) -> None:
 def test_not_an_agc_station(client: TestClient) -> None:
     assert client.get("/api/status").json()["agc"] is None
     assert client.get("/api/agc/status").status_code == 404
+
+
+def test_dio_on_off_and_outputs(agc: tuple[TestClient, Any]) -> None:
+    client, rt = agc
+    s = client.get("/api/settings/io").json()
+    assert s["dio"] is False and s["station_dio"] is False and s["outputs"]["ok"] is None
+    assert client.put("/api/settings/io/dio", json={"enabled": True}).status_code == 422  # no address
+    port = _free_port()  # nothing listens: the DIO is used but not connected
+    s = client.put("/api/settings/io/dio", json={"enabled": True, "host": "127.0.0.1", "port": port}).json()
+    assert s["dio"] and s["dio_local"] and s["driver"] == "sio" and s["port"] == port
+    s = client.put("/api/settings/io/dio", json={"enabled": False}).json()
+    assert not s["dio"] and s["driver"] == "sim"
+    assert client.put("/api/settings/io/outputs", json={"outputs": {"ok": 0, "ng": 0}}).status_code == 422
+    assert client.put("/api/settings/io/outputs", json={"outputs": {"ok": 99}}).status_code == 422
+    s = client.put(
+        "/api/settings/io/outputs", json={"outputs": {"ok": 0, "ng": 1, "busy": 2, "error": 3}}
+    ).json()
+    assert s["outputs"] == {"ok": 0, "ng": 1, "busy": 2, "error": 3} and s["outputs_local"]
+
+    # a tray from the screen: OK on bit 0, busy off again
+    client.put("/api/agc/manual-part", json={"part_id": "AGC_J30RH"})
+    _wait(lambda: rt.agc.controller.part is not None)
+    client.post("/api/agc/inspect", json={"phase": "set"})
+    _wait(lambda: "set" in client.get("/api/agc/status").json()["last"])
+    outs = _wait(lambda: (lambda o: o if o[0] else None)(rt.io.status.outputs))
+    assert outs[:4] == [True, False, False, False]
+    # the button input does not start anything on an AGC station
+    _, accepted, why = rt.trigger("io")
+    assert not accepted and why == "agc"
+    s = client.put("/api/settings/io/outputs", json={"outputs": None}).json()
+    assert s["outputs"]["ok"] is None and not s["outputs_local"]
+    _wait(lambda: rt.io.status.outputs[0] is False)  # switched off with its old meaning

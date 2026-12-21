@@ -563,6 +563,11 @@ class IoTimingFile(_Strict):
     debounce_ms: int | None = Field(None, ge=0, le=2000)
     host: str | None = Field(None, pattern=IO_HOST)
     port: int | None = Field(None, ge=1, le=65535)
+    dio: bool | None = Field(
+        None,
+        description="DIO (SiO unit) on this PC: True = used, False = none (simulated), None = station file",
+    )
+    outputs: OutputMap | None = Field(None, description="Output bits on this PC; None = the station file's")
     updated_at: datetime | None = None
 
 
@@ -570,7 +575,16 @@ def apply_io_timing(cfg: StationConfig, timing: IoTimingFile | None) -> StationC
     if timing is None:
         return cfg
     io = cfg.io
+    common = {"poll_interval_ms": io.poll_interval_ms, "trigger": io.trigger, "outputs": io.outputs}
+    if timing.dio is True and not isinstance(io, SioIoConfig):
+        if timing.host is None:
+            raise ValueError("DIO on: the SiO unit's address (host) is missing")
+        io = SioIoConfig(driver="sio", host=timing.host, **common)  # type: ignore[arg-type]
+    elif timing.dio is False and isinstance(io, SioIoConfig):
+        io = SimIoConfig(driver="sim", **common)  # type: ignore[arg-type]
     upd: dict[str, object] = {}
+    if timing.outputs is not None:
+        upd["outputs"] = timing.outputs
     if timing.poll_interval_ms is not None:
         upd["poll_interval_ms"] = timing.poll_interval_ms
     if timing.debounce_ms is not None:
@@ -580,7 +594,7 @@ def apply_io_timing(cfg: StationConfig, timing: IoTimingFile | None) -> StationC
             upd["host"] = timing.host
         if timing.port is not None:
             upd["port"] = timing.port
-    if not upd:
+    if not upd and io is cfg.io:
         return cfg
     return cfg.model_copy(update={"io": io.model_copy(update=upd)})
 

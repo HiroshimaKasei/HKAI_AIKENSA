@@ -16,12 +16,14 @@ from aikensa.api.schemas import (
     CameraRequirementsOut,
     CameraRoleOut,
     CameraSettingsOut,
+    DioIn,
     DiscoveredCamera,
     DisplaySettingsIn,
     DisplaySettingsOut,
     ImageSettingsIn,
     ImageSettingsOut,
     IoAddressIn,
+    IoOutputsIn,
     IoTestIn,
     IoTestOut,
     IoTimingIn,
@@ -232,6 +234,41 @@ async def put_io_address(body: IoAddressIn, state: AppState = Depends(get_state)
     def work() -> IoTimingOut:
         try:
             out = state.runtime.set_io_address(body.host, body.port)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        state.station = state.runtime.config
+        return IoTimingOut.model_validate(out)
+
+    return await run_in_threadpool(work)
+
+
+@router.put("/api/settings/io/dio", response_model=IoTimingOut)
+async def put_dio(body: DioIn, state: AppState = Depends(get_state)) -> IoTimingOut:
+    """DIO (SiO unit) on / off on this PC, with its address. Saved, then the I/O reconnects at once.
+    409 while an inspection is running, 422 for an address missing."""
+
+    def work() -> IoTimingOut:
+        try:
+            out = state.runtime.set_dio(body.enabled, body.host, body.port)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        state.station = state.runtime.config
+        return IoTimingOut.model_validate(out)
+
+    return await run_in_threadpool(work)
+
+
+@router.put("/api/settings/io/outputs", response_model=IoTimingOut)
+async def put_io_outputs(body: IoOutputsIn, state: AppState = Depends(get_state)) -> IoTimingOut:
+    """Which output bit means OK / NG / busy / error on this PC (null = station file)."""
+
+    def work() -> IoTimingOut:
+        try:
+            out = state.runtime.set_io_outputs(body.outputs.model_dump() if body.outputs else None)
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from None
         except ValueError as exc:

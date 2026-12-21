@@ -1612,6 +1612,15 @@ class ResultDetailOut(ResultRowOut):
 # --------------------------------------------------------------------------------------------
 # Settings page: PLC input timing, MySQL connection
 # --------------------------------------------------------------------------------------------
+class IoOutputsBits(BaseModel):
+    """Output bits the program drives; None = not used."""
+
+    ok: int | None = Field(None, ge=0, le=31)
+    ng: int | None = Field(None, ge=0, le=31)
+    busy: int | None = Field(None, ge=0, le=31)
+    error: int | None = Field(None, ge=0, le=31)
+
+
 class IoTimingOut(BaseModel):
     poll_interval_ms: int
     debounce_ms: int
@@ -1628,6 +1637,13 @@ class IoTimingOut(BaseModel):
     address_local: bool = Field(description="True when this PC sets its own SiO address")
     connected: bool
     last_error: str | None
+    dio: bool = Field(False, description="A DIO (SiO unit) is used (driver sio)")
+    station_dio: bool = Field(False, description="The station file uses a SiO unit")
+    dio_local: bool = Field(False, description="This PC switches the DIO on / off itself")
+    outputs: IoOutputsBits = Field(default_factory=lambda: IoOutputsBits())
+    station_outputs: IoOutputsBits = Field(default_factory=lambda: IoOutputsBits())
+    outputs_local: bool = False
+    output_count: int = 16
 
 
 class MetricsSettingsOut(BaseModel):
@@ -1833,6 +1849,20 @@ class IoAddressIn(BaseModel):
 
     host: str | None = Field(None, pattern=IO_HOST, description="IPv4 address or host name")
     port: int | None = Field(None, ge=1, le=65535)
+
+
+class DioIn(BaseModel):
+    """DIO (SiO unit) on this PC. enabled: true = used, false = none, null = the station file's choice."""
+
+    enabled: bool | None = None
+    host: str | None = Field(None, pattern=IO_HOST, description="IPv4 address or host name")
+    port: int | None = Field(None, ge=1, le=65535)
+
+
+class IoOutputsIn(BaseModel):
+    """Output bits on this PC; outputs null = back to the station file's."""
+
+    outputs: IoOutputsBits | None = None
 
 
 class IoTestIn(BaseModel):
