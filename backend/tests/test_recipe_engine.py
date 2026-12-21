@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import itertools
 import math
+import os
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -456,6 +457,32 @@ def test_model_registry(tmp_path: Path) -> None:
         reg.handle("x", ModelRef(alias="p/none@current", task="detect"))
     with pytest.raises(ValueError):
         reg.set_alias("bad alias", e1.sha256)
+
+
+def _rewrite_keeping_stamp(path: Path, data: bytes) -> None:
+    """A rewrite of the same size within one step of the Windows file clock (15.6 ms): the mtime stays."""
+    st = path.stat()
+    path.write_bytes(data)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def test_model_registry_rewrite_with_same_stamp(tmp_path: Path) -> None:
+    src = tmp_path / "m.pt"
+    src.write_bytes(b"weights-1")
+    reg = ModelRegistry(tmp_path / "models")
+    e1 = reg.add(src, "p/clip@current")
+    _rewrite_keeping_stamp(src, b"weights-2")
+    e2 = reg.add(src, "p/clip@current")
+    assert e2.sha256 != e1.sha256 and reg.path(e2.sha256).read_bytes() == b"weights-2"
+    assert [h["sha256"] for h in reg.alias_detail("p/clip@current")["history"]] == [e1.sha256]
+
+    # another registry object (the part library, a package import) sees a same-size rewrite of the file
+    other = ModelRegistry(tmp_path / "models")
+    assert other.resolve_alias("p/clip@current").sha256 == e2.sha256
+    raw = reg.file.read_bytes()  # bytes: the same size (read_text would drop the CR of CRLF)
+    _rewrite_keeping_stamp(reg.file, raw.replace(e2.sha256.encode(), e1.sha256.encode()))
+    assert reg.file.stat().st_size == len(raw)
+    assert other.resolve_alias("p/clip@current").sha256 == e1.sha256
 
 
 def test_parity_replay(tmp_path: Path) -> None:
