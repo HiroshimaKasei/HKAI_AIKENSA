@@ -197,8 +197,10 @@ Shown only on an AGC machine (instead of the PLC input tab). The values are save
 
 - **PLC (Modbus TCP server)**: AIKENSA is the server; the PLC connects to it. **Listen address** (0.0.0.0 = every address of this PC; the old AGC used 192.168.3.11) and **Port** (default 502). Saving switches the server at once (not during an inspection). It shows "listening" and the number of PLC connections.
 - **Cameras**: the **inspection camera** (IC4) that sees the tray, and the **tape camera**, view only (or none).
-- **Inspection cycle**: **PLC instruction 5 shuts the PC down** (off by default; on = as the old AGC, off = only logged) and the **pause before writing the results** (default 150 ms).
-- **MySQL (AGC results)**: the **database** (default aikensa_agc) and **table** (default inspection_results) that get OK / NG per lot and serial. Login and on / off are on the MySQL tab; its connection test checks this database.
+- **Inspection cycle**: **PLC instruction 5 shuts the PC down** (off by default; on = as the old AGC, off = only logged) the **pause before writing the results** (default 150 ms) and the **wait for a part** (default 2000 ms: an instruction arrives while no part file has the PLC's part number; after this wait the PLC gets every position NG). A failed inspection also answers every position NG (the PLC always gets an answer; not counted, not sent to MySQL).
+- **MySQL (AGC results)**: the **database** (default aikensa_agc) and **table** (default inspection_results) that get OK / NG per lot and serial. Login and on / off are on the MySQL tab; its connection test checks this database. When the table is missing press **Prepare the table** (makes the old AGC's database, table, columns and indexes, only what is missing; the login needs CREATE / ALTER rights).
+- **The PLC cannot connect**: Windows Firewall blocks it. Once per PC, in an administrator PowerShell, run `scripts\agc-firewall.ps1` (allows TCP 502; `-RemoteAddress <PLC IP>` for the PLC only, `-Remove` to take it away).
+- **Camera values**: an AGC station starts with the old AGC values (exposure 25000 µs, gain 20 dB, saturation 150, every auto off). The models were trained on these pictures: change them (Settings → Image) only after a test.
 
 ### DIO {#dio}
 
@@ -498,7 +500,7 @@ On the AGC machine the I/O page shows the PLC's Modbus registers.
 On the AGC machine Parts & recipes edits the AGC part files (one part at a time).
 
 1. Choose the part. The camera picture shows the 5 positions (green) and the tray markers (violet). Drag a corner to change a shape, drag inside to move it. **New picture** takes a fresh one.
-2. **Checks** tab: per set / tape / re-inspection the left and right end checks (on / off, Δx min / max), the centre check, the detection threshold, IV4 lots. **Basic** tab: part name, PLC part number, result partName. **Tray markers** tab: marker check and IDs.
+2. **Checks** tab: per set / tape and re-inspection (re-inspection uses exactly the tape values, it has none of its own; only **Re-inspection counts for the lot too** can be chosen, off by default) the left and right end checks (on / off, Δx min / max), the centre check, the detection threshold, IV4 lots. **Basic** tab: part name, PLC part number, result partName. **Tray markers** tab: marker check and IDs.
 3. **Test** inspects the current picture with the edited values (nothing saved, nothing to the PLC).
 4. **Save**: used from the next tray. The previous file stays in **History**; **Back to this version** restores it. Every part needs its own PLC part number.
 

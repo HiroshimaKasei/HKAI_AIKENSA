@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import yaml
 
 from aikensa.agc.check import (
     best_points,
@@ -23,7 +24,7 @@ from aikensa.agc.check import (
 from aikensa.agc.controller import AgcController, AgcHooks
 from aikensa.agc.legacy import legacy_models, legacy_parts
 from aikensa.agc.modbus import ModbusServer, RegisterBank
-from aikensa.agc.parts import AgcPart, AgcParts, save_part
+from aikensa.agc.parts import AgcPart, AgcParts, load_part, save_part
 from aikensa.agc.registers import (
     LotSerial,
     ascii_words,
@@ -352,8 +353,9 @@ def test_legacy_parts(parts: list[AgcPart], tmp_path: Path) -> None:
     assert p.set.left.enabled and not p.set.right.enabled
     assert p.tape.left.enabled and not p.tape.right.enabled and p.tape.center and not p.tape.center.enabled
     assert p.tape.persist_counts and p.tape.iv4_bypass and not p.reinspection.persist_counts
-    assert p.reinspection.left.model == "tape_left" and p.tape.left.dx_range == (5.0, 40.0)
-    assert p.reinspection.right.dx_range == (-28.0, 1.0) and p.tape.right.dx_range == (-28.0, 0.0)
+    # re-inspection = the tape checks exactly (the legacy copy said right Δx [-28, 1]: not taken)
+    assert p.phase("reinspection") is p.tape and p.tape.left.dx_range == (5.0, 40.0)
+    assert p.tape.right.dx_range == (-28.0, 0.0) and not p.counts("reinspection") and p.counts("tape")
     assert not p.tray.check and p.tray.mismatch_error == {1: 0, 2: 0, 3: 1}  # `skip_expected_id_check: tue`
     assert p.set.presence_imgsz is None and p.tape.presence_imgsz == 512
     assert p.models["tape_center"].task == "detect"
@@ -496,14 +498,30 @@ def test_reinspection_is_not_counted(cycle: dict[str, Any]) -> None:
     assert store.counters(7, ctl.lot_serial.lot).lot_counts.ok == 0
 
 
+def test_old_part_file_reinspection_copy_is_dropped(parts: list[AgcPart], tmp_path: Path) -> None:
+    """A part file from before 2026-12-21 (a full copy of the checks under reinspection) loads; its copy is
+    dropped, the tape checks are used, and saving writes only persist_counts."""
+    body = parts[3].model_dump(mode="json", by_alias=True)
+    drifted = {**body["tape"], "persist_counts": True}
+    drifted["right"] = {**drifted["right"], "dx_range": [-28, 1]}
+    body["reinspection"] = drifted
+    f = tmp_path / "old.yaml"
+    f.write_text(yaml.safe_dump(body), encoding="utf-8")
+    p = load_part(f)
+    assert p.reinspection.persist_counts and p.phase("reinspection").right.dx_range == (-28.0, 0.0)
+    save_part(f, p)
+    assert yaml.safe_load(f.read_text(encoding="utf-8"))["reinspection"] == {"persist_counts": True}
+
+
 def test_instruction_waits_for_a_part(cycle: dict[str, Any]) -> None:
     ctl, bank = cycle["ctl"], cycle["bank"]
+    ctl.no_part_wait_s = 60  # the part number comes within the wait
     plc(bank, part_number=9, instruction=1)  # unknown part number: no part
     ctl.step()
     assert ctl.part is None and bank.read(W.state) == [0] and cycle["state"]["grabs"] == 0
     plc(bank, part_number=0)  # 0 keeps the last (none)
     ctl.step()
-    assert ctl.part is None
+    assert ctl.part is None and bank.read(W.state) == [0]
     plc(bank, part_number=2)
     ctl.step()
     assert ctl.part and ctl.part.id == "AGC_J59JLH" and bank.read(W.state) == [1]
@@ -512,14 +530,46 @@ def test_instruction_waits_for_a_part(cycle: dict[str, Any]) -> None:
     assert ctl.part and ctl.part.id == "AGC_J59JLH"
 
 
-def test_failed_inspection_writes_nothing_and_is_not_retried(cycle: dict[str, Any]) -> None:
-    ctl, bank, ev = cycle["ctl"], cycle["bank"], cycle["events"]
+def test_failed_inspection_answers_all_ng_once(cycle: dict[str, Any]) -> None:
+    """The PLC always gets an answer: a failed inspection = every position NG, state written; stored as an
+    error run, not counted, nothing to MySQL; not retried."""
+    ctl, bank, ev, store = cycle["ctl"], cycle["bank"], cycle["events"], cycle["store"]
+    put_lot(bank, "AB", 1, 2)
     cycle["state"]["fail"] = True
     plc(bank, part_number=1, instruction=1)
     ctl.step()
     ctl.step()
-    assert bank.read(W.state) == [0] and bank.read(W.set_ok) == [0]
+    assert bank.read(W.state) == [1] and bank.read(W.set_ng) == [0b11111]
+    assert (
+        bank.read(W.set_ok) == [0] and bank.read(W.set_partexist) == [0] and bank.read(W.pallet_error) == [0]
+    )
+    assert bank.read(W.serial_front) == [2]
     assert ev.types().count("agc.error") == 1 and cycle["state"]["grabs"] == 1
+    run = store.recent_runs()[0]
+    assert run["source"] == "error" and run["ng"] == 5 and run["inspector"] == "4711"
+    assert "no frame" in run["detail"]["error"]
+    assert ctl.statuses == ["set_ng"] * 5
+    # tape fails too: the tape words, state 2, not counted, no MySQL row
+    plc(bank, instruction=0)
+    ctl.step()
+    plc(bank, instruction=2)
+    ctl.step()
+    assert bank.read(W.state) == [2] and bank.read(W.tape_ng) == [0b11111] and bank.read(W.tape_ok) == [0]
+    assert store.counters(5, ctl.lot_serial.lot).lot_counts.ng == 0 and store.pending(10) == []
+
+
+def test_no_part_file_answers_all_ng_after_the_wait(cycle: dict[str, Any]) -> None:
+    ctl, bank, ev, store = cycle["ctl"], cycle["bank"], cycle["events"], cycle["store"]
+    ctl.no_part_wait_s = 0.05
+    plc(bank, part_number=9, instruction=2)  # no part file has number 9
+    ctl.step()
+    assert bank.read(W.state) == [0]  # waits first: the part number may follow
+    time.sleep(0.08)
+    ctl.step()
+    assert bank.read(W.state) == [2] and bank.read(W.tape_ng) == [0b11111] and cycle["state"]["grabs"] == 0
+    assert "part number 9" in store.recent_runs()[0]["detail"]["error"]
+    ctl.step()
+    assert ev.types().count("agc.error") == 1  # answered once
 
 
 def test_shutdown_only_when_allowed(cycle: dict[str, Any]) -> None:
@@ -565,3 +615,66 @@ def test_worker_thread_reacts_to_the_plc(cycle: dict[str, Any]) -> None:
         assert bank.read(W.state) == [1]
     finally:
         ctl.stop()
+
+
+class _Cur:
+    def __init__(self, conn: _Conn) -> None:
+        self.conn = conn
+        self._rows: list[tuple[Any, ...]] = []
+
+    def execute(self, sql: str, args: tuple[Any, ...] = ()) -> None:
+        self.conn.sql.append(sql)
+        if "information_schema.COLUMNS" in sql:
+            self._rows = [(c,) for c in self.conn.columns]
+        elif "information_schema.STATISTICS" in sql:
+            self._rows = [(i,) for i in self.conn.indexes]
+        else:
+            self._rows = []
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return self._rows
+
+    def close(self) -> None:
+        pass
+
+
+class _Conn:
+    def __init__(self, columns: list[str], indexes: list[str]) -> None:
+        self.columns, self.indexes, self.sql = columns, indexes, []  # type: list[str], list[str], list[str]
+        self.committed = False
+
+    def cursor(self) -> _Cur:
+        return _Cur(self)
+
+    def commit(self) -> None:
+        self.committed = True
+
+    def close(self) -> None:
+        pass
+
+
+def test_mysql_prepare_makes_the_legacy_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from aikensa.agc.mysql import AgcMySql
+    from aikensa.results.mysql_writer import MySqlCredentials
+
+    creds = MySqlCredentials(host="db", port=3306, user="u", password="p")
+    m = AgcMySql(AgcStore(tmp_path / "r.db"), True, creds, "aikensa_agc", "inspection_results")
+    new = _Conn([], [])
+    monkeypatch.setattr(m, "_connect", lambda c=None, database=None: new)
+    out = m.prepare()
+    assert out["ok"] and out["done"] == ["table aikensa_agc.inspection_results created"] and new.committed
+    assert new.sql[0].startswith("CREATE DATABASE IF NOT EXISTS `aikensa_agc`")
+    assert any(
+        "CREATE TABLE IF NOT EXISTS `inspection_results`" in q and "kensainName VARCHAR(255)" in q
+        for q in new.sql
+    )
+    # an old table: only what is missing is added, nothing dropped
+    old = _Conn(["id", "partName", "lotNumber", "serialNumber", "ok_add", "ng_add", "timestamp"], ["PRIMARY"])
+    monkeypatch.setattr(m, "_connect", lambda c=None, database=None: old)
+    out = m.prepare()
+    assert out["done"] == [
+        "column kensainName added",
+        "index uq_part_lot_serial added",
+        "index idx_part_lot_time added",
+    ]
+    assert not any("DROP" in q or "MODIFY" in q for q in old.sql)

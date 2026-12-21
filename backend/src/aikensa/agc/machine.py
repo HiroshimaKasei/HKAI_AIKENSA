@@ -22,7 +22,7 @@ import numpy as np
 from aikensa.agc.controller import AgcController, AgcHooks
 from aikensa.agc.modbus import ModbusServer, RegisterBank
 from aikensa.agc.mysql import AgcMySql
-from aikensa.agc.parts import AgcPart, AgcParts, Phase, load_part, save_part
+from aikensa.agc.parts import CHECK_PHASES, AgcPart, AgcParts, Phase, load_part, save_part
 from aikensa.agc.registers import RegisterMap, decode, encode_ascii, load_register_map, split_number
 from aikensa.agc.store import AgcStore
 from aikensa.agc.tray import inspect_tray, tray_marker_images
@@ -44,6 +44,7 @@ SETTING_FIELDS = (
     "plc_port",
     "allow_shutdown",
     "pause_ms",
+    "no_part_wait_ms",
     "mysql_database",
     "mysql_table",
 )
@@ -86,6 +87,7 @@ class AgcMachine:
             rt.images_root,
             station=rt.config.id,
             pause_ms=self.cfg.pause_ms,
+            no_part_wait_ms=self.cfg.no_part_wait_ms,
             on_part=self._warm_up,
         )
         self.server = self._server()
@@ -131,8 +133,8 @@ class AgcMachine:
         """Only the models of checks that run (a switched-off check's model need not be there)."""
         if name in (part.presence_model,) or (name == part.tray.model and part.tray.check):
             return True
-        for ph in ("set", "tape", "reinspection"):
-            c = part.phase(ph)  # type: ignore[arg-type]
+        for ph in CHECK_PHASES:
+            c = part.phase(ph)
             if (c.left.enabled and c.left.model == name) or (c.right.enabled and c.right.model == name):
                 return True
             if c.center is not None and c.center.enabled and c.center.model == name:
@@ -237,6 +239,7 @@ class AgcMachine:
         old, self.cfg = self.cfg, new_cfg
         self.rt.config = self.rt.config.model_copy(update={"agc": new_cfg})
         self.controller.pause_s = new_cfg.pause_ms / 1000
+        self.controller.no_part_wait_s = new_cfg.no_part_wait_ms / 1000
         self.hooks.on_shutdown = shutdown_pc if new_cfg.allow_shutdown else None
         if (new_cfg.plc_host, new_cfg.plc_port) != (old.plc_host, old.plc_port):
             self.server.stop()

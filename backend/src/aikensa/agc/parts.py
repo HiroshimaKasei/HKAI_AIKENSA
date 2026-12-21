@@ -1,8 +1,11 @@
 """AGC part files: one YAML per part (``data/agc/parts/<id>.yaml``), the PLC picks the part by its number.
 
 A part says where the 5 positions are in the camera image, which models check them and how, per phase
-(``set`` = PLC instruction 1, ``tape`` = 2, ``reinspection`` = 3). Values are the legacy ones
-(AIKENSA_AGC ``cameraconfig/part_pos.yaml`` + ``parts_config/AGC/widget_inspection_config.yaml``);
+(``set`` = PLC instruction 1, ``tape`` = 2). Re-inspection (instruction 3) runs exactly the ``tape``
+checks: it has no values of its own (decided 2026-12-21: the legacy kept a copy that had drifted, e.g.
+J30LH right Δx [-28, 1] against the tape's [-28, 0]); only whether it counts for the lot is its own.
+Values are the legacy ones (AIKENSA_AGC ``cameraconfig/part_pos.yaml`` +
+``parts_config/AGC/widget_inspection_config.yaml``);
 :func:`aikensa.agc.legacy.import_parts` writes them from a legacy folder.
 
 Checks that the legacy app ran with a "debug bypass" (forced OK) are ``enabled: false`` here: the result says
@@ -24,6 +27,7 @@ Quad = tuple[Point, Point, Point, Point]  # legacy order: top-left, bottom-left,
 Pad = tuple[int, int, int, int]  # top, bottom, left, right
 Phase = Literal["set", "tape", "reinspection"]
 PHASES: tuple[Phase, ...] = ("set", "tape", "reinspection")
+CHECK_PHASES: tuple[Phase, ...] = ("set", "tape")  # phases with checks of their own (re-inspection = tape)
 
 
 class _Strict(BaseModel):
@@ -74,6 +78,13 @@ class PhaseCheck(_Strict):
     iv4_bypass: bool = False  # tape: an "IV4" lot takes the IV4 sensor's result instead of inspecting
 
 
+class Reinspection(_Strict):
+    """PLC instruction 3: the ``tape`` checks, exactly (models, Δx ranges, thresholds, crops). Never an IV4
+    bypass (the legacy inspected an IV4 lot again with the camera)."""
+
+    persist_counts: bool = False  # the legacy did not count a re-inspection for the lot
+
+
 class TrayMarkers(_Strict):
     """The tray marker crops (left / right) and the classifier that reads them. ``check: false`` = shown only
     (legacy ``skip_expected_id_check: true`` on every part)."""
@@ -104,16 +115,32 @@ class AgcPart(_Strict):
     tray: TrayMarkers
     set: PhaseCheck
     tape: PhaseCheck
-    reinspection: PhaseCheck
+    reinspection: Reinspection = Reinspection()
     models: dict[str, ModelRef]
     legacy: dict[str, str] = Field(default_factory=dict)  # notes on deviations / origin
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _old_reinspection(cls, data: object) -> object:
+        """A part file from before 2026-12-21 has a full copy of the checks under ``reinspection``: only
+        whether it counts is kept, the checks are the tape's."""
+        if (
+            isinstance(data, dict)
+            and isinstance(data.get("reinspection"), dict)
+            and "left" in data["reinspection"]
+        ):
+            data = {
+                **data,
+                "reinspection": {"persist_counts": bool(data["reinspection"].get("persist_counts"))},
+            }
+        return data
+
     @model_validator(mode="after")
     def _models_named(self) -> AgcPart:
         used = {self.presence_model, self.tray.model}
-        for ph in PHASES:
+        for ph in CHECK_PHASES:
             c = self.phase(ph)
             used |= {c.left.model, c.right.model}
             if c.center is not None:
@@ -124,7 +151,14 @@ class AgcPart(_Strict):
         return self
 
     def phase(self, name: Phase) -> PhaseCheck:
-        return getattr(self, name)  # type: ignore[no-any-return]
+        """The checks of a phase: re-inspection = the tape's."""
+        return self.tape if name == "reinspection" else getattr(self, name)  # type: ignore[no-any-return]
+
+    def counts(self, name: Phase) -> bool:
+        """Do this phase's OK / NG positions count for the lot (and go to MySQL)?"""
+        if name == "reinspection":
+            return self.reinspection.persist_counts
+        return self.phase(name).persist_counts
 
 
 def load_part(path: Path) -> AgcPart:

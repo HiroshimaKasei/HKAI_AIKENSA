@@ -1,8 +1,9 @@
 // 検査結果 on an AGC machine (branch agc): every tray inspection stored on this PC (agc_runs), newest first.
-// Filter by days, part, phase, from where (PLC / screen / 日常点検), result and text (lot / serial / inspector),
+// Filter by days, part, phase, from where (PLC / screen), result and text (lot / serial / inspector),
 // open one tray (each position's result and its saved pictures) and download the list as CSV.
 import {
   Alert,
+  Badge,
   Box,
   Button,
   Card,
@@ -200,6 +201,11 @@ export function AgcResultsPage() {
                   </Table.Td>
                   <Table.Td c={r.ng ? "red" : undefined} fw={600}>
                     {r.ng}
+                    {r.source === "error" && (
+                      <Badge ml={6} size="xs" color="red" variant="light">
+                        {t("agc.source_error")}
+                      </Badge>
+                    )}
                   </Table.Td>
                   <Table.Td>{r.absent}</Table.Td>
                   <Table.Td>{r.duration_ms != null ? Math.round(r.duration_ms) : "—"}</Table.Td>
@@ -232,7 +238,13 @@ export function AgcResultsPage() {
 function RunDetail({ run }: { run: AgcRun }) {
   const { t } = useTranslation();
   const [kind, setKind] = useState<"kekka" | "nama">("kekka");
-  const detail = run.detail as { positions?: AgcPosition[]; images?: Record<string, string>; iv4?: boolean; pallet_error?: number };
+  const detail = run.detail as {
+    positions?: AgcPosition[];
+    images?: Record<string, string>;
+    iv4?: boolean;
+    pallet_error?: number;
+    error?: string;
+  };
   const kindStatus = run.phase === "set" ? "set" : "tape";
   return (
     <Stack>
@@ -253,6 +265,11 @@ function RunDetail({ run }: { run: AgcRun }) {
         />
       </Group>
       {detail.iv4 && <Alert color="blue">{t("agc.resIv4")}</Alert>}
+      {detail.error && (
+        <Alert color="red" title={t("agc.resError")}>
+          {detail.error}
+        </Alert>
+      )}
       <SimpleGrid cols={1} spacing="xs">
         {(detail.positions ?? []).map((p) => {
           const st = p.state === "absent" ? "absent" : `${kindStatus}_${p.state}`;

@@ -282,6 +282,26 @@ def test_virtual_plc_fields_results_pictures_and_markers(agc: tuple[TestClient, 
     assert client.get(f"/api/agc/results/{rows[1]['id']}/images/9.jpg").status_code == 404
 
 
+def test_employee_number_goes_with_the_tape_counts(agc: tuple[TestClient, Any]) -> None:
+    """The 社員番号 entered on 検査 is stored with every run and goes to MySQL as kensainName (the legacy
+    left it empty)."""
+    client, rt = agc
+    assert (
+        client.put("/api/production/operator", json={"inspector_id": "1234", "ppms": ""}).status_code == 200
+    )
+    fields = {"part_number": 3, "lot": "ISSKG,0000033937", "serial": "0000141066"}
+    client.post("/api/agc/virtual-plc/fields", json=fields)
+    client.post("/api/agc/virtual-plc/fields", json={"instruction": 2})
+    _wait(lambda: rt.agc.bank.read(W.state) == [2])
+    _wait(lambda: client.get("/api/agc/results").json() or None)
+    run = client.get("/api/agc/results").json()[0]
+    assert run["phase"] == "tape" and run["inspector"] == "1234"
+    payloads = [pl for _id, pl in rt.agc.store.pending(10)]
+    assert payloads and payloads[-1]["kensainName"] == "1234" and payloads[-1]["partName"] == 7
+    csv_text = client.get("/api/agc/results.csv").content.decode("utf-8-sig")
+    assert "1234" in csv_text.splitlines()[1]
+
+
 def test_part_editor_save_test_restore(agc: tuple[TestClient, Any], tmp_path: Path) -> None:
     client, rt = agc
     p = client.get("/api/agc/parts/AGC_J30RH").json()

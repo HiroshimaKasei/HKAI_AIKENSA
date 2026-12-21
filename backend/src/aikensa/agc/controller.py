@@ -10,11 +10,15 @@ legacy camera loop (AIKENSA_AGC ``thread/inspection_thread.py``):
   1 = SET: inspect the tray, write the set words, then state 1;
   2 = TAPE: inspect (or, for an "IV4" lot with ``iv4_bypass``, take the IV4 sensor's words), count the OK / NG
   positions for the lot (``persist_counts``), write the tape words, then state 2;
-  3 = re-inspection: as TAPE with the ``reinspection`` checks (not counted by default), state 2;
+  3 = re-inspection: exactly the TAPE checks (never the IV4 bypass; counted only with
+  ``reinspection.persist_counts``), state 2;
   5 = shut the PC down (only when the station allows it: ``on_shutdown``);
-  an instruction waits while no part is selected (the legacy did the same: no part page, no handling);
-- a failed inspection (no frame, model missing) writes nothing to the PLC (it is not a result) and is reported
-  as ``agc.error``; the instruction counts as handled, so it is not retried in a loop.
+  an instruction waits ``no_part_wait_ms`` for a part (the PLC may write the part number just after it); still
+  none, the PLC gets every position NG;
+- the PLC always gets an answer (decided 2026-12-21): a failed inspection (no frame, model missing, …)
+  writes every position NG with the phase's words and state, is stored as an error run
+  (``source: error``) and reported as ``agc.error``. It is not counted for the lot nor sent to MySQL
+  (nothing was measured; AGENTS.md rule 6). The instruction counts as handled, so it is not retried.
 
 The state word is always written last, after the words it announces (legacy order), and ``pause_ms`` before
 the results as the legacy did for the PLC.
@@ -36,7 +40,15 @@ import numpy as np
 
 from aikensa.agc.modbus import RegisterBank
 from aikensa.agc.parts import AgcPart, AgcParts, Phase
-from aikensa.agc.registers import Instruction, LotSerial, PlcWords, RegisterMap, decode
+from aikensa.agc.registers import (
+    POSITIONS,
+    Instruction,
+    LotSerial,
+    PlcWords,
+    RegisterMap,
+    decode,
+    position_word,
+)
 from aikensa.agc.store import AgcStore
 from aikensa.agc.tray import TrayResult, inspect_tray, position_strips, tray_marker_images
 from aikensa.imageio import encode_jpeg, imwrite
@@ -95,6 +107,7 @@ class AgcController:
         station: str = "agc",
         pause_ms: int = 150,
         idle_s: float = 0.5,
+        no_part_wait_ms: int = 2000,
         on_part: Callable[[AgcPart | None], None] | None = None,
     ) -> None:
         self.bank = bank
@@ -107,6 +120,8 @@ class AgcController:
         self.station = station
         self.pause_s = pause_ms / 1000
         self.idle_s = idle_s
+        self.no_part_wait_s = no_part_wait_ms / 1000
+        self._waiting: tuple[int, float] | None = None  # (instruction, since): waiting for a part
         self.on_part = on_part  # a new part is selected (the station loads its models)
         self.lot_serial = LotSerial()
         self.part: AgcPart | None = None
@@ -191,6 +206,8 @@ class AgcController:
             self._run(self.part, ui[0], 0, w, ui[1], write_plc=False)
 
         code = w.instruction
+        if self._waiting is not None and self._waiting[0] != code:
+            self._waiting = None
         if code == Instruction.IDLE:
             self._write(self.map.write.state, 0)
             if self.last_handled != Instruction.IDLE:
@@ -212,7 +229,18 @@ class AgcController:
         if phase is None:
             return  # unknown instruction: nothing (legacy: nothing)
         if self.part is None:
-            return  # waits for a part (handled once one is selected)
+            now = time.monotonic()
+            if self._waiting is None:
+                self._waiting = (code, now)  # the PLC may write the part number just after the instruction
+                return
+            if now - self._waiting[1] < self.no_part_wait_s:
+                return  # looked at again by the loop (idle_s)
+            self._waiting = None
+            self.last_handled = code
+            msg = f"no AGC part file has PLC part number {w.part_number}"
+            self._fail(None, phase, code, w, "plc", True, msg, datetime.now(), time.monotonic())
+            return
+        self._waiting = None
         self.last_handled = code
         self._run(self.part, phase, code, w, "plc", write_plc=True)
 
@@ -276,11 +304,8 @@ class AgcController:
                 markers = [encode_jpeg(m, 85, MARKER_JPEG_WIDTH) for m in tray_marker_images(frame, part)]
             duration = (time.monotonic() - t0) * 1000
         except Exception as exc:
-            self.busy = None
-            self._signal("error", True)
-            self._signal("busy", False)
             log.exception("AGC %s inspection of %s failed", phase, part.id)
-            self._publish("agc.error", phase=phase, part=part.id, message=f"{type(exc).__name__}: {exc}")
+            self._fail(part, phase, code, w, source, write_plc, f"{type(exc).__name__}: {exc}", ts, t0)
             return
 
         if write_plc:
@@ -306,7 +331,7 @@ class AgcController:
                     self._write(wr.pallet_error, tray.pallet_error if tray is not None else 0)
                 self._write(wr.state, 2)
 
-        counted = bool(tray is not None and cfg.persist_counts and lot and serial)
+        counted = bool(tray is not None and part.counts(phase) and lot and serial)
         if counted:
             assert tray is not None and lot is not None and serial is not None
             self.store.put_counts(
@@ -372,6 +397,116 @@ class AgcController:
             serial=serial,
             source=source,
             counted=counted,
+            statuses=self.statuses,
+            result=result,
+            counters=self.counters(),
+        )
+
+    def _fail(
+        self,
+        part: AgcPart | None,
+        phase: Phase,
+        code: int,
+        w: PlcWords,
+        source: str,
+        write_plc: bool,
+        message: str,
+        ts: datetime,
+        t0: float,
+    ) -> None:
+        """No result: the PLC still gets one, every position NG (decided 2026-12-21). Stored as an error run,
+        never counted for the lot nor sent to MySQL."""
+        wr = self.map.write
+        n = len(part.positions) if part is not None else POSITIONS
+        ng = position_word([True] * n)
+        lot, serial = self.lot_serial.lot, self.lot_serial.serial
+        self._signal("error", True)
+        try:
+            if write_plc:
+                time.sleep(self.pause_s)
+                self._write(wr.serial_front, w.serial_front)
+                self._write(wr.serial_back, w.serial_back)
+                if phase == "set":
+                    self._write(wr.set_partexist, 0)
+                    self._write(wr.set_ok, 0)
+                    self._write(wr.set_ng, ng)
+                    self._write(wr.pallet_error, 0)
+                    self._write(wr.state, 1)
+                else:
+                    self._write(wr.tape_partexist, 0)
+                    self._write(wr.tape_ok, 0)
+                    self._write(wr.tape_ng, ng)
+                    if part is None or part.tray.error_on_tape:
+                        self._write(wr.pallet_error, 0)
+                    self._write(wr.state, 2)
+            result: dict[str, Any] = {
+                "phase": phase,
+                "error": message,
+                "positions": [
+                    {"index": i + 1, "state": "ng", "presence": None, "check": None} for i in range(n)
+                ],
+                "pallet_error": 0,
+                "markers": [None, None],
+                "words": {"absent": 0, "ok": 0, "ng": ng},
+                "ok": 0,
+                "ng": n,
+            }
+            self.store.add_run(
+                {
+                    "ts": ts.isoformat(timespec="milliseconds"),
+                    "station": self.station,
+                    "part_id": part.id if part is not None else "",
+                    "partName": part.result_part if part is not None else 0,
+                    "phase": phase,
+                    "instruction": code,
+                    "trigger": source,
+                    "lotNumber": lot,
+                    "serialNumber": serial,
+                    "inspector": self.hooks.inspector(),
+                    "ok": 0,
+                    "ng": n,
+                    "absent": 0,
+                    "pallet_error": 0,
+                    "source": "error",
+                    "duration_ms": round((time.monotonic() - t0) * 1000, 1),
+                    "detail": {**result, "images": {}},
+                    "image_dir": None,
+                }
+            )
+            view = PhaseView(
+                phase=phase,
+                ts=ts.isoformat(timespec="milliseconds"),
+                part_id=part.id if part is not None else "",
+                lot=lot,
+                serial=serial,
+                result=result,
+                source=source,
+            )
+            kind = "set" if phase == "set" else "tape"
+            with self._lock:
+                self.statuses = [f"{kind}_ng"] * n
+                self.last[phase] = view
+        finally:
+            self.busy = None
+            self._signal("result", "NG")
+            self._signal("busy", False)
+        self._publish(
+            "agc.error",
+            phase=phase,
+            part=part.id if part is not None else None,
+            message=message,
+            answered="NG" if write_plc else None,
+        )
+        if write_plc:
+            time.sleep(self.pause_s)
+        self._publish(
+            "agc.result",
+            phase=phase,
+            part=part.id if part is not None else None,
+            lot=lot,
+            serial=serial,
+            source=source,
+            counted=False,
             statuses=self.statuses,
             result=result,
             counters=self.counters(),

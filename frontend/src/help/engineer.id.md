@@ -197,8 +197,10 @@ Hanya tampil di mesin AGC (menggantikan tab Input PLC). Nilai disimpan di PC ini
 
 - **PLC (server Modbus TCP)**: AIKENSA adalah server; PLC terhubung ke sini. **Alamat dengar** (0.0.0.0 = semua alamat PC ini; AGC lama memakai 192.168.3.11) dan **Port** (bawaan 502). Menyimpan langsung memindahkan server (tidak saat pemeriksaan). Tampil "mendengarkan" dan jumlah koneksi PLC.
 - **Kamera**: **kamera inspeksi** (IC4) yang melihat tray, dan **kamera tape** hanya tampilan (atau tidak ada).
-- **Siklus inspeksi**: **Instruksi PLC 5 mematikan PC** (bawaan off; on = seperti AGC lama, off = hanya dicatat) dan **jeda sebelum menulis hasil** (bawaan 150 ms).
-- **MySQL (hasil AGC)**: **database** (bawaan aikensa_agc) dan **tabel** (bawaan inspection_results) yang menerima OK / NG per lot dan serial. Login dan on / off ada di tab MySQL; tes koneksinya memeriksa database ini.
+- **Siklus inspeksi**: **Instruksi PLC 5 mematikan PC** (bawaan off; on = seperti AGC lama, off = hanya dicatat) , **jeda sebelum menulis hasil** (bawaan 150 ms) dan **tunggu part** (bawaan 2000 ms: instruksi datang tetapi tidak ada file part dengan nomor part PLC; setelah waktu ini PLC menerima NG untuk semua posisi). Inspeksi yang gagal juga menjawab NG untuk semua posisi (PLC selalu mendapat jawaban; tidak dihitung, tidak dikirim ke MySQL).
+- **MySQL (hasil AGC)**: **database** (bawaan aikensa_agc) dan **tabel** (bawaan inspection_results) yang menerima OK / NG per lot dan serial. Login dan on / off ada di tab MySQL; tes koneksinya memeriksa database ini. Jika tabel belum ada tekan **Siapkan tabel** (membuat database, tabel, kolom dan indeks AGC lama, hanya yang belum ada; login perlu hak CREATE / ALTER).
+- **PLC tidak bisa terhubung**: Windows Firewall memblokirnya. Sekali per PC, di PowerShell administrator, jalankan `scripts\agc-firewall.ps1` (mengizinkan TCP 502; `-RemoteAddress <IP PLC>` hanya untuk PLC, `-Remove` untuk menghapus).
+- **Nilai kamera**: stasiun AGC mulai dengan nilai AGC lama (eksposur 25000 µs, gain 20 dB, saturasi 150, semua otomatis off). Model dilatih dengan gambar ini: ubah (Pengaturan → Gambar) hanya setelah tes.
 
 ### DIO {#dio}
 
@@ -498,7 +500,7 @@ Di mesin AGC halaman I/O menampilkan register Modbus PLC.
 Di mesin AGC, Part & resep mengedit file part AGC (satu part sekaligus).
 
 1. Pilih part. Gambar kamera menampilkan 5 posisi (hijau) dan penanda tray (ungu). Geser sudut untuk mengubah bentuk, geser bagian dalam untuk memindahkannya. **Gambar baru** mengambil gambar baru.
-2. Tab **Pemeriksaan**: per set / tape / inspeksi ulang pemeriksaan ujung kiri dan kanan (on / off, Δx min / maks), pemeriksaan tengah, ambang deteksi, lot IV4. Tab **Dasar**: nama part, nomor part PLC, partName hasil. Tab **Penanda tray**: pemeriksaan penanda dan ID.
+2. Tab **Pemeriksaan**: per set / tape dan inspeksi ulang (inspeksi ulang memakai nilai tape yang sama persis, tidak punya nilai sendiri; hanya **Inspeksi ulang juga dihitung untuk lot** yang bisa dipilih, bawaan off) pemeriksaan ujung kiri dan kanan (on / off, Δx min / maks), pemeriksaan tengah, ambang deteksi, lot IV4. Tab **Dasar**: nama part, nomor part PLC, partName hasil. Tab **Penanda tray**: pemeriksaan penanda dan ID.
 3. **Tes** memeriksa gambar sekarang dengan nilai yang diubah (tidak disimpan, tidak ke PLC).
 4. **Simpan**: dipakai mulai tray berikutnya. File sebelumnya ada di **Riwayat**; **Kembali ke versi ini** memulihkannya. Setiap part perlu nomor part PLC sendiri.
 

@@ -1,6 +1,6 @@
 // The tray of an AGC machine (branch agc): its positions (live picture before an inspection, result picture
 // after) with what each gave, and the two tray marker crops. Used by 検査 and 日常点検.
-import { Badge, Box, Card, Group, Image, Stack, Text, Tooltip } from "@mantine/core";
+import { Alert, Badge, Box, Card, Group, Image, Stack, Text, Tooltip } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import { agcMarkerUrl, agcStripUrl, type AgcPhase, type AgcStatus } from "@/api/client";
 
@@ -127,7 +127,9 @@ export function AgcTrayCard({ s, tick }: { s: AgcStatus; tick: number }) {
   const { t } = useTranslation();
   const phase = currentPhase(s);
   const view = phase ? s.last[phase] : null;
-  const result = view?.result as { positions?: AgcPosition[]; markers?: (number | null)[] } | undefined;
+  const result = view?.result as
+    | { positions?: AgcPosition[]; markers?: (number | null)[]; error?: string }
+    | undefined;
   const positions = result?.positions ?? [];
   const n = s.part?.positions ?? 5;
   const v = view?.ts ?? "";
@@ -142,6 +144,11 @@ export function AgcTrayCard({ s, tick }: { s: AgcStatus; tick: number }) {
         )}
       </Group>
       <Stack gap="sm">
+        {result?.error && (
+          <Alert color="red" py={6} title={t("agc.errorBadge")}>
+            {result.error}
+          </Alert>
+        )}
         {Array.from({ length: n }, (_, i) => (
           <PositionRow
             key={i}

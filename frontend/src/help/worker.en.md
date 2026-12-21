@@ -319,6 +319,9 @@ On the AGC machine the inspection screen shows a tray of 5 parts. The part, lot,
 - **Right**: OK / NG of the lot and of today, per hour, today's total. **Correct the counts** (+1 / −1 / +10 / −10) and **Reset the lot counts** work only once the PLC has sent a lot.
 - **Inspect** / **Tape check**: inspect from the screen. The result is shown and stored but never sent to the PLC.
 - **Tray markers**: under the positions, the pictures of the tray's left and right markers.
+- **Inspection error**: when the inspection fails (no camera picture, …) or no part has the PLC's part number, the PLC still gets an answer: **every position NG**. A red "Inspection error" shows on the screen. The tray is not counted for the lot. Call an engineer.
+- **Employee no.**: the number entered is stored with the results and sent to MySQL (kensainName).
+- **Re-inspection** (PLC instruction 3): exactly the same values as the tape check.
 - **Part**: chosen automatically by the PLC; it cannot be chosen on the screen. **Part selection** only shows the PLC's part. The AGC line has no daily check (not in the menu either).
 - **Results**: one row per tray inspection (time, part, check, from = PLC / screen, lot, serial, OK / NG / none). Click a row for each position's result and the saved result / raw pictures. CSV download.
 - **Tape camera**: only shows the tape (not used for the inspection).

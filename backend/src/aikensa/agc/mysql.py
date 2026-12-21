@@ -2,8 +2,11 @@
 
 Login and on / off: 設定 → MySQL (the same values as the platform's sender, DPAPI password). Database
 and table: 設定 → AGC. One row per (partName, lotNumber, serialNumber): ``INSERT … ON DUPLICATE KEY
-UPDATE`` as the legacy app did (an inspected-again serial replaces its counts). The table must exist
-(the legacy app made it with ``mysql/init_inspection_results.sql``); AIKENSA never creates or alters it.
+UPDATE`` as the legacy app did (an inspected-again serial replaces its counts). The sender never creates or
+alters anything; :meth:`AgcMySql.prepare` (設定 → AGC → テーブルを準備, pressed by an engineer) makes the
+database,
+table, missing columns and indexes as the legacy app did at every start (``mysql/init_inspection_results.sql``
+and ``_ensure_mysql_columns`` / ``_ensure_mysql_indexes``).
 States as the platform's sender: ``disabled`` / ``not_configured`` / ``driver_missing`` / ``ok`` /
 ``offline`` / ``error``.
 """
@@ -27,6 +30,35 @@ from aikensa.results.mysql_writer import (
 log = logging.getLogger(__name__)
 
 COLUMNS = ("partName", "lotNumber", "serialNumber", "ok_add", "ng_add", "timestamp", "kensainName")
+# legacy column types (AIKENSA_AGC mysql/init_inspection_results.sql)
+COLUMN_TYPES = {
+    "partName": "INT NOT NULL",
+    "lotNumber": "VARCHAR(255) NOT NULL",
+    "serialNumber": "VARCHAR(255) NOT NULL",
+    "ok_add": "INT NOT NULL DEFAULT 0",
+    "ng_add": "INT NOT NULL DEFAULT 0",
+    "timestamp": "DATETIME NOT NULL",
+    "kensainName": "VARCHAR(255)",
+}
+INDEXES = {
+    "uq_part_lot_serial": "ADD UNIQUE KEY uq_part_lot_serial (partName, lotNumber, serialNumber)",
+    "idx_part_lot_time": "ADD KEY idx_part_lot_time (partName, lotNumber, timestamp)",
+}
+
+
+def _ident(name: str) -> str:
+    return "`" + name.replace("`", "") + "`"
+
+
+def create_table_sql(table: str) -> str:
+    cols = ",\n    ".join(f"{c} {t}" for c, t in COLUMN_TYPES.items())
+    return (
+        f"CREATE TABLE IF NOT EXISTS {_ident(table)} (\n"
+        f"    id BIGINT AUTO_INCREMENT PRIMARY KEY,\n    {cols},\n"
+        "    UNIQUE KEY uq_part_lot_serial (partName, lotNumber, serialNumber),\n"
+        "    KEY idx_part_lot_time (partName, lotNumber, timestamp)\n"
+        ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    )
 
 
 def upsert_sql(table: str) -> str:
@@ -90,6 +122,57 @@ class AgcMySql:
             **self.store.outbox_status(),
         }
 
+    def prepare(self, creds: MySqlCredentials | None = None) -> dict[str, Any]:
+        """Make the database, the table, missing columns and indexes (legacy DDL). Only on an engineer's
+        press; never drops or changes an existing column. Returns what was done (or the error)."""
+        out: dict[str, Any] = {"ok": False, "error": None, "done": []}
+        c = creds or self.creds
+        if not c.complete:
+            out["error"] = "host / user are not set (設定 → MySQL)"
+            return out
+        conn = None
+        try:
+            conn = self._connect(c, database="")
+            cur = conn.cursor()
+            cur.execute(
+                f"CREATE DATABASE IF NOT EXISTS {_ident(self.database)}"
+                " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+            )
+            cur.execute(f"USE {_ident(self.database)}")
+            cur.execute(
+                "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s",
+                (self.database, self.table),
+            )
+            cols = {str(r[0]).lower() for r in cur.fetchall()}
+            if not cols:
+                cur.execute(create_table_sql(self.table))
+                out["done"].append(f"table {self.database}.{self.table} created")
+            else:
+                for name, typ in COLUMN_TYPES.items():
+                    if name.lower() not in cols:
+                        cur.execute(f"ALTER TABLE {_ident(self.table)} ADD COLUMN {name} {typ}")
+                        out["done"].append(f"column {name} added")
+                cur.execute(
+                    "SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS"
+                    " WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s",
+                    (self.database, self.table),
+                )
+                have = {str(r[0]) for r in cur.fetchall()}
+                for name, clause in INDEXES.items():
+                    if name not in have:
+                        cur.execute(f"ALTER TABLE {_ident(self.table)} {clause}")
+                        out["done"].append(f"index {name} added")
+            conn.commit()
+            cur.close()
+            out["ok"] = True
+        except Exception as exc:
+            out["error"] = f"{type(exc).__name__}: {exc}"
+        finally:
+            if conn is not None:
+                with contextlib.suppress(Exception):
+                    conn.close()
+        return out
+
     def _connect(self, creds: MySqlCredentials | None = None, database: str | None = None) -> Any:
         try:
             import mysql.connector  # type: ignore[import-not-found]
@@ -102,7 +185,7 @@ class AgcMySql:
             port=c.port,
             user=c.user,
             password=c.password or "",
-            database=database or self.database,
+            database=self.database if database is None else (database or None),
             connection_timeout=5,
             read_timeout=NETWORK_TIMEOUT_S,
             write_timeout=NETWORK_TIMEOUT_S,

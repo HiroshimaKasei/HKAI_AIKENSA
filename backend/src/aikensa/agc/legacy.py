@@ -17,7 +17,7 @@ from typing import Any
 
 import yaml
 
-from aikensa.agc.parts import AgcPart, CenterCheck, PhaseCheck, SideCheck, TrayMarkers
+from aikensa.agc.parts import AgcPart, CenterCheck, PhaseCheck, Reinspection, SideCheck, TrayMarkers
 from aikensa.domain.recipe import LocalizedText, ModelRef
 
 PART_POS = Path("cameraconfig/part_pos.yaml")
@@ -140,8 +140,9 @@ def legacy_parts(root: Path) -> list[AgcPart]:
                 ),
                 set=_phase(cfg["set"].get("check") or {}, cfg["set"], set_bypass, "set"),
                 tape=_phase(cfg["tape"].get("check") or {}, cfg["tape"], tape_bypass, "tape"),
-                reinspection=_phase(
-                    cfg["reinspection"].get("check") or {}, cfg["reinspection"], tape_bypass, "tape"
+                # re-inspection = the tape checks exactly; its legacy copy is not taken (it had drifted)
+                reinspection=Reinspection(
+                    persist_counts=bool((cfg.get("reinspection") or {}).get("persist_counts", False))
                 ),
                 models=models,
                 legacy={

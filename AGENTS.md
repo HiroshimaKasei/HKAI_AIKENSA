@@ -197,7 +197,7 @@ config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (
 config/assistant/   instructions of the local AI per language (rules, small talk, `<about>` = how AIKENSA came to be); the worker manual (frontend/src/help) is added to them, so
                     a manual change changes its answers (keep the worker manual short: it must fit in 16k)
 config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
-scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1 (PowerShell 5.1);
+scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1, agc-firewall.ps1 (AGC: allow the PLC in, TCP 502) (PowerShell 5.1);
                     manual.mjs + manual-shots.mjs (Node: manual screenshots and PDFs through headless Chrome)
 bat/                double-click launchers: setup.bat (install; window stays open), AIKENSA.bat, AIKENSA-browser.bat, create-desktop-shortcut.bat,
                     remove-desktop-shortcut.bat (all call scripts/*.ps1)

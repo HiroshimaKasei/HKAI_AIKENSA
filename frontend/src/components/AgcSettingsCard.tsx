@@ -16,7 +16,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { IconDeviceFloppy, IconRestore } from "@tabler/icons-react";
+import { IconDatabaseCog, IconDeviceFloppy, IconRestore } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -51,6 +51,10 @@ export function AgcSettingsCards() {
       void qc.invalidateQueries({ queryKey: ["status"] });
       void qc.invalidateQueries({ queryKey: ["agcStatus"] });
     },
+  });
+  const prepare = useMutation({
+    mutationFn: api.agcMysqlPrepare,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["agcSettings"] }),
   });
   if (!d || !v)
     return q.error ? <Alert color="red">{errText(q.error)}</Alert> : null;
@@ -120,7 +124,7 @@ export function AgcSettingsCards() {
   const srv = d.server;
   const plcKeys: (keyof Values)[] = ["plc_host", "plc_port"];
   const camKeys: (keyof Values)[] = ["camera", "tape_camera"];
-  const cycleKeys: (keyof Values)[] = ["allow_shutdown", "pause_ms"];
+  const cycleKeys: (keyof Values)[] = ["allow_shutdown", "pause_ms", "no_part_wait_ms"];
   const dbKeys: (keyof Values)[] = ["mysql_database", "mysql_table"];
 
   return (
@@ -241,9 +245,20 @@ export function AgcSettingsCards() {
             allowDecimal={false}
             onChange={(x) => setV({ ...v, pause_ms: Number(x) || 0 })}
           />
+          <NumberInput
+            maw={260}
+            label={t("agc.setNoPartWait")}
+            description={t("agc.setNoPartWaitHelp")}
+            value={v.no_part_wait_ms}
+            min={0}
+            max={30000}
+            step={500}
+            allowDecimal={false}
+            onChange={(x) => setV({ ...v, no_part_wait_ms: Number(x) || 0 })}
+          />
           <Text size="sm" c="dimmed">
             {t("agc.setStation", {
-              value: `${station("allow_shutdown")}, ${station("pause_ms")} ms`,
+              value: `${station("allow_shutdown")}, ${station("pause_ms")} ms, ${station("no_part_wait_ms")} ms`,
             })}
           </Text>
           {buttons(cycleKeys)}
@@ -302,6 +317,34 @@ export function AgcSettingsCards() {
             })}
           </Text>
           {buttons(dbKeys, !!v.mysql_database.trim() && !!v.mysql_table.trim())}
+          <Group>
+            <Button
+              variant="default"
+              leftSection={<IconDatabaseCog size={16} />}
+              loading={prepare.isPending}
+              disabled={changed(dbKeys)}
+              onClick={() =>
+                window.confirm(
+                  t("agc.setPrepareConfirm", { table: `${d.values.mysql_database}.${d.values.mysql_table}` }),
+                ) && prepare.mutate()
+              }
+            >
+              {t("agc.setPrepare")}
+            </Button>
+            <Text size="sm" c="dimmed" maw={520}>
+              {t("agc.setPrepareHelp")}
+            </Text>
+          </Group>
+          {prepare.data && (
+            <Alert color={prepare.data.ok ? "green" : "red"}>
+              {prepare.data.ok
+                ? prepare.data.done.length
+                  ? prepare.data.done.join(" · ")
+                  : t("agc.setPrepareNothing")
+                : prepare.data.error}
+            </Alert>
+          )}
+          {prepare.error && <Alert color="red">{errText(prepare.error)}</Alert>}
         </Stack>
       </Card>
     </Stack>

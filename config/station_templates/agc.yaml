@@ -10,8 +10,17 @@ cameras:
     serial: ""          # per PC: 設定 → カメラ (legacy: 37420968)
     resolution: [3072, 2048]
     fps: 25
-    rotate_180: false
-  - id: cam2
+    rotate_180: false   # legacy: no rotation (the positions in the part files are for this view)
+    # legacy cameraconfig/ic4_camera.yaml: every auto off, fixed values. The models were trained on these
+    # pictures, so keep them; a PC changes them on 設定 → 画質 (camera_controls.yaml) only after a test.
+    controls:
+      exposure_auto: false
+      exposure_us: 25000
+      gain_auto: false
+      gain_db: 20
+      wb_auto: false     # legacy: white balance temperature 6500 K (property not on every camera)
+      saturation: 150
+  - id: cam2            # tape camera, view only (legacy tape_camera_thread: index 0, 1280x720, 30 fps)
     driver: opencv
     index: 0
     resolution: [1280, 720]

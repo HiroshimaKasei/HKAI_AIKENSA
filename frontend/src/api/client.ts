@@ -328,6 +328,8 @@ export const api = {
     ),
   testAgcPart: (part: Record<string, unknown>, phase: AgcPhase) =>
     request<AgcPartTest>("/api/agc/parts/test", { method: "POST", body: JSON.stringify({ part, phase }) }),
+  agcMysqlPrepare: () =>
+    request<Schemas["AgcMySqlPrepareOut"]>("/api/agc/mysql/prepare", { method: "POST" }),
   agcPlcFields: (fields: AgcPlcFields) =>
     request<void>("/api/agc/virtual-plc/fields", { method: "POST", body: JSON.stringify(fields) }),
   agcAdjust: (ok_delta: number, ng_delta: number) =>

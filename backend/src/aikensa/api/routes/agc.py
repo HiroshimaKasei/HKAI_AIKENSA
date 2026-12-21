@@ -121,6 +121,7 @@ class AgcSettingValues(BaseModel):
     plc_port: int
     allow_shutdown: bool
     pause_ms: int
+    no_part_wait_ms: int
     mysql_database: str
     mysql_table: str
 
@@ -134,6 +135,7 @@ class AgcSettingsIn(BaseModel):
     plc_port: int | None = Field(None, ge=1, le=65535)
     allow_shutdown: bool | None = None
     pause_ms: int | None = Field(None, ge=0, le=2000)
+    no_part_wait_ms: int | None = Field(None, ge=0, le=30000)
     mysql_database: str | None = None
     mysql_table: str | None = None
 
@@ -281,6 +283,19 @@ def agc_set_settings(body: AgcSettingsIn, state: AppState = Depends(get_state)) 
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     return AgcSettingsOut.model_validate(out)
+
+
+class AgcMySqlPrepareOut(BaseModel):
+    ok: bool
+    error: str | None
+    done: list[str]
+
+
+@router.post("/api/agc/mysql/prepare", response_model=AgcMySqlPrepareOut)
+def agc_mysql_prepare(state: AppState = Depends(get_state)) -> AgcMySqlPrepareOut:
+    """設定 → AGC → テーブルを準備: the AGC database / table / missing columns and indexes, as the legacy app
+    made them (the login of 設定 → MySQL needs CREATE / ALTER rights). Never drops or changes a column."""
+    return AgcMySqlPrepareOut.model_validate(_agc(state).mysql.prepare())
 
 
 @router.get("/api/agc/registers", response_model=AgcRegistersOut)

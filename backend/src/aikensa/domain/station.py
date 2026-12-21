@@ -326,6 +326,13 @@ class AgcSettings(_Strict):
     plc_port: int = Field(502, ge=1, le=65535)
     allow_shutdown: bool = Field(False, description="PLC instruction 5 shuts this PC down (legacy behaviour)")
     pause_ms: int = Field(150, ge=0, le=2000, description="Pause before the result words (legacy 150 ms)")
+    no_part_wait_ms: int = Field(
+        2000,
+        ge=0,
+        le=30000,
+        description="An instruction while no part file has the PLC's part number: after this wait the PLC "
+        "gets every position NG (the PLC always gets an answer)",
+    )
     mysql_database: str = "aikensa_agc"
     mysql_table: str = "inspection_results"
 
@@ -348,6 +355,7 @@ class AgcSettingsFile(_Strict):
     plc_port: int | None = Field(None, ge=1, le=65535)
     allow_shutdown: bool | None = None
     pause_ms: int | None = Field(None, ge=0, le=2000)
+    no_part_wait_ms: int | None = Field(None, ge=0, le=30000)
     mysql_database: str | None = None
     mysql_table: str | None = None
     updated_at: datetime | None = None

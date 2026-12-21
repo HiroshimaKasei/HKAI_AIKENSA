@@ -18,7 +18,11 @@ Last updated **2026-12-21** (branch `agc`). Read this first when you pick the wo
   Then 設定 → DIO (SiO unit on / off, output bits) and PLC instruction 5 shutdown OFF by default; phase C: AGC
   品番選択 (display only: the PLC chooses the part, no manual choice), no 日常点検 on the AGC line, I/O page with
   the registers + virtual PLC, 検査結果 for trays with pictures + CSV, the AGC part editor, tray markers on 検査.
-  **Not done yet: phase D (the machine), the open decisions 2–4 in docs/AGC_PLAN.md.** Not tried: real AGC images (the legacy folder has none), the PLC, the camera,
+  Then: the PLC always gets an answer (failed inspection / no part file = every position NG), re-inspection =
+  exactly the tape checks, 社員番号 → kensainName, real-hardware preparation (legacy camera values in the template,
+  `scripts/agc-firewall.ps1`, 設定 → AGC → テーブルを準備).
+  **Not done yet: phase D on the client PC (checklist in docs/AGC_PLAN.md, incl. the camera colour-order check);
+  decision 3 (checks the legacy ran bypassed) is still open.** Not tried: real AGC images (the legacy folder has none), the PLC, the camera,
   the AGC MySQL table. pyproject: `pymodbus` (base) and `albumentations` (ml: several AGC checkpoints need it to load).
 - **2026-12-21, white balance from an area + 日常点検 before inspecting**: 設定 → 画質 → 範囲でホワイトバランス: a box drawn
   on the live view over something white / grey; red / blue ratios are set so it comes out neutral (a few rounds on new

@@ -3773,6 +3773,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agc/mysql/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agc Mysql Prepare
+         * @description 設定 → AGC → テーブルを準備: the AGC database / table / missing columns and indexes, as the legacy app
+         *     made them (the login of 設定 → MySQL needs CREATE / ALTER rights). Never drops or changes a column.
+         */
+        post: operations["agc_mysql_prepare_api_agc_mysql_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agc/registers": {
         parameters: {
             query?: never;
@@ -4263,6 +4284,15 @@ export interface components {
             /** Oldest */
             oldest: string | null;
         };
+        /** AgcMySqlPrepareOut */
+        AgcMySqlPrepareOut: {
+            /** Ok */
+            ok: boolean;
+            /** Error */
+            error: string | null;
+            /** Done */
+            done: string[];
+        };
         /** AgcPair */
         AgcPair: {
             /** Ok */
@@ -4479,6 +4509,8 @@ export interface components {
             allow_shutdown: boolean;
             /** Pause Ms */
             pause_ms: number;
+            /** No Part Wait Ms */
+            no_part_wait_ms: number;
             /** Mysql Database */
             mysql_database: string;
             /** Mysql Table */
@@ -4501,6 +4533,8 @@ export interface components {
             allow_shutdown?: boolean | null;
             /** Pause Ms */
             pause_ms?: number | null;
+            /** No Part Wait Ms */
+            no_part_wait_ms?: number | null;
             /** Mysql Database */
             mysql_database?: string | null;
             /** Mysql Table */
@@ -17892,6 +17926,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_mysql_prepare_api_agc_mysql_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgcMySqlPrepareOut"];
                 };
             };
         };

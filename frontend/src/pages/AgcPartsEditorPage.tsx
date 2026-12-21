@@ -52,11 +52,12 @@ type Part = {
   tray: { check: boolean; left: Quad; right: Quad; expected_ids: [number, number]; [k: string]: unknown };
   set: Phase;
   tape: Phase;
-  reinspection: Phase;
+  reinspection: { persist_counts: boolean };  // re-inspection = the tape checks exactly
   [k: string]: unknown;
 };
 type ShapeId = { kind: "pos"; i: number } | { kind: "marker"; side: "left" | "right" };
-const PHASES: AgcPhase[] = ["set", "tape", "reinspection"];
+type CheckPhase = "set" | "tape"; // re-inspection has no checks of its own: it runs the tape checks
+const PHASES: CheckPhase[] = ["set", "tape"];
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -70,7 +71,7 @@ export function AgcPartsEditorPage() {
   const st = useQuery({ queryKey: ["agcStatus"], queryFn: api.agcStatus, refetchInterval: 5000 });
   const [partId, setPartId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Part | null>(null);
-  const [phase, setPhase] = useState<AgcPhase>("set");
+  const [phase, setPhase] = useState<CheckPhase>("set");
   const [frame, setFrame] = useState<{ url: string; w: number; h: number } | null>(null);
   const [frameErr, setFrameErr] = useState<string | null>(null);
   const [test, setTest] = useState<AgcPartTest | null>(null);
@@ -207,9 +208,17 @@ export function AgcPartsEditorPage() {
                 <Stack gap="sm">
                   <SegmentedControl
                     value={phase}
-                    onChange={(v) => setPhase(v as AgcPhase)}
-                    data={PHASES.map((p) => ({ value: p, label: t(`agc.phase_${p}`) }))}
+                    onChange={(v) => setPhase(v as CheckPhase)}
+                    data={PHASES.map((p) => ({
+                      value: p,
+                      label: p === "tape" ? t("agc.edTapeAndRe") : t(`agc.phase_${p}`),
+                    }))}
                   />
+                  {phase === "tape" && (
+                    <Text size="xs" c="dimmed">
+                      {t("agc.edReSame")}
+                    </Text>
+                  )}
                   {(["left", "right"] as const).map((sd) => {
                     const c = draft[phase][sd];
                     return (
@@ -294,6 +303,17 @@ export function AgcPartsEditorPage() {
                   <Text size="xs" c="dimmed">
                     {draft[phase].persist_counts ? t("agc.edCounts") : t("agc.edNoCounts")}
                   </Text>
+                  {phase === "tape" && (
+                    <Switch
+                      label={t("agc.edReCounts")}
+                      description={t("agc.edReCountsHelp")}
+                      checked={!!draft.reinspection?.persist_counts}
+                      onChange={(e) => {
+                        const on = e.currentTarget.checked;
+                        setDraft((d) => (d ? { ...d, reinspection: { persist_counts: on } } : d));
+                      }}
+                    />
+                  )}
                 </Stack>
               </Tabs.Panel>
 

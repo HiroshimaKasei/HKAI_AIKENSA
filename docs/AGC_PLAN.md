@@ -70,17 +70,32 @@ What was planned for B (kept for reference):
   data/agc/part_history/<id>/, 履歴 → back to a version); the selected part follows a saved file at the next tray;
 - manual sections worker#inspection-agc, engineer#io-agc, engineer#parts-agc (ja / en / id).
 
-**D. On the machine**
-real camera, the PLC talking to the server (address / port), MySQL `aikensa_agc`, a day of parallel running against
-the legacy app (same trays, compare the PLC words), then the switch.
+**D. On the machine** (prepared 2026-12-21; not run on real hardware yet). Checklist for the client PC:
+1. Camera: 設定 → カメラ, cam1 = the DFK 33UX178 (legacy serial 37420968). The template sets the legacy values
+   (exposure 25 000 µs, gain 20 dB, saturation 150, every auto off). **Colour order:** the legacy asked the camera
+   for BGR8 first and, if the camera only gave Bayer, converted with `COLOR_BayerRG2BGR`, which swaps red / blue
+   (the 7号機 bug). AIKENSA lets the IC4 SDK convert (always right). Compare a 検査 live picture with the legacy
+   app's picture of the same tray (the coloured tape): if the legacy one has red / blue swapped, the models were
+   trained on swapped pictures and need `swap_rb: true` in the model registry (never in code).
+2. PLC: run `scripts\agc-firewall.ps1` as administrator once (Windows blocks inbound TCP 502); 設定 → AGC address
+   (legacy 192.168.3.11) / port 502; the badge says when the PLC is connected; I/O page shows its words.
+3. MySQL: 設定 → MySQL login (needs CREATE / ALTER only for the next step), 接続テスト; 設定 → AGC →
+   テーブルを準備 when `aikensa_agc.inspection_results` is missing (legacy DDL, only what is missing).
+4. A day of parallel running against the legacy app (same trays, compare the PLC words), then the switch.
 
 ## Decisions to confirm with the user / the line
 
 1. Instruction 5 (PC shutdown): **decided 2026-12-21: a switch on 設定 → AGC, OFF by default** (template too).
    DIO (SiO unit): **decided 2026-12-21: 設定 → DIO on AGC stations** (used / not used + address, output bits for
    OK / NG / busy / error driven by the AGC cycle; none by default; the button input is not used on the AGC).
-2. Failed inspection (no frame / model missing): nothing is written to the PLC (legacy: the same in effect). Should the
-   PLC instead get "all NG"?
+2. Failed inspection (no frame / model missing): **decided 2026-12-21: the PLC always gets an answer = every
+   position NG** with the phase's words and state; the run is stored as an error (`source: error`), not counted, not
+   sent to MySQL. An instruction while no part file has the PLC's part number: the same after `no_part_wait_ms`
+   (設定 → AGC, 2 s).
+   Re-inspection: **decided 2026-12-21: exactly the tape checks** (the legacy `reinspection` copy had drifted:
+   J30LH right Δx [-28, 1] vs tape [-28, 0], J59JRH crop height 124 vs 128); a part file keeps only
+   `reinspection.persist_counts` (legacy: not counted). Old part files load, their copy is dropped.
 3. The checks the legacy ran bypassed (set-right, tape-right, tape-centre) stay off. Retrain the centre as a
    classifier if it should ever run.
-4. `kensainName` is now really stored (legacy: always empty).
+4. `kensainName`: **decided 2026-12-21: wanted.** The 社員番号 entered on 検査 is stored with every run, in the CSV
+   and sent to MySQL as `kensainName` (legacy: always empty).
