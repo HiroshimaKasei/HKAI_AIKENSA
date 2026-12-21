@@ -52,6 +52,7 @@ from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter, resolve_
 from aikensa.results.store import ResultStore
 from aikensa.results.summary import summarize
 from aikensa.runtime.acquisition import AcquisitionService
+from aikensa.runtime.daily_gate import DailyGate
 from aikensa.runtime.gpu_priority import GpuPriority
 from aikensa.runtime.image_retention import ImageRetention
 from aikensa.runtime.local_settings import (
@@ -71,6 +72,7 @@ from aikensa.runtime.local_settings import (
 from aikensa.runtime.pc_station import base_station
 from aikensa.runtime.production import ProductionController
 from aikensa.runtime.sam_models import SamModels
+from aikensa.vision.white_balance import Rect, WhiteBalanceError, balance
 
 log = logging.getLogger(__name__)
 
@@ -110,6 +112,8 @@ class StationRuntime:
         self.mysql = MySqlWriter(self.results, self.config.mysql, creds, machine_no=self._machine_no)
         self.gpu = GpuPriority()  # inspections first; the local AI assistant steps aside
         self.production = ProductionController(self, self.results, self.images_root)
+        # 日常点検 before inspecting (Settings page, off by default): 検査 is refused when it is too old
+        self.daily_gate = DailyGate(self)
         self.acquisition = AcquisitionService(self)
         # released AI models (設定 → モデル更新): looked for at the start, linked between two inspections
         self.model_updates = ModelUpdates(
@@ -283,6 +287,55 @@ class StationRuntime:
                 self.config = self.config.model_copy(update={"cameras": cams})
             log.info("camera %s controls saved: %s", camera_id, merged.model_dump(exclude_none=True))
         return failed
+
+    def white_balance_area(self, camera_id: str, rect: Rect, save: bool = True) -> dict[str, Any]:
+        """Make the area ``rect`` (parts of the frame) neutral with the camera's balance ratios, auto white
+        balance off; ``save`` keeps the values for this station (locked: applied at every start)."""
+        stream = self.camera(camera_id)
+        cfg = self.config.camera(camera_id)
+        if not isinstance(cfg, IC4CameraConfig):
+            raise WhiteBalanceError("no_wb", f"camera '{camera_id}' ({cfg.driver}) has no white balance")
+        live = {c["name"]: c for c in stream.call(lambda d: d.controls())}
+        if not all(live.get(n, {}).get("available") for n in ("wb_red", "wb_blue")):
+            raise WhiteBalanceError("no_wb", f"camera '{camera_id}' has no adjustable white balance")
+        green = live.get("wb_green", {})
+        current = (
+            float(live["wb_red"]["value"]),
+            float(green["value"]) if green.get("available") else 1.0,
+            float(live["wb_blue"]["value"]),
+        )
+        limits = {n: (float(live[n]["min"]), float(live[n]["max"])) for n in ("wb_red", "wb_blue")}
+        seq = [stream.latest().seq if stream.latest() else -1]  # type: ignore[union-attr]
+
+        def apply(v: tuple[float, float, float]) -> None:
+            ctl = CameraControls(wb_auto=False, wb_red=v[0], wb_blue=v[2])
+            if green.get("available"):
+                ctl = ctl.model_copy(update={"wb_green": v[1]})
+            failed = stream.call(lambda d: d.apply_controls(ctl))
+            if failed:
+                raise WhiteBalanceError("refused", f"the camera refused {', '.join(failed)}")
+            last = stream.latest()
+            seq[0] = last.seq if last else -1
+
+        def frame() -> Any:
+            # a few frames after the change: the ones in the pipeline were taken with the old values
+            want = seq[0] + 3
+            f = None
+            while f is None or f.seq < want:
+                f = stream.wait_next(f.seq if f else seq[0], timeout=3.0)
+                if f is None:
+                    raise WhiteBalanceError("no_frame", f"camera {camera_id} gives no picture")
+            return f.image
+
+        out = balance(frame, apply, current, limits, rect)
+        values: dict[str, float] = out["values"]  # type: ignore[assignment]
+        if save:
+            keep = CameraControls(wb_auto=False, wb_red=values["wb_red"], wb_blue=values["wb_blue"])
+            if green.get("available"):
+                keep = keep.model_copy(update={"wb_green": values["wb_green"]})
+            self.set_camera_controls(camera_id, keep, save=True)
+        log.info("camera %s white balance from an area: %s", camera_id, out)
+        return {**out, "saved": save}
 
     # -- actions ---------------------------------------------------------------------------------
     def trigger(self, source: TriggerSource) -> tuple[int, bool, str | None]:

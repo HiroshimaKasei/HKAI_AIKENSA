@@ -32,6 +32,7 @@ import { FpsText } from "@/components/FpsText";
 import { LivePreview } from "@/components/LivePreview";
 import { AgentSettingsCard } from "@/components/AgentSettingsCard";
 import { AssistantSettingsPanel } from "@/components/AssistantSettingsCard";
+import { DailyRuleCard } from "@/components/DailyCheckNotice";
 import { ImageSharePanel } from "@/components/ImageSharePanel";
 import { ModelUpdatesPanel } from "@/components/ModelUpdatesPanel";
 import { SamSettingsPanel } from "@/components/SamSettingsCard";
@@ -455,6 +456,7 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="display" style={panel}>
           <DisplayCard />
+          <DailyRuleCard />
         </Tabs.Panel>
         <Tabs.Panel value="metrics" style={panel}>
           <MetricsCard />

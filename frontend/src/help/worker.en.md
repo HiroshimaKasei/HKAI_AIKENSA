@@ -136,6 +136,7 @@ Frame colours:
 > [!NOTE] How the daily check works
 > - A daily-check measurement is recorded like a normal inspection (it needs the employee number), but it is never counted as production.
 > - You may measure a position again as often as you like. The last result of the day counts.
+> - On a station where "Daily check before inspecting" is on, the inspection and part selection screens show a red "Do the daily check first" 24 hours (the set time) after the daily check, and inspection stops. Press **Go to the daily check**, measure, and go back to inspecting when all are OK.
 > - While the daily check screen is open, the inspect button measures the gauge too. When you leave the screen, the previous part is selected again.
 
 ### When it is NG {#daily-ng}

@@ -5,6 +5,13 @@ Last updated **2026-12-18**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-21, white balance from an area + 日常点検 before inspecting**: 設定 → 画質 → 範囲でホワイトバランス: a box drawn
+  on the live view over something white / grey; red / blue ratios are set so it comes out neutral (a few rounds on new
+  frames), auto white balance off, saved (`vision/white_balance.py`, `StationRuntime.white_balance_area`). 設定 → 検査画面 →
+  日常点検 (off by default, `runtime/daily_gate.py`, data/settings/<station>/daily_check.yaml): every gauge position needs
+  an OK from the last 24 h (set), else the 検査 button is refused (`daily_check`) and 検査 / 品番選択 show a red notice with
+  the steps and a button to 日常点検. Tested with a simulated camera model and fake gauge results; **white balance not yet
+  tried on a real DFK 33UX178** (its balance ratio range and how many rounds it needs).
 - **2026-12-21, 画像の共有** (設定 → 画像の共有, `image_share/`, docs/IMAGE_SHARE.md): every station sends every NG / RECHECK
   and 30 % of the other inspections (nama + kekka) to a private Hugging Face Storage Bucket `<owner>/aikensa-images` next to
   the model repository (or a folder), in the background, only while no inspection runs; the publishing PC downloads them

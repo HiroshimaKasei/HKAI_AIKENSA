@@ -169,6 +169,8 @@ Atur exposure, gain, white balance, hue, saturasi, gamma, black level, ketajaman
 > [!TIP] Rekomendasi
 > Setelah pencahayaan final, matikan auto exposure dan auto white balance, lalu simpan nilai tetap. Gambar menjadi stabil, begitu juga hasil AI.
 
+**White balance dari area**: letakkan benda putih atau abu-abu (kertas putih, kartu abu-abu) di depan kamera, tekan **Pilih area** dan seret kotak di atasnya pada tampilan langsung. **Samakan pada area ini dan simpan** mengatur merah dan biru (hijau tetap) agar area itu tampak putih / abu-abu, mematikan white balance otomatis, dan menyimpan nilainya (dikunci). Hasilnya menampilkan R/G dan B/G (1.00 = tanpa warna dominan). Bagian yang terpotong (terlalu terang) atau terlalu gelap tidak dapat dipakai.
+
 ### Input PLC {#plc}
 
 ![Pengaturan → Input PLC](img/e-settings-plc.jpg)
@@ -195,6 +197,7 @@ Dengan nilai default, penekanan terpendek yang dikenali adalah 90 ms.
 
 - **Waktu tampil**: lama (detik) gambar hasil tetap di layar setelah inspeksi (default 3 s, 0 = sampai diganti secara manual). Nilai milik part sendiri lebih diutamakan.
 - **Lebar garis gambar hasil**: ketebalan garis ukur dan bingkai (default ×0.6). Berlaku mulai inspeksi berikutnya.
+- **Pemeriksaan harian** (default mati): jika **Pemeriksaan harian sebelum inspeksi** menyala, part hanya dapat diinspeksi selama **Pemeriksaan harian berlaku selama** (default 24 jam) setelah pemeriksaan harian OK di setiap posisi. Jika waktu itu lewat, belum ada pemeriksaan harian, atau yang terakhir NG, layar inspeksi dan pemilihan part menampilkan "**Lakukan pemeriksaan harian dulu**" berwarna merah beserta langkahnya, dan tombol inspeksi ditolak (pemeriksaan harian sendiri selalu bisa). Posisi gauge yang modelnya diperbarui harus diukur ulang. Stasiun tanpa part pemeriksaan harian hanya mendapat pemberitahuan; tidak ada yang dihentikan.
 
 ### Waktu operasi {#metrics}
 

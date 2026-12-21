@@ -169,6 +169,8 @@ Adjust exposure, gain, white balance, hue, saturation, gamma, black level, sharp
 > [!TIP] Recommendation
 > Once the lighting is final, turn auto exposure and auto white balance off and save fixed values. The images stay stable, and so do the AI results.
 
+**White balance from an area**: put something white or grey (white paper, a grey card) in front of the camera, press **Choose an area** and drag a box over it on the live view. **Match on this area and save** sets red and blue (green stays) so that the area comes out white / grey, switches auto white balance off and saves the values (locked). The result shows R/G and B/G (1.00 = no colour cast). Clipped or very dark parts cannot be used.
+
 ### PLC input {#plc}
 
 ![Settings → PLC input](img/e-settings-plc.jpg)
@@ -195,6 +197,7 @@ With the defaults, the shortest recognised press is 90 ms.
 
 - **Display time**: seconds the result image stays on screen after an inspection (default 3 s, 0 = until switched by hand). A part's own value wins.
 - **Result image line width**: thickness of measurement lines and frames (default ×0.6). Applies from the next inspection.
+- **Daily check** (default off): with **Daily check before inspecting** on, parts can be inspected only for **A daily check is valid for** (default 24 h) after the daily check was OK at every position. When that time has passed, when no daily check was done yet, or when the last one was NG, the inspection and part selection screens show a red "**Do the daily check first**" with the steps, and the inspect button is refused (the daily check itself is always possible). A gauge position whose model was updated must be measured again. A station without a daily check part only gets a notice; nothing is stopped.
 
 ### Running time {#metrics}
 

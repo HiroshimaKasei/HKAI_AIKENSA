@@ -18,6 +18,7 @@ from aikensa.domain.assistant import AssistantFile
 from aikensa.domain.station import (
     CameraAssignment,
     CameraControlsFile,
+    DailyRuleFile,
     DisplayFile,
     IoTimingFile,
     MetricsFile,
@@ -206,6 +207,27 @@ def load_assistant(paths: AppPaths, station_id: str) -> AssistantFile:
 def save_assistant(paths: AppPaths, station_id: str, data: AssistantFile) -> Path:
     body = data.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
     return _write_yaml(_assistant_file(paths, station_id), body.model_dump(mode="json"))
+
+
+def _daily_file(paths: AppPaths, station_id: str) -> Path:
+    return settings_dir(paths, station_id) / "daily_check.yaml"
+
+
+def load_daily_rule(paths: AppPaths, station_id: str) -> DailyRuleFile:
+    """Off when there is no file (or it cannot be read)."""
+    f = _daily_file(paths, station_id)
+    if not f.is_file():
+        return DailyRuleFile()
+    try:
+        return DailyRuleFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+    except ValueError as exc:
+        log.error("ignoring %s: %s", f, exc)
+        return DailyRuleFile()
+
+
+def save_daily_rule(paths: AppPaths, station_id: str, rule: DailyRuleFile) -> Path:
+    body = rule.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
+    return _write_yaml(_daily_file(paths, station_id), body.model_dump(mode="json"))
 
 
 def _storage_file(paths: AppPaths, station_id: str) -> Path:

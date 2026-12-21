@@ -17,11 +17,12 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { IconArrowBackUp, IconDeviceFloppy } from "@tabler/icons-react";
+import { IconArrowBackUp, IconColorPicker, IconDeviceFloppy } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type CameraControl, type CameraControlsIn } from "@/api/client";
+import { api, ApiError, type CameraControl, type CameraControlsIn } from "@/api/client";
+import { type Box as AreaBox, BoxSelect } from "@/components/BoxSelect";
 import { LivePreview } from "@/components/LivePreview";
 
 type Values = Record<string, number | boolean>;
@@ -167,6 +168,33 @@ export function CameraControlsCard({ cameraIds, fit = false }: { cameraIds: stri
     apply.mutate({ values: snapshot, save: false }, { onSuccess: () => setLocal({}) });
   };
 
+  // white balance from an area: draw a box over something white / grey on the live view
+  const [picking, setPicking] = useState(false);
+  const [area, setArea] = useState<AreaBox | null>(null);
+  useEffect(() => {
+    setPicking(false);
+    setArea(null);
+  }, [camera]);
+  const wb = useMutation({
+    mutationFn: (box: AreaBox) => api.whiteBalanceArea(camera, box),
+    onSuccess: (data) => {
+      qc.setQueryData(key, data.controls);
+      setLocal({});
+      setPicking(false);
+    },
+  });
+  const wbProblem = (e: unknown) =>
+    e instanceof ApiError && e.code
+      ? t(`settings.wbErr.${e.code}`, { defaultValue: e.message })
+      : e instanceof Error
+        ? e.message
+        : String(e);
+  const overlay =
+    picking || area
+      ? (w: number, h: number) => <BoxSelect width={w} height={h} box={area} active={picking} onChange={setArea} />
+      : undefined;
+  const hasWb = !!controls.find((c) => c.name === "wb_red" && c.available);
+
   const dirty = Object.keys(local).length > 0;
   const savedKeys = Object.keys(q.data?.saved ?? {});
   const byName = Object.fromEntries(controls.map((c) => [c.name, c]));
@@ -190,10 +218,10 @@ export function CameraControlsCard({ cameraIds, fit = false }: { cameraIds: stri
           left={
             fit ? (
               <div style={{ position: "absolute", inset: 0 }}>
-                <LivePreview cameraId={camera} height="100%" maxWidth={1920} fps={8} />
+                <LivePreview cameraId={camera} height="100%" maxWidth={1920} fps={8} overlay={overlay} />
               </div>
             ) : (
-              <LivePreview cameraId={camera} height="min(66vh, 720px)" maxWidth={1920} fps={8} />
+              <LivePreview cameraId={camera} height="min(66vh, 720px)" maxWidth={1920} fps={8} overlay={overlay} />
             )
           }
         >
@@ -246,6 +274,66 @@ export function CameraControlsCard({ cameraIds, fit = false }: { cameraIds: stri
                     </Stack>
                   );
                 })}
+                {hasWb && (
+                  <Stack gap="xs">
+                    <Divider label={t("settings.wbAreaTitle")} labelPosition="left" />
+                    <Text size="sm" c="dimmed">
+                      {t(picking ? (area ? "settings.wbAreaReady" : "settings.wbAreaDraw") : "settings.wbAreaHelp")}
+                    </Text>
+                    <Group gap="xs">
+                      {!picking ? (
+                        <Button
+                          variant="default"
+                          leftSection={<IconColorPicker size={16} />}
+                          disabled={dirty}
+                          onClick={() => {
+                            wb.reset();
+                            setPicking(true);
+                          }}
+                        >
+                          {t(area ? "settings.wbAreaAgain" : "settings.wbAreaPick")}
+                        </Button>
+                      ) : (
+                        <>
+                          <Button
+                            leftSection={<IconColorPicker size={16} />}
+                            disabled={!area}
+                            loading={wb.isPending}
+                            onClick={() => area && wb.mutate(area)}
+                          >
+                            {t("settings.wbAreaApply")}
+                          </Button>
+                          <Button
+                            variant="default"
+                            disabled={wb.isPending}
+                            onClick={() => {
+                              setPicking(false);
+                              setArea(null);
+                            }}
+                          >
+                            {t("common.cancel")}
+                          </Button>
+                        </>
+                      )}
+                    </Group>
+                    {dirty && !picking && (
+                      <Text size="xs" c="dimmed">
+                        {t("settings.wbAreaSaveFirst")}
+                      </Text>
+                    )}
+                    {wb.data && (
+                      <Alert color={wb.data.neutral ? "green" : "orange"} py="xs">
+                        {t(wb.data.neutral ? "settings.wbAreaDone" : "settings.wbAreaNear", {
+                          rgBefore: wb.data.before.r_g.toFixed(2),
+                          bgBefore: wb.data.before.b_g.toFixed(2),
+                          rg: wb.data.after.r_g.toFixed(2),
+                          bg: wb.data.after.b_g.toFixed(2),
+                        })}
+                      </Alert>
+                    )}
+                    {wb.error && <Alert color="red" py="xs">{wbProblem(wb.error)}</Alert>}
+                  </Stack>
+                )}
                 <Group justify="flex-end" mt="sm">
                   <Button variant="default" leftSection={<IconArrowBackUp size={16} />} disabled={!dirty || !snapshot} onClick={revert}>
                     {t("calib.adjRevert")}

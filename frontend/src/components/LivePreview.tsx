@@ -10,8 +10,9 @@ interface Props {
   fps?: number;
   maxWidth?: number;
   height?: number | string;
-  /** Drawn on top of the image; use an <ImageOverlay> so it scales exactly like the frame. */
-  overlay?: ReactNode;
+  /** Drawn on top of the image; use an <ImageOverlay> so it scales exactly like the frame. A function gets the
+   *  size of the frames shown (px). */
+  overlay?: ReactNode | ((width: number, height: number) => ReactNode);
   /** Show the camera's capture fps and the preview's display fps in a corner (default true). */
   showFps?: boolean;
 }
@@ -30,6 +31,7 @@ export function LivePreview({
   const urlRef = useRef<string | null>(null);
   const shown = useRef<number[]>([]);
   const [displayFps, setDisplayFps] = useState(0);
+  const [size, setSize] = useState<[number, number] | null>(null);
   const { data: status } = useStatus();
   const cam = status?.cameras.find((c) => c.camera_id === cameraId);
 
@@ -88,13 +90,21 @@ export function LivePreview({
       style={{ borderRadius: 8, overflow: "hidden", position: "relative", display: "flex", justifyContent: "center" }}
     >
       {src ? (
-        <img src={src} alt={cameraId} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+        <img
+          src={src}
+          alt={cameraId}
+          style={{ width: "100%", height: "100%", objectFit: "contain" }}
+          onLoad={(e) => {
+            const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+            setSize((s) => (s && s[0] === w && s[1] === h ? s : [w, h]));
+          }}
+        />
       ) : (
         <Center w="100%">
           <Loader color="gray" size="sm" />
         </Center>
       )}
-      {src && overlay}
+      {src && (typeof overlay === "function" ? size && overlay(size[0], size[1]) : overlay)}
       {showFps && cam && (
         <Badge pos="absolute" top={6} right={8} variant="filled" color="dark" tt="none" style={{ opacity: 0.85 }}>
           {t("camera.fpsBadge", { capture: cam.fps.toFixed(1), max: cam.max_fps, display: displayFps.toFixed(1) })}

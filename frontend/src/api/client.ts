@@ -77,6 +77,8 @@ export type WindowCheckIn = Schemas["WindowCheckIn"];
 export type CameraControlsInfo = Schemas["CameraControlsOut"];
 export type CameraControl = Schemas["CameraControlOut"];
 export type CameraControlsIn = Schemas["CameraControlsIn"];
+export type WhiteBalanceResult = Schemas["WhiteBalanceOut"];
+export type DailyGate = Schemas["DailyGateOut"];
 export type AssignIn = Schemas["AssignIn"];
 export type AssignOut = Schemas["AssignOut"];
 export type AliasDetail = Schemas["AliasDetailOut"];
@@ -465,6 +467,14 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  whiteBalanceArea: (cameraId: string, rect: [number, number, number, number]) =>
+    request<WhiteBalanceResult>(`/api/settings/cameras/${enc(cameraId)}/white-balance`, {
+      method: "POST",
+      body: JSON.stringify({ rect, save: true }),
+    }),
+  dailyGate: () => request<DailyGate>("/api/daily-check/status"),
+  setDailyRule: (required: boolean, hours: number) =>
+    request<DailyGate>("/api/daily-check/rule", { method: "PUT", body: JSON.stringify({ required, hours }) }),
   cameraControls: (cameraId: string) =>
     request<CameraControlsInfo>(
       `/api/settings/cameras/${enc(cameraId)}/controls`,

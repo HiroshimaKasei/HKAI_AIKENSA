@@ -10,6 +10,7 @@ export function rejectedKey(reason: unknown): string {
   if (reason === "busy") return "prod.rejectedBusy";
   if (reason === "no_inspector") return "prod.rejectedNoInspector";
   if (reason === "draft") return "prod.rejectedDraft";
+  if (reason === "daily_check") return "prod.rejectedDailyCheck";
   return "prod.rejectedNoPart";
 }
 

@@ -23,6 +23,7 @@ REFUSED = {
     "busy": "an inspection is running",
     "draft": "the part is a draft (下書き)",
     "no_inspector": "no employee number is entered; every result must say who inspected it",
+    "daily_check": "the 日常点検 (daily check with the gauge) is too old or not OK: do it on 日常点検 first",
 }
 
 

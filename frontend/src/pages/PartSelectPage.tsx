@@ -31,6 +31,7 @@ import { useProduction } from "@/hooks/useProduction";
 import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
 import { partNumber } from "@/partLabel";
 import { useNoParts } from "@/components/NoPartsBanner";
+import { DailyCheckNotice } from "@/components/DailyCheckNotice";
 
 type Row = { kind: "single"; part: RecipeInfo } | { kind: "pair"; lh: RecipeInfo; rh: RecipeInfo };
 
@@ -120,6 +121,7 @@ export function PartSelectPage() {
     <Stack>
       <Title order={2}>{t("prod.selectTitle")}</Title>
       <Text c="dimmed">{t("prod.selectHelp")}</Text>
+      <DailyCheckNotice />
       {active && (
         <Card padding="sm" radius="md" bg="var(--mantine-color-green-filled)" c="white">
           <Group justify="space-between" wrap="nowrap">

@@ -1,0 +1,171 @@
+"""日常点検 before inspecting (off by default; when on, every gauge position needs an OK result from the last
+24 h, else production parts are refused, never the 日常点検 itself) and white balance from an area of the live
+view (the area comes out neutral, auto white balance off)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from aikensa.core.paths import AppPaths
+from aikensa.results.store import InspectionRow, ResultStore
+from aikensa.runtime.daily_gate import DailyGate
+from aikensa.vision.white_balance import WhiteBalanceError, area_colour, balance, corrected
+
+GAUGES = ("GAUGE/1", "GAUGE/2")
+
+
+class Library:
+    def infos(self) -> list[Any]:
+        gauges = [
+            SimpleNamespace(id=g, kind="daily_check", file="GAUGE", valid=True, name={"ja": g, "en": g})
+            for g in GAUGES
+        ]
+        return [*gauges, SimpleNamespace(id="TP1/RH", kind="part", file="TP1", valid=True, name={})]
+
+    def recipe(self, rid: str) -> Any:
+        return SimpleNamespace(kind="daily_check" if rid.startswith("GAUGE") else "part")
+
+
+def runtime(tmp_path: Path, gauges: bool = True) -> Any:
+    (tmp_path / "data" / "db").mkdir(parents=True)
+    lib = Library()
+    if not gauges:
+        lib.infos = lambda: []  # type: ignore[method-assign]
+    return SimpleNamespace(
+        paths=AppPaths(home=tmp_path, data_dir=tmp_path / "data"),
+        config=SimpleNamespace(id="line1"),
+        results=ResultStore(tmp_path / "data" / "db" / "results.db"),
+        inspector=SimpleNamespace(library=lib),
+        production=SimpleNamespace(enabled=lambda rid: True),
+        bus=SimpleNamespace(publish=lambda *a, **k: None),
+    )
+
+
+def measure(rt: Any, rid: str, status: str, ts: datetime) -> None:
+    rt.results.add_inspection(
+        InspectionRow(
+            ts=ts, station="line1", recipe_id=rid, part_number="GAUGE", status=status,  # type: ignore[arg-type]
+            reason=None, inspector_id="1", ppms=None, input_status="complete", trigger="ui",
+            duration_ms=1.0, measurements={}, models={}, trace=[],
+        )
+    )  # fmt: skip
+
+
+def test_daily_check_before_inspecting(tmp_path: Path) -> None:
+    rt = runtime(tmp_path)
+    gate = DailyGate(rt)
+    st = gate.status()
+    assert (st["required"], st["hours"], st["state"], st["blocking"]) == (False, 24, "never", False)
+    assert not gate.blocks("TP1/RH")  # off by default: nothing is refused
+
+    gate.set_rule(True, 24)
+    assert gate.status()["state"] == "never" and gate.blocks("TP1/RH")
+    assert not gate.blocks("GAUGE/1")  # the 日常点検 itself is never refused
+
+    now = datetime.now()
+    measure(rt, "GAUGE/1", "OK", now - timedelta(hours=2))
+    assert gate.status()["state"] == "expired" and gate.blocks("TP1/RH")  # one position still missing
+    measure(rt, "GAUGE/2", "OK", now - timedelta(hours=1))
+    st = gate.status()
+    assert st["state"] == "ok" and not st["blocking"] and not gate.blocks("TP1/RH")
+    assert st["valid_until"] == (now - timedelta(hours=2) + timedelta(hours=24)).isoformat(timespec="seconds")
+    assert [p["ok"] for p in st["positions"]] == [True, True]
+
+    later = gate.status(now=now + timedelta(hours=22, minutes=30))  # 24 h after the older one
+    assert later["state"] == "expired" and later["blocking"]
+    assert gate.set_rule(True, 48)["state"] == "ok"  # counts longer
+    assert gate.status(now=now + timedelta(hours=22, minutes=30))["state"] == "ok"
+
+    measure(rt, "GAUGE/1", "NG", now)  # the gauge measured out of tolerance: not OK any more
+    st = gate.status()
+    assert st["state"] == "ng" and st["blocking"] and gate.blocks("TP1/RH")
+    measure(rt, "GAUGE/1", "OK", now + timedelta(seconds=1))
+    assert gate.status()["state"] == "ok"
+
+    gate.set_rule(False, 24)
+    assert not gate.blocks("TP1/RH")
+
+
+def test_no_gauge_on_this_station_refuses_nothing(tmp_path: Path) -> None:
+    gate = DailyGate(runtime(tmp_path, gauges=False))
+    gate.set_rule(True, 24)
+    st = gate.status()
+    assert st["state"] == "no_gauge" and not st["blocking"] and not gate.blocks("TP1/RH")
+
+
+def test_the_rule_on_the_page(client: TestClient) -> None:
+    st = client.get("/api/daily-check/status").json()
+    assert st["required"] is False and st["hours"] == 24 and st["state"] == "no_gauge"
+    r = client.put("/api/daily-check/rule", json={"required": True, "hours": 12})
+    assert r.status_code == 200 and r.json()["required"] and r.json()["hours"] == 12
+    assert client.get("/api/daily-check/status").json()["required"] is True
+    assert client.put("/api/daily-check/rule", json={"required": True, "hours": 0}).status_code == 422
+
+
+# -- white balance -----------------------------------------------------------------------------------
+class Camera:
+    """A grey card seen through a colour cast; the balance ratios scale each channel."""
+
+    def __init__(self, cast: tuple[float, float, float], grey: float = 110.0) -> None:
+        self.cast = cast  # r, g, b
+        self.grey = grey
+        self.ratios = (1.0, 1.0, 1.0)
+        self.applied: list[tuple[float, float, float]] = []
+
+    def apply(self, v: tuple[float, float, float]) -> None:
+        self.ratios = v
+        self.applied.append(v)
+
+    def frame(self) -> np.ndarray:
+        img = np.full((120, 160, 3), 30.0)  # a dark background around the card
+        r, g, b = (self.grey * c * k for c, k in zip(self.cast, self.ratios, strict=True))
+        img[40:80, 50:110] = (b, g, r)  # BGR
+        return np.clip(img, 0, 255).astype(np.uint8)
+
+
+LIMITS = {"wb_red": (0.0, 4.0), "wb_blue": (0.0, 4.0)}
+CARD = (50 / 160, 40 / 120, 60 / 160, 40 / 120)
+
+
+def test_white_balance_makes_the_area_neutral() -> None:
+    cam = Camera(cast=(1.4, 1.0, 0.7))
+    out = balance(cam.frame, cam.apply, (1.0, 1.0, 1.0), LIMITS, CARD)
+    assert out["neutral"] and out["rounds"] >= 1
+    assert out["before"]["r_g"] == pytest.approx(1.4, abs=0.02)  # type: ignore[index]
+    values: dict[str, float] = out["values"]  # type: ignore[assignment]
+    assert values["wb_red"] == pytest.approx(1 / 1.4, abs=0.02)
+    assert values["wb_blue"] == pytest.approx(1 / 0.7, abs=0.03) and values["wb_green"] == 1.0
+    colour = area_colour(cam.frame(), CARD)
+    assert colour.ratios() == pytest.approx((1.0, 1.0), abs=0.03)
+    assert cam.applied[0] == (1.0, 1.0, 1.0)  # auto off first, with the values it had
+
+
+def test_white_balance_refuses_an_unusable_area() -> None:
+    with pytest.raises(WhiteBalanceError) as e:
+        area_colour(Camera((1, 1, 1), grey=254).frame(), CARD)
+    assert e.value.code == "too_bright"
+    with pytest.raises(WhiteBalanceError) as e:
+        area_colour(Camera((1, 1, 1), grey=10).frame(), CARD)  # a card in the dark
+    assert e.value.code == "too_dark"
+    with pytest.raises(WhiteBalanceError) as e:
+        area_colour(Camera((1, 1, 1)).frame(), (0.5, 0.5, 0.001, 0.001))
+    assert e.value.code == "small_area"
+    # the camera's limits hold
+    colour = area_colour(Camera((4.0, 1.0, 1.0), grey=50).frame(), CARD)
+    assert corrected((1.0, 1.0, 1.0), colour, {"wb_red": (0.5, 4.0)})[0] == 0.5
+
+
+def test_white_balance_needs_a_camera_with_it(client: TestClient) -> None:
+    r = client.post("/api/settings/cameras/cam1/white-balance", json={"rect": [0.1, 0.1, 0.3, 0.3]})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "no_wb"
+    bad = client.post("/api/settings/cameras/cam1/white-balance", json={"rect": [0.9, 0.1, 0.0, 0.3]})
+    assert bad.status_code == 422
+    nope = client.post("/api/settings/cameras/nope/white-balance", json={"rect": [0, 0, 1, 1]})
+    assert nope.status_code == 404

@@ -45,6 +45,7 @@ import { LivePreview } from "@/components/LivePreview";
 import { OperatorInputs, rejectedKey } from "@/components/OperatorInputs";
 import { PartLiveView } from "@/components/PartLiveView";
 import { PartTimerBar } from "@/components/PartTimerBar";
+import { DailyCheckNotice } from "@/components/DailyCheckNotice";
 import { PartRateLine, useRefreshOnResult } from "@/components/ProductionMetrics";
 import { playSound, useNewEvents, useProduction, useProductionSummary } from "@/hooks/useProduction";
 import { useStatus } from "@/hooks/useStatus";
@@ -165,6 +166,7 @@ export function InspectionPage() {
   const busy = prod.state === "busy";
   return (
     <FitScreen fit={fit}>
+      <DailyCheckNotice small />
       <Group justify="space-between" wrap="nowrap">
         <Group gap="md" wrap="nowrap">
           <Title order={2} ff="monospace">

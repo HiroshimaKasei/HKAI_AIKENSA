@@ -136,6 +136,7 @@ Warna bingkai:
 > [!NOTE] Cara kerja pemeriksaan harian
 > - Pengukuran pemeriksaan harian dicatat seperti inspeksi biasa (memerlukan nomor karyawan), tetapi tidak pernah dihitung sebagai produksi.
 > - Anda boleh mengukur ulang suatu posisi sesering yang Anda mau. Hasil terakhir pada hari itu yang berlaku.
+> - Di stasiun yang menyalakan "Pemeriksaan harian sebelum inspeksi", layar inspeksi dan pemilihan part menampilkan "Lakukan pemeriksaan harian dulu" berwarna merah 24 jam (waktu yang diatur) setelah pemeriksaan harian, dan inspeksi berhenti. Tekan **Ke pemeriksaan harian**, ukur, lalu kembali ke inspeksi jika semua OK.
 > - Selama layar pemeriksaan harian terbuka, tombol inspeksi juga mengukur gauge. Saat Anda meninggalkan layar ini, part sebelumnya dipilih kembali.
 
 ### Jika NG {#daily-ng}

@@ -170,7 +170,8 @@ class ProductionController:
         self._publish_state()
 
     def why_not(self) -> str | None:
-        """Why an inspection would be refused now: no_part, busy, draft, no_inspector (None = ready)."""
+        """Why an inspection would be refused now: no_part, busy, draft, no_inspector, daily_check
+        (None = ready)."""
         if self.part is None:
             return "no_part"
         if self.state != "ready":
@@ -179,6 +180,8 @@ class ProductionController:
             return "draft"
         if not self.operator.inspector_id:  # every result must say who inspected it
             return "no_inspector"
+        if self.rt.daily_gate.blocks(self.part):  # 日常点検 first (設定 → 検査画面, off by default)
+            return "daily_check"
         return None
 
     def trigger(self, source: str) -> tuple[bool, str | None]:

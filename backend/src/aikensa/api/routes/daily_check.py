@@ -13,13 +13,14 @@ import math
 from datetime import date
 
 from fastapi import APIRouter, Depends
+from fastapi.concurrency import run_in_threadpool
 
 from aikensa.api.deps import AppState, get_state
 from aikensa.api.routes.parts import _call, _geometry, _insp
-from aikensa.api.schemas import DailyCheckOut, DailyLastOut, DailyPositionOut
-from aikensa.engine.library import Inspector
+from aikensa.api.schemas import DailyCheckOut, DailyGateOut, DailyLastOut, DailyPositionOut, DailyRuleIn
 from aikensa.engine.part_settings import rect_windows
 from aikensa.engine.runner import pitch_spec
+from aikensa.runtime.daily_gate import other_models
 
 Pt = tuple[float, float]
 
@@ -40,17 +41,6 @@ def _zone_on_canvas(crop: tuple[int, int, int, int], zone: tuple[int, int, int, 
 
 
 router = APIRouter(tags=["daily-check"])
-
-
-def _other_models(insp: Inspector, recipe_id: str, used: dict[str, str] | None) -> bool:
-    """Was the measurement made with other checkpoints than the gauge has now?"""
-    if not used:
-        return False
-    try:
-        now = {n: h.sha256 for n, h in insp.models_for(insp.compiled(recipe_id)).items()}
-    except Exception:  # a model is missing: shown elsewhere
-        return False
-    return any(now.get(n, sha) != sha for n, sha in used.items())
 
 
 def daily_check(state: AppState) -> DailyCheckOut:
@@ -92,7 +82,7 @@ def daily_check(state: AppState) -> DailyCheckOut:
         spec = pitch_spec(insp.compiled(info.id))
         rows = prod.store.recent(limit=1, recipe_id=info.id, day=today)
         last = None
-        if rows and _other_models(insp, info.id, rows[0].get("models")):
+        if rows and other_models(insp, info.id, rows[0].get("models")):
             rows = []  # the gauge's model changed since (update): the check has to be done again
         if rows:
             row = rows[0]
@@ -128,3 +118,16 @@ async def get_daily_check(state: AppState = Depends(get_state)) -> DailyCheckOut
     """The 日常点検 positions of this station (gauge length, tolerance, scale, canvas crop) and today's
     latest measurement at each."""
     return await _call(lambda: daily_check(state))
+
+
+@router.get("/api/daily-check/status", response_model=DailyGateOut)
+async def get_daily_gate(state: AppState = Depends(get_state)) -> DailyGateOut:
+    """Is the 日常点検 valid now (every position OK within the hours); is the 検査 button refused?"""
+    return DailyGateOut.model_validate(await run_in_threadpool(state.runtime.daily_gate.status))
+
+
+@router.put("/api/daily-check/rule", response_model=DailyGateOut)
+async def put_daily_rule(body: DailyRuleIn, state: AppState = Depends(get_state)) -> DailyGateOut:
+    """日常点検 before inspecting on / off and how many hours an OK counts (this PC)."""
+    out = await run_in_threadpool(state.runtime.daily_gate.set_rule, body.required, body.hours)
+    return DailyGateOut.model_validate(out)

@@ -357,6 +357,18 @@ class ResultStore:
                 (last_id, limit),
             ).fetchall()
 
+    def latest_of(self, recipe_id: str) -> dict[str, Any] | None:
+        """The newest inspection of this part: id, ts, status, models (日常点検 before inspecting)."""
+        with self._reader() as db:
+            r = db.execute(
+                "SELECT id, ts, status, models FROM inspections WHERE recipe_id = ? ORDER BY id DESC LIMIT 1",
+                (recipe_id,),
+            ).fetchone()
+        if r is None:
+            return None
+        models = json.loads(r["models"] or "{}")
+        return {"id": r["id"], "ts": r["ts"], "status": r["status"], "models": models}
+
     def count_after(self, last_id: int) -> int:
         with self._reader() as db:
             return int(db.execute("SELECT COUNT(*) FROM inspections WHERE id > ?", (last_id,)).fetchone()[0])

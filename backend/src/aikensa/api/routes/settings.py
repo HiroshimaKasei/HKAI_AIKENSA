@@ -36,6 +36,8 @@ from aikensa.api.schemas import (
     SamPartStepOut,
     SamSettingsIn,
     SamSettingsOut,
+    WhiteBalanceIn,
+    WhiteBalanceOut,
 )
 from aikensa.domain.recipe import PartFile
 from aikensa.domain.station import IC4CameraConfig, device_id
@@ -45,6 +47,7 @@ from aikensa.engine.part_settings import load_regions
 from aikensa.hardware.cameras.base import CameraError
 from aikensa.runtime.local_settings import load_camera_assignment, settings_dir
 from aikensa.runtime.pc_station import base_station
+from aikensa.vision.white_balance import WhiteBalanceError
 
 router = APIRouter(tags=["settings"])
 
@@ -173,6 +176,33 @@ async def put_camera_controls(
         raise HTTPException(409, str(exc)) from None
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
+
+
+@router.post("/api/settings/cameras/{camera_id}/white-balance", response_model=WhiteBalanceOut)
+async def white_balance_area(
+    camera_id: str, body: WhiteBalanceIn, state: AppState = Depends(get_state)
+) -> WhiteBalanceOut:
+    """White balance from an area of the live view (something white or grey): the camera's red / blue ratios
+    make it neutral, auto white balance off; ``save`` keeps them for this station (locked)."""
+    x, y, w, h = body.rect
+    if not (0 <= x < 1 and 0 <= y < 1 and 0 < w <= 1 and 0 < h <= 1):
+        raise HTTPException(422, "the area must lie inside the picture (parts of 0..1)")
+
+    def work() -> WhiteBalanceOut:
+        out = state.runtime.white_balance_area(camera_id, body.rect, body.save)
+        state.station = state.runtime.config
+        return WhiteBalanceOut.model_validate(
+            {**out, "controls": {**state.runtime.camera_controls(camera_id), "failed": []}}
+        )
+
+    try:
+        return await run_in_threadpool(work)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc.args[0]) if exc.args else "not found") from None
+    except WhiteBalanceError as exc:
+        raise HTTPException(409, {"code": exc.code, "message": str(exc)}) from None
+    except CameraError as exc:
+        raise HTTPException(409, {"code": "camera", "message": str(exc)}) from None
 
 
 # -- PLC input timing ------------------------------------------------------------------------------

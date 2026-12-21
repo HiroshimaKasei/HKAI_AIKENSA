@@ -290,6 +290,18 @@ class DisplayFile(_Strict):
     updated_at: datetime | None = None
 
 
+DAILY_HOURS_DEFAULT = 24
+
+
+class DailyRuleFile(_Strict):
+    """日常点検 before inspecting (Settings page; data/settings/<station>/daily_check.yaml): when
+    ``required``, every 日常点検 position needs an OK result within ``hours``, else 検査 is refused."""
+
+    required: bool = False
+    hours: int = Field(DAILY_HOURS_DEFAULT, ge=1, le=168)
+    updated_at: datetime | None = None
+
+
 class StorageFile(_Strict):
     """Machine-local ``storage.keep_images_days`` (Settings page; data/settings/<station>/storage.yaml)."""
 

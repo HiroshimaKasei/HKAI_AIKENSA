@@ -100,8 +100,11 @@ backend/src/aikensa/
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
                     camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing + SiO address, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px / tolerances only (its file comes with the program) (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
                     data/settings/mysql.yaml = MySQL connection of this PC; local_ai.yaml = AI assistant of this PC);
-                    gpu_priority.py: inspection first: the AI process is frozen from the press to the result
-  vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic
+                    gpu_priority.py: inspection first: the AI process is frozen from the press to the result;
+                    daily_gate.py: 日常点検 before inspecting (設定 → 検査画面, off by default; daily_check.yaml): every gauge
+                    position OK within N h (24), else the 検査 button is refused with `daily_check`
+  vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic,
+                    white_balance (設定 → 画質: balance ratios from a box on the live view, auto off, saved)
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import
   engine/           recipe engine: registry (step types), steps, runner (compile, run, verdict), annotate,
                     library (PartLibrary + Inspector), part_image, regions, parity (legacy replay),

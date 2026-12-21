@@ -1123,6 +1123,30 @@ class DailyLastOut(BaseModel):
     value_mm: float | None = None
 
 
+class DailyGatePositionOut(BaseModel):
+    recipe_id: str
+    name: dict[str, str | None]
+    last_ts: str | None = Field(description="Newest measurement here (a measurement with an old model: None)")
+    last_status: str | None
+    ok_until: str | None = Field(description="Its OK counts until then")
+    ok: bool
+
+
+class DailyGateOut(BaseModel):
+    required: bool = Field(description="日常点検 before inspecting is switched on (this PC)")
+    hours: int = Field(description="How long an OK 日常点検 counts")
+    state: Literal["ok", "never", "expired", "ng", "no_gauge"]
+    blocking: bool = Field(description="The 検査 button is refused now (production parts)")
+    valid_until: str | None
+    last_ok_at: str | None
+    positions: list[DailyGatePositionOut]
+
+
+class DailyRuleIn(BaseModel):
+    required: bool
+    hours: int = Field(24, ge=1, le=168)
+
+
 class DailyPositionOut(BaseModel):
     recipe_id: str
     name: dict[str, str | None]
@@ -1344,6 +1368,29 @@ class CameraControlsOut(BaseModel):
 class CameraControlsIn(BaseModel):
     values: CameraControls
     save: bool = False  # False = try it live only; True = also store it for this station
+
+
+class WhiteBalanceIn(BaseModel):
+    rect: tuple[float, float, float, float] = Field(
+        description="x, y, width, height of the area as parts of the frame (0..1)"
+    )
+    save: bool = Field(True, description="Keep the values for this station (auto white balance off)")
+
+
+class WbRatiosOut(BaseModel):
+    r_g: float = Field(description="Red / green of the area (1 = neutral)")
+    b_g: float = Field(description="Blue / green of the area (1 = neutral)")
+
+
+class WhiteBalanceOut(BaseModel):
+    before: WbRatiosOut
+    after: WbRatiosOut
+    values: dict[str, float] = Field(description="wb_red / wb_green / wb_blue set on the camera")
+    rounds: int
+    neutral: bool = Field(description="The area came out neutral (within 3 %)")
+    pixels: int = Field(description="Pixels of the area that were measured")
+    saved: bool
+    controls: CameraControlsOut
 
 
 # -- model import / linking (Models page) -----------------------------------------------------------

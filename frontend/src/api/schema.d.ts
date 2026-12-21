@@ -1405,6 +1405,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/cameras/{camera_id}/white-balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * White Balance Area
+         * @description White balance from an area of the live view (something white or grey): the camera's red / blue ratios
+         *     make it neutral, auto white balance off; ``save`` keeps them for this station (locked).
+         */
+        post: operations["white_balance_area_api_settings_cameras__camera_id__white_balance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/io": {
         parameters: {
             query?: never;
@@ -2453,6 +2474,46 @@ export interface paths {
          */
         get: operations["get_daily_check_api_daily_check_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/daily-check/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Daily Gate
+         * @description Is the 日常点検 valid now (every position OK within the hours); is the 検査 button refused?
+         */
+        get: operations["get_daily_gate_api_daily_check_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/daily-check/rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Daily Rule
+         * @description 日常点検 before inspecting on / off and how many hours an OK counts (this PC).
+         */
+        put: operations["put_daily_rule_api_daily_check_rule_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5206,6 +5267,58 @@ export interface components {
             /** Problem */
             problem?: string | null;
         };
+        /** DailyGateOut */
+        DailyGateOut: {
+            /**
+             * Required
+             * @description 日常点検 before inspecting is switched on (this PC)
+             */
+            required: boolean;
+            /**
+             * Hours
+             * @description How long an OK 日常点検 counts
+             */
+            hours: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "never" | "expired" | "ng" | "no_gauge";
+            /**
+             * Blocking
+             * @description The 検査 button is refused now (production parts)
+             */
+            blocking: boolean;
+            /** Valid Until */
+            valid_until: string | null;
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Positions */
+            positions: components["schemas"]["DailyGatePositionOut"][];
+        };
+        /** DailyGatePositionOut */
+        DailyGatePositionOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /** Name */
+            name: {
+                [key: string]: string | null;
+            };
+            /**
+             * Last Ts
+             * @description Newest measurement here (a measurement with an old model: None)
+             */
+            last_ts: string | null;
+            /** Last Status */
+            last_status: string | null;
+            /**
+             * Ok Until
+             * @description Its OK counts until then
+             */
+            ok_until: string | null;
+            /** Ok */
+            ok: boolean;
+        };
         /** DailyLastOut */
         DailyLastOut: {
             /** Id */
@@ -5296,6 +5409,16 @@ export interface components {
             error?: string | null;
             /** @description Latest measurement today */
             today?: components["schemas"]["DailyLastOut"] | null;
+        };
+        /** DailyRuleIn */
+        DailyRuleIn: {
+            /** Required */
+            required: boolean;
+            /**
+             * Hours
+             * @default 24
+             */
+            hours: number;
         };
         /** DeletedPartOut */
         DeletedPartOut: {
@@ -10221,6 +10344,65 @@ export interface components {
             /** Coverage */
             coverage: number[][];
         };
+        /** WbRatiosOut */
+        WbRatiosOut: {
+            /**
+             * R G
+             * @description Red / green of the area (1 = neutral)
+             */
+            r_g: number;
+            /**
+             * B G
+             * @description Blue / green of the area (1 = neutral)
+             */
+            b_g: number;
+        };
+        /** WhiteBalanceIn */
+        WhiteBalanceIn: {
+            /**
+             * Rect
+             * @description x, y, width, height of the area as parts of the frame (0..1)
+             */
+            rect: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /**
+             * Save
+             * @description Keep the values for this station (auto white balance off)
+             * @default true
+             */
+            save: boolean;
+        };
+        /** WhiteBalanceOut */
+        WhiteBalanceOut: {
+            before: components["schemas"]["WbRatiosOut"];
+            after: components["schemas"]["WbRatiosOut"];
+            /**
+             * Values
+             * @description wb_red / wb_green / wb_blue set on the camera
+             */
+            values: {
+                [key: string]: number;
+            };
+            /** Rounds */
+            rounds: number;
+            /**
+             * Neutral
+             * @description The area came out neutral (within 3 %)
+             */
+            neutral: boolean;
+            /**
+             * Pixels
+             * @description Pixels of the area that were measured
+             */
+            pixels: number;
+            /** Saved */
+            saved: boolean;
+            controls: components["schemas"]["CameraControlsOut"];
+        };
         /** WindowCheckEnableIn */
         WindowCheckEnableIn: {
             /** On */
@@ -13018,6 +13200,41 @@ export interface operations {
             };
         };
     };
+    white_balance_area_api_settings_cameras__camera_id__white_balance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                camera_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WhiteBalanceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhiteBalanceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_io_timing_api_settings_io_get: {
         parameters: {
             query?: never;
@@ -14839,6 +15056,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DailyCheckOut"];
+                };
+            };
+        };
+    };
+    get_daily_gate_api_daily_check_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyGateOut"];
+                };
+            };
+        };
+    };
+    put_daily_rule_api_daily_check_rule_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyRuleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyGateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
