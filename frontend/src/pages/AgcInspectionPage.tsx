@@ -9,13 +9,10 @@ import {
   Button,
   Card,
   Group,
-  Image,
-  Select,
   SimpleGrid,
   Stack,
   Text,
   Title,
-  Tooltip,
 } from "@mantine/core";
 import {
   IconPlugConnected,
@@ -25,40 +22,16 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { agcStripUrl, api, type AgcPhase, type AgcStatus } from "@/api/client";
+import { api, type AgcPhase } from "@/api/client";
+import { AgcTrayCard } from "@/components/AgcTray";
 import { FitScreen, useFitScreen } from "@/components/FitScreen";
 import { LivePreview } from "@/components/LivePreview";
 import { OperatorInputs } from "@/components/OperatorInputs";
 import { useNewEvents, useProduction } from "@/hooks/useProduction";
 import { localText, uiLang } from "@/i18n";
 
-const STATUS_COLOR: Record<string, string> = {
-  absent: "orange",
-  set_ok: "green",
-  set_ng: "red",
-  tape_ok: "teal",
-  tape_ng: "red",
-};
-
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
-}
-
-type Position = {
-  index: number;
-  state: string;
-  check?: {
-    left: { state: string; dx: number | null };
-    right: { state: string; dx: number | null };
-    center: { ok: boolean }[] | null;
-  } | null;
-};
-
-/** The phase whose pictures stand for the current result (the newest of them). */
-function currentPhase(s: AgcStatus): AgcPhase | null {
-  if (!s.statuses.some((x) => x)) return null;
-  const phases = Object.values(s.last).sort((a, b) => (a.ts < b.ts ? 1 : -1));
-  return phases[0]?.phase ?? null;
 }
 
 export function AgcInspectionPage() {
@@ -96,21 +69,12 @@ export function AgcInspectionPage() {
     mutationFn: () => api.agcReset(),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["agcStatus"] }),
   });
-  const manual = useMutation({
-    mutationFn: (part: string | null) => api.agcManualPart(part),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["agcStatus"] }),
-  });
 
   const s = q.data;
   if (!s) return q.error ? <Alert color="red">{errText(q.error)}</Alert> : null;
-  const phase = currentPhase(s);
-  const view = phase ? s.last[phase] : null;
-  const positions =
-    (view?.result as { positions?: Position[] } | undefined)?.positions ?? [];
-  const n = s.part?.positions ?? 5;
   const c = s.counters;
   const plc = s.server;
-  const mutErr = inspect.error ?? adjust.error ?? reset.error ?? manual.error;
+  const mutErr = inspect.error ?? adjust.error ?? reset.error;
   const instr = s.plc?.instruction ?? 0;
   const instrKey =
     ["instr0", "instr1", "instr2", "instr3", "instr4", "instr5"][instr] ??
@@ -125,11 +89,6 @@ export function AgcInspectionPage() {
             <Stack gap={0}>
               <Text size="sm" c="dimmed">
                 {t("agc.part")}
-                {s.manual_part && (
-                  <Badge ml="xs" color="orange" size="sm">
-                    {t("agc.manualBadge")}
-                  </Badge>
-                )}
               </Text>
               <Title order={2}>
                 {s.part ? localText(s.part.name, lang) : t("agc.noPart")}
@@ -195,88 +154,7 @@ export function AgcInspectionPage() {
           minHeight: 0,
         }}
       >
-        {/* the 5 positions */}
-        <Card
-          withBorder
-          padding="sm"
-          style={{ minHeight: 0, overflowY: "auto" }}
-        >
-          <Group justify="space-between" mb="xs">
-            <Text fw={700}>
-              {phase
-                ? t("agc.showResult", { phase: t(`agc.phase_${phase}`) })
-                : t("agc.showLive")}
-            </Text>
-            {view && (
-              <Text size="sm" c="dimmed">
-                {new Date(view.ts).toLocaleTimeString()} ·{" "}
-                {t(`agc.source_${view.source === "plc" ? "plc" : "ui"}`)}
-              </Text>
-            )}
-          </Group>
-          <Stack gap="sm">
-            {Array.from({ length: n }, (_, i) => {
-              const st = s.statuses[i] ?? null;
-              const pos = positions[i];
-              const src = s.part
-                ? phase
-                  ? agcStripUrl(i + 1, phase, view?.ts ?? "")
-                  : agcStripUrl(i + 1, "live", tick)
-                : null;
-              return (
-                <Group key={i} wrap="nowrap" gap="sm" align="center">
-                  <Text fw={700} size="xl" w={28} ta="center">
-                    {i + 1}
-                  </Text>
-                  <Box
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      background: "var(--mantine-color-dark-7)",
-                      borderRadius: 8,
-                    }}
-                  >
-                    {src ? (
-                      <Image
-                        src={src}
-                        radius="sm"
-                        fit="contain"
-                        style={{ aspectRatio: "1701 / 109" }}
-                      />
-                    ) : (
-                      <Box style={{ aspectRatio: "1701 / 109" }} />
-                    )}
-                  </Box>
-                  <Stack gap={2} w={150} align="stretch">
-                    <Badge
-                      size="xl"
-                      radius="sm"
-                      fullWidth
-                      color={st ? (STATUS_COLOR[st] ?? "gray") : "gray"}
-                      variant={st ? "filled" : "light"}
-                    >
-                      {st ? t(`agc.status_${st}`) : "—"}
-                    </Badge>
-                    {pos?.check && (
-                      <Tooltip label={t("agc.detailHelp")}>
-                        <Text size="xs" c="dimmed" ta="center">
-                          L {t(`agc.side_${pos.check.left.state}`)}
-                          {pos.check.left.dx != null
-                            ? ` ${pos.check.left.dx.toFixed(1)}`
-                            : ""}{" "}
-                          · R {t(`agc.side_${pos.check.right.state}`)}
-                          {pos.check.right.dx != null
-                            ? ` ${pos.check.right.dx.toFixed(1)}`
-                            : ""}
-                        </Text>
-                      </Tooltip>
-                    )}
-                  </Stack>
-                </Group>
-              );
-            })}
-          </Stack>
-        </Card>
+        <AgcTrayCard s={s} tick={tick} />
 
         {/* counters, operator, buttons, tape camera */}
         <Stack gap="sm" style={{ minHeight: 0, overflowY: "auto" }}>
@@ -388,20 +266,6 @@ export function AgcInspectionPage() {
               <Text size="xs" c="dimmed">
                 {t("agc.inspectHint")}
               </Text>
-              <Select
-                label={t("agc.manual")}
-                description={t("agc.manualHelp")}
-                data={[
-                  { value: "", label: t("agc.manualNone") },
-                  ...s.parts.map((p) => ({
-                    value: p.id,
-                    label: localText(p.name, lang) ?? p.id,
-                  })),
-                ]}
-                value={s.manual_part ?? ""}
-                allowDeselect={false}
-                onChange={(v) => manual.mutate(v ? v : null)}
-              />
             </Stack>
           </Card>
           {s.tape_camera && (

@@ -536,21 +536,21 @@ def test_shutdown_only_when_allowed(cycle: dict[str, Any]) -> None:
     assert called == [1]
 
 
-def test_manual_part_and_screen_request(cycle: dict[str, Any]) -> None:
+def test_part_follows_the_plc_and_screen_request(cycle: dict[str, Any]) -> None:
     ctl, bank = cycle["ctl"], cycle["bank"]
-    plc(bank, part_number=1)
-    ctl.set_manual_part("AGC_J30RH")
+    ctl.request("tape")  # no part from the PLC yet: nothing to inspect
+    ctl.step()
+    assert ctl.part is None and "tape" not in ctl.last
+    plc(bank, part_number=3)
     ctl.request("tape")
     ctl.step()
     assert ctl.part and ctl.part.id == "AGC_J30RH"
-    assert bank.read(W.state) == [0] and bank.read(W.tape_ok) == [
-        0
-    ]  # the screen's inspection: not to the PLC
+    # the screen's inspection: not to the PLC
+    assert bank.read(W.state) == [0] and bank.read(W.tape_ok) == [0]
     assert "tape" in ctl.last and ctl.last["tape"].source == "ui" and len(ctl.last["tape"].jpegs) == 5
-    with pytest.raises(KeyError):
-        ctl.set_manual_part("NOPE")
+    assert not hasattr(ctl, "set_manual_part")  # the AGC line chooses the part only through the PLC
     st = ctl.status()
-    assert st["manual_part"] == "AGC_J30RH" and st["counters"] is not None
+    assert "manual_part" not in st and st["counters"] is not None
 
 
 def test_worker_thread_reacts_to_the_plc(cycle: dict[str, Any]) -> None:

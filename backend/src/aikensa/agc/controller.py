@@ -3,8 +3,8 @@
 One worker thread looks at the newest register snapshot whenever it changes (and every ``idle_s``), like the
 legacy camera loop (AIKENSA_AGC ``thread/inspection_thread.py``):
 
-- part number: 1..n selects that part file (``plc_code``); 0 keeps the last one; another number = no part;
-  an operator's manual choice (日常点検) wins over the PLC;
+- part number: 1..n selects that part file (``plc_code``); 0 keeps the last one; another number = no part.
+  The part is always the PLC's: no screen can choose another (the AGC line has no 日常点検);
 - instruction (handled once each time it changes to a value):
   0 = idle: state word 0; on the change to 0 every result word is cleared (serial echoed);
   1 = SET: inspect the tray, write the set words, then state 1;
@@ -38,7 +38,7 @@ from aikensa.agc.modbus import RegisterBank
 from aikensa.agc.parts import AgcPart, AgcParts, Phase
 from aikensa.agc.registers import Instruction, LotSerial, PlcWords, RegisterMap, decode
 from aikensa.agc.store import AgcStore
-from aikensa.agc.tray import TrayResult, inspect_tray, position_strips
+from aikensa.agc.tray import TrayResult, inspect_tray, position_strips, tray_marker_images
 from aikensa.imageio import encode_jpeg, imwrite
 from aikensa.inference.backend import InferenceBackend, ModelHandle
 
@@ -46,6 +46,7 @@ log = logging.getLogger(__name__)
 
 PHASE_OF = {Instruction.SET: "set", Instruction.TAPE: "tape", Instruction.REINSPECT: "reinspection"}
 STRIP_JPEG_WIDTH = 1701
+MARKER_JPEG_WIDTH = 256  # tray marker crops on the screen
 
 
 class Publisher(Protocol):
@@ -78,6 +79,7 @@ class PhaseView:
     result: dict[str, Any]
     source: str
     jpegs: list[bytes] = field(default_factory=list)
+    markers: list[bytes] = field(default_factory=list)  # tray marker crops, left / right
 
 
 class AgcController:
@@ -108,7 +110,6 @@ class AgcController:
         self.on_part = on_part  # a new part is selected (the station loads its models)
         self.lot_serial = LotSerial()
         self.part: AgcPart | None = None
-        self.manual_part: str | None = None  # 日常点検: the operator's choice wins over the PLC
         self.words: PlcWords | None = None
         self.last_handled: int | None = None  # legacy InstructionCode_prev
         self.busy: str | None = None  # phase being inspected
@@ -121,7 +122,8 @@ class AgcController:
         self._dirty = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._live: tuple[str, float, list[bytes]] | None = None  # (part, when, strips): live view
+        # live view: part, when, strips, markers
+        self._live: tuple[str, float, list[bytes], list[bytes]] | None = None
         # (phase, source): an inspection asked on the screen
         self._ui_request: tuple[Phase, str] | None = None
         bank.subscribe(self._on_registers)
@@ -157,13 +159,6 @@ class AgcController:
         PLC instruction, but nothing is written to the PLC."""
         with self._lock:
             self._ui_request = (phase, source)
-        self.poke()
-
-    def set_manual_part(self, part_id: str | None) -> None:
-        if part_id is not None:
-            self.parts.get(part_id)  # raises for an unknown part
-        with self._lock:
-            self.manual_part = part_id
         self.poke()
 
     # -- the loop -----------------------------------------------------------------------------------
@@ -222,18 +217,22 @@ class AgcController:
         self._run(self.part, phase, code, w, "plc", write_plc=True)
 
     def _select_part(self, code: int) -> None:
-        with self._lock:
-            manual = self.manual_part
+        """The part is always the PLC's (register part_number); nothing on the screens can choose another."""
         new = self.part
-        if manual is not None:
-            new = self.parts.get(manual)
-        elif code != 0:
+        if code != 0:
             new = self.parts.by_code(code)
+        elif self.part is not None:  # code 0 keeps the part: its file may have been edited
+            new = next((p for p in self.parts.all() if p.id == self.part.id), None)
+        if new is not None and self.part is not None and new.id == self.part.id and new != self.part:
+            self.part = new  # the part file changed (part editor): the next tray uses it
+            log.info("AGC part file %s changed", new.id)
+            self._publish("agc.part", part=new.id, code=code, edited=True)
+            return
         if (new.id if new else None) != (self.part.id if self.part else None):
             self.part = new
             self.statuses = [None] * len(new.positions) if new else [None] * 5
             log.info("AGC part: %s", new.id if new else None)
-            self._publish("agc.part", part=new.id if new else None, code=code, manual=manual is not None)
+            self._publish("agc.part", part=new.id if new else None, code=code)
             if self.on_part is not None:
                 try:
                     self.on_part(new)
@@ -250,6 +249,7 @@ class AgcController:
         self.busy = phase
         self._signal("busy", True)
         self._publish("agc.busy", phase=phase, part=part.id, source=source)
+        markers: list[bytes] = []
         try:
             tray: TrayResult | None = None
             iv4 = phase == "tape" and cfg.iv4_bypass and w.iv4_lot
@@ -273,6 +273,7 @@ class AgcController:
                         frame, part, phase, code, self.hooks.models(part), self.hooks.backend()
                     )
                 result = tray.to_json()
+                markers = [encode_jpeg(m, 85, MARKER_JPEG_WIDTH) for m in tray_marker_images(frame, part)]
             duration = (time.monotonic() - t0) * 1000
         except Exception as exc:
             self.busy = None
@@ -311,7 +312,9 @@ class AgcController:
             self.store.put_counts(
                 part.result_part, lot, serial, tray.ok_count, tray.ng_count, self.hooks.inspector(), ts
             )
-        image_dir = self._save_images(part, phase, tray, ts, lot, serial) if tray is not None else None
+        image_dir, images = (
+            self._save_images(part, phase, tray, ts, lot, serial) if tray is not None else (None, {})
+        )
         self.store.add_run(
             {
                 "ts": ts.isoformat(timespec="milliseconds"),
@@ -330,7 +333,7 @@ class AgcController:
                 "pallet_error": tray.pallet_error if tray else 0,
                 "source": "aikensa" if tray else "iv4",
                 "duration_ms": round(duration, 1),
-                "detail": result,
+                "detail": {**result, "images": images},
                 "image_dir": image_dir,
             }
         )
@@ -343,6 +346,7 @@ class AgcController:
             result=result,
             source=source,
             jpegs=[encode_jpeg(a, 85, STRIP_JPEG_WIDTH) for a in tray.annotated] if tray else [],
+            markers=markers,
         )
         with self._lock:  # the screen sees the statuses and their pictures together
             if tray is not None:
@@ -414,11 +418,14 @@ class AgcController:
     # -- images -------------------------------------------------------------------------------------
     def _save_images(
         self, part: AgcPart, phase: Phase, tray: TrayResult, ts: datetime, lot: str | None, serial: str | None
-    ) -> str | None:
+    ) -> tuple[str | None, dict[str, str]]:
         """nama / kekka of every OK / NG position (legacy: absent ones are not saved) under
-        ``<images>/<YYYYMMDD>/agc/<part>/<phase>/<OK|NG>/``: the image retention deletes them by day."""
+        ``<images>/<YYYYMMDD>/agc/<part>/<phase>/<OK|NG>/{nama,kekka}/``: the image retention deletes them by
+        day. Returns the folder and, per position, the file's path below ``nama`` / ``kekka``
+        (``OK/<name>``)."""
         if self.images_root is None:
-            return None
+            return None, {}
+        saved: dict[str, str] = {}
         base = self.images_root / ts.strftime("%Y%m%d") / "agc" / part.id / phase
         stamp = ts.strftime("%Y%m%d_%H%M%S_%f")
         safe = "".join(
@@ -438,9 +445,10 @@ class AgcController:
             try:
                 imwrite(base / verdict / "nama" / name, raw)
                 imwrite(base / verdict / "kekka" / name, kekka)
+                saved[str(p.index)] = f"{verdict}/{name}"
             except Exception as exc:
                 self._publish("agc.error", phase=phase, part=part.id, message=f"image not saved: {exc}")
-        return str(base)
+        return str(base), saved
 
     # -- for the screens ----------------------------------------------------------------------------
     def counters(self) -> dict[str, Any] | None:
@@ -455,27 +463,39 @@ class AgcController:
             "per_hour": self.store.parts_per_hour(all_parts),
         }
 
-    def live_strips(self, width: int = STRIP_JPEG_WIDTH, max_age_s: float = 0.4) -> list[bytes]:
-        """The positions of the selected part in a fresh frame (the live view of the 検査 page); the five
-        strips of one frame are kept ``max_age_s`` so the screen's five requests cut the frame once."""
+    def _live_view(self, max_age_s: float = 0.4) -> tuple[list[bytes], list[bytes]]:
+        """Strips and tray markers of the selected part, cut from one fresh frame and kept ``max_age_s``: the
+        screen's seven requests (5 positions + 2 markers) cut the frame once."""
         part = self.part
         if part is None:
-            return []
+            return [], []
         now = time.monotonic()
         with self._lock:
             cached = self._live
         if cached is not None and cached[0] == part.id and now - cached[1] < max_age_s:
-            return cached[2]
-        jpegs = [encode_jpeg(s, 80, width) for s in position_strips(self.hooks.grab(), part)]
+            return cached[2], cached[3]
+        frame = self.hooks.grab()
+        strips = [encode_jpeg(s, 80, STRIP_JPEG_WIDTH) for s in position_strips(frame, part)]
+        markers = [encode_jpeg(m, 85, MARKER_JPEG_WIDTH) for m in tray_marker_images(frame, part)]
         with self._lock:
-            self._live = (part.id, now, jpegs)
-        return jpegs
+            self._live = (part.id, now, strips, markers)
+        return strips, markers
+
+    def live_strips(self) -> list[bytes]:
+        """The positions of the selected part in a fresh frame (the live view of the 検査 page)."""
+        return self._live_view()[0]
+
+    def live_markers(self) -> list[bytes]:
+        """The tray marker crops (left / right) of the selected part in a fresh frame."""
+        return self._live_view()[1]
 
     def status(self) -> dict[str, Any]:
         w = self.words
         with self._lock:
-            last = {k: {**v.__dict__, "jpegs": len(v.jpegs)} for k, v in self.last.items()}
-            manual = self.manual_part
+            last = {
+                k: {**v.__dict__, "jpegs": len(v.jpegs), "markers": len(v.markers)}
+                for k, v in self.last.items()
+            }
         return {
             "part": None
             if self.part is None
@@ -485,7 +505,6 @@ class AgcController:
                 "plc_code": self.part.plc_code,
                 "positions": len(self.part.positions),
             },
-            "manual_part": manual,
             "lot": self.lot_serial.lot,
             "serial": self.lot_serial.serial,
             "plc": None

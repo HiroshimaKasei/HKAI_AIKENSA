@@ -473,7 +473,7 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="display" style={panel}>
           <DisplayCard />
-          <DailyRuleCard />
+          {!agc && <DailyRuleCard />}
         </Tabs.Panel>
         <Tabs.Panel value="metrics" style={panel}>
           <MetricsCard />

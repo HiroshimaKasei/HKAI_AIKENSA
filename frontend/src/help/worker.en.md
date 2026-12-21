@@ -318,7 +318,9 @@ On the AGC machine the inspection screen shows a tray of 5 parts. The part, lot,
 - **Left**: the picture and result of positions 1–5: **none** (orange), **Set OK / Tape OK** (green), **NG** (red). Before an inspection the live picture, after it the result picture. The small text is the left / right offset (px).
 - **Right**: OK / NG of the lot and of today, per hour, today's total. **Correct the counts** (+1 / −1 / +10 / −10) and **Reset the lot counts** work only once the PLC has sent a lot.
 - **Inspect** / **Tape check**: inspect from the screen. The result is shown and stored but never sent to the PLC.
-- **Part (daily check)**: inspect as the chosen part instead of the PLC's. Set it back to **The PLC's part** afterwards.
+- **Tray markers**: under the positions, the pictures of the tray's left and right markers.
+- **Part**: chosen automatically by the PLC; it cannot be chosen on the screen. **Part selection** only shows the PLC's part. The AGC line has no daily check (not in the menu either).
+- **Results**: one row per tray inspection (time, part, check, from = PLC / screen, lot, serial, OK / NG / none). Click a row for each position's result and the saved result / raw pictures. CSV download.
 - **Tape camera**: only shows the tape (not used for the inspection).
 
 > [!NOTE]

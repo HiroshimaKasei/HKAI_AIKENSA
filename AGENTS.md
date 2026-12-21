@@ -165,7 +165,9 @@ backend/src/aikensa/
                     machine (StationRuntime.agc when the station file has `agc:`: bank + server + controller + store +
                     MySQL; 設定 → AGC values in data/settings/<station>/agc.yaml, applied live), mysql (agc_outbox →
                     aikensa_agc.inspection_results, login from 設定 → MySQL); routes in api/routes/agc.py (/api/agc/…);
-                    screens pages/AgcInspectionPage.tsx (検査 on an AGC station), components/AgcSettingsCard.tsx;
+                    screens on an AGC station (main.tsx ForStation): pages/AgcInspectionPage, AgcPartSelectPage (display
+                    only: the PLC chooses the part), AgcResultsPage, AgcIoPage, AgcPartsEditorPage; components/AgcTray,
+                    AgcSettingsCard (設定 → AGC), DioSettingsCard (設定 → DIO); no 日常点検 on the AGC line;
                     station template config/station_templates/agc.yaml, dev station config/stations/agcdev.yaml
                     (synthetic cameras, Modbus on 127.0.0.1:15020, virtual PLC = POST /api/agc/virtual-plc)
 backend/tests/      pytest (uses temp install roots; no hardware needed); fixtures/library = the part files as they

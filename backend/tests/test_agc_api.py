@@ -160,15 +160,16 @@ def test_status_says_agc_and_the_plc_drives_a_tray(agc: tuple[TestClient, Any]) 
     assert bad.status_code == 422  # a word AIKENSA writes
 
 
-def test_screen_inspection_and_manual_part(agc: tuple[TestClient, Any]) -> None:
+def test_screen_inspection_and_the_plcs_part(agc: tuple[TestClient, Any]) -> None:
     client, rt = agc
     assert client.post("/api/agc/inspect", json={"phase": "set"}).status_code == 409  # no part yet
-    assert client.put("/api/agc/manual-part", json={"part_id": "NOPE"}).status_code == 404
-    assert client.put("/api/agc/manual-part", json={"part_id": "AGC_J30RH"}).status_code == 204
+    assert client.put("/api/agc/manual-part", json={"part_id": "AGC_J30RH"}).status_code in (404, 405)
+    client.post("/api/agc/virtual-plc/fields", json={"part_number": 3})  # the PLC chooses the part
     _wait(lambda: rt.agc.controller.part is not None)
+    assert rt.agc.controller.part.id == "AGC_J30RH"
     assert client.post("/api/agc/inspect", json={"phase": "set"}).status_code == 202
     s = _wait(lambda: (lambda j: j if "set" in j["last"] else None)(client.get("/api/agc/status").json()))
-    assert s["last"]["set"]["source"] == "ui" and s["manual_part"] == "AGC_J30RH"
+    assert s["last"]["set"]["source"] == "ui" and "manual_part" not in s
     assert rt.agc.bank.read(W.state) == [0]  # never written to the PLC
     assert s["lot"] == "0000000000"  # nothing from the PLC yet: the legacy showed the same
 
@@ -234,7 +235,7 @@ def test_dio_on_off_and_outputs(agc: tuple[TestClient, Any]) -> None:
     assert s["outputs"] == {"ok": 0, "ng": 1, "busy": 2, "error": 3} and s["outputs_local"]
 
     # a tray from the screen: OK on bit 0, busy off again
-    client.put("/api/agc/manual-part", json={"part_id": "AGC_J30RH"})
+    client.post("/api/agc/virtual-plc/fields", json={"part_number": 3})
     _wait(lambda: rt.agc.controller.part is not None)
     client.post("/api/agc/inspect", json={"phase": "set"})
     _wait(lambda: "set" in client.get("/api/agc/status").json()["last"])
@@ -246,3 +247,70 @@ def test_dio_on_off_and_outputs(agc: tuple[TestClient, Any]) -> None:
     s = client.put("/api/settings/io/outputs", json={"outputs": None}).json()
     assert s["outputs"]["ok"] is None and not s["outputs_local"]
     _wait(lambda: rt.io.status.outputs[0] is False)  # switched off with its old meaning
+
+
+def test_virtual_plc_fields_results_pictures_and_markers(agc: tuple[TestClient, Any]) -> None:
+    client, rt = agc
+    fields = {"part_number": 4, "lot": "ISSKG,0000033937", "serial": "0000141065"}
+    assert client.post("/api/agc/virtual-plc/fields", json=fields).status_code == 204
+    regs = client.get("/api/agc/registers").json()["decoded"]
+    assert regs["lot"] == "ISSKG,0000033937" and regs["serial"] == "0000141065" and regs["part_number"] == 4
+    assert client.post("/api/agc/virtual-plc/fields", json={"lot": "X" * 17}).status_code == 422
+    client.post("/api/agc/virtual-plc/fields", json={"instruction": 1})
+    _wait(lambda: rt.agc.bank.read(W.state) == [1])
+    s = _wait(lambda: (lambda j: j if "set" in j["last"] else None)(client.get("/api/agc/status").json()))
+    assert s["last"]["set"]["markers"] == 2
+    for side in ("left", "right"):
+        r = client.get(f"/api/agc/markers/{side}.jpg?source=set")
+        assert r.status_code == 200 and r.content[:2] == b"\xff\xd8"
+    assert client.get("/api/agc/markers/left.jpg").status_code == 200  # live
+
+    # an inspection from the screen's button
+    client.post("/api/agc/inspect", json={"phase": "tape"})
+    _wait(lambda: len(client.get("/api/agc/results").json()) == 2)
+    rows = client.get("/api/agc/results").json()
+    assert [(r["phase"], r["trigger"]) for r in rows] == [("tape", "ui"), ("set", "plc")]
+    assert [r["phase"] for r in client.get("/api/agc/results?trigger=ui").json()] == ["tape"]
+    assert client.get("/api/agc/results?verdict=ng").json() == []
+    assert len(client.get("/api/agc/results?verdict=ok&text=33937").json()) == 2
+    assert client.get(f"/api/agc/results?before_id={rows[0]['id']}").json()[0]["id"] == rows[1]["id"]
+    csv_text = client.get("/api/agc/results.csv").content.decode("utf-8-sig")
+    assert csv_text.splitlines()[0].startswith("id,ts,part_id") and len(csv_text.splitlines()) == 3
+    for kind in ("nama", "kekka"):
+        r = client.get(f"/api/agc/results/{rows[1]['id']}/images/1.jpg?kind={kind}")
+        assert r.status_code == 200 and r.content[:2] == b"\xff\xd8"
+    assert client.get(f"/api/agc/results/{rows[1]['id']}/images/9.jpg").status_code == 404
+
+
+def test_part_editor_save_test_restore(agc: tuple[TestClient, Any], tmp_path: Path) -> None:
+    client, rt = agc
+    p = client.get("/api/agc/parts/AGC_J30RH").json()
+    assert p["id"] == "AGC_J30RH" and len(p["positions"]) == 5
+    assert client.get("/api/agc/parts/NOPE").status_code == 404
+    r = client.get("/api/agc/frame.jpg?width=640")
+    assert r.status_code == 200 and int(r.headers["X-Frame-Width"]) == 3072
+
+    # a test with the edited (unsaved) part
+    edited = {**p, "set": {**p["set"], "left": {**p["set"]["left"], "dx_range": [100.0, 200.0]}}}
+    t = client.post("/api/agc/parts/test", json={"part": edited, "phase": "set"}).json()
+    assert len(t["strips"]) == 5 and len(t["markers"]) == 2
+    assert t["result"]["ng"] == 5  # Δx 20 is outside 100..200 now
+    assert client.post("/api/agc/parts/test", json={"part": {"id": "x"}}).status_code == 422
+
+    # save: checked, the old file kept, the selected part follows
+    client.post("/api/agc/virtual-plc/fields", json={"part_number": 3})
+    _wait(lambda: rt.agc.controller.part is not None)
+    assert client.put("/api/agc/parts/AGC_J30RH", json={**edited, "id": "OTHER"}).status_code == 422
+    other = client.get("/api/agc/parts/AGC_J30LH").json()
+    assert (
+        client.put("/api/agc/parts/AGC_J30RH", json={**edited, "plc_code": other["plc_code"]}).status_code
+        == 422
+    )
+    saved = client.put("/api/agc/parts/AGC_J30RH", json=edited).json()
+    assert saved["set"]["left"]["dx_range"] == [100.0, 200.0]
+    _wait(lambda: rt.agc.controller.part.set.left.dx_range == (100.0, 200.0))
+    hist = client.get("/api/agc/parts/AGC_J30RH/history").json()
+    assert len(hist) == 1
+    back = client.post(f"/api/agc/parts/AGC_J30RH/history/{hist[0]}/restore").json()
+    assert back["set"]["left"]["dx_range"] == p["set"]["left"]["dx_range"]
+    assert client.post("/api/agc/parts/AGC_J30RH/history/../restore").status_code == 404

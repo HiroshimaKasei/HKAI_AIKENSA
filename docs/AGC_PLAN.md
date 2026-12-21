@@ -55,13 +55,20 @@ What was planned for B (kept for reference):
 - API: `/api/agc/status`, `/api/agc/strips/{i}.jpg` (live / last result), `/api/agc/inspect` (screen buttons),
   `/api/agc/counters` (+/−, リセット), `/api/agc/manual-part`, `/api/agc/registers` (I/O page), websocket events.
 
-**C. Screens (same menus and style as main)** — 検査 is done (B); still to do:
-- 検査: tray marker crops;
-- 日常点検: manual part choice (overrides the PLC) + inspection of a reference tray;
-- 品番選択: shows the part the PLC chose (read-only) and the manual choice;
-- I/O page: the registers (PLC words decoded, AIKENSA's answers), a virtual PLC on simulated stations;
-- 品番・レシピ管理: AGC part editor (positions on the live image, Δx ranges, checks on / off); 検査結果: `agc_runs`;
-- manual sections (ja / en / id) for the changed screens.
+**C. Screens (done 2026-12-21; tried in the browser on `agcdev`; tests in `tests/test_agc_api.py`)**
+- 検査: the tray marker crops under the positions (live / of the result);
+- 品番選択: only shows the part the PLC chose; **no manual choice anywhere** (decided 2026-12-21: the part is
+  chosen automatically by the PLC; the controller has no manual part, the route is gone);
+- 日常点検: **none on the AGC line** (decided 2026-12-21): no page, no menu entry, /daily-check goes to 検査, the
+  daily rule card is hidden on 設定 → 検査画面;
+- I/O page: the PLC words decoded, every register, AIKENSA's answers as position bits, the DIO, a virtual PLC by
+  fields (part number, lot, serial, IV4, instruction) on stations with `agc.virtual_plc`;
+- 検査結果: `agc_runs` with filters (days, part, phase, PLC / screen, result, text), a tray's positions with their
+  saved result / raw pictures (paths stored per run), CSV;
+- 品番・レシピ管理: the AGC part editor (positions and tray markers dragged on a fresh camera picture, checks per
+  phase, names, PLC number, marker check; テスト on a fresh frame without saving; save with a backup in
+  data/agc/part_history/<id>/, 履歴 → back to a version); the selected part follows a saved file at the next tray;
+- manual sections worker#inspection-agc, engineer#io-agc, engineer#parts-agc (ja / en / id).
 
 **D. On the machine**
 real camera, the PLC talking to the server (address / port), MySQL `aikensa_agc`, a day of parallel running against

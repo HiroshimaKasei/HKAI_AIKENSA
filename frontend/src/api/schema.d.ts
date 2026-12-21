@@ -3664,6 +3664,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agc/markers/{side}.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agc Marker
+         * @description A tray marker crop: ``live`` from a fresh frame, otherwise the one of that phase's result.
+         */
+        get: operations["agc_marker_api_agc_markers__side__jpg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agc/inspect": {
         parameters: {
             query?: never;
@@ -3712,23 +3732,6 @@ export interface paths {
         put?: never;
         /** Agc Reset */
         post: operations["agc_reset_api_agc_counters_reset_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/agc/manual-part": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Agc Manual Part */
-        put: operations["agc_manual_part_api_agc_manual_part_put"];
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3801,6 +3804,185 @@ export interface paths {
          * @description Development stations (``agc.virtual_plc``): write words as the PLC would.
          */
         post: operations["agc_virtual_plc_api_agc_virtual_plc_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agc Results
+         * @description Tray inspections newest first (filters as the 検査結果 page; page back with ``before_id``).
+         */
+        get: operations["agc_results_api_agc_results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/results.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agc Results Csv
+         * @description The filtered runs as CSV (UTF-8 with BOM for Excel), at most 100 000 rows.
+         */
+        get: operations["agc_results_csv_api_agc_results_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/results/{run_id}/images/{pos}.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agc Result Image
+         * @description A saved position picture of a run (absent positions have none; the image retention deletes old
+         *     days).
+         */
+        get: operations["agc_result_image_api_agc_results__run_id__images__pos__jpg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/parts/{part_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agc Part
+         * @description The part file (domain AgcPart, as JSON).
+         */
+        get: operations["agc_part_api_agc_parts__part_id__get"];
+        /**
+         * Agc Save Part
+         * @description Save the part file (checked; the old one is kept). 422 = not valid.
+         */
+        put: operations["agc_save_part_api_agc_parts__part_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/parts/{part_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agc Part History */
+        get: operations["agc_part_history_api_agc_parts__part_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/parts/{part_id}/history/{stamp}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Agc Part Restore */
+        post: operations["agc_part_restore_api_agc_parts__part_id__history__stamp__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/parts/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agc Part Test
+         * @description Inspect a fresh frame with the part as edited (not saved, not stored, nothing to the PLC).
+         */
+        post: operations["agc_part_test_api_agc_parts_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/frame.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agc Frame
+         * @description A fresh frame of the inspection camera; headers X-Frame-Width / X-Frame-Height give its full size.
+         */
+        get: operations["agc_frame_api_agc_frame_jpg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agc/virtual-plc/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agc Virtual Plc Fields
+         * @description Development stations (``agc.virtual_plc``): what the PLC would write, by meaning (the I/O page).
+         */
+        post: operations["agc_virtual_plc_fields_api_agc_virtual_plc_fields_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4066,14 +4248,6 @@ export interface components {
              */
             phase: "set" | "tape" | "reinspection";
         };
-        /** AgcManualPartIn */
-        AgcManualPartIn: {
-            /**
-             * Part Id
-             * @description 日常点検: this part instead of the PLC's; None = the PLC's
-             */
-            part_id?: string | null;
-        };
         /** AgcMySqlOut */
         AgcMySqlOut: {
             /** State */
@@ -4109,6 +4283,38 @@ export interface components {
             /** Positions */
             positions?: number | null;
         };
+        /** AgcPartTestIn */
+        AgcPartTestIn: {
+            /** Part */
+            part: {
+                [key: string]: unknown;
+            };
+            /**
+             * Phase
+             * @default set
+             * @enum {string}
+             */
+            phase: "set" | "tape" | "reinspection";
+        };
+        /** AgcPartTestOut */
+        AgcPartTestOut: {
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            };
+            /** Duration Ms */
+            duration_ms: number;
+            /**
+             * Strips
+             * @description annotated position pictures, base64 JPEG
+             */
+            strips: string[];
+            /**
+             * Markers
+             * @description tray marker crops left / right, base64 JPEG
+             */
+            markers: string[];
+        };
         /** AgcPhaseOut */
         AgcPhaseOut: {
             /**
@@ -4129,12 +4335,41 @@ export interface components {
             /** Jpegs */
             jpegs: number;
             /**
+             * Markers
+             * @default 0
+             */
+            markers: number;
+            /**
              * Result
              * @description positions, words, counts (agc/tray.py TrayResult.to_json)
              */
             result: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * AgcPlcFieldsIn
+         * @description Virtual PLC by meaning; only the fields given are written.
+         */
+        AgcPlcFieldsIn: {
+            /** Part Number */
+            part_number?: number | null;
+            /**
+             * Lot
+             * @description as shown, e.g. "ISSKG,0000033937"
+             */
+            lot?: string | null;
+            /**
+             * Serial
+             * @description 10 digits, e.g. "0000141065"
+             */
+            serial?: string | null;
+            /** Iv4 Ok */
+            iv4_ok?: number | null;
+            /** Iv4 Ng */
+            iv4_ng?: number | null;
+            /** Instruction */
+            instruction?: number | null;
         };
         /** AgcPlcWords */
         AgcPlcWords: {
@@ -4291,8 +4526,6 @@ export interface components {
         /** AgcStatusOut */
         AgcStatusOut: {
             part: components["schemas"]["AgcPartRef"] | null;
-            /** Manual Part */
-            manual_part: string | null;
             /** Lot */
             lot: string | null;
             /** Serial */
@@ -17459,6 +17692,40 @@ export interface operations {
             };
         };
     };
+    agc_marker_api_agc_markers__side__jpg_get: {
+        parameters: {
+            query?: {
+                source?: "live" | "set" | "tape" | "reinspection";
+            };
+            header?: never;
+            path: {
+                side: "left" | "right";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     agc_inspect_api_agc_inspect_post: {
         parameters: {
             query?: never;
@@ -17541,37 +17808,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgcCountersOut"] | null;
-                };
-            };
-        };
-    };
-    agc_manual_part_api_agc_manual_part_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgcManualPartIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -17690,6 +17926,351 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AgcPlcWriteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_results_api_agc_results_get: {
+        parameters: {
+            query?: {
+                day_from?: string | null;
+                day_to?: string | null;
+                part_id?: string | null;
+                phase?: string | null;
+                trigger?: string | null;
+                verdict?: ("ok" | "ng" | "none") | null;
+                text?: string | null;
+                before_id?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgcRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_results_csv_api_agc_results_csv_get: {
+        parameters: {
+            query?: {
+                day_from?: string | null;
+                day_to?: string | null;
+                part_id?: string | null;
+                phase?: string | null;
+                trigger?: string | null;
+                verdict?: ("ok" | "ng" | "none") | null;
+                text?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_result_image_api_agc_results__run_id__images__pos__jpg_get: {
+        parameters: {
+            query?: {
+                kind?: "nama" | "kekka";
+            };
+            header?: never;
+            path: {
+                run_id: number;
+                pos: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_part_api_agc_parts__part_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                part_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_save_part_api_agc_parts__part_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                part_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_part_history_api_agc_parts__part_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                part_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_part_restore_api_agc_parts__part_id__history__stamp__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                part_id: string;
+                stamp: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_part_test_api_agc_parts_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgcPartTestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgcPartTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_frame_api_agc_frame_jpg_get: {
+        parameters: {
+            query?: {
+                width?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agc_virtual_plc_fields_api_agc_virtual_plc_fields_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgcPlcFieldsIn"];
             };
         };
         responses: {

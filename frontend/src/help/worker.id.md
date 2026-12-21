@@ -318,7 +318,9 @@ Di mesin AGC layar inspeksi menampilkan tray berisi 5 part. Part, lot, serial da
 - **Kiri**: gambar dan hasil posisi 1–5: **kosong** (oranye), **Set OK / Tape OK** (hijau), **NG** (merah). Sebelum inspeksi gambar live, sesudahnya gambar hasil. Teks kecil adalah selisih kiri / kanan (px).
 - **Kanan**: OK / NG lot dan hari ini, per jam, total hari ini. **Koreksi hitungan** (+1 / −1 / +10 / −10) dan **Reset hitungan lot** hanya bisa dipakai setelah PLC mengirim lot.
 - **Periksa** / **Cek tape**: periksa dari layar. Hasil ditampilkan dan disimpan, tetapi tidak dikirim ke PLC.
-- **Part (cek harian)**: periksa sebagai part yang dipilih, bukan part dari PLC. Setelah selesai kembalikan ke **Part dari PLC**.
+- **Penanda tray**: di bawah posisi, gambar penanda kiri dan kanan tray.
+- **Part**: dipilih otomatis oleh PLC; tidak bisa dipilih di layar. **Pilih part** hanya menampilkan part dari PLC. Lini AGC tidak punya cek harian (tidak ada di menu).
+- **Hasil**: satu baris per inspeksi tray (waktu, part, pemeriksaan, dari = PLC / layar, lot, serial, OK / NG / kosong). Klik baris untuk hasil tiap posisi dan gambar hasil / mentah yang disimpan. Unduh CSV.
 - **Kamera tape**: hanya menampilkan tape (tidak dipakai untuk inspeksi).
 
 > [!NOTE]

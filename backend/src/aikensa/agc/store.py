@@ -342,6 +342,60 @@ class AgcStore:
                 continue
         return round(parts_per_hour(parsed, finished), 1)
 
+    def query_runs(
+        self,
+        day_from: str | None = None,
+        day_to: str | None = None,
+        part_id: str | None = None,
+        phase: str | None = None,
+        trigger: str | None = None,
+        verdict: str | None = None,
+        text: str | None = None,
+        before_id: int | None = None,
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """検査結果: runs newest first. Days are YYYY-MM-DD (inclusive); verdict ``ng`` = at least one NG
+        position, ``ok`` = none NG and at least one OK, ``none`` = no part at all; text: lot / serial /
+        inspector."""
+        where, args = [], []
+        if day_from:
+            where.append("ts >= ?")
+            args.append(day_from)
+        if day_to:
+            where.append("ts < ?")
+            args.append(day_to + "T99")  # every time of that day
+        for col, val in (("part_id", part_id), ("phase", phase), ("trigger", trigger)):
+            if val:
+                where.append(f"{col} = ?")
+                args.append(val)
+        if verdict == "ng":
+            where.append("ng > 0")
+        elif verdict == "ok":
+            where.append("ng = 0 AND ok > 0")
+        elif verdict == "none":
+            where.append("ng = 0 AND ok = 0")
+        if text:
+            where.append("(lotNumber LIKE ? OR serialNumber LIKE ? OR inspector LIKE ?)")
+            args += [f"%{text}%"] * 3
+        if before_id:
+            where.append("id < ?")
+            args.append(int(before_id))
+        sql = "SELECT * FROM agc_runs" + (" WHERE " + " AND ".join(where) if where else "")
+        out = []
+        for r in self._q(sql + " ORDER BY id DESC LIMIT ?", (*args, int(limit))):
+            d = dict(r)
+            d["detail"] = json.loads(d["detail"] or "{}")
+            out.append(d)
+        return out
+
+    def run(self, run_id: int) -> dict[str, Any] | None:
+        rows = self._q("SELECT * FROM agc_runs WHERE id = ?", (int(run_id),))
+        if not rows:
+            return None
+        d = dict(rows[0])
+        d["detail"] = json.loads(d["detail"] or "{}")
+        return d
+
     def recent_runs(self, limit: int = 50) -> list[dict[str, Any]]:
         out = []
         for r in self._q("SELECT * FROM agc_runs ORDER BY id DESC LIMIT ?", (int(limit),)):

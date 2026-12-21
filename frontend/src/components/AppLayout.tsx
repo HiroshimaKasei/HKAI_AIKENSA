@@ -78,7 +78,12 @@ function helpLink(pathname: string, search: string, agc = false): string {
   const tab = q.get("tab") ?? "";
   const ptab = q.get("ptab") ?? "";
   if (pathname === "/settings" && SETTINGS_TABS.includes(tab)) section = tab;
-  if (pathname === "/inspection" && agc) section = "inspection-agc"; // AGC machine (branch agc)
+  if (agc) {
+    // AGC machine (branch agc): its own sections
+    if (pathname === "/inspection" || pathname === "/parts" || pathname === "/results") section = "inspection-agc";
+    if (pathname === "/io") section = "io-agc";
+    if (pathname === "/engineering/parts") section = "parts-agc";
+  }
   if (pathname === "/engineering/parts") {
     if (tab === "transfer" || tab === "assets") section = tab;
     else if (PART_TABS.includes(ptab)) section = `parts-${ptab}`;
@@ -255,7 +260,11 @@ export function AppLayout() {
 
       <AppShell.Navbar p="xs">
         <AppShell.Section grow component={ScrollArea}>
-          <NavSection title={t("nav.production")} items={PRODUCTION} />
+          {/* the AGC line (branch agc) has no 日常点検 */}
+          <NavSection
+            title={t("nav.production")}
+            items={status?.agc ? PRODUCTION.filter((i) => i.to !== "/daily-check") : PRODUCTION}
+          />
           <NavSection title={t("nav.engineering")} items={ENGINEERING} />
         </AppShell.Section>
         <AppShell.Section

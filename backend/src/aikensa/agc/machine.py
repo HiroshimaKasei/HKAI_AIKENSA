@@ -7,10 +7,14 @@ while a tray is being inspected), everything else applies to the next instructio
 
 from __future__ import annotations
 
+import base64
 import logging
+import shutil
 import subprocess
 import threading
+import time
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -18,11 +22,12 @@ import numpy as np
 from aikensa.agc.controller import AgcController, AgcHooks
 from aikensa.agc.modbus import ModbusServer, RegisterBank
 from aikensa.agc.mysql import AgcMySql
-from aikensa.agc.parts import AgcPart, AgcParts
-from aikensa.agc.registers import RegisterMap, decode, load_register_map
+from aikensa.agc.parts import AgcPart, AgcParts, Phase, load_part, save_part
+from aikensa.agc.registers import RegisterMap, decode, encode_ascii, load_register_map, split_number
 from aikensa.agc.store import AgcStore
-from aikensa.agc.tray import inspect_tray
+from aikensa.agc.tray import inspect_tray, tray_marker_images
 from aikensa.domain.station import AgcSettingsFile, AgcStationConfig
+from aikensa.imageio import encode_jpeg
 from aikensa.inference.backend import ModelHandle
 from aikensa.runtime.local_settings import load_agc_settings, save_agc_settings
 from aikensa.runtime.pc_station import base_station
@@ -293,6 +298,97 @@ class AgcMachine:
         c = self.controller.counters()
         self.rt.bus.publish("agc.counters", counters=c)
         return c
+
+    # -- part editor (品番・レシピ管理 on an AGC station) --------------------------------------------------
+    def _part_file(self, part_id: str) -> Path:
+        for f in self.parts.files():
+            try:
+                if load_part(f).id == part_id:
+                    return f
+            except Exception:  # a broken file is not this part
+                continue
+        raise KeyError(f"AGC part {part_id!r} not found")
+
+    def part_json(self, part_id: str) -> dict[str, Any]:
+        return load_part(self._part_file(part_id)).model_dump(mode="json", by_alias=True)
+
+    def save_part(self, part_id: str, body: dict[str, Any], note: str = "") -> dict[str, Any]:
+        """Replace a part file after checking it; the old file is kept in data/agc/part_history/<id>/. The id
+        cannot change; the PLC number must stay unique. The next tray uses the new file."""
+        part = AgcPart.model_validate(body)
+        if part.id != part_id:
+            raise ValueError("the part id cannot be changed here")
+        others = [p for p in self._parts() if p.id != part_id]
+        if any(p.plc_code == part.plc_code for p in others):
+            raise ValueError(f"PLC part number {part.plc_code} is used by another part")
+        f = self._part_file(part_id)
+        hist = self.rt.paths.agc_parts_dir.parent / "part_history" / part_id
+        hist.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")  # two saves in one second keep both
+        shutil.copy2(f, hist / f"{stamp}.yaml")
+        save_part(f, part)
+        log.info("AGC part %s saved (backup %s)%s", part_id, stamp, f": {note}" if note else "")
+        self.controller.poke()  # the selected part is read again
+        self.rt.bus.publish("agc.part_saved", part=part_id)
+        return self.part_json(part_id)
+
+    def part_history(self, part_id: str) -> list[str]:
+        hist = self.rt.paths.agc_parts_dir.parent / "part_history" / part_id
+        return sorted((p.stem for p in hist.glob("*.yaml")), reverse=True) if hist.is_dir() else []
+
+    def restore_part(self, part_id: str, stamp: str) -> dict[str, Any]:
+        f = self.rt.paths.agc_parts_dir.parent / "part_history" / part_id / f"{stamp}.yaml"
+        if not f.is_file() or not stamp.replace("_", "").isdigit():
+            raise KeyError(f"no saved version {stamp} of {part_id}")
+        return self.save_part(
+            part_id, load_part(f).model_dump(mode="json", by_alias=True), note=f"back to {stamp}"
+        )
+
+    def frame_jpeg(self, width: int = 1536) -> tuple[bytes, tuple[int, int]]:
+        """A fresh frame of the inspection camera (the editor draws the positions on it) and its full size."""
+        img = self._grab()
+        h, w = img.shape[:2]
+        return encode_jpeg(img, 85, width), (w, h)
+
+    def test_part(self, body: dict[str, Any], phase: Phase) -> dict[str, Any]:
+        """Inspect a fresh frame with the part as edited (not saved): result + pictures. Nothing is stored,
+        nothing is written to the PLC; refused while a tray is inspected."""
+        part = AgcPart.model_validate(body)
+        if self.controller.busy:
+            raise AgcBusy("a tray is being inspected; try again when it has finished")
+        frame = self._grab()
+        models = self._models(part)
+        code = {"set": 1, "tape": 2, "reinspection": 3}[phase]
+        t0 = time.monotonic()
+        with self.rt.gpu.inspection():
+            tray = inspect_tray(frame, part, phase, code, models, self.rt.inspector.backend)
+        b64 = lambda img, w: base64.b64encode(encode_jpeg(img, 85, w)).decode()  # noqa: E731
+        return {
+            "result": tray.to_json(),
+            "duration_ms": round((time.monotonic() - t0) * 1000, 1),
+            "strips": [b64(a, 1701) for a in tray.annotated],
+            "markers": [b64(m, 256) for m in tray_marker_images(frame, part)],
+        }
+
+    def write_plc_fields(self, fields: dict[str, Any]) -> None:
+        """Virtual PLC by meaning (the I/O page): part number, lot / serial as shown on the screens, IV4
+        words, instruction. Only the keys given are written."""
+        r = self.map.read
+        words: dict[int, int] = {}
+        if fields.get("part_number") is not None:
+            words[r.part_number] = int(fields["part_number"])
+        if fields.get("lot") is not None:
+            prefix, back, front = split_number(fields["lot"])
+            for i, w in enumerate(encode_ascii(prefix, r.lot_ascii[1])):
+                words[r.lot_ascii[0] + i] = w
+            words[r.lot_back], words[r.lot_front] = back, front
+        if fields.get("serial") is not None:
+            _, back, front = split_number(fields["serial"])
+            words[r.serial_back], words[r.serial_front] = back, front
+        for key, addr in (("iv4_ok", r.iv4_ok), ("iv4_ng", r.iv4_ng), ("instruction", r.instruction)):
+            if fields.get(key) is not None:
+                words[addr] = int(fields[key])
+        self.write_plc(words)
 
     def registers(self) -> dict[str, Any]:
         """The PLC's words decoded and AIKENSA's answers (I/O page)."""

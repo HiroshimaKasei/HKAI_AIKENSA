@@ -484,6 +484,24 @@ Main reasons a view is refused:
 > [!WARNING] The software trigger is a real inspection
 > **Software trigger** works like the PLC button: it runs a real inspection (counts, saved results, MySQL). Be careful when trying it.
 
+### I/O of the AGC machine {#io-agc}
+
+On the AGC machine the I/O page shows the PLC's Modbus registers.
+
+- **From the PLC**: part number, lot, serial, instruction, and below them the raw register values.
+- **To the PLC**: what AIKENSA writes (serial echo, set / tape no-part / OK / NG position bits, pallet error, state).
+- **DIO**: the SiO unit's inputs and outputs (Settings → DIO).
+- **Virtual PLC** (development stations only): write part number, lot, serial, IV4 and the instruction (0 / 1 / 2 / 3 / 5) as the PLC would.
+
+### Parts of the AGC machine {#parts-agc}
+
+On the AGC machine Parts & recipes edits the AGC part files (one part at a time).
+
+1. Choose the part. The camera picture shows the 5 positions (green) and the tray markers (violet). Drag a corner to change a shape, drag inside to move it. **New picture** takes a fresh one.
+2. **Checks** tab: per set / tape / re-inspection the left and right end checks (on / off, Δx min / max), the centre check, the detection threshold, IV4 lots. **Basic** tab: part name, PLC part number, result partName. **Tray markers** tab: marker check and IDs.
+3. **Test** inspects the current picture with the edited values (nothing saved, nothing to the PLC).
+4. **Save**: used from the next tray. The previous file stays in **History**; **Back to this version** restores it. Every part needs its own PLC part number.
+
 ## Parts & recipes {#parts}
 
 Every setting of a part, in the order you set them up. The tabs at the top switch between "Part settings", "Export / import" and "Asset manager".

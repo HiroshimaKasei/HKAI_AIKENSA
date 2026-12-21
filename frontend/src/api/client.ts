@@ -20,6 +20,29 @@ export type AgcSettingsIn = Schemas["AgcSettingsIn"];
 export type AgcRegisters = Schemas["AgcRegistersOut"];
 export type AgcCounters = Schemas["AgcCountersOut"];
 export type AgcPhase = Schemas["AgcInspectIn"]["phase"];
+export type AgcRun = Schemas["AgcRunOut"];
+export type AgcPartTest = Schemas["AgcPartTestOut"];
+export type AgcPlcFields = Schemas["AgcPlcFieldsIn"];
+/** Filters of the AGC 検査結果 page (empty = all). */
+export interface AgcResultQuery {
+  day_from?: string;
+  day_to?: string;
+  part_id?: string;
+  phase?: string;
+  trigger?: string;
+  verdict?: "ok" | "ng" | "none";
+  text?: string;
+}
+const agcQuery = (q: AgcResultQuery, extra: Record<string, string | number | undefined> = {}) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...q, ...extra })) if (v !== undefined && v !== "") p.set(k, String(v));
+  return p.toString();
+};
+export const agcResultsCsvUrl = (q: AgcResultQuery) => `/api/agc/results.csv?${agcQuery(q)}`;
+export const agcResultImageUrl = (runId: number, pos: number, kind: "nama" | "kekka") =>
+  `/api/agc/results/${runId}/images/${pos}.jpg?kind=${kind}`;
+export const agcMarkerUrl = (side: "left" | "right", source: "live" | AgcPhase, v: string | number = Date.now()) =>
+  `/api/agc/markers/${side}.jpg?source=${source}&v=${encodeURIComponent(String(v))}`;
 /** One position's picture: live (cut from a fresh frame) or the result of a phase; `v` defeats caching. */
 export const agcStripUrl = (index: number, source: "live" | AgcPhase, v: string | number = Date.now()) =>
   `/api/agc/strips/${index}.jpg?source=${source}&v=${encodeURIComponent(String(v))}`;
@@ -289,14 +312,30 @@ export const api = {
   agcStatus: () => request<AgcStatus>("/api/agc/status"),
   agcInspect: (phase: AgcPhase) =>
     request<void>("/api/agc/inspect", { method: "POST", body: JSON.stringify({ phase }) }),
+  agcResults: (q: AgcResultQuery, before_id?: number, limit = 100) =>
+    request<AgcRun[]>(`/api/agc/results?${agcQuery(q, { before_id, limit })}`),
+  agcPart: (id: string) => request<Record<string, unknown>>(`/api/agc/parts/${encodeURIComponent(id)}`),
+  saveAgcPart: (id: string, part: Record<string, unknown>) =>
+    request<Record<string, unknown>>(`/api/agc/parts/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(part),
+    }),
+  agcPartHistory: (id: string) => request<string[]>(`/api/agc/parts/${encodeURIComponent(id)}/history`),
+  restoreAgcPart: (id: string, stamp: string) =>
+    request<Record<string, unknown>>(
+      `/api/agc/parts/${encodeURIComponent(id)}/history/${encodeURIComponent(stamp)}/restore`,
+      { method: "POST" },
+    ),
+  testAgcPart: (part: Record<string, unknown>, phase: AgcPhase) =>
+    request<AgcPartTest>("/api/agc/parts/test", { method: "POST", body: JSON.stringify({ part, phase }) }),
+  agcPlcFields: (fields: AgcPlcFields) =>
+    request<void>("/api/agc/virtual-plc/fields", { method: "POST", body: JSON.stringify(fields) }),
   agcAdjust: (ok_delta: number, ng_delta: number) =>
     request<AgcCounters | null>("/api/agc/counters", {
       method: "POST",
       body: JSON.stringify({ ok_delta, ng_delta }),
     }),
   agcReset: () => request<AgcCounters | null>("/api/agc/counters/reset", { method: "POST" }),
-  agcManualPart: (part_id: string | null) =>
-    request<void>("/api/agc/manual-part", { method: "PUT", body: JSON.stringify({ part_id }) }),
   agcSettings: () => request<AgcSettings>("/api/agc/settings"),
   setAgcSettings: (body: AgcSettingsIn) =>
     request<AgcSettings>("/api/agc/settings", { method: "PUT", body: JSON.stringify(body) }),

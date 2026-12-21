@@ -18,6 +18,10 @@ import { DailyCheckPage } from "@/pages/DailyCheckPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { InspectionPage } from "@/pages/InspectionPage";
 import { AgcInspectionPage } from "@/pages/AgcInspectionPage";
+import { AgcIoPage } from "@/pages/AgcIoPage";
+import { AgcPartSelectPage } from "@/pages/AgcPartSelectPage";
+import { AgcPartsEditorPage } from "@/pages/AgcPartsEditorPage";
+import { AgcResultsPage } from "@/pages/AgcResultsPage";
 import { useStatus } from "@/hooks/useStatus";
 import { IoPage } from "@/pages/IoPage";
 import { PartSelectPage } from "@/pages/PartSelectPage";
@@ -59,11 +63,12 @@ const theme = createTheme({
   },
 });
 
-/** 検査: the AGC machine (branch agc) has its own screen: the PLC drives a tray of 5 parts. */
-function StationInspection() {
+/** The AGC machine (branch agc) has its own 検査, 品番選択, 日常点検, 検査結果, I/O and part pages: the PLC drives a
+ * tray of 5 parts. Every other station gets the usual page. */
+function ForStation({ agc, other }: { agc: React.ReactElement; other: React.ReactElement }) {
   const { data } = useStatus();
   if (!data) return null;
-  return data.agc ? <AgcInspectionPage /> : <InspectionPage />;
+  return data.agc ? agc : other;
 }
 
 const queryClient = new QueryClient({
@@ -86,9 +91,9 @@ createRoot(document.getElementById("root")!).render(
                 <Route element={<AppLayout />}>
                   <Route path="/help" element={<HelpPage />} />
                   <Route index element={<DashboardPage />} />
-                  <Route path="/parts" element={<PartSelectPage />} />
-                  <Route path="/inspection" element={<StationInspection />} />
-                  <Route path="/daily-check" element={<DailyCheckPage />} />
+                  <Route path="/parts" element={<ForStation agc={<AgcPartSelectPage />} other={<PartSelectPage />} />} />
+                  <Route path="/inspection" element={<ForStation agc={<AgcInspectionPage />} other={<InspectionPage />} />} />
+                  <Route path="/daily-check" element={<ForStation agc={<Navigate to="/inspection" replace />} other={<DailyCheckPage />} />} />
                   <Route
                     path="/engineering/acquisition"
                     element={<AcquisitionPage />}
@@ -101,7 +106,7 @@ createRoot(document.getElementById("root")!).render(
                     path="/engineering/calibration"
                     element={<CalibrationPage />}
                   />
-                  <Route path="/io" element={<IoPage />} />
+                  <Route path="/io" element={<ForStation agc={<AgcIoPage />} other={<IoPage />} />} />
                   <Route path="/system" element={<SystemPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/engineering/models" element={<ModelsPage />} />
@@ -111,10 +116,10 @@ createRoot(document.getElementById("root")!).render(
                     element={<DetectionPage />}
                   />
                   <Route path="/engineering/setup" element={<SetupPage />} />
-                  <Route path="/results" element={<ResultsPage />} />
+                  <Route path="/results" element={<ForStation agc={<AgcResultsPage />} other={<ResultsPage />} />} />
                   <Route
                     path="/engineering/parts"
-                    element={<PartsEditorPage />}
+                    element={<ForStation agc={<AgcPartsEditorPage />} other={<PartsEditorPage />} />}
                   />
                   {PLANNED.map((p) => (
                     <Route

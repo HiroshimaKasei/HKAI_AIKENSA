@@ -119,6 +119,26 @@ def ascii_words(words: Sequence[int]) -> str:
     return out.decode("ascii", errors="ignore")
 
 
+def encode_ascii(text: str, count: int) -> list[int]:
+    """The reverse of :func:`ascii_words`: ``count`` words, two ASCII bytes each (low byte first),
+    NUL-padded."""
+    raw = text.encode("ascii")
+    if len(raw) > count * 2:
+        raise ValueError(f"'{text}' is longer than {count * 2} characters")
+    raw = raw.ljust(count * 2, b"\0")
+    return [raw[i] | (raw[i + 1] << 8) for i in range(0, count * 2, 2)]
+
+
+def split_number(text: str) -> tuple[str, int, int]:
+    """A lot / serial as the screens show it -> (text before the number, back 5 digits, front 5 digits);
+    "ISSKG,0000033937" -> ("ISSKG,", 0, 33937). Without 10 digits at the end: (text, 0, 0)."""
+    t = text.strip()
+    tail = t[-10:]
+    if len(tail) == 10 and tail.isdigit():
+        return t[:-10], int(tail[:5]), int(tail[5:])
+    return t, 0, 0
+
+
 def _words(regs: Mapping[int, int], span: Span) -> list[int]:
     return [int(regs.get(a, 0)) for a in range(span[0], span[0] + span[1])]
 

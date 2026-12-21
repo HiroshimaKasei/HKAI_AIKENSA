@@ -484,6 +484,24 @@ Alasan utama tampilan ditolak:
 > [!WARNING] Pemicu software adalah inspeksi sungguhan
 > **Pemicu software** bekerja seperti tombol PLC: menjalankan inspeksi sungguhan (penghitung bertambah, hasil disimpan, dikirim ke MySQL). Berhati-hatilah saat mencobanya.
 
+### I/O mesin AGC {#io-agc}
+
+Di mesin AGC halaman I/O menampilkan register Modbus PLC.
+
+- **Dari PLC**: nomor part, lot, serial, instruksi, dan di bawahnya nilai mentah register.
+- **Ke PLC**: yang ditulis AIKENSA (gema serial, bit posisi tidak ada part / OK / NG untuk set / tape, error palet, status).
+- **DIO**: input dan output unit SiO (Pengaturan → DIO).
+- **PLC virtual** (hanya stasiun pengembangan): tulis nomor part, lot, serial, IV4 dan instruksi (0 / 1 / 2 / 3 / 5) seperti PLC.
+
+### Part mesin AGC {#parts-agc}
+
+Di mesin AGC, Part & resep mengedit file part AGC (satu part sekaligus).
+
+1. Pilih part. Gambar kamera menampilkan 5 posisi (hijau) dan penanda tray (ungu). Geser sudut untuk mengubah bentuk, geser bagian dalam untuk memindahkannya. **Gambar baru** mengambil gambar baru.
+2. Tab **Pemeriksaan**: per set / tape / inspeksi ulang pemeriksaan ujung kiri dan kanan (on / off, Δx min / maks), pemeriksaan tengah, ambang deteksi, lot IV4. Tab **Dasar**: nama part, nomor part PLC, partName hasil. Tab **Penanda tray**: pemeriksaan penanda dan ID.
+3. **Tes** memeriksa gambar sekarang dengan nilai yang diubah (tidak disimpan, tidak ke PLC).
+4. **Simpan**: dipakai mulai tray berikutnya. File sebelumnya ada di **Riwayat**; **Kembali ke versi ini** memulihkannya. Setiap part perlu nomor part PLC sendiri.
+
 ## Part & resep {#parts}
 
 Semua pengaturan sebuah part, sesuai urutan penyiapannya. Tab di bagian atas beralih antara "Pengaturan part", "Ekspor / impor", dan "Manajer aset".
