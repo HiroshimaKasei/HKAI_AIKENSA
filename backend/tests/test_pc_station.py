@@ -51,7 +51,7 @@ def test_repo_templates_are_valid() -> None:
     ts = {t.key: t for t in pcs.templates(paths)}
     assert {"ic4x2-sio", "simulated"} <= set(ts)
     assert not ts["ic4x2-sio"].simulated and ts["simulated"].simulated
-    assert pcs.DEFAULT_TEMPLATE in ts
+    assert pcs.DEFAULT_TEMPLATE in ts and pcs.default_template(paths) == "agc" and ts["agc"].default
 
 
 def test_first_start_makes_the_pc_station(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -62,7 +62,9 @@ def test_first_start_makes_the_pc_station(tmp_path: Path, monkeypatch: pytest.Mo
     sid = pcs.resolve_station_id(paths, "2GO", create=True)  # the client's typo: no traceback any more
     assert sid == "aikensa-02"
     cfg = pcs.read_pc_station(paths)
-    assert cfg is not None and cfg.name == "" and cfg.template == "ic4x2-sio" and cfg.io.driver == "sio"
+    # branch agc: config/station_templates/agc.yaml says default: true
+    assert cfg is not None and cfg.name == "" and cfg.template == "agc" and cfg.agc is not None
+    assert cfg.camera("cam1").driver == "ic4" and cfg.agc.allow_shutdown is False
     assert "This PC's station" in paths.pc_station_file.read_text(encoding="utf-8")
     # later starts: the same station whatever old id a shortcut passes; a development station still runs
     assert pcs.resolve_station_id(paths, "2GO", create=True) == "aikensa-02"

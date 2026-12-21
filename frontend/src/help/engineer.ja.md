@@ -57,7 +57,7 @@
 
 ### インストール
 
-1. リポジトリを **ドキュメントやデスクトップ以外** に clone します (例: `C:\AIKENSA`)。フォルダのコピーではなく clone にしてください (自動更新に必要です)。
+1. リポジトリを **ドキュメントやデスクトップ以外** に clone します (例: `C:\AIKENSA`)。フォルダのコピーではなく clone にしてください (自動更新に必要です)。 AGC 検査機の PC ではブランチ `agc` を clone します: `git clone -b agc https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA` (自動更新もこのブランチに付いていきます)。
 2. `bat\setup.bat` をダブルクリックします。NVIDIA GPU がない PC では `setup.bat -Torch cpu` にします。
 3. ウィンドウの最後に「SETUP OK」と出れば完了です。
 4. `bat\create-desktop-shortcut.bat` をダブルクリックすると、デスクトップに AIKENSA のアイコンができます。
@@ -118,6 +118,19 @@
 7. [品番・レシピ管理 → 領域・ウィンドウ](#parts-area) で、この PC の画像で切り出しを確認します。
 8. [検出ビューア](#detection) で数品番を試し、セットアップで **再確認** を押します。
 9. PLC と MySQL を設定します ([PLC入力](#plc)、[MySQL](#mysql))。
+
+### AGC 検査機の PC {#setup-agc}
+
+AGC 検査機 (ブランチ `agc`) では、セットアップの項目が変わります: この PC → インストール → **カメラ** (検査カメラ。テープカメラは表示だけなので「確認」でも検査できます) → **PLC (Modbus TCP)** → **AGC の品番と AI モデル** → **MySQL (AGC の結果)**。レンズ校正とホモグラフィは使いません (位置はカメラ画像から直接切り出します)。
+
+1. 旧 AGC のプログラムを終了し、自動起動もやめます。同じカメラと Modbus のポート 502 を使うので、同時には動きません。
+2. ブランチ `agc` をインストールして起動します。最初の起動で、この PC は「AGC 検査機」の型から作られます (旧 AGC と同じカメラの値: 露光 25000 µs、ゲイン 20 dB、彩度 150、自動はすべて OFF)。
+3. 管理者の PowerShell で一度だけ `scripts\agc-firewall.ps1` を実行します (PLC からの TCP 502 を許可。`-RemoteAddress <PLC の IP>` で PLC だけに)。
+4. 旧 AGC の品番と AI モデルを取り込みます: `backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <旧 AGC のフォルダー>` で確認し、`--apply` を付けて取り込みます (`--results` でカウンターも)。旧 AGC のフォルダーは読むだけです。
+5. [設定 → カメラ](#cameras) で検査カメラ (cam1) を選び、[設定 → AGC](#agc) で PLC の待ち受けアドレス (旧 AGC は 192.168.3.11) とポートを確かめます。PLC がつながると、セットアップの PLC が完了になります。
+6. [設定 → MySQL](#mysql) でログインして接続テストをします。テーブルがないときは 設定 → AGC → **テーブルを準備** を押します。
+7. **カメラの色の確認**: 同じトレイを旧 AGC と AIKENSA の **検査** 画面で見比べます。旧 AGC の画像で赤と青が入れ替わっていたら、AI モデルはその色で学習されています。モデルの設定 (`swap_rb`) を変えるので、開発者に連絡してください。
+8. [品番・レシピ管理](#parts-agc) で、位置がトレイに合っているか確認します。PLC からトレイを流して、結果を旧 AGC と比べます。
 
 ## 設定 {#settings}
 

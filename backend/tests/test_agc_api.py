@@ -334,3 +334,14 @@ def test_part_editor_save_test_restore(agc: tuple[TestClient, Any], tmp_path: Pa
     back = client.post(f"/api/agc/parts/AGC_J30RH/history/{hist[0]}/restore").json()
     assert back["set"]["left"]["dx_range"] == p["set"]["left"]["dx_range"]
     assert client.post("/api/agc/parts/AGC_J30RH/history/../restore").status_code == 404
+
+
+def test_setup_checklist_of_an_agc_station(agc: tuple[TestClient, Any]) -> None:
+    """No lens / homography / recipes on the AGC: its own steps (PLC, AGC parts + models, MySQL)."""
+    client, _rt = agc
+    r = client.get("/api/setup").json()
+    steps = {s["key"]: s for s in r["steps"]}
+    assert list(steps) == ["pc", "install", "cameras", "plc", "agc_parts", "agc_mysql"]
+    assert steps["plc"]["items"][0]["status"] == "ok"  # listening
+    assert steps["plc"]["items"][1]["status"] == "warn"  # no PLC connected in the test
+    assert {i["label"] for i in steps["agc_parts"]["items"]} >= {"AGC_J30RH", "AGC_J30LH"}

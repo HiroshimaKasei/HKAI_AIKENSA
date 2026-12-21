@@ -10563,7 +10563,7 @@ export interface components {
              * Key
              * @enum {string}
              */
-            key: "pc" | "install" | "cameras" | "lens" | "homography" | "parts";
+            key: "pc" | "install" | "cameras" | "lens" | "homography" | "parts" | "plc" | "agc_parts" | "agc_mysql";
             /**
              * Status
              * @enum {string}

@@ -83,6 +83,7 @@ function helpLink(pathname: string, search: string, agc = false): string {
     if (pathname === "/inspection" || pathname === "/parts" || pathname === "/results") section = "inspection-agc";
     if (pathname === "/io") section = "io-agc";
     if (pathname === "/engineering/parts") section = "parts-agc";
+    if (pathname === "/engineering/setup") section = "setup-agc";
   }
   if (pathname === "/engineering/parts") {
     if (tab === "transfer" || tab === "assets") section = tab;

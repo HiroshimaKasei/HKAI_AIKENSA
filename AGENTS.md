@@ -291,7 +291,8 @@ After changing any API route or response model: `.\scripts\check.ps1` regenerate
 ## 6. How-to checklists
 
 **Add a station (machine):** nothing in git. Install AIKENSA on the PC and start it without `-Station`: the first start
-makes `data/station/station.yaml` from `config/station_templates/ic4x2-sio.yaml` (id from the computer name; an old
+makes `data/station/station.yaml` from the template marked `default: true` (branch agc: `agc.yaml`), else
+`config/station_templates/ic4x2-sio.yaml` (id from the computer name; an old
 `-Station 7go|23go|lab` takes that file over once). Name it on セットアップ → この PC (also 設定 → この PC), choose
 cam1 / cam2 on 設定 → カメラ. A new *kind* of machine (other cameras / I/O) = a new file in `config/station_templates/`
 (same sections as a station file + `label: {ja, en}`), checked by `aikensa config check --all`. Details:

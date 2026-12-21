@@ -1,6 +1,7 @@
 # Kind of machine: the AGC tray machine (branch agc, docs/AGC_PLAN.md).
 # One IC4 camera sees the tray of 5 parts; a plain USB camera shows the tape (view only). The PLC talks to
 # AIKENSA over Modbus TCP: AIKENSA is the server (address, port and every other AGC value: 設定 → AGC).
+default: true   # branch agc: a new PC becomes an AGC machine (main: ic4x2-sio)
 label: { ja: "AGC 検査機 (IC4 カメラ + テープカメラ + PLC Modbus)", en: "AGC machine (IC4 camera + tape camera + PLC Modbus)" }
 description: AGC window-seal tray inspection, 1 x DFK 33UX178 (IC4) + 1 USB tape camera, PLC over Modbus TCP.
 

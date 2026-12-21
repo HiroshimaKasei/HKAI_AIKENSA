@@ -71,6 +71,11 @@ What was planned for B (kept for reference):
 - manual sections worker#inspection-agc, engineer#io-agc, engineer#parts-agc (ja / en / id).
 
 **D. On the machine** (prepared 2026-12-21; not run on real hardware yet). Checklist for the client PC:
+0. Install (README.md / engineer manual #setup-agc): close the legacy app and its autostart first (same camera and
+   port 502), `git clone -b agc …`, `bat\setup.bat`, the shortcut. The first start makes an AGC station (the
+   `agc` template says `default: true`). Import once: `aikensa agc import-legacy <legacy folder>` (dry run), then
+   `--apply` (`--results` keeps the counters). セットアップ on an AGC station: この PC → install → cameras → PLC →
+   AGC parts + models → MySQL (no lens / homography).
 1. Camera: 設定 → カメラ, cam1 = the DFK 33UX178 (legacy serial 37420968). The template sets the legacy values
    (exposure 25 000 µs, gain 20 dB, saturation 150, every auto off). **Colour order:** the legacy asked the camera
    for BGR8 first and, if the camera only gave Bayer, converted with `COLOR_BayerRG2BGR`, which swaps red / blue
@@ -81,7 +86,8 @@ What was planned for B (kept for reference):
    (legacy 192.168.3.11) / port 502; the badge says when the PLC is connected; I/O page shows its words.
 3. MySQL: 設定 → MySQL login (needs CREATE / ALTER only for the next step), 接続テスト; 設定 → AGC →
    テーブルを準備 when `aikensa_agc.inspection_results` is missing (legacy DDL, only what is missing).
-4. A day of parallel running against the legacy app (same trays, compare the PLC words), then the switch.
+4. Comparison with the legacy app: both cannot run at once on this PC (camera, port 502). Run the same trays with
+   the legacy app, then with AIKENSA, and compare the PLC words (I/O page) and OK / NG per position; then the switch.
 
 ## Decisions to confirm with the user / the line
 

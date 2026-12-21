@@ -271,6 +271,53 @@ class AgcMachine:
             "virtual_plc": self.cfg.virtual_plc,
         }
 
+    def setup_steps(self) -> list[dict[str, Any]]:
+        """セットアップ on an AGC station: the PLC (Modbus server), the AGC part files and their models,
+        MySQL. Same shape as :func:`aikensa.runtime.setup_status.setup_status` steps."""
+
+        def worst(items: list[dict[str, Any]]) -> str:
+            sts = [i["status"] for i in items] or ["todo"]
+            return "todo" if "todo" in sts else "warn" if "warn" in sts else "ok"
+
+        def item(label: str, status: str, detail: str | None = None) -> dict[str, Any]:
+            return {"label": label, "status": status, "detail": detail}
+
+        srv = self.server.status()
+        where = f"{srv['host']}:{srv['port']}"
+        plc = [
+            item(where, "ok" if srv["listening"] else "todo", srv["error"]),
+            item("PLC", "ok" if srv["connected"] else "warn"),  # connects when the PLC runs
+        ]
+        parts: list[dict[str, Any]] = []
+        try:
+            files = self.parts.all()
+        except Exception as exc:
+            files = []
+            parts.append(item("data/agc/parts", "todo", str(exc)))
+        reg = self.rt.inspector.registry
+        for p in files:
+            missing = []
+            for name, ref in p.models.items():
+                if not self._used(p, name):
+                    continue
+                try:
+                    reg.handle(name, ref)
+                except Exception:
+                    missing.append(name)
+            it = item(p.id, "todo" if missing else "ok", f"PLC {p.plc_code}")
+            if missing:  # shown as "未登録のモデル: …" in the screen's language
+                it.update(code="models", missing=missing, broken=[], classes=0)
+            parts.append(it)
+        ms = self.mysql.status()
+        db = f"{ms['database']}.{ms['table']}"
+        my_state = {"ok": "ok", "disabled": "warn"}.get(ms["state"], "todo")
+        mysql = [item(db, my_state, ms["last_error"] or ms["state"])]
+        return [
+            {"key": "plc", "status": worst(plc), "items": plc},
+            {"key": "agc_parts", "status": worst(parts), "items": parts, "counts": None},
+            {"key": "agc_mysql", "status": worst(mysql), "items": mysql},
+        ]
+
     def _parts(self) -> list[AgcPart]:
         try:
             return self.parts.all()

@@ -39,16 +39,44 @@ Install it outside Documents and Desktop, for example in `C:\AIKENSA`.
 
 ## Installation
 
-1. Clone it to the place you want (do not copy the folder).
+An AGC machine PC gets the branch **`agc`**; the automatic update follows that branch.
+
+1. Close the old AGC program and stop it from starting with Windows (both use the same camera and Modbus port
+   502: they cannot run at the same time).
+2. Clone the branch `agc` (do not copy the folder).
 
    ```powershell
-   git clone https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA
+   git clone -b agc https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA
    ```
 
-2. Double-click **`bat\setup.bat`**. At the end it shows `SETUP OK` or the error; the window stays open.
-3. Double-click **`bat\create-desktop-shortcut.bat`** for an **AIKENSA** icon on the Desktop.
-4. Start it with the icon and follow the **Setup** page: name of this PC → cameras → lens → homography → parts.
-5. Parts come from a **part package (.zip)** made on another PC: **Parts & recipes → Export / import**.
+3. Double-click **`bat\setup.bat`**. At the end it shows `SETUP OK` or the error; the window stays open.
+4. Double-click **`bat\create-desktop-shortcut.bat`** for an **AIKENSA** icon on the Desktop.
+5. Once, in an administrator PowerShell, let the PLC in (Windows Firewall, TCP 502):
+
+   ```powershell
+   C:\AIKENSA\scripts\agc-firewall.ps1
+   ```
+
+6. Import the old AGC's parts and its 22 AI models (replace `C:\AIKENSA_AGC` with the old AGC's folder; it is only read). The first command only shows what
+   it would do, the second imports (`--results` also takes over the counters):
+
+   ```powershell
+   C:\AIKENSA\backend\.venv\Scripts\python.exe -m aikensa agc import-legacy C:\AIKENSA_AGC
+   ```
+
+   ```powershell
+   C:\AIKENSA\backend\.venv\Scripts\python.exe -m aikensa agc import-legacy C:\AIKENSA_AGC --apply
+   ```
+
+7. Start it with the icon. On the first start this PC becomes an **AGC machine**. Follow the **Setup** page:
+   name of this PC → cameras (inspection camera) → PLC → AGC parts and AI models → MySQL.
+   - **Settings → AGC**: the PLC listen address (old AGC: 192.168.3.11) and port 502.
+   - **Settings → MySQL**: login and connection test; when the table is missing, **Settings → AGC → Prepare the table**.
+   - **Camera colours**: look at the same tray in the old AGC and on the **Inspection** screen. If the old AGC shows red
+     and blue swapped, the AI models need a setting changed (docs/AGC_PLAN.md, D).
+8. To start with Windows, use `install-autostart.ps1` below.
+
+Every check is listed in [docs/AGC_PLAN.md](docs/AGC_PLAN.md), "D. On the machine".
 
 How to use it is in the **Manual** at the top right of the screen (for workers and for engineers).
 
@@ -86,11 +114,12 @@ screens when needed.
 ## Try it without hardware
 
 ```powershell
-.\scripts\run.ps1 -Station dev
+.\scripts\run.ps1 -Station agcdev
 ```
 
-This starts with simulated cameras and PLC. Open http://127.0.0.1:8000 in the browser. With `-Station devcalib` you can
-practise the calibration.
+This starts an AGC machine with simulated cameras and PLC (Modbus on 127.0.0.1:15020). Open http://127.0.0.1:8000 in the
+browser; on **I/O (PLC)** the **virtual PLC** writes part number, lot and instruction, and the tray is inspected.
+Import the parts and models once first (`aikensa agc import-legacy <old AGC folder> -s agcdev --apply`). `-Station dev` is the two-camera station of main.
 
 ## Development
 

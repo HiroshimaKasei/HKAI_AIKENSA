@@ -123,14 +123,19 @@ def setup_status(rt: StationRuntime) -> dict[str, Any]:
     for c in st["cameras"]:
         mine = [p for p in problems if p["camera_id"] in (c["camera_id"], None)]
         running = c["state"] == "running"
+        tape = rt.agc is not None and c["camera_id"] == rt.agc.cfg.tape_camera  # view only: not blocking
         cams.append(
             {
                 "label": c["camera_id"],
-                "status": "ok" if running and not mine else "todo",
+                "status": "ok" if running and not mine else "warn" if tape else "todo",
                 "detail": "; ".join(p["detail"] for p in mine) or (None if running else c["state"]),
             }
         )
     steps.append(_step("cameras", _worst(cams), cams))
+
+    if rt.agc is not None:  # AGC machine (branch agc): no merge, no recipes; the PLC, its parts, MySQL
+        steps.extend(rt.agc.setup_steps())
+        return {"station": rt.config.id, "steps": steps, "done": all(s["status"] == "ok" for s in steps)}
 
     # 3 lens calibration of every camera of the merge
     cal = rt.calibration.status()

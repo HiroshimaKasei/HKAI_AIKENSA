@@ -57,7 +57,7 @@ Pengaturan disimpan di dua tempat: file part dan PC ini. Selalu perhatikan mana 
 
 ### Instalasi
 
-1. Clone repositori **di luar Documents dan Desktop** (mis. `C:\AIKENSA`). Gunakan clone, bukan salinan folder: pembaruan otomatis memerlukannya.
+1. Clone repositori **di luar Documents dan Desktop** (mis. `C:\AIKENSA`). Gunakan clone, bukan salinan folder: pembaruan otomatis memerlukannya. PC mesin AGC meng-clone branch `agc`: `git clone -b agc https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA` (pembaruan otomatis mengikuti branch itu).
 2. Klik dua kali `bat\setup.bat`. Pada PC tanpa GPU NVIDIA, gunakan `setup.bat -Torch cpu`.
 3. Instalasi selesai bila jendela diakhiri dengan "SETUP OK".
 4. Klik dua kali `bat\create-desktop-shortcut.bat` untuk menaruh ikon AIKENSA di Desktop.
@@ -118,6 +118,19 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 7. Di [Part & resep → Area & jendela](#parts-area), periksa crop dengan gambar dari PC ini.
 8. Coba beberapa part di [Penampil deteksi](#detection) lalu tekan **Periksa lagi** di Penyiapan.
 9. Siapkan PLC dan MySQL ([Input PLC](#plc), [MySQL](#mysql)).
+
+### PC mesin AGC {#setup-agc}
+
+Di mesin AGC (branch `agc`) langkah setup adalah: PC ini → instalasi → **kamera** (kamera inspeksi; kamera tape hanya tampilan, jadi "periksa" di sana tetap bisa inspeksi) → **PLC (Modbus TCP)** → **part AGC dan model AI** → **MySQL (hasil AGC)**. Tanpa kalibrasi lensa atau homografi: posisi dipotong langsung dari gambar kamera.
+
+1. Tutup program AGC lama dan hentikan autostart-nya. Keduanya memakai kamera dan port Modbus 502 yang sama: tidak bisa berjalan bersamaan.
+2. Instal branch `agc` dan jalankan. Pada start pertama PC ini dibuat dari jenis "mesin AGC" (nilai kamera AGC lama: eksposur 25000 µs, gain 20 dB, saturasi 150, semua otomatis off).
+3. Sekali, di PowerShell administrator, jalankan `scripts\agc-firewall.ps1` (mengizinkan PLC di TCP 502; `-RemoteAddress <IP PLC>` hanya untuk PLC).
+4. Impor part dan model AI AGC lama: `backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <folder AGC lama>` menampilkan yang akan dilakukan, tambahkan `--apply` untuk mengimpor (`--results` juga penghitung). Folder lama hanya dibaca.
+5. [Pengaturan → Kamera](#cameras): pilih kamera inspeksi (cam1); [Pengaturan → AGC](#agc): periksa alamat dengar PLC (AGC lama: 192.168.3.11) dan port. Saat PLC terhubung, langkah PLC menjadi selesai.
+6. [Pengaturan → MySQL](#mysql): login dan tes koneksi. Jika tabel belum ada, Pengaturan → AGC → **Siapkan tabel**.
+7. **Periksa warna kamera**: lihat tray yang sama di AGC lama dan di layar **Inspeksi** AIKENSA. Jika gambar AGC lama merah dan birunya tertukar, model AI belajar dengan warna itu: pengaturan model (`swap_rb`) harus diubah, hubungi developer.
+8. [Part & resep](#parts-agc): periksa posisi pas di tray. Jalankan tray dari PLC dan bandingkan hasilnya dengan AGC lama.
 
 ## Pengaturan {#settings}
 

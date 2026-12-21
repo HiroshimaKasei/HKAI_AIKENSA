@@ -20,7 +20,9 @@ Last updated **2026-12-21** (branch `agc`). Read this first when you pick the wo
   the registers + virtual PLC, 検査結果 for trays with pictures + CSV, the AGC part editor, tray markers on 検査.
   Then: the PLC always gets an answer (failed inspection / no part file = every position NG), re-inspection =
   exactly the tape checks, 社員番号 → kensainName, real-hardware preparation (legacy camera values in the template,
-  `scripts/agc-firewall.ps1`, 設定 → AGC → テーブルを準備).
+  `scripts/agc-firewall.ps1`, 設定 → AGC → テーブルを準備). Installation: `git clone -b agc` (branch on GitHub),
+  a new PC becomes an AGC station by itself (template `default: true`), its own セットアップ steps (PLC, AGC parts,
+  MySQL), README / manual #setup-agc describe the client-PC install.
   **Not done yet: phase D on the client PC (checklist in docs/AGC_PLAN.md, incl. the camera colour-order check);
   decision 3 (checks the legacy ran bypassed) is still open.** Not tried: real AGC images (the legacy folder has none), the PLC, the camera,
   the AGC MySQL table. pyproject: `pymodbus` (base) and `albumentations` (ml: several AGC checkpoints need it to load).

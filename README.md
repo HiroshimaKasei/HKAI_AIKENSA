@@ -36,16 +36,44 @@ Windows の「ドキュメント」や「デスクトップ」の中ではなく
 
 ## インストール
 
-1. 入れたい場所でコピーを作ります (フォルダーのコピーではなく `git clone`)。
+AGC 検査機の PC では、ブランチ **`agc`** を入れます。自動更新もこのブランチに付いていきます。
+
+1. 旧 AGC のプログラムを終了し、Windows の起動時に自動で立ち上がらないようにします
+   (同じカメラと Modbus のポート 502 を使うので、2 つ同時には動きません)。
+2. ブランチ `agc` のコピーを作ります (フォルダーのコピーではなく `git clone`)。
 
    ```powershell
-   git clone https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA
+   git clone -b agc https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA
    ```
 
-2. **`bat\setup.bat`** をダブルクリックします。最後に `SETUP OK` またはエラーが出ます。ウィンドウは開いたままです。
-3. **`bat\create-desktop-shortcut.bat`** をダブルクリックすると、デスクトップに **AIKENSA** のアイコンができます。
-4. アイコンで起動し、**セットアップ** の画面の順番に進めます: この PC の名前 → カメラ → レンズ校正 → ホモグラフィ → 品番。
-5. 品番は、ほかの PC で作った **部品パッケージ (.zip)** を **品番・レシピ管理 → エクスポート / インポート** で入れます。
+3. **`bat\setup.bat`** をダブルクリックします。最後に `SETUP OK` またはエラーが出ます。ウィンドウは開いたままです。
+4. **`bat\create-desktop-shortcut.bat`** をダブルクリックすると、デスクトップに **AIKENSA** のアイコンができます。
+5. 管理者の PowerShell で一度だけ、PLC からの接続を許可します (Windows ファイアウォール、TCP 502)。
+
+   ```powershell
+   C:\AIKENSA\scripts\agc-firewall.ps1
+   ```
+
+6. 旧 AGC の品番と AI モデル (22 個) を取り込みます (`C:\AIKENSA_AGC` は旧 AGC のフォルダーに置き換えます)。旧 AGC のフォルダーは読むだけで、変更しません。
+   1 つ目は確認だけ、2 つ目で取り込みます (`--results` を付けるとカウンターも引き継ぎます)。
+
+   ```powershell
+   C:\AIKENSA\backend\.venv\Scripts\python.exe -m aikensa agc import-legacy C:\AIKENSA_AGC
+   ```
+
+   ```powershell
+   C:\AIKENSA\backend\.venv\Scripts\python.exe -m aikensa agc import-legacy C:\AIKENSA_AGC --apply
+   ```
+
+7. アイコンで起動します。最初の起動で、この PC は **AGC 検査機** になります。**セットアップ** の画面の順番に進めます:
+   この PC の名前 → カメラ (検査カメラ) → PLC → AGC の品番と AI モデル → MySQL。
+   - **設定 → AGC**: PLC の待ち受けアドレス (旧 AGC は 192.168.3.11) とポート 502。
+   - **設定 → MySQL**: ログインと接続テスト。テーブルがないときは **設定 → AGC → テーブルを準備**。
+   - **カメラの色**: 同じトレイを旧 AGC と **検査** の画面で見比べます。旧 AGC の色の赤と青が入れ替わっていたら、
+     AI モデルの設定を変える必要があります (docs/AGC_PLAN.md の D)。
+8. Windows のログオンで自動的に起動するには、下の `install-autostart.ps1` を使います。
+
+確認の手順のすべては [docs/AGC_PLAN.md](docs/AGC_PLAN.md) の「D. On the machine」にあります。
 
 くわしい使い方は、画面の右上の **説明書** にあります (作業者用・エンジニア用)。
 
@@ -80,10 +108,11 @@ Windows の「ドキュメント」や「デスクトップ」の中ではなく
 ## ハードウェアなしで試す
 
 ```powershell
-.\scripts\run.ps1 -Station dev
+.\scripts\run.ps1 -Station agcdev
 ```
 
-カメラと PLC をまねる設定で起動します。ブラウザーで http://127.0.0.1:8000 を開きます。`-Station devcalib` では、校正の練習ができます。
+AGC 検査機を、カメラと PLC をまねる設定で起動します (Modbus は 127.0.0.1:15020)。ブラウザーで http://127.0.0.1:8000 を開き、
+**I/O (PLC)** の **仮想 PLC** で品番・ロット・指示を書くと、トレイの検査が動きます。最初に一度、旧 AGC から品番とモデルを取り込みます (`aikensa agc import-legacy <旧 AGC のフォルダー> -s agcdev --apply`)。`-Station dev` は main と同じ 2 カメラの号機です。
 
 ## 開発
 

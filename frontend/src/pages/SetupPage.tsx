@@ -1,6 +1,7 @@
 // セットアップ: setting up a new station PC, step by step, with the state of each step read from this PC:
 // 1 install (GPU), 2 cameras (cam1 / cam2, rotation), 3 lens calibration, 4 homography (merge),
 // 5 parts: imported, AI models working, crop set. Each step links to the page where it is done.
+// An AGC machine (branch agc) has instead: cameras, PLC (Modbus), AGC part files + models, MySQL.
 import { Alert, Badge, Button, Card, Group, Loader, Stack, Text, ThemeIcon, Title } from "@mantine/core";
 import { IconAlertTriangle, IconArrowRight, IconCheck, IconCircleDashed, IconRefresh } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
@@ -27,6 +28,18 @@ const LINKS: Record<SetupStep["key"], { to: string; key: string }[]> = {
     { to: "/engineering/models?tab=status", key: "setup.goModels" },
     { to: "/engineering/parts?ptab=area", key: "setup.goCrop" },
     { to: "/engineering/detection", key: "setup.goDetect" },
+  ],
+  plc: [
+    { to: "/settings?tab=agc", key: "setup.goAgc" },
+    { to: "/io", key: "nav.io" },
+  ],
+  agc_parts: [
+    { to: "/engineering/parts", key: "nav.partsEditor" },
+    { to: "/engineering/models?tab=status", key: "setup.goModels" },
+  ],
+  agc_mysql: [
+    { to: "/settings?tab=mysql", key: "setup.goMysql" },
+    { to: "/settings?tab=agc", key: "setup.goAgc" },
   ],
 };
 
@@ -70,13 +83,13 @@ export function SetupPage() {
         </Alert>
       )}
       {q.data?.steps.map((s, i) => (
-        <StepCard key={s.key} n={i + 1} s={s} />
+        <StepCard key={s.key} n={i + 1} s={s} agc={!!q.data?.steps.some((x) => x.key === "plc")} />
       ))}
     </Stack>
   );
 }
 
-function StepCard({ n, s }: { n: number; s: SetupStep }) {
+function StepCard({ n, s, agc }: { n: number; s: SetupStep; agc: boolean }) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const Icon = ICON[s.status];
@@ -93,12 +106,12 @@ function StepCard({ n, s }: { n: number; s: SetupStep }) {
           <Stack gap={4}>
             <Group gap="xs">
               <Title order={4}>
-                {n}. {t(`setup.step.${s.key}`)}
+                {n}. {t(agc && s.key === "cameras" ? "setup.step.camerasAgc" : `setup.step.${s.key}`)}
               </Title>
               <Badge color={COLOR[s.status]}>{t(`setup.st.${s.status}`)}</Badge>
             </Group>
             <Text size="sm" c="dimmed">
-              {t(`setup.stepHelp.${s.key}`)}
+              {t(agc && s.key === "cameras" ? "setup.stepHelp.camerasAgc" : `setup.stepHelp.${s.key}`)}
             </Text>
             {s.counts && (
               <Text size="sm" fw={600}>

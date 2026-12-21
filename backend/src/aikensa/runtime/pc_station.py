@@ -31,7 +31,7 @@ from aikensa.domain.station import StationConfig, list_station_ids, load_station
 
 log = logging.getLogger(__name__)
 
-DEFAULT_TEMPLATE = "ic4x2-sio"
+DEFAULT_TEMPLATE = "ic4x2-sio"  # unless a template says ``default: true`` (branch agc: agc.yaml)
 NAME_MAX = 40
 _SIM_CAMERAS = {"file", "synthetic"}
 _TEMPLATE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -47,6 +47,7 @@ class StationTemplate(BaseModel):
     label_en: str
     description: str | None = None
     simulated: bool
+    default: bool = False
 
 
 # -- templates ---------------------------------------------------------------------------------------------
@@ -66,7 +67,8 @@ def _template_raw(paths: AppPaths, key: str) -> dict[str, Any]:
 
 def template_station(paths: AppPaths, key: str, station_id: str, name: str) -> StationConfig:
     """The station a template makes (validated), without writing anything."""
-    raw = {k: v for k, v in _template_raw(paths, key).items() if k not in ("label", "id", "name", "template")}
+    skip = ("label", "default", "id", "name", "template")
+    raw = {k: v for k, v in _template_raw(paths, key).items() if k not in skip}
     return StationConfig.model_validate({"id": station_id, "name": name, "template": key, **raw})
 
 
@@ -88,9 +90,19 @@ def templates(paths: AppPaths) -> list[StationTemplate]:
                 label_en=str(label.get("en") or label.get("ja") or f.stem),
                 description=raw.get("description"),
                 simulated=is_simulated(cfg),
+                default=raw.get("default") is True,
             )
         )
     return out
+
+
+def default_template(paths: AppPaths) -> str:
+    """The kind of machine a new PC's station is made from: the valid template with ``default: true`` (one
+    per branch: the agc branch makes AGC machines), else :data:`DEFAULT_TEMPLATE`."""
+    marked = [t.key for t in templates(paths) if t.default]
+    if len(marked) > 1:
+        log.warning("several station templates say default: true (%s): using %s", marked, marked[0])
+    return marked[0] if marked else DEFAULT_TEMPLATE
 
 
 def is_simulated(cfg: StationConfig) -> bool:
@@ -166,9 +178,10 @@ def _header(what: str) -> str:
     )
 
 
-def create_pc_station(paths: AppPaths, template: str = DEFAULT_TEMPLATE, name: str = "") -> StationConfig:
+def create_pc_station(paths: AppPaths, template: str | None = None, name: str = "") -> StationConfig:
     if paths.pc_station_file.exists():
         raise FileExistsError(f"{paths.pc_station_file} already exists")
+    template = template or default_template(paths)
     cfg = template_station(paths, template, new_station_id(paths), name.strip()[:NAME_MAX])
     body = cfg.model_dump(mode="json", exclude_defaults=True)
     for k in ("id", "name", "template"):  # always written, first
@@ -230,7 +243,7 @@ def resolve_station_id(paths: AppPaths, requested: str | None, *, create: bool) 
         )
     if req:
         log.warning("station '%s' not found in config/stations: making this PC's own station", req)
-    return create_pc_station(paths, DEFAULT_TEMPLATE).id
+    return create_pc_station(paths).id
 
 
 # -- edits from セットアップ / 設定 --------------------------------------------------------------------------

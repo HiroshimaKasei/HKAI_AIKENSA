@@ -57,7 +57,7 @@ Settings live in two places: the part file and this PC. Always be aware which on
 
 ### Install
 
-1. Clone the repository **outside Documents and Desktop** (e.g. `C:\AIKENSA`). Use a clone, not a copy of the folder: the automatic update needs it.
+1. Clone the repository **outside Documents and Desktop** (e.g. `C:\AIKENSA`). Use a clone, not a copy of the folder: the automatic update needs it. An AGC machine PC clones the branch `agc`: `git clone -b agc https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA` (the automatic update follows that branch).
 2. Double-click `bat\setup.bat`. On a PC without an NVIDIA GPU use `setup.bat -Torch cpu`.
 3. It is done when the window ends with "SETUP OK".
 4. Double-click `bat\create-desktop-shortcut.bat` to put the AIKENSA icon on the Desktop.
@@ -118,6 +118,19 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 7. On [Parts & recipes → Area & windows](#parts-area), check the crops with this PC's images.
 8. Try a few parts on the [Detection viewer](#detection) and press **Check again** on Setup.
 9. Set up the PLC and MySQL ([PLC input](#plc), [MySQL](#mysql)).
+
+### AGC machine PC {#setup-agc}
+
+On an AGC machine (branch `agc`) the setup steps are: this PC → installation → **cameras** (the inspection camera; the tape camera is view only, so "check" there still inspects) → **PLC (Modbus TCP)** → **AGC parts and AI models** → **MySQL (AGC results)**. No lens calibration or homography: the positions are cut straight from the camera picture.
+
+1. Close the old AGC program and stop its autostart. Both use the same camera and Modbus port 502: they cannot run together.
+2. Install the branch `agc` and start it. On the first start this PC is made from the "AGC machine" kind (the old AGC's camera values: exposure 25000 µs, gain 20 dB, saturation 150, every auto off).
+3. Once, in an administrator PowerShell, run `scripts\agc-firewall.ps1` (lets the PLC in on TCP 502; `-RemoteAddress <PLC IP>` for the PLC only).
+4. Import the old AGC's parts and AI models: `backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <old AGC folder>` shows what it would do, add `--apply` to import (`--results` takes over the counters too). The old folder is only read.
+5. [Settings → Cameras](#cameras): choose the inspection camera (cam1); [Settings → AGC](#agc): check the PLC listen address (old AGC: 192.168.3.11) and port. When the PLC connects, the PLC step turns done.
+6. [Settings → MySQL](#mysql): login and connection test. When the table is missing, Settings → AGC → **Prepare the table**.
+7. **Check the camera colours**: look at the same tray in the old AGC and on AIKENSA's **Inspection** screen. If the old AGC's picture has red and blue swapped, the AI models learned those colours: a model setting (`swap_rb`) must change, call the developer.
+8. [Parts & recipes](#parts-agc): check that the positions sit on the tray. Run trays from the PLC and compare the results with the old AGC.
 
 ## Settings {#settings}
 
