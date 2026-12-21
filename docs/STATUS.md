@@ -1,10 +1,18 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-18**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-21** (branch `agc`). Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
 
+- **2026-12-21, branch `agc` started (AGC machine)**: worktree `..\AIKENSA_AGC_COMPLETE`, plan in docs/AGC_PLAN.md, the
+  legacy app in docs/AGC_LEGACY_NOTES.md. Phase A done: `backend/src/aikensa/agc/` (PLC registers, Modbus TCP server,
+  the JXX_KENSA check on the platform's backend, trays, results with the legacy table's rules, the cycle controller) +
+  `aikensa agc import-legacy` (4 part files, 22 checkpoints, results DB) + `tests/test_agc.py`. Tried: a real pymodbus
+  client against the server; the 22 real checkpoints on the GPU with a synthetic frame (~150–180 ms per tray phase).
+  **Not done yet: the station wiring (phase B: the controller is not started by `aikensa serve`), the AGC 検査 screen
+  (phase C), the MySQL sender for `aikensa_agc`.** Not tried: real AGC images (the legacy folder has none), the PLC,
+  the camera. pyproject: `pymodbus` (base) and `albumentations` (ml: several AGC checkpoints need it to load).
 - **2026-12-21, white balance from an area + 日常点検 before inspecting**: 設定 → 画質 → 範囲でホワイトバランス: a box drawn
   on the live view over something white / grey; red / blue ratios are set so it comes out neutral (a few rounds on new
   frames), auto white balance off, saved (`vision/white_balance.py`, `StationRuntime.white_balance_area`). 設定 → 検査画面 →

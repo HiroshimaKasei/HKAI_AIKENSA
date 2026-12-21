@@ -1,0 +1,465 @@
+"""The AGC cycle: the PLC's words in, tray inspections, the result words out.
+
+One worker thread looks at the newest register snapshot whenever it changes (and every ``idle_s``), like the
+legacy camera loop (AIKENSA_AGC ``thread/inspection_thread.py``):
+
+- part number: 1..n selects that part file (``plc_code``); 0 keeps the last one; another number = no part;
+  an operator's manual choice (日常点検) wins over the PLC;
+- instruction (handled once each time it changes to a value):
+  0 = idle: state word 0; on the change to 0 every result word is cleared (serial echoed);
+  1 = SET: inspect the tray, write the set words, then state 1;
+  2 = TAPE: inspect (or, for an "IV4" lot with ``iv4_bypass``, take the IV4 sensor's words), count the OK / NG
+  positions for the lot (``persist_counts``), write the tape words, then state 2;
+  3 = re-inspection: as TAPE with the ``reinspection`` checks (not counted by default), state 2;
+  5 = shut the PC down (only when the station allows it: ``on_shutdown``);
+  an instruction waits while no part is selected (the legacy did the same: no part page, no handling);
+- a failed inspection (no frame, model missing) writes nothing to the PLC (it is not a result) and is reported
+  as ``agc.error``; the instruction counts as handled, so it is not retried in a loop.
+
+The state word is always written last, after the words it announces (legacy order), and ``pause_ms`` before
+the results as the legacy did for the PLC.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+import cv2
+import numpy as np
+
+from aikensa.agc.modbus import RegisterBank
+from aikensa.agc.parts import AgcPart, AgcParts, Phase
+from aikensa.agc.registers import Instruction, LotSerial, PlcWords, RegisterMap, decode
+from aikensa.agc.store import AgcStore
+from aikensa.agc.tray import TrayResult, inspect_tray, position_strips
+from aikensa.imageio import encode_jpeg, imwrite
+from aikensa.inference.backend import InferenceBackend, ModelHandle
+
+log = logging.getLogger(__name__)
+
+PHASE_OF = {Instruction.SET: "set", Instruction.TAPE: "tape", Instruction.REINSPECT: "reinspection"}
+STRIP_JPEG_WIDTH = 1701
+
+
+class Publisher(Protocol):
+    def publish(self, type_: str, **data: Any) -> None: ...
+
+
+@dataclass
+class AgcHooks:
+    """What the controller needs from the station (all replaceable in tests)."""
+
+    grab: Callable[[], np.ndarray]  # a fresh BGR camera frame; raises when there is none
+    models: Callable[[AgcPart], dict[str, ModelHandle]]  # the part's models, loaded
+    backend: Callable[[], InferenceBackend]
+    inspector: Callable[[], str | None] = lambda: None  # 検査員 number on the screen
+    on_shutdown: Callable[[], None] | None = None  # instruction 5; None = ignored (logged)
+    gpu: Callable[[], Any] | None = None  # context manager: inspection has the GPU
+
+
+@dataclass
+class PhaseView:
+    """The last result of a phase, for the screen."""
+
+    phase: Phase
+    ts: str
+    part_id: str
+    lot: str | None
+    serial: str | None
+    result: dict[str, Any]
+    source: str
+    jpegs: list[bytes] = field(default_factory=list)
+
+
+class AgcController:
+    def __init__(
+        self,
+        bank: RegisterBank,
+        regmap: RegisterMap,
+        parts: AgcParts,
+        store: AgcStore,
+        hooks: AgcHooks,
+        bus: Publisher | None = None,
+        images_root: Path | None = None,
+        station: str = "agc",
+        pause_ms: int = 150,
+        idle_s: float = 0.5,
+    ) -> None:
+        self.bank = bank
+        self.map = regmap
+        self.parts = parts
+        self.store = store
+        self.hooks = hooks
+        self.bus = bus
+        self.images_root = images_root
+        self.station = station
+        self.pause_s = pause_ms / 1000
+        self.idle_s = idle_s
+        self.lot_serial = LotSerial()
+        self.part: AgcPart | None = None
+        self.manual_part: str | None = None  # 日常点検: the operator's choice wins over the PLC
+        self.words: PlcWords | None = None
+        self.last_handled: int | None = None  # legacy InstructionCode_prev
+        self.busy: str | None = None  # phase being inspected
+        self.last: dict[str, PhaseView] = {}
+        self.statuses: list[str | None] = [
+            None
+        ] * 5  # per position: absent / set_ok / set_ng / tape_ok / tape_ng
+        self._lock = threading.Lock()
+        self._wake = threading.Condition()
+        self._dirty = False
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._ui_request: tuple[Phase, str] | None = (
+            None  # (phase, source): an inspection asked on the screen
+        )
+        bank.subscribe(self._on_registers)
+
+    # -- lifecycle ----------------------------------------------------------------------------------
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name="agc-cycle", daemon=True)
+        self._thread.start()
+        self.poke()
+
+    def stop(self, timeout: float = 10.0) -> None:
+        self._stop.set()
+        self.poke()
+        if self._thread:
+            self._thread.join(timeout)
+        self._thread = None
+
+    def poke(self) -> None:
+        with self._wake:
+            self._dirty = True
+            self._wake.notify_all()
+
+    def _on_registers(self, _snap: dict[int, int], source: str) -> None:
+        if source != "aikensa":  # our own answers do not need a look
+            self.poke()
+
+    # -- operator -----------------------------------------------------------------------------------
+    def request(self, phase: Phase, source: str = "ui") -> None:
+        """Inspect now from the screen (legacy 検査 / テープ検査 buttons): results are shown and stored like a
+        PLC instruction, but nothing is written to the PLC."""
+        with self._lock:
+            self._ui_request = (phase, source)
+        self.poke()
+
+    def set_manual_part(self, part_id: str | None) -> None:
+        if part_id is not None:
+            self.parts.get(part_id)  # raises for an unknown part
+        with self._lock:
+            self.manual_part = part_id
+        self.poke()
+
+    # -- the loop -----------------------------------------------------------------------------------
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            with self._wake:
+                if not self._dirty:
+                    self._wake.wait(self.idle_s)
+                self._dirty = False
+            if self._stop.is_set():
+                break
+            try:
+                self.step()
+            except Exception:
+                log.exception("AGC cycle step failed")
+
+    def step(self) -> None:
+        """Look at the registers once and do what they ask (public for tests)."""
+        w = decode(self.bank.snapshot(), self.map)
+        changed = self.lot_serial.update(w)
+        with self._lock:
+            self.words = w
+        if changed:
+            self._publish("agc.lot", lot=self.lot_serial.lot, serial=self.lot_serial.serial)
+        self._select_part(w.part_number)
+
+        with self._lock:
+            ui, self._ui_request = self._ui_request, None
+        if ui is not None and self.part is not None:
+            self._run(self.part, ui[0], 0, w, ui[1], write_plc=False)
+
+        code = w.instruction
+        if code == Instruction.IDLE:
+            self._write(self.map.write.state, 0)
+            if self.last_handled != Instruction.IDLE:
+                self.last_handled = Instruction.IDLE
+                self._clear(w)
+            return
+        if code == self.last_handled:
+            return
+        if code == Instruction.SHUTDOWN:
+            self.last_handled = code
+            self._publish("agc.shutdown", allowed=self.hooks.on_shutdown is not None)
+            if self.hooks.on_shutdown is not None:
+                log.warning("PLC instruction 5: shutting this PC down")
+                self.hooks.on_shutdown()
+            else:
+                log.warning("PLC instruction 5 (shut down) ignored: not allowed on this station")
+            return
+        phase = next((ph for ins, ph in PHASE_OF.items() if ins == code), None)
+        if phase is None:
+            return  # unknown instruction: nothing (legacy: nothing)
+        if self.part is None:
+            return  # waits for a part (handled once one is selected)
+        self.last_handled = code
+        self._run(self.part, phase, code, w, "plc", write_plc=True)
+
+    def _select_part(self, code: int) -> None:
+        with self._lock:
+            manual = self.manual_part
+        new = self.part
+        if manual is not None:
+            new = self.parts.get(manual)
+        elif code != 0:
+            new = self.parts.by_code(code)
+        if (new.id if new else None) != (self.part.id if self.part else None):
+            self.part = new
+            self.statuses = [None] * len(new.positions) if new else [None] * 5
+            log.info("AGC part: %s", new.id if new else None)
+            self._publish("agc.part", part=new.id if new else None, code=code, manual=manual is not None)
+
+    # -- one inspection -----------------------------------------------------------------------------
+    def _run(self, part: AgcPart, phase: Phase, code: int, w: PlcWords, source: str, write_plc: bool) -> None:
+        wr = self.map.write
+        cfg = part.phase(phase)
+        lot, serial = self.lot_serial.lot, self.lot_serial.serial
+        ts = datetime.now()
+        t0 = time.monotonic()
+        self.busy = phase
+        self._publish("agc.busy", phase=phase, part=part.id, source=source)
+        try:
+            tray: TrayResult | None = None
+            iv4 = phase == "tape" and cfg.iv4_bypass and w.iv4_lot
+            if iv4:
+                result: dict[str, Any] = {
+                    "iv4": True,
+                    "ok_word": w.iv4_ok,
+                    "ng_word": w.iv4_ng,
+                    "pallet_error": 0,
+                }
+            else:
+                frame = self.hooks.grab()
+                gpu = self.hooks.gpu() if self.hooks.gpu else None
+                if gpu is not None:
+                    with gpu:
+                        tray = inspect_tray(
+                            frame, part, phase, code, self.hooks.models(part), self.hooks.backend()
+                        )
+                else:
+                    tray = inspect_tray(
+                        frame, part, phase, code, self.hooks.models(part), self.hooks.backend()
+                    )
+                result = tray.to_json()
+            duration = (time.monotonic() - t0) * 1000
+        except Exception as exc:
+            self.busy = None
+            log.exception("AGC %s inspection of %s failed", phase, part.id)
+            self._publish("agc.error", phase=phase, part=part.id, message=f"{type(exc).__name__}: {exc}")
+            return
+
+        if write_plc:
+            time.sleep(self.pause_s)
+            self._write(wr.serial_front, w.serial_front)
+            self._write(wr.serial_back, w.serial_back)
+            if phase == "set":
+                assert tray is not None
+                self._write(wr.set_partexist, tray.absent_word)
+                self._write(wr.set_ok, tray.ok_word)
+                self._write(wr.set_ng, tray.ng_word)
+                self._write(wr.pallet_error, tray.pallet_error)
+                self._write(wr.state, 1)
+            else:
+                if tray is not None:
+                    self._write(wr.tape_partexist, tray.absent_word)
+                    self._write(wr.tape_ok, tray.ok_word)
+                    self._write(wr.tape_ng, tray.ng_word)
+                else:  # IV4 lot: the sensor's words (legacy: part-exist word left as it was)
+                    self._write(wr.tape_ok, w.iv4_ok)
+                    self._write(wr.tape_ng, w.iv4_ng)
+                if part.tray.error_on_tape:
+                    self._write(wr.pallet_error, tray.pallet_error if tray is not None else 0)
+                self._write(wr.state, 2)
+
+        counted = bool(tray is not None and cfg.persist_counts and lot and serial)
+        if counted:
+            assert tray is not None and lot is not None and serial is not None
+            self.store.put_counts(
+                part.result_part, lot, serial, tray.ok_count, tray.ng_count, self.hooks.inspector(), ts
+            )
+        image_dir = self._save_images(part, phase, tray, ts, lot, serial) if tray is not None else None
+        self.store.add_run(
+            {
+                "ts": ts.isoformat(timespec="milliseconds"),
+                "station": self.station,
+                "part_id": part.id,
+                "partName": part.result_part,
+                "phase": phase,
+                "instruction": code,
+                "trigger": source,
+                "lotNumber": lot,
+                "serialNumber": serial,
+                "inspector": self.hooks.inspector(),
+                "ok": tray.ok_count if tray else 0,
+                "ng": tray.ng_count if tray else 0,
+                "absent": sum(p.state == "absent" for p in tray.positions) if tray else 0,
+                "pallet_error": tray.pallet_error if tray else 0,
+                "source": "aikensa" if tray else "iv4",
+                "duration_ms": round(duration, 1),
+                "detail": result,
+                "image_dir": image_dir,
+            }
+        )
+        if tray is not None:
+            kind = "set" if phase == "set" else "tape"
+            self.statuses = ["absent" if p.state == "absent" else f"{kind}_{p.state}" for p in tray.positions]
+        view = PhaseView(
+            phase=phase,
+            ts=ts.isoformat(timespec="milliseconds"),
+            part_id=part.id,
+            lot=lot,
+            serial=serial,
+            result=result,
+            source=source,
+            jpegs=[encode_jpeg(a, 85, STRIP_JPEG_WIDTH) for a in tray.annotated] if tray else [],
+        )
+        with self._lock:
+            self.last[phase] = view
+        self.busy = None
+        if write_plc:
+            time.sleep(self.pause_s)
+        self._publish(
+            "agc.result",
+            phase=phase,
+            part=part.id,
+            lot=lot,
+            serial=serial,
+            source=source,
+            counted=counted,
+            statuses=self.statuses,
+            result=result,
+            counters=self.counters(),
+        )
+
+    def _clear(self, w: PlcWords) -> None:
+        """Instruction back to 0: every result word cleared, the serial echoed (legacy
+        ``_emit_zero_registers``)."""
+        wr = self.map.write
+        self._write(wr.serial_front, w.serial_front)
+        self._write(wr.serial_back, w.serial_back)
+        for a in (
+            wr.set_partexist,
+            wr.set_ok,
+            wr.set_ng,
+            wr.tape_partexist,
+            wr.tape_ok,
+            wr.tape_ng,
+            wr.pallet_error,
+            wr.state,
+        ):
+            self._write(a, 0)
+        self.statuses = [None] * len(self.statuses)
+        self._publish("agc.idle")
+
+    def _write(self, address: int, value: int) -> None:
+        self.bank.write(address, [int(value)], source="aikensa")
+
+    def _publish(self, type_: str, **data: Any) -> None:
+        if self.bus is not None:
+            try:
+                self.bus.publish(type_, **data)
+            except Exception:
+                log.exception("event %s not published", type_)
+
+    # -- images -------------------------------------------------------------------------------------
+    def _save_images(
+        self, part: AgcPart, phase: Phase, tray: TrayResult, ts: datetime, lot: str | None, serial: str | None
+    ) -> str | None:
+        """nama / kekka of every OK / NG position (legacy: absent ones are not saved) under
+        ``<images>/<YYYYMMDD>/agc/<part>/<phase>/<OK|NG>/``: the image retention deletes them by day."""
+        if self.images_root is None:
+            return None
+        base = self.images_root / ts.strftime("%Y%m%d") / "agc" / part.id / phase
+        stamp = ts.strftime("%Y%m%d_%H%M%S_%f")
+        safe = "".join(
+            c if c.isalnum() or c in "-_" else "-" for c in f"{lot or 'NOLOT'}_{serial or 'NOSERIAL'}"
+        )
+        for p, raw, ann in zip(tray.positions, tray.raw, tray.annotated, strict=True):
+            if p.state == "absent":
+                continue
+            verdict = p.state.upper()
+            name = f"{stamp}_pos{p.index}_{safe}.jpg"
+            kekka = ann.copy()
+            color = (0, 200, 0) if p.state == "ok" else (0, 0, 220)
+            h, w = kekka.shape[:2]
+            cv2.putText(
+                kekka, verdict, (w // 2, int(h * 0.8)), cv2.FONT_HERSHEY_SIMPLEX, 2.2, color, 5, cv2.LINE_AA
+            )
+            try:
+                imwrite(base / verdict / "nama" / name, raw)
+                imwrite(base / verdict / "kekka" / name, kekka)
+            except Exception as exc:
+                self._publish("agc.error", phase=phase, part=part.id, message=f"image not saved: {exc}")
+        return str(base)
+
+    # -- for the screens ----------------------------------------------------------------------------
+    def counters(self) -> dict[str, Any] | None:
+        part = self.part
+        if part is None:
+            return None
+        all_parts = [p.result_part for p in self.parts.all()]
+        c = self.store.counters(part.result_part, self.lot_serial.lot)
+        return {
+            **c.to_json(),
+            "today_total": self.store.today_total(all_parts),
+            "per_hour": self.store.parts_per_hour(all_parts),
+        }
+
+    def live_strips(self, width: int = STRIP_JPEG_WIDTH) -> list[bytes]:
+        """The positions of the selected part in a fresh frame (the live view of the 検査 page)."""
+        part = self.part
+        if part is None:
+            return []
+        return [encode_jpeg(s, 80, width) for s in position_strips(self.hooks.grab(), part)]
+
+    def status(self) -> dict[str, Any]:
+        w = self.words
+        with self._lock:
+            last = {k: {**v.__dict__, "jpegs": len(v.jpegs)} for k, v in self.last.items()}
+            manual = self.manual_part
+        return {
+            "part": None
+            if self.part is None
+            else {
+                "id": self.part.id,
+                "name": self.part.name.model_dump(),
+                "plc_code": self.part.plc_code,
+                "positions": len(self.part.positions),
+            },
+            "manual_part": manual,
+            "lot": self.lot_serial.lot,
+            "serial": self.lot_serial.serial,
+            "plc": None
+            if w is None
+            else {
+                "part_number": w.part_number,
+                "instruction": w.instruction,
+                "iv4_lot": w.iv4_lot,
+            },
+            "busy": self.busy,
+            "statuses": self.statuses,
+            "last": last,
+            "counters": self.counters(),
+        }

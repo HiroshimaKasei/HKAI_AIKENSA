@@ -1,0 +1,65 @@
+# AGC machine on AIKENSA Complete (branch `agc`)
+
+Started 2026-12-21. The AGC machine (tray of 5 AGC window seals, PLC over Modbus TCP) gets the same treatment as
+7号機 / 2・3号機: the legacy PyQt5 app (`..\AIKENSA_AGC`, notes: [AGC_LEGACY_NOTES.md](AGC_LEGACY_NOTES.md)) is
+replaced by the AIKENSA Complete platform (same web UI, menus, settings, models, results, MySQL outbox, assistant).
+
+**Why a branch:** the AGC is a special machine (Modbus server, tray of 5 positions, PLC-driven part selection,
+set / tape / re-inspection phases). The user decided not to merge it into `main`: the branch `agc` (worktree
+`..\AIKENSA_AGC_COMPLETE`) keeps everything of the platform and adds the AGC cycle. Merging `main` into `agc` from time
+to time keeps the platform parts current; AGC code lives in its own package so those merges rarely conflict.
+
+## How the AGC maps onto the platform
+
+| Legacy | Here |
+|---|---|
+| Modbus server thread (pymodbus, 192.168.3.11:502) | `agc/modbus.py`: `RegisterBank` + `ModbusServer`; address per PC (Settings → PLC) |
+| `holding_register_map.yaml` | `config/agc/registers.yaml` → `agc/registers.py` (decode words, encode position bits) |
+| `part_pos.yaml` + `widget_inspection_config.yaml` | one AGC part file per part `data/agc/parts/<id>.yaml` (`agc/parts.py`) |
+| `JXX_KENSA.py` | `agc/check.py` on the platform's inference backend (`FakeBackend` in tests) |
+| crops, part-exist, tray markers | `agc/tray.py` |
+| SQLite `inspection_results` + MySQL `aikensa_agc` | `agc/store.py`: `agc_counts` (same rows) + `agc_runs` + `agc_adjustments` + `agc_outbox` |
+| the camera loop + `InstructionCode` | `agc/controller.py` (`AgcController`, one worker thread) |
+| debug bypass radio buttons | `enabled: false` per check in the part file (engineering), shown as "off" |
+| models in `models/` | model registry aliases `AGC/exist`, `AGC/tray`, `AGC<part>/<set|tape>_<left|right|center>@current` |
+| `AGC_LINE.ui` | the 検査 page of this branch (AGC layout: 5 strips, statuses, counters, PLC state) |
+
+## Phases
+
+**A. Core (done 2026-12-21, tested without hardware: `tests/test_agc.py`)**
+register codec, Modbus server (real pymodbus client in the test), the check port, trays, store (counts, adjustments,
+時間当たり, legacy DB import), the controller (instruction edges, IV4, waits for a part, failures write nothing,
+shutdown only when allowed, manual part, screen inspections), `aikensa agc import-legacy` (dry run / `--apply`,
+`--results`). Smoke run with the 22 real checkpoints on the GPU (synthetic frame): ~150–180 ms per tray phase.
+
+**B. Station wiring (next)**
+- station template `config/station_templates/agc.yaml`: cam1 = IC4 (inspection), cam2 = OpenCV USB (tape camera, view
+  only), I/O driver `modbus_server` (host / port per PC), `agc:` section (allow shutdown on instruction 5, pause_ms);
+- `StationRuntime`: when the station is an AGC station, start the register bank + Modbus server + `AgcController`
+  instead of the button-trigger production cycle; model handles from the registry, GPU priority, image retention;
+- MySQL: an AGC sender for `agc_outbox` (`INSERT … ON DUPLICATE KEY UPDATE` into `aikensa_agc.inspection_results`,
+  login from Settings → MySQL); the existing legacy-row sender stays off on AGC stations;
+- API: `/api/agc/status`, `/api/agc/strips/{i}.jpg` (live / last result), `/api/agc/inspect` (screen buttons),
+  `/api/agc/counters` (+/−, リセット), `/api/agc/manual-part`, `/api/agc/registers` (I/O page), websocket events.
+
+**C. Screens (same menus and style as main)**
+- 検査: AGC layout (5 strips with status, tray marker crops, tape camera, lot / serial, counters, 時間当たり, 本日合計,
+  PLC connection, 検査員, +/−, リセット, 検査 / テープ検査 buttons);
+- 日常点検: manual part choice (overrides the PLC) + inspection of a reference tray;
+- 品番選択: shows the part the PLC chose (read-only) and the manual choice;
+- I/O page: the registers (PLC words decoded, AIKENSA's answers), a virtual PLC on simulated stations;
+- 品番・レシピ管理: AGC part editor (positions on the live image, Δx ranges, checks on / off); 検査結果: `agc_runs`;
+- manual sections (ja / en / id) for the changed screens.
+
+**D. On the machine**
+real camera, the PLC talking to the server (address / port), MySQL `aikensa_agc`, a day of parallel running against
+the legacy app (same trays, compare the PLC words), then the switch.
+
+## Decisions to confirm with the user / the line
+
+1. Instruction 5 (PC shutdown): keep it on the AGC station (legacy behaviour) — planned: on, per station switch.
+2. Failed inspection (no frame / model missing): nothing is written to the PLC (legacy: the same in effect). Should the
+   PLC instead get "all NG"?
+3. The checks the legacy ran bypassed (set-right, tape-right, tape-centre) stay off. Retrain the centre as a
+   classifier if it should ever run.
+4. `kensainName` is now really stored (legacy: always empty).

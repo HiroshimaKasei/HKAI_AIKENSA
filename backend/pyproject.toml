@@ -21,12 +21,15 @@ dependencies = [
   # Downloads: check server certificates the way Windows does, else against the public roots.
   "truststore>=0.10",
   "certifi",
+  # AGC machine: AIKENSA is the Modbus TCP server the PLC writes to / reads from (agc/modbus.py).
+  "pymodbus>=3.9,<3.12",
 ]
 
 [project.optional-dependencies]
 # Inference stack. Combine with exactly one PyTorch build below; scripts\setup.ps1 picks it from the
 # NVIDIA driver (GPU by default). The legacy checkpoints were made with ultralytics 8.3.195 / 8.4.28.
-ml = ["ultralytics>=8.4.28,<8.5", "sahi>=0.11"]
+# albumentations: several AGC checkpoints were saved with it installed and do not unpickle without it.
+ml = ["ultralytics>=8.4.28,<8.5", "sahi>=0.11", "albumentations>=1.4"]
 # PyTorch builds (mutually exclusive). cu128: driver >= 570.65, required for RTX 50xx (Blackwell, sm_120).
 # cu126: driver >= 560.76. cu118 (torch 2.7, the last cu118 release): driver >= 452.39, e.g. the T1000 on
 # driver 473.81 (CUDA 11.4). cpu: no usable NVIDIA GPU.

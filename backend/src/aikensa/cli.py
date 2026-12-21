@@ -35,6 +35,8 @@ mysql_app = typer.Typer(no_args_is_help=True, help="Central MySQL table (login f
 app.add_typer(mysql_app, name="mysql")
 mcp_app = typer.Typer(no_args_is_help=True, help="Commands for agents: the MCP server of the running AIKENSA")
 app.add_typer(mcp_app, name="mcp")
+agc_app = typer.Typer(no_args_is_help=True, help="AGC machine (branch agc): part files, legacy import")
+app.add_typer(agc_app, name="agc")
 
 StationOpt = Annotated[
     str | None, typer.Option("--station", "-s", help="Station id (config/stations/<id>.yaml)")
@@ -915,6 +917,61 @@ def mcp_call(
         typer.echo(f"picture saved: {image}", err=True)
     if not ok:
         raise typer.Exit(1)
+
+
+@agc_app.command("import-legacy")
+def agc_import_legacy(
+    folder: Annotated[Path, typer.Argument(help="The legacy AGC app's folder, e.g. ..\\AIKENSA_AGC")],
+    apply: Annotated[bool, typer.Option(help="Write the part files and copy the checkpoints")] = False,
+    overwrite: Annotated[bool, typer.Option(help="Replace AGC part files that exist already")] = False,
+    results: Annotated[bool, typer.Option(help="Also copy the legacy results DB (counters go on)")] = False,
+    station: StationOpt = None,
+) -> None:
+    """AGC part files (data/agc/parts), their checkpoints (model registry) and optionally the results DB from
+    the legacy AGC app. Dry run unless --apply. The legacy folder is only read; its mysql/id.yaml never."""
+    from aikensa.agc.legacy import LEGACY_DB, legacy_models, legacy_parts
+    from aikensa.agc.parts import save_part
+    from aikensa.agc.store import AgcStore
+    from aikensa.inference.registry import ModelRegistry
+    from aikensa.runtime.pc_station import base_station
+
+    s = _settings(station)
+    paths = s.paths
+    parts = legacy_parts(folder)
+    for p in parts:
+        dest = paths.agc_parts_dir / f"{p.id}.yaml"
+        state = "exists" if dest.is_file() else "new"
+        typer.echo(f"PART   {p.id:14s} PLC {p.plc_code}  results {p.result_part}  {p.name.ja}  ({state})")
+        typer.echo(f"       off as in the legacy: {p.legacy.get('bypassed_in_legacy')}")
+        if apply and (overwrite or not dest.is_file()):
+            save_part(dest, p)
+    models = legacy_models(folder, parts)
+    used = {r.alias for p in parts for r in p.models.values()}
+    missing = sorted(used - {a for _f, a in models})
+    reg = ModelRegistry(paths.models_dir) if apply else None
+    for f, alias in models:
+        if reg is not None:
+            e = reg.add(f, alias, source=f"AIKENSA_AGC/{f.relative_to(folder).as_posix()}")
+            typer.echo(f"MODEL  {alias:32s} {e.sha256[:12]}")
+        else:
+            typer.echo(f"MODEL  {alias:32s} {f.relative_to(folder).as_posix()}")
+    for alias in missing:
+        typer.echo(f"MISSING {alias}", err=True)
+    if results:
+        db = folder / LEGACY_DB
+        if not db.is_file():
+            typer.echo(f"no legacy results DB at {db}", err=True)
+        elif apply:
+            store = AgcStore(paths.resolve_data(base_station(paths, s.station).storage.db_file))
+            try:
+                typer.echo(f"RESULTS {store.import_legacy(db)}")
+            finally:
+                store.close()
+        else:
+            typer.echo(f"RESULTS would copy {db}")
+    if not apply:
+        typer.echo("dry run: nothing written (--apply)")
+    raise typer.Exit(1 if missing else 0)
 
 
 @app.command()

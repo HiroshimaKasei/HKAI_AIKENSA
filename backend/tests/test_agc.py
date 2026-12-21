@@ -1,0 +1,567 @@
+"""AGC machine (branch agc): PLC registers, Modbus server, the position check, trays, results, the cycle."""
+
+from __future__ import annotations
+
+import itertools
+import socket
+import sqlite3
+import time
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from aikensa.agc.check import (
+    best_points,
+    check_strip,
+    crop_vertical,
+    end_tiles,
+    sliding_windows,
+)
+from aikensa.agc.controller import AgcController, AgcHooks
+from aikensa.agc.legacy import legacy_models, legacy_parts
+from aikensa.agc.modbus import ModbusServer, RegisterBank
+from aikensa.agc.parts import AgcPart, AgcParts, save_part
+from aikensa.agc.registers import (
+    LotSerial,
+    ascii_words,
+    decode,
+    load_register_map,
+    position_word,
+    word_positions,
+)
+from aikensa.agc.store import AgcStore, parts_per_hour
+from aikensa.agc.tray import inspect_tray, position_strips
+from aikensa.engine.types import Detection
+from aikensa.inference.backend import ClassProbs, FakeBackend, ModelHandle, PoseInstance
+
+REPO = Path(__file__).resolve().parents[2]
+LEGACY = Path(__file__).parent / "fixtures" / "agc_legacy"
+REGMAP = load_register_map(REPO / "config" / "agc" / "registers.yaml")
+R, W = REGMAP.read, REGMAP.write
+
+
+# -- helpers ---------------------------------------------------------------------------------------------
+def words_of(text: str) -> list[int]:
+    """ASCII text -> PLC words, low byte first (the inverse of ascii_words)."""
+    b = text.encode("ascii") + b"\0"
+    b += b"\0" * (len(b) % 2)
+    return [b[i] | (b[i + 1] << 8) for i in range(0, len(b), 2)]
+
+
+def legacy_word(bits: list[int]) -> int:
+    """The legacy encoding: list_to_16bit_int(list(reversed(bits)))."""
+    full = [0] * (16 - len(bits)) + list(reversed(bits))
+    return int("".join(str(b) for b in full), 2)
+
+
+def pose(cls: int, x: float, y: float = 50.0, conf: float = 0.9) -> PoseInstance:
+    det = Detection(x - 5, y - 5, x + 5, y + 5, cls, str(cls), conf, x, y)
+    return PoseInstance(det, np.array([[x, y, conf]], dtype=float))
+
+
+def probs(cls: int, n: int = 2) -> ClassProbs:
+    p = [0.05] * n
+    p[cls] = 0.95
+    return ClassProbs([str(i) for i in range(n)], p)
+
+
+def handles(part: AgcPart) -> dict[str, ModelHandle]:
+    return {
+        k: ModelHandle(k, Path(f"{k}.pt"), "0" * 64, ref.task if k != "tape_center" else "classify")
+        for k, ref in part.models.items()
+    }
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@pytest.fixture
+def parts() -> list[AgcPart]:
+    return legacy_parts(LEGACY)
+
+
+@pytest.fixture
+def j30lh(parts: list[AgcPart]) -> AgcPart:
+    return next(p for p in parts if p.id == "AGC_J30LH")
+
+
+# -- registers -------------------------------------------------------------------------------------------
+def test_register_map_loads_and_no_address_is_written_by_both() -> None:
+    assert R.part_number == 50 and R.instruction == 100 and W.state == 164
+    assert R.lot_ascii == (52, 8)
+
+
+def test_ascii_words_like_the_legacy() -> None:
+    assert ascii_words([21321]) == "IS"  # the legacy docstring's example (0x5349)
+    assert ascii_words(words_of("ISSKG,")) == "ISSKG,"
+    assert ascii_words([0x4241, 0x0043, 0x4545]) == "ABC"  # NUL ends the text
+
+
+def test_lot_and_serial_in_the_legacy_db_format() -> None:
+    regs = {a: v for a, v in zip(range(52, 60), words_of("ISSKG,"), strict=False)}
+    regs |= {R.lot_front: 33937, R.lot_back: 0, R.serial_front: 41065, R.serial_back: 1, R.part_number: 1}
+    w = decode(regs, REGMAP)
+    assert w.lot == "ISSKG,0000033937"  # a row of the legacy agc_database_results.db
+    assert w.serial == "0000141065"
+    ls = LotSerial()
+    assert ls.update(w)
+    empty = decode({R.part_number: 1}, REGMAP)  # the PLC cleared lot and serial: the last valid ones stay
+    assert empty.lot_empty and empty.serial_empty
+    assert not ls.update(empty)
+    assert (ls.lot, ls.serial) == ("ISSKG,0000033937", "0000141065")
+
+
+def test_iv4_lot_is_exactly_the_legacy_words() -> None:
+    w = decode({52: 22089, 53: 52}, REGMAP)
+    assert w.lot_prefix == "IV4" and w.iv4_lot
+    assert not decode({52: 22089, 53: 0x3534}, REGMAP).iv4_lot  # "IV45": not the legacy words
+
+
+def test_position_words_match_the_legacy_encoding() -> None:
+    for bits in itertools.product([0, 1], repeat=5):
+        assert position_word(list(bits)) == legacy_word(list(bits))
+        assert word_positions(position_word(list(bits))) == [bool(b) for b in bits]
+    assert position_word([1, 0, 0, 0, 0]) == 1  # position 1 = bit 0
+
+
+# -- Modbus ------------------------------------------------------------------------------------------------
+def test_modbus_server_serves_the_bank_at_the_plcs_addresses() -> None:
+    from pymodbus.client import ModbusTcpClient
+
+    bank = RegisterBank()
+    seen: list[tuple[int, str]] = []
+    bank.subscribe(lambda snap, src: seen.append((snap[R.instruction], src)))
+    port = free_port()
+    srv = ModbusServer(bank, "127.0.0.1", port, retry_s=0.2)
+    srv.start()
+    try:
+        for _ in range(100):
+            if srv.listening:
+                break
+            time.sleep(0.05)
+        assert srv.listening
+        c = ModbusTcpClient("127.0.0.1", port=port)
+        assert c.connect()
+        c.write_registers(R.part_number, [4])
+        c.write_register(R.instruction, 2)
+        assert bank.read(R.part_number) == [4] and bank.read(R.instruction) == [2]
+        bank.write(W.state, [2])
+        assert c.read_holding_registers(W.state, count=1).registers == [2]
+        assert c.read_holding_registers(bank.size - 1, count=5).isError()  # outside the bank
+        assert srv.status()["connected"]
+        c.close()
+        assert (2, "plc") in seen and (2, "aikensa") in seen
+    finally:
+        srv.stop()
+    assert not srv.listening
+
+
+def test_a_taken_port_is_reported_and_retried() -> None:
+    port = free_port()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", port))
+        s.listen()
+        srv = ModbusServer(RegisterBank(), "127.0.0.1", port, retry_s=0.1)
+        srv.start()
+        try:
+            for _ in range(100):
+                if srv.last_error:
+                    break
+                time.sleep(0.05)
+            assert srv.last_error and not srv.listening
+        finally:
+            srv.stop()
+
+
+# -- geometry of the check (legacy helpers) ----------------------------------------------------------------
+def test_vertical_band_is_not_cut_from_a_legacy_strip() -> None:
+    img = np.zeros((109, 1701, 3), np.uint8)
+    assert crop_vertical(img, False, True, 128, True)[0].shape[0] == 109  # 128 >= 109: legacy never cut
+    band, y0 = crop_vertical(img, True, True, 40, True)  # from_bottom wins over from_top
+    assert band.shape[0] == 40 and y0 == 69
+    assert crop_vertical(img, True, False, 40, True)[1] == 0
+    assert crop_vertical(img, False, False, 40, True)[0].shape[0] == 54  # top half
+
+
+def test_end_tiles_and_windows_like_the_legacy() -> None:
+    assert end_tiles(1701, 109, 256, 256) == ((0, 0, 256, 109), (1445, 0, 256, 109))
+    assert end_tiles(300, 10, 256, 256) == ((0, 0, 150, 10), (150, 0, 150, 10))  # shrunk to fit
+    wins = sliding_windows(1189, 128, 0)
+    assert wins[0] == (0, 128) and wins[-1] == (1189 - 128, 128) and len(wins) == 10
+
+
+def test_best_points_unpad_clamp_and_pick_by_keypoint_confidence() -> None:
+    found = [pose(0, 30, conf=0.5), pose(0, 60, conf=0.8), pose(1, 500, conf=0.9), pose(1, 20, conf=0.1)]
+    pts = best_points(found, offset=(100, 0), pad=(0, 0, 10, 0), tile_wh=(256, 109), min_conf=0.2)
+    assert pts[0] == (150.0, 50.0)  # 60 - pad 10 + offset 100
+    assert pts[1] == (356.0, 50.0)  # 500 - 10 + 100 = 590, clamped to the tile (100 + 256)
+
+
+# -- one strip -------------------------------------------------------------------------------------------
+def test_strip_ok_ng_missing_and_off(j30lh: AgcPart) -> None:
+    strip = np.zeros((109, 1701, 3), np.uint8)
+    h = handles(j30lh)
+    cfg = j30lh.tape  # left on (5..40), right and centre off: the legacy production settings
+    be = FakeBackend(poses={"tape_left": [pose(0, 100), pose(1, 120)]})
+    res = check_strip(strip, cfg, h, be)
+    assert res.ok and res.left.state == "ok" and res.left.dx == 20
+    assert res.right.state == "off" and res.center is None
+    assert [c["model"] for c in be.calls] == ["tape_left"]  # nothing runs for a check that is off
+    assert be.calls[0]["max_det"] == 2 and be.calls[0]["imgsz"] == 384
+    assert res.annotated is not None and res.annotated.shape == strip.shape
+
+    be = FakeBackend(poses={"tape_left": [pose(0, 100), pose(1, 160)]})
+    res = check_strip(strip, cfg, h, be)
+    assert not res.ok and res.left.state == "ng"
+
+    be = FakeBackend(poses={"tape_left": [pose(0, 100)]})
+    res = check_strip(strip, cfg, h, be)
+    assert not res.ok and res.left.state == "missing"
+
+
+def test_centre_tiles_must_all_be_the_ok_class(j30lh: AgcPart) -> None:
+    strip = np.zeros((109, 1701, 3), np.uint8)
+    cfg = j30lh.tape.model_copy(deep=True)
+    assert cfg.center is not None
+    cfg.center.enabled = True
+    h = handles(j30lh)
+    left = [pose(0, 100), pose(1, 120)]
+    be = FakeBackend(poses={"tape_left": left}, classes={"tape_center": probs(0)})
+    res = check_strip(strip, cfg, h, be)
+    assert res.ok and res.center and all(t.ok for t in res.center)
+    n = len(res.center)
+    be = FakeBackend(poses={"tape_left": left}, classes={"tape_center": [probs(0)] * (n - 1) + [probs(1)]})
+    res = check_strip(strip, cfg, h, be)
+    assert not res.ok and res.center and not res.center[-1].ok
+
+    h["tape_center"] = ModelHandle("tape_center", Path("c.pt"), "0" * 64, "detect")  # what the legacy had
+    with pytest.raises(ValueError, match="classifier"):
+        check_strip(strip, cfg, h, be)
+
+
+# -- a tray -------------------------------------------------------------------------------------------
+def test_tray_words_absent_positions_and_pallet_error(j30lh: AgcPart) -> None:
+    frame = np.full((2048, 3072, 3), 90, np.uint8)
+    strips = position_strips(frame, j30lh)
+    assert len(strips) == 5 and strips[0].shape == (109, 1701, 3)
+    presence = [probs(0), probs(1), probs(0), probs(0), probs(0)]  # position 2: no part (class 1 = nashi)
+    calls = iter(range(100))
+
+    def poses(_img: Any, **_kw: Any) -> list[PoseInstance]:
+        i = next(calls)
+        return [pose(0, 100), pose(1, 120 if i != 2 else 300)]  # the 3rd strip checked (position 4) is NG
+
+    be = FakeBackend(poses={"set_left": poses}, classes={"exist": lambda imgs, **kw: [presence.pop(0)]})
+    tray = inspect_tray(frame, j30lh, "set", 1, handles(j30lh), be)
+    assert [p.state for p in tray.positions] == ["ok", "absent", "ok", "ng", "ok"]
+    assert (tray.absent_word, tray.ok_word, tray.ng_word) == (0b00010, 0b10101, 0b01000)
+    assert (tray.ok_count, tray.ng_count, tray.pallet_error) == (3, 1, 0)
+
+    part = j30lh.model_copy(deep=True)
+    part.tray.check = True  # expected (0, 1); the markers read (3, 1): mismatch -> error of instruction 3
+    be = FakeBackend(
+        poses={"tape_left": [pose(0, 100), pose(1, 120)]},
+        classes={"exist": probs(0), "tray": lambda imgs, **kw: [probs(3, 8)] * len(imgs)},
+    )
+    tray = inspect_tray(frame, part, "reinspection", 3, handles(part), be)
+    assert tray.markers == (3, 3) and tray.pallet_error == part.tray.mismatch_error[3]
+
+
+# -- results -------------------------------------------------------------------------------------------
+def test_counts_replace_per_serial_and_counters(tmp_path: Path) -> None:
+    s = AgcStore(tmp_path / "r.db")
+    t = datetime(2026, 12, 21, 9, 0, 0)
+    s.put_counts(8, "LOT1", "S1", 5, 0, "123", t)
+    s.put_counts(8, "LOT1", "S2", 4, 1, "123", t + timedelta(minutes=1))
+    s.put_counts(8, "LOT1", "S2", 5, 0, "123", t + timedelta(minutes=2))  # same serial again: replaced
+    s.put_counts(8, "LOT2", "S3", 3, 2, "123", t + timedelta(minutes=3))
+    s.put_counts(7, "LOT9", "S4", 5, 0, "123", t + timedelta(minutes=4))
+    c = s.counters(8, "LOT1", t.date())
+    assert c.lot_counts.to_json() == {"ok": 10, "ng": 0} and c.today.to_json() == {"ok": 13, "ng": 2}
+    s.adjust(8, "LOT1", 1, 10, now=t)
+    s.reset_lot(8, "LOT1", now=t)
+    c = s.counters(8, "LOT1", t.date())
+    assert c.lot_counts.to_json() == {"ok": 0, "ng": 0} and c.today.to_json() == {"ok": 14, "ng": 12}
+    assert s.today_total([5, 6, 7, 8], t.date()) == 20
+    assert len(s.pending()) == 5  # the replaced row went to MySQL twice: ON DUPLICATE KEY UPDATE there
+    assert s.pending()[0][1] == {
+        "partName": 8,
+        "lotNumber": "LOT1",
+        "serialNumber": "S1",
+        "ok_add": 5,
+        "ng_add": 0,
+        "timestamp": "2026-12-21 09:00:00",
+        "kensainName": "123",
+    }
+
+
+def test_parts_per_hour_takes_breaks_out() -> None:
+    t = datetime(2026, 12, 21, 8, 0)
+    assert parts_per_hour([], 10) == 0.0
+    assert parts_per_hour([(t, "A")], 5) == 300.0  # one row: a minute at least
+    rows = [
+        (t, "A"),
+        (t + timedelta(minutes=10), "A"),
+        (t + timedelta(minutes=70), "A"),
+        (t + timedelta(minutes=200), "B"),
+    ]
+    # 10 min + intra-lot break (3 min) + cross-lot break (5 min) = 18 min
+    assert parts_per_hour(rows, 36) == pytest.approx(120.0)
+
+
+def test_legacy_results_db_is_imported(tmp_path: Path) -> None:
+    legacy = tmp_path / "agc_database_results.db"
+    db = sqlite3.connect(legacy)
+    db.execute(
+        "CREATE TABLE inspection_results (id INTEGER PRIMARY KEY, partName INT, lotNumber TEXT,"
+        " serialNumber TEXT, ok_add INT, ng_add INT, timestamp TEXT, kensainName TEXT)"
+    )
+    today = date.today().isoformat()
+    db.executemany(
+        "INSERT INTO inspection_results (partName, lotNumber, serialNumber, ok_add, ng_add, timestamp,"
+        " kensainName) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(6, "L", "1", 5, 0, f"{today} 08:00:00", ""), (6, "L", "2", 4, 1, f"{today} 08:01:00", None)],
+    )
+    db.commit()
+    db.close()
+    s = AgcStore(tmp_path / "new.db")
+    assert s.import_legacy(legacy) == {"read": 2, "added": 2}
+    assert s.import_legacy(legacy) == {"read": 2, "added": 0}
+    assert s.counters(6, "L").lot_counts.to_json() == {"ok": 9, "ng": 1}
+    assert s.pending() == []  # the legacy app sent those itself
+
+
+# -- legacy import ----------------------------------------------------------------------------------------
+def test_legacy_parts(parts: list[AgcPart], tmp_path: Path) -> None:
+    assert [(p.id, p.plc_code, p.result_part) for p in parts] == [
+        ("AGC_J59JRH", 1, 5),
+        ("AGC_J59JLH", 2, 6),
+        ("AGC_J30RH", 3, 7),
+        ("AGC_J30LH", 4, 8),
+    ]
+    p = parts[3]
+    assert p.name.ja == "AG 910931 LH"
+    assert p.positions[0] == ((180, 384), (180, 601), (2880, 599), (2880, 373))
+    # the legacy defaults ran these "bypassed" (forced OK): here they are off
+    assert p.set.left.enabled and not p.set.right.enabled
+    assert p.tape.left.enabled and not p.tape.right.enabled and p.tape.center and not p.tape.center.enabled
+    assert p.tape.persist_counts and p.tape.iv4_bypass and not p.reinspection.persist_counts
+    assert p.reinspection.left.model == "tape_left" and p.tape.left.dx_range == (5.0, 40.0)
+    assert p.reinspection.right.dx_range == (-28.0, 1.0) and p.tape.right.dx_range == (-28.0, 0.0)
+    assert not p.tray.check and p.tray.mismatch_error == {1: 0, 2: 0, 3: 1}  # `skip_expected_id_check: tue`
+    assert p.set.presence_imgsz is None and p.tape.presence_imgsz == 512
+    assert p.models["tape_center"].task == "detect"
+    for q in parts:
+        save_part(tmp_path / f"{q.id}.yaml", q)
+    lib = AgcParts(tmp_path)
+    assert lib.by_code(4) == p and lib.get("AGC_J59JRH").plc_code == 1 and lib.by_code(9) is None
+    assert legacy_models(LEGACY, parts) == []  # the fixture has no checkpoints
+
+
+# -- the cycle --------------------------------------------------------------------------------------------
+class Events:
+    def __init__(self) -> None:
+        self.items: list[tuple[str, dict[str, Any]]] = []
+
+    def publish(self, type_: str, **data: Any) -> None:
+        self.items.append((type_, data))
+
+    def types(self) -> list[str]:
+        return [t for t, _ in self.items]
+
+
+@pytest.fixture
+def cycle(tmp_path: Path, parts: list[AgcPart]) -> dict[str, Any]:
+    folder = tmp_path / "parts"
+    for p in parts:
+        save_part(folder / f"{p.id}.yaml", p)
+    bank = RegisterBank()
+    writes: list[tuple[int, int]] = []
+    state = {"fail": False, "grabs": 0}
+
+    def on_write(snap: dict[int, int], src: str) -> None:
+        if src == "aikensa":
+            writes.append((W.state, snap[W.state]))
+
+    bank.subscribe(on_write)
+
+    def grab() -> np.ndarray:
+        state["grabs"] += 1
+        if state["fail"]:
+            raise RuntimeError("no frame from cam1")
+        return np.full((2048, 3072, 3), 80, np.uint8)
+
+    good = [pose(0, 100), pose(1, 120)]
+    backend = FakeBackend(
+        poses={k: good for k in ("set_left", "set_right", "tape_left", "tape_right")},
+        classes={"exist": lambda imgs, **kw: [probs(0)] * len(imgs)},
+    )
+    events = Events()
+    store = AgcStore(tmp_path / "r.db")
+    hooks = AgcHooks(grab=grab, models=handles, backend=lambda: backend, inspector=lambda: "4711")
+    ctl = AgcController(bank, REGMAP, AgcParts(folder), store, hooks, events, tmp_path / "images", pause_ms=0)
+    return {
+        "ctl": ctl,
+        "bank": bank,
+        "events": events,
+        "store": store,
+        "state": state,
+        "backend": backend,
+        "writes": writes,
+        "hooks": hooks,
+    }
+
+
+def plc(bank: RegisterBank, **regs: int) -> None:
+    for name, v in regs.items():
+        bank.write(getattr(R, name), [v], source="plc")
+
+
+def put_lot(bank: RegisterBank, lot: str, front: int, serial: int) -> None:
+    bank.write(R.lot_ascii[0], words_of(lot), source="plc")
+    plc(bank, lot_front=front, serial_front=serial)
+
+
+def test_cycle_set_tape_idle(cycle: dict[str, Any], tmp_path: Path) -> None:
+    ctl, bank, ev, store = cycle["ctl"], cycle["bank"], cycle["events"], cycle["store"]
+    put_lot(bank, "ISSKG,", 33937, 41065)
+    plc(bank, part_number=4, instruction=1)
+    ctl.step()
+    assert ctl.part and ctl.part.id == "AGC_J30LH"
+    assert bank.read(W.set_ok) == [0b11111] and bank.read(W.set_ng) == [0] and bank.read(W.state) == [1]
+    assert bank.read(W.serial_front) == [41065]
+    assert ctl.statuses == ["set_ok"] * 5
+    assert store.counters(8, ctl.lot_serial.lot).lot_counts.ok == 0  # SET is not counted
+    ctl.step()  # the same instruction again: nothing
+    assert cycle["state"]["grabs"] == 1
+
+    plc(bank, instruction=2)
+    ctl.step()
+    assert bank.read(W.tape_ok) == [0b11111] and bank.read(W.state) == [2]
+    c = store.counters(8, "ISSKG,0000033937")
+    assert c.lot_counts.ok == 5 and c.today.ok == 5
+    assert ev.types().count("agc.result") == 2
+    saved = list((tmp_path / "images").rglob("*.jpg"))
+    assert len(saved) == 20  # 5 positions x nama / kekka x 2 phases
+
+    plc(bank, instruction=0)
+    ctl.step()
+    assert bank.read(W.state) == [0] and bank.read(W.set_ok) == [0] and bank.read(W.tape_ok) == [0]
+    assert ctl.statuses == [None] * 5
+    states = [v for a, v in cycle["writes"] if a == W.state]
+    assert states[-1] == 0
+
+    plc(bank, instruction=1)  # 0 -> 1 again: a new tray
+    ctl.step()
+    assert cycle["state"]["grabs"] == 3
+    runs = store.recent_runs()
+    assert [r["phase"] for r in runs] == ["set", "tape", "set"] and runs[0]["inspector"] == "4711"
+
+
+def test_state_word_comes_after_the_result_words(cycle: dict[str, Any]) -> None:
+    ctl, bank = cycle["ctl"], cycle["bank"]
+    order: list[int] = []
+    bank.subscribe(lambda snap, src: order.append(snap[W.state]) if src == "aikensa" else None)
+    plc(bank, part_number=1, instruction=1)
+    ctl.step()
+    first_state = order.index(1)
+    assert first_state == len(order) - 1  # the state write was the last change
+
+
+def test_iv4_lot_takes_the_sensor_words_and_is_not_counted(cycle: dict[str, Any]) -> None:
+    ctl, bank, store = cycle["ctl"], cycle["bank"], cycle["store"]
+    bank.write(R.lot_ascii[0], [22089, 52], source="plc")
+    plc(bank, part_number=2, serial_front=7, iv4_ok=0b10111, iv4_ng=0b01000, instruction=2)
+    ctl.step()
+    assert (
+        bank.read(W.tape_ok) == [0b10111] and bank.read(W.tape_ng) == [0b01000] and bank.read(W.state) == [2]
+    )
+    assert cycle["state"]["grabs"] == 0
+    assert store.counters(6, ctl.lot_serial.lot).lot_counts.ok == 0
+    assert store.recent_runs()[0]["source"] == "iv4"
+
+
+def test_reinspection_is_not_counted(cycle: dict[str, Any]) -> None:
+    ctl, bank, store = cycle["ctl"], cycle["bank"], cycle["store"]
+    put_lot(bank, "AB", 1, 2)
+    plc(bank, part_number=3, instruction=3)
+    ctl.step()
+    assert bank.read(W.state) == [2] and bank.read(W.tape_ok) == [0b11111]
+    assert store.counters(7, ctl.lot_serial.lot).lot_counts.ok == 0
+
+
+def test_instruction_waits_for_a_part(cycle: dict[str, Any]) -> None:
+    ctl, bank = cycle["ctl"], cycle["bank"]
+    plc(bank, part_number=9, instruction=1)  # unknown part number: no part
+    ctl.step()
+    assert ctl.part is None and bank.read(W.state) == [0] and cycle["state"]["grabs"] == 0
+    plc(bank, part_number=0)  # 0 keeps the last (none)
+    ctl.step()
+    assert ctl.part is None
+    plc(bank, part_number=2)
+    ctl.step()
+    assert ctl.part and ctl.part.id == "AGC_J59JLH" and bank.read(W.state) == [1]
+    plc(bank, part_number=0)  # 0 keeps J59J LH
+    ctl.step()
+    assert ctl.part and ctl.part.id == "AGC_J59JLH"
+
+
+def test_failed_inspection_writes_nothing_and_is_not_retried(cycle: dict[str, Any]) -> None:
+    ctl, bank, ev = cycle["ctl"], cycle["bank"], cycle["events"]
+    cycle["state"]["fail"] = True
+    plc(bank, part_number=1, instruction=1)
+    ctl.step()
+    ctl.step()
+    assert bank.read(W.state) == [0] and bank.read(W.set_ok) == [0]
+    assert ev.types().count("agc.error") == 1 and cycle["state"]["grabs"] == 1
+
+
+def test_shutdown_only_when_allowed(cycle: dict[str, Any]) -> None:
+    ctl, bank = cycle["ctl"], cycle["bank"]
+    plc(bank, part_number=1, instruction=5)
+    ctl.step()  # not allowed: logged, nothing happens
+    assert ("agc.shutdown", {"allowed": False}) in cycle["events"].items
+    called: list[int] = []
+    cycle["hooks"].on_shutdown = lambda: called.append(1)
+    plc(bank, instruction=0)
+    ctl.step()
+    plc(bank, instruction=5)
+    ctl.step()
+    assert called == [1]
+
+
+def test_manual_part_and_screen_request(cycle: dict[str, Any]) -> None:
+    ctl, bank = cycle["ctl"], cycle["bank"]
+    plc(bank, part_number=1)
+    ctl.set_manual_part("AGC_J30RH")
+    ctl.request("tape")
+    ctl.step()
+    assert ctl.part and ctl.part.id == "AGC_J30RH"
+    assert bank.read(W.state) == [0] and bank.read(W.tape_ok) == [
+        0
+    ]  # the screen's inspection: not to the PLC
+    assert "tape" in ctl.last and ctl.last["tape"].source == "ui" and len(ctl.last["tape"].jpegs) == 5
+    with pytest.raises(KeyError):
+        ctl.set_manual_part("NOPE")
+    st = ctl.status()
+    assert st["manual_part"] == "AGC_J30RH" and st["counters"] is not None
+
+
+def test_worker_thread_reacts_to_the_plc(cycle: dict[str, Any]) -> None:
+    ctl, bank = cycle["ctl"], cycle["bank"]
+    ctl.start()
+    try:
+        plc(bank, part_number=4, instruction=1)
+        for _ in range(100):
+            if bank.read(W.state) == [1]:
+                break
+            time.sleep(0.02)
+        assert bank.read(W.state) == [1]
+    finally:
+        ctl.stop()

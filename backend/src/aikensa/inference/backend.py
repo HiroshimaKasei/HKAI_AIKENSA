@@ -74,8 +74,9 @@ class InferenceBackend(Protocol):
     ) -> list[Detection]: ...
 
     def pose(
-        self, model: ModelHandle, image: np.ndarray, *, conf: float, iou: float | None, imgsz: int | None
-    ) -> list[PoseInstance]: ...
+        self, model: ModelHandle, image: np.ndarray, *, conf: float, iou: float | None, imgsz: int | None,
+        max_det: int | None = None,
+    ) -> list[PoseInstance]: ...  # fmt: skip
 
     def segment_masks(
         self, model: ModelHandle, image: np.ndarray, *, conf: float, imgsz: int | None, retina_masks: bool
@@ -127,8 +128,9 @@ class FakeBackend:
     def detect_sliced(self, model, image, *, conf, params):  # type: ignore[no-untyped-def]
         return list(self._get(self.detections, "detect_sliced", model, image, conf=conf, params=params))
 
-    def pose(self, model, image, *, conf, iou, imgsz):  # type: ignore[no-untyped-def]
-        return list(self._get(self.poses, "pose", model, image, conf=conf, imgsz=imgsz))
+    def pose(self, model, image, *, conf, iou, imgsz, max_det=None):  # type: ignore[no-untyped-def]
+        kw = {"max_det": max_det} if max_det is not None else {}
+        return list(self._get(self.poses, "pose", model, image, conf=conf, imgsz=imgsz, **kw))
 
     def segment_masks(self, model, image, *, conf, imgsz, retina_masks):  # type: ignore[no-untyped-def]
         out = self._get(self.segments, "segment", model, image, conf=conf, imgsz=imgsz)

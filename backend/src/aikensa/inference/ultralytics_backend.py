@@ -239,9 +239,11 @@ class UltralyticsBackend:
         return out
 
     @_retry_out_of_memory
-    def pose(self, model, image, *, conf, iou, imgsz):  # type: ignore[no-untyped-def]
+    def pose(self, model, image, *, conf, iou, imgsz, max_det=None):  # type: ignore[no-untyped-def]
         with self._lock:
-            res = self._predict(model, _bgr_for_model(image, model), conf=conf, iou=iou, imgsz=imgsz)
+            res = self._predict(
+                model, _bgr_for_model(image, model), conf=conf, iou=iou, imgsz=imgsz, max_det=max_det
+            )
         if not res or res[0].keypoints is None or res[0].keypoints.xy is None:
             return []
         r = res[0]

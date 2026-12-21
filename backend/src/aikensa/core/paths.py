@@ -106,6 +106,16 @@ class AppPaths:
         return self.data_dir / "parts"
 
     @property
+    def agc_parts_dir(self) -> Path:
+        """AGC machine (branch agc): this PC's AGC part files ``<id>.yaml`` (aikensa agc import-legacy)."""
+        return self.data_dir / "agc" / "parts"
+
+    @property
+    def agc_registers_file(self) -> Path:
+        """AGC machine: the PLC's Modbus holding-register map."""
+        return self.config_dir / "agc" / "registers.yaml"
+
+    @property
     def pc_station_file(self) -> Path:
         """This PC's own station (made on the first start, named on セットアップ / 設定)."""
         return self.data_dir / "station" / "station.yaml"

@@ -1,0 +1,41 @@
+# AGC machine: Modbus TCP holding registers (AIKENSA is the server, the PLC the client).
+# Same addresses as the legacy app (AIKENSA_AGC modbus/holding_register_map.yaml); the address is the one on
+# the wire (the PLC's), not pymodbus' internal +1. Names are what the code uses (agc/registers.py).
+# Read on the AGC branch only; a change here is a change on the PLC side too.
+
+# --- written by the PLC, read by AIKENSA ------------------------------------------------------------
+read:
+  part_number: 50           # 1 = J59J RH, 2 = J59J LH, 3 = J30 RH (910930), 4 = J30 LH (910931); 0 = keep the last
+  lot_ascii: [52, 8]        # 8 words, 2 ASCII characters each (low byte first), NUL ends the text, e.g. "ISSKG,"
+  lot_front: 60             # lot number = lot_ascii + back (5 digits) + front (5 digits)
+  lot_back: 61
+  serial_front: 62          # serial number = back (5 digits) + front (5 digits)
+  serial_back: 63
+  iv4_ok: 85                # results of the Keyence IV4 sensor (taken as the tape result for an "IV4" lot)
+  iv4_ng: 86
+  instruction: 100          # 0 = idle (clear the results), 1 = SET, 2 = TAPE, 3 = re-inspection, 5 = shut the PC down
+  # Written by the PLC but not used by AIKENSA (kept for the I/O page):
+  part_ascii: [0, 20]
+  iv4_kensa_number: 20
+  drying_temperature: 21
+  drying_temperature_upper: 22
+  drying_temperature_lower: 23
+  drying_time: 24
+  set_partexist_in: 70
+  set_ok_in: 71
+  set_ng_in: 72
+  iv4_details: [80, 5]
+
+# --- written by AIKENSA, read by the PLC ---------------------------------------------------------------
+# Position words: bit 0 = position 1 (top of the tray image) ... bit 4 = position 5.
+write:
+  serial_front: 126         # echo of the serial the result belongs to
+  serial_back: 127
+  set_partexist: 134        # bit = 1: no part at that position (part-exist classifier)
+  set_ok: 135
+  set_ng: 136
+  pallet_error: 137         # 1 = wrong tray (tray marker check; off on every part in the legacy settings)
+  tape_partexist: 154
+  tape_ok: 155
+  tape_ng: 156
+  state: 164                # 0 = idle, 1 = SET result written, 2 = TAPE / re-inspection result written

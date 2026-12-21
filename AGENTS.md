@@ -17,6 +17,11 @@ configuration-driven platform:
 - **Local AI assistant あい-ちゃん** (設定 → アシスタント, off by default) — worker questions, typed or spoken, answered on this PC; with its own
   switch it also operates (検査, 品番, 日常点検 …), every time behind はい / いいえ.
 
+**Branch `agc` (this worktree, `..\AIKENSA_AGC_COMPLETE`): the AGC machine.** Same platform, plus the AGC cycle in
+`backend/src/aikensa/agc/` (Modbus TCP server for the PLC, tray of 5 positions, set / tape / re-inspection). Never merged
+into `main`; merge `main` into `agc` to take platform changes. Plan and phases: [`docs/AGC_PLAN.md`](docs/AGC_PLAN.md);
+the legacy app `..\AIKENSA_AGC` (read-only, never its `mysql/id.yaml`): [`docs/AGC_LEGACY_NOTES.md`](docs/AGC_LEGACY_NOTES.md).
+
 **Start here when resuming work:** [`docs/STATUS.md`](docs/STATUS.md) (state, next steps, what is not verified).
 First page on GitHub: `README.md` (Japanese) and `README.en.md` (English); change both. Plan, rationale and roadmap: [`PROPOSAL.md`](PROPOSAL.md). Decisions taken since: [`docs/DECISIONS.md`](docs/DECISIONS.md).
 Engineering workflow (add part / pitch / detection + crop classifier) and the Settings page:
@@ -152,6 +157,11 @@ backend/src/aikensa/
   desktop.py        full-screen station window (pywebview / WebView2): opens first with a loading page (the start-up
                     steps), loads the UI as soon as the server answers
   imageio.py        unicode-safe imread/imwrite/encode_jpeg
+  agc/              AGC machine (branch agc): registers (config/agc/registers.yaml: PLC words, position bits),
+                    modbus (RegisterBank + pymodbus TCP server), parts (data/agc/parts/<id>.yaml), check (JXX_KENSA
+                    port: Δx of keypoint classes 0 / 1 per end tile, centre tiles), tray (crops, part-exist, markers,
+                    PLC words), store (agc_* tables: counts per part / lot / serial, runs, adjustments, MySQL outbox),
+                    controller (instruction edges 0 / 1 / 2 / 3 / 5), legacy (import from ..\AIKENSA_AGC)
 backend/tests/      pytest (uses temp install roots; no hardware needed); fixtures/library = the part files as they
                     left git on 2026-12-11 (reference recipes for tests); fixtures/parts = retired recipes kept as
                     legacy-parity references (KENGEN)
@@ -218,6 +228,7 @@ backend\.venv\Scripts\python.exe -m aikensa parts export --out parts.zip -s lab 
 backend\.venv\Scripts\python.exe -m aikensa parts import parts.zip -s lab           # dry run; --apply [--overwrite] [--with-offsets] [--model-repo]
 backend\.venv\Scripts\python.exe -m aikensa mcp tools                   # commands for agents of the running AIKENSA
 backend\.venv\Scripts\python.exe -m aikensa mcp connect                 # stdio bridge for an agent on this PC
+backend\.venv\Scripts\python.exe -m aikensa agc import-legacy ..\AIKENSA_AGC --results   # AGC parts + models + DB (dry run; --apply)
 node scripts\manual.mjs --base http://127.0.0.1:8016 --mask "<data folder>=C:\AIKENSA"   # manual pictures + PDFs from a
                                            # running simulated server (--lang ja|en|id, --only a,b, --no-shots, --no-pdf);
                                            # then rebuild the UI so dist/ has them

@@ -8,6 +8,9 @@
 
 </div>
 
+> **Branch `agc`: the AGC machine.** For the AGC window-seal inspection machine (tray of 5 parts, PLC over Modbus TCP).
+> Screens, menus and settings are those of main; the inspection cycle is the AGC one (`docs/AGC_PLAN.md`). Not merged into main.
+
 Software that inspects the clips of weatherstrip / seal parts with two cameras and AI. It checks that every clip is there,
 the clip pitch, half-inserted and flipped clips, side markings and other markings, and judges OK / NG. Everything about a
 part is configuration, so new parts are added on the screen.
