@@ -348,6 +348,23 @@ class ResultStore:
                 args,
             ).fetchall()
 
+    def images_after(self, last_id: int, limit: int = 200) -> list[sqlite3.Row]:
+        """Inspections after ``last_id``, oldest first: verdict and where its pictures are (画像の共有)."""
+        with self._reader() as db:
+            return db.execute(
+                "SELECT id, ts, day, recipe_id, status, image_raw, image_result FROM inspections"
+                " WHERE id > ? ORDER BY id LIMIT ?",
+                (last_id, limit),
+            ).fetchall()
+
+    def count_after(self, last_id: int) -> int:
+        with self._reader() as db:
+            return int(db.execute("SELECT COUNT(*) FROM inspections WHERE id > ?", (last_id,)).fetchone()[0])
+
+    def last_id(self) -> int:
+        with self._reader() as db:
+            return int(db.execute("SELECT COALESCE(MAX(id), 0) FROM inspections").fetchone()[0])
+
     def by_ids(self, ids: Collection[int]) -> Iterator[dict[str, Any]]:
         """These inspections (without the step trace), oldest first, read in small groups."""
         todo = sorted(ids)

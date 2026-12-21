@@ -44,6 +44,7 @@ from aikensa.hardware.io.factory import create_io
 from aikensa.hardware.io.monitor import IoMonitor
 from aikensa.hardware.io.sim import SimIo
 from aikensa.hardware.io.sio import SioIo
+from aikensa.image_share.service import ImageShare
 from aikensa.model_updates.part_releases import PartUpdates
 from aikensa.model_updates.release import UpdateError
 from aikensa.model_updates.service import ModelUpdates
@@ -117,6 +118,10 @@ class StationRuntime:
         # part settings on the same repository (アセット管理): looked for with the models, taken by hand
         self.part_updates = PartUpdates(paths, self.inspector.library, self.model_updates, config.id)
         self.model_updates.after_check = self._look_for_parts
+        # 画像の共有: a share of the images to one place, in the background; the collecting PC takes them
+        self.image_share = ImageShare(
+            paths, config.id, self.results, self.images_root, lambda: self.production.state == "busy", bus
+        )
 
     # -- lifecycle -------------------------------------------------------------------------------
     def start(self) -> None:
@@ -136,6 +141,7 @@ class StationRuntime:
         self.image_retention.start()
         self.sam.start()
         self.model_updates.start()
+        self.image_share.start()
         if self.production.part:  # the part remembered from the last run
             self.production.warm_up(self.production.part)
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
@@ -155,6 +161,7 @@ class StationRuntime:
         self.image_retention.stop()
         self.sam.stop()
         self.model_updates.stop()
+        self.image_share.stop()
         log.info("station '%s' stopped", self.config.id)
         self.bus.publish("station.stopped", station=self.config.id)
 

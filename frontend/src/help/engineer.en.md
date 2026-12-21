@@ -209,6 +209,23 @@ Each inspection saves two images: the raw image (nama) and the result image (kek
 > [!WARNING]
 > Saving a shorter period deletes the older images at once. This cannot be undone.
 
+### Image sharing {#share}
+
+Each station sends a share of its inspection images to one place, and the collecting PC (the publishing PC) downloads them. It is **on** from the start.
+
+- **Send to**: empty = next to the [model updates](#updates) place (on Hugging Face a private bucket `<owner>/aikensa-images`; for a folder, `aikensa-images` inside it).
+- **Access key**: empty = the model updates key. If that key may only read, enter a key that may **write** to the bucket here (saved encrypted). Check it with **Test connection**.
+- **Share sent** (default 30 %) and **Always send every NG / recheck** (default on): which inspection is sent is decided per inspection and stays the same after a restart. Choose **Image as taken (nama)** and **Result image (kekka)**.
+- Sending runs in the background of the server: nothing is sent during an inspection, a few files go between inspections, so the operator never waits. When it cannot send (no network, …) it goes on later where it stopped. Inspections made before sending was switched on are not sent.
+- **Days kept in the shared place** (default 14): older images are not sent, and the collecting PC **deletes them there automatically** (about every 30 minutes).
+- **Collecting PC** (default: the publishing PC): downloads the new images about every 30 minutes into `data\collected_images\<station>\<date>\<part>\` (stops when less than 5 GB is free). The table shows the images of each station there and on this PC. **Collect and delete now** runs it at once.
+
+> [!WARNING]
+> Images deleted from the shared place cannot be brought back. Only the collecting PC deletes. Images downloaded to this PC are not deleted.
+
+> [!NOTE]
+> An inspection is about 2 MB (nama + kekka). 1,000 inspections a day at 30 % is about 600 MB a day per station, about 9 GB in 14 days. Hugging Face's free private storage is 100 GB for the whole organization (models included).
+
 ### MySQL {#mysql}
 
 ![Settings → MySQL](img/e-settings-mysql.jpg)

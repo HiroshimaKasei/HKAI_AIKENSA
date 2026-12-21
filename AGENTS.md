@@ -135,6 +135,11 @@ backend/src/aikensa/
                     taken only by hand, earlier versions too, crop / offsets by choice; archive / restore / delete on the
                     publishing PC; the 日常点検 gauge: only its values (crop, rotation, windows, mm/px, tolerances: part_settings.GAUGE_FIELDS) + camera
                     offsets, never its file nor its AI values; state in data/part_updates/)
+  image_share/      画像の共有 (設定 → 画像の共有, docs/IMAGE_SHARE.md): settings (data/settings/image_share.yaml; on by default:
+                    NG / RECHECK + 30 % of the rest, nama + kekka, 14 days), targets (private Hugging Face Storage Bucket
+                    <owner>/aikensa-images next to the models, or a folder), service (one background thread: sends a few
+                    files at a time only while no inspection runs, cursor in data/image_share/state.yaml; the collecting
+                    PC = the publishing PC downloads into data/collected_images/ and deletes days older than 14 there)
   results/          export (画像を書き出す: saved nama / kekka pictures of a part as a .zip made while it is sent; /api/image-export),
                     store (SQLite: inspections, counter events, outbox; counters are derived), images (nama /
                     kekka files), summary (dashboard / 出来高 metrics: 稼働時間 from inspection gaps), mysql_legacy (the legacy 14-column row, docs/RESULTS_SCHEMA.md), mysql_writer (state `offline` = server not reached: tried every 30 s, then sends all waiting rows)

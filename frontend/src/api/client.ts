@@ -92,6 +92,8 @@ export type DisplaySettings = Schemas["DisplaySettingsOut"];
 export type ImageSettings = Schemas["ImageSettingsOut"];
 export type SamSettings = Schemas["SamSettingsOut"];
 export type ModelUpdates = Schemas["ModelUpdatesOut"];
+export type ImageShare = Schemas["ImageShareOut"];
+export type ImageShareIn = Schemas["ImageShareIn"];
 export type ModelUpdateSlot = Schemas["ModelSlotOut"];
 export type SamPartStep = Schemas["SamPartStepOut"];
 export type ProductionSummary = Schemas["ProductionSummaryOut"];
@@ -489,6 +491,11 @@ export const api = {
       body: JSON.stringify({ model: model ?? null }),
     }),
   cancelSam: () => request<SamSettings>("/api/settings/sam/cancel", { method: "POST" }),
+  imageShare: () => request<ImageShare>("/api/image-share"),
+  setImageShare: (body: ImageShareIn) =>
+    request<ImageShare>("/api/image-share", { method: "PUT", body: JSON.stringify(body) }),
+  testImageShare: () => request<Schemas["ShareTestOut"]>("/api/image-share/test", { method: "POST" }),
+  imageShareNow: () => request<ImageShare>("/api/image-share/now", { method: "POST" }),
   modelUpdates: () => request<ModelUpdates>("/api/model-updates"),
   setModelUpdates: (body: { source: string | null; auto_update: boolean; token?: string | null }) =>
     request<ModelUpdates>("/api/model-updates/settings", { method: "PUT", body: JSON.stringify(body) }),

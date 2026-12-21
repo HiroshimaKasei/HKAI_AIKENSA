@@ -5,6 +5,12 @@ Last updated **2026-12-18**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-21, 画像の共有** (設定 → 画像の共有, `image_share/`, docs/IMAGE_SHARE.md): every station sends every NG / RECHECK
+  and 30 % of the other inspections (nama + kekka) to a private Hugging Face Storage Bucket `<owner>/aikensa-images` next to
+  the model repository (or a folder), in the background, only while no inspection runs; the publishing PC downloads them
+  into data/collected_images/ and deletes what is older than 14 days there. On by default. Tested with a folder and a fake
+  Hugging Face client; **not yet tried on Hugging Face itself**: the stations' model key may be read-only (then a key that
+  may write goes on the page), and whether a fine-grained key can be limited to one bucket is not documented.
 - **2026-12-18, あい-ちゃん voice volume** (設定 → アシスタント → 声の大きさ, `assistant/local/loudness.py`): her voice came out at
   the voice programs' own level, quieter than the OK / NG sounds, and only the Windows volume (for every sound) changed it.
   Now every sentence is evened out to about the OK / NG sounds and set to this PC's volume (25–250 %); peaks are rounded off.

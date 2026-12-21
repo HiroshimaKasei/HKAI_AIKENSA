@@ -209,6 +209,23 @@ Setiap inspeksi menyimpan dua gambar: gambar mentah (nama) dan gambar hasil (kek
 > [!WARNING]
 > Menyimpan periode yang lebih pendek langsung menghapus gambar yang lebih lama. Ini tidak dapat dibatalkan.
 
+### Berbagi gambar {#share}
+
+Setiap stasiun mengirim sebagian gambar inspeksinya ke satu tempat, dan PC pengumpul (PC penerbit) mengunduhnya. Fitur ini **menyala** sejak awal.
+
+- **Kirim ke**: kosong = di samping tempat [pembaruan model](#updates) (di Hugging Face bucket privat `<owner>/aikensa-images`, untuk folder: subfolder `aikensa-images` di dalamnya).
+- **Kunci akses**: kosong = kunci pembaruan model. Jika kunci itu hanya boleh membaca, masukkan di sini kunci yang boleh **menulis** ke bucket (disimpan terenkripsi). Periksa dengan **Uji koneksi**.
+- **Bagian yang dikirim** (default 30 %) dan **Selalu kirim semua NG / periksa ulang** (default menyala): inspeksi mana yang dikirim ditentukan per inspeksi dan tetap sama setelah restart. Pilih **Gambar asli (nama)** dan **Gambar hasil (kekka)**.
+- Pengiriman berjalan di latar belakang server: tidak ada yang dikirim saat inspeksi, beberapa file dikirim di antara inspeksi, jadi operator tidak pernah menunggu. Jika tidak bisa mengirim (tidak ada jaringan, …), dilanjutkan nanti dari tempat berhenti. Inspeksi sebelum pengiriman dinyalakan tidak dikirim.
+- **Hari disimpan di tempat bersama** (default 14): gambar yang lebih lama tidak dikirim, dan PC pengumpul **menghapusnya di sana secara otomatis** (sekitar setiap 30 menit).
+- **PC pengumpul** (default: PC penerbit): mengunduh gambar baru sekitar setiap 30 menit ke `data\collected_images\<stasiun>\<tanggal>\<part>\` (berhenti jika ruang kosong kurang dari 5 GB). Tabel menampilkan jumlah gambar tiap stasiun di sana dan di PC ini. **Kumpulkan dan hapus sekarang** menjalankannya segera.
+
+> [!WARNING]
+> Gambar yang dihapus dari tempat bersama tidak dapat dikembalikan. Hanya PC pengumpul yang menghapus. Gambar yang sudah diunduh ke PC ini tidak dihapus.
+
+> [!NOTE]
+> Satu inspeksi sekitar 2 MB (nama + kekka). 1.000 inspeksi sehari dengan 30 % sekitar 600 MB sehari per stasiun, sekitar 9 GB dalam 14 hari. Penyimpanan privat gratis Hugging Face adalah 100 GB untuk seluruh organisasi (termasuk model).
+
 ### MySQL {#mysql}
 
 ![Pengaturan → MySQL](img/e-settings-mysql.jpg)

@@ -2378,6 +2378,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/image-share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Share */
+        get: operations["get_share_api_image_share_get"];
+        /**
+         * Put Share
+         * @description Save this PC's choice; sending (and collecting) tries again at once in the background.
+         */
+        put: operations["put_share_api_image_share_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/image-share/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Share
+         * @description Can this PC write there? A missing bucket is made (private).
+         */
+        post: operations["test_share_api_image_share_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/image-share/now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share Now
+         * @description Send now; on the collecting PC also take the new images and delete the old ones (in the background).
+         */
+        post: operations["share_now_api_image_share_now_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/daily-check": {
         parameters: {
             query?: never;
@@ -5814,6 +5875,98 @@ export interface components {
             usage: components["schemas"]["ImageUsageOut"];
             /** @description The last cleanup since the server started */
             last_cleanup?: components["schemas"]["ImageCleanupOut"] | null;
+        };
+        /** ImageShareIn */
+        ImageShareIn: {
+            /**
+             * Upload
+             * @default true
+             */
+            upload: boolean;
+            /**
+             * Percent
+             * @default 30
+             */
+            percent: number;
+            /**
+             * Always Ng
+             * @default true
+             */
+            always_ng: boolean;
+            /**
+             * Raw
+             * @default true
+             */
+            raw: boolean;
+            /**
+             * Result
+             * @default true
+             */
+            result: boolean;
+            /**
+             * Keep Days
+             * @default 14
+             */
+            keep_days: number;
+            /**
+             * Target
+             * @description None / empty = from モデル更新
+             */
+            target?: string | null;
+            /** Collect */
+            collect?: boolean | null;
+            /**
+             * Auto Download
+             * @default true
+             */
+            auto_download: boolean;
+            /**
+             * Cleanup
+             * @default true
+             */
+            cleanup: boolean;
+            /**
+             * Token
+             * @description None = keep, "" = remove
+             */
+            token?: string | null;
+        };
+        /** ImageShareOut */
+        ImageShareOut: {
+            settings: components["schemas"]["ShareSettingsOut"];
+            /**
+             * Has Token
+             * @description A key of its own is saved
+             */
+            has_token: boolean;
+            /**
+             * Models Has Token
+             * @description 設定 → モデル更新 has a key (used when none is set here)
+             */
+            models_has_token: boolean;
+            /**
+             * Target
+             * @description Where the images go now
+             */
+            target: string | null;
+            /**
+             * Target From
+             * @enum {string}
+             */
+            target_from: "own" | "models" | "none";
+            /** Kind */
+            kind: ("hf" | "folder") | null;
+            /** Station */
+            station: string;
+            /**
+             * Collector
+             * @description This PC takes the images and deletes old ones there
+             */
+            collector: boolean;
+            /** Publisher */
+            publisher: boolean;
+            send: components["schemas"]["ShareSendOut"];
+            collect: components["schemas"]["ShareCollectOut"];
         };
         /** ImageUsageOut */
         ImageUsageOut: {
@@ -9434,6 +9587,145 @@ export interface components {
             counts?: {
                 [key: string]: number;
             } | null;
+        };
+        /** ShareCleanupOut */
+        ShareCleanupOut: {
+            /** Ts */
+            ts: string;
+            /** Deleted Files */
+            deleted_files: number;
+            /** Freed Bytes */
+            freed_bytes: number;
+            /** Keep Days */
+            keep_days: number;
+        };
+        /** ShareCollectOut */
+        ShareCollectOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "idle" | "reading" | "deleting" | "downloading" | "error";
+            error: components["schemas"]["ShareProblemOut"] | null;
+            /** Folder */
+            folder: string;
+            last_cleanup: components["schemas"]["ShareCleanupOut"] | null;
+            last_download: components["schemas"]["ShareDownloadOut"] | null;
+            listing: components["schemas"]["ShareListingOut"] | null;
+        };
+        /** ShareDownloadOut */
+        ShareDownloadOut: {
+            /** Ts */
+            ts: string;
+            /** Files */
+            files: number;
+            /** Bytes */
+            bytes: number;
+        };
+        /** ShareListingOut */
+        ShareListingOut: {
+            /** Listed At */
+            listed_at: string;
+            /** Files */
+            files: number;
+            /** Bytes */
+            bytes: number;
+            /** Stations */
+            stations: components["schemas"]["ShareStationOut"][];
+        };
+        /** ShareProblemOut */
+        ShareProblemOut: {
+            /**
+             * Code
+             * @description i18n imageShare.err.<code>
+             */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** ShareSendOut */
+        ShareSendOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "idle" | "sending" | "error";
+            error: components["schemas"]["ShareProblemOut"] | null;
+            /** Last Sent At */
+            last_sent_at: string | null;
+            /** Today Files */
+            today_files: number;
+            /** Today Bytes */
+            today_bytes: number;
+            /**
+             * Waiting
+             * @description Inspections not looked at yet
+             */
+            waiting: number;
+        };
+        /** ShareSettingsOut */
+        ShareSettingsOut: {
+            /** Upload */
+            upload: boolean;
+            /** Percent */
+            percent: number;
+            /** Always Ng */
+            always_ng: boolean;
+            /** Raw */
+            raw: boolean;
+            /** Result */
+            result: boolean;
+            /** Keep Days */
+            keep_days: number;
+            /**
+             * Target
+             * @description Set on this page; None = from モデル更新
+             */
+            target: string | null;
+            /**
+             * Collect
+             * @description None = the publishing PC collects
+             */
+            collect: boolean | null;
+            /** Auto Download */
+            auto_download: boolean;
+            /** Cleanup */
+            cleanup: boolean;
+        };
+        /** ShareStationOut */
+        ShareStationOut: {
+            /** Station */
+            station: string;
+            /** Files */
+            files: number;
+            /** Bytes */
+            bytes: number;
+            /**
+             * Here
+             * @description Of them on this PC
+             */
+            here: number;
+            /** Oldest Day */
+            oldest_day: string | null;
+            /** Newest Day */
+            newest_day: string | null;
+        };
+        /** ShareTestOut */
+        ShareTestOut: {
+            /** Target */
+            target: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "hf" | "folder";
+            /**
+             * Files
+             * @description Images of this station there now
+             */
+            files: number;
+            /** Bytes */
+            bytes: number;
         };
         /** SoundFileOut */
         SoundFileOut: {
@@ -14434,6 +14726,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_share_api_image_share_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageShareOut"];
+                };
+            };
+        };
+    };
+    put_share_api_image_share_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImageShareIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageShareOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_share_api_image_share_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareTestOut"];
+                };
+            };
+        };
+    };
+    share_now_api_image_share_now_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageShareOut"];
                 };
             };
         };

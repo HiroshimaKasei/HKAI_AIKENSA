@@ -124,6 +124,16 @@ class AppPaths:
         return self.data_dir / "models"
 
     @property
+    def image_share_dir(self) -> Path:
+        """画像の共有: what this PC sent / received last (state only, no images)."""
+        return self.data_dir / "image_share"
+
+    @property
+    def collected_images_dir(self) -> Path:
+        """画像の共有, collecting PC: every station's images, ``<station>/<YYYYMMDD>/<part>/<file>``."""
+        return self.data_dir / "collected_images"
+
+    @property
     def calibration_dir(self) -> Path:
         return self.data_dir / "calibration"
 
