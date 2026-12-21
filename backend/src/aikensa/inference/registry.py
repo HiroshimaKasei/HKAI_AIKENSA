@@ -31,9 +31,19 @@ from aikensa.inference.backend import ModelHandle
 ALIAS = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*@[A-Za-z0-9_.-]+$")
 _hash_cache: dict[tuple[str, int, int], str] = {}
 _hash_lock = threading.Lock()
+# A file's (size, mtime) names its content only once the mtime is older than the file clock's step: Windows
+# stamps files with a clock that moves in 15.6 ms steps (FAT: 2 s), so a rewrite of the same size within one
+# step keeps the stamp. A cache keyed by a newer stamp returned the old SHA-256 of a rewritten checkpoint.
+_SETTLE_NS = 2_000_000_000
+
+
+def _settled(mtime_ns: int, now_ns: int) -> bool:
+    """True when every later write to the file gets a newer mtime (``now_ns`` taken before the stat)."""
+    return now_ns - mtime_ns > _SETTLE_NS
 
 
 def sha256_file(path: Path) -> str:
+    now = time.time_ns()
     st = path.stat()
     key = (str(path.resolve()), st.st_size, st.st_mtime_ns)
     with _hash_lock:
@@ -44,8 +54,9 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     digest = h.hexdigest()
-    with _hash_lock:
-        _hash_cache[key] = digest
+    if _settled(st.st_mtime_ns, now):
+        with _hash_lock:
+            _hash_cache[key] = digest
     return digest
 
 
@@ -81,6 +92,7 @@ class ModelRegistry:
     def _load(self) -> dict[str, Any]:
         if not self.file.is_file():
             return {"models": {}, "aliases": {}}
+        now = time.time_ns()
         st = self.file.stat()
         stamp = (st.st_mtime_ns, st.st_size)
         cached = self._cached
@@ -88,7 +100,10 @@ class ModelRegistry:
             raw = yaml.safe_load(self.file.read_text(encoding="utf-8")) or {}
             raw.setdefault("models", {})
             raw.setdefault("aliases", {})
-            cached = self._cached = (stamp, raw)
+            cached = (stamp, raw)
+            # Another registry object (the library, a package import) may rewrite the file within one step
+            # of the file clock without changing its size: a fresh stamp is read again, never trusted.
+            self._cached = cached if _settled(st.st_mtime_ns, now) else None
         return copy.deepcopy(cached[1])  # callers change it before saving
 
     def _save(self, data: dict[str, Any]) -> None:
