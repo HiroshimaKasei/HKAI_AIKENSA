@@ -98,14 +98,15 @@ backend/src/aikensa/
                     model (config/models/sam2.yaml sources, in order; error when all fail, nothing linked) and links it
                     to every part's `sam` slot; at the start (auto_download) only slots without a model;
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
-                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing + SiO address, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px / tolerances only (its file comes with the program) (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
+                    camera_controls.yaml = exposure / gain / WB / hue … (follow the physical camera when roles are swapped), brightness.yaml = target for matching the gain, io.yaml = PLC button timing + SiO address, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px / tolerances only (its file comes with the program) (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
                     data/settings/mysql.yaml = MySQL connection of this PC; local_ai.yaml = AI assistant of this PC);
                     gpu_priority.py: inspection first: the AI process is frozen from the press to the result;
                     daily_gate.py: 日常点検 before inspecting (設定 → 検査画面, off by default; daily_check.yaml): every gauge
                     position OK within N h (24), else the 検査 button is refused with `daily_check`; when a complete
                     日常点検 runs out the 検査員 number is cleared once (daily_check_state.yaml)
   vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic,
-                    white_balance (設定 → 画質: balance ratios from a box on the live view, auto off, saved)
+                    white_balance (設定 → 画質: balance ratios from a box on the live view, auto off, saved),
+                    gain_match (then the gain until the box has a set brightness: matches several cameras)
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import
   engine/           recipe engine: registry (step types), steps, runner (compile, run, verdict), annotate,
                     library (PartLibrary + Inspector), part_image, regions, parity (legacy replay),

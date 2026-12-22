@@ -23,7 +23,7 @@ ROUNDS = 4
 Rect = tuple[float, float, float, float]  # x, y, w, h as parts of the frame (0..1)
 
 
-class WhiteBalanceError(ValueError):
+class AreaError(ValueError):
     """``code``: what the page explains (i18n ``settings.wbErr.<code>``)."""
 
     def __init__(self, code: str, message: str) -> None:
@@ -43,21 +43,26 @@ class AreaColour:
         return self.r / self.g, self.b / self.g
 
 
-def area_colour(image: np.ndarray, rect: Rect) -> AreaColour:
-    """Mean BGR of the usable pixels (neither clipped nor nearly black) inside ``rect``."""
+def crop(image: np.ndarray, rect: Rect) -> np.ndarray:
+    """The pixels of ``image`` inside ``rect``."""
     h, w = image.shape[:2]
     x, y, rw, rh = rect
     x0, y0 = max(0, int(x * w)), max(0, int(y * h))
     x1, y1 = min(w, round((x + rw) * w)), min(h, round((y + rh) * h))
     if x1 - x0 < 2 or y1 - y0 < 2:
-        raise WhiteBalanceError("small_area", "the area is too small")
-    area = image[y0:y1, x0:x1].reshape(-1, 3).astype(np.float64)
+        raise AreaError("small_area", "the area is too small")
+    return image[y0:y1, x0:x1]
+
+
+def area_colour(image: np.ndarray, rect: Rect) -> AreaColour:
+    """Mean BGR of the usable pixels (neither clipped nor nearly black) inside ``rect``."""
+    area = crop(image, rect).reshape(-1, 3).astype(np.float64)
     ok = (area.max(axis=1) < SATURATED) & (area.min(axis=1) > DARK)
     n = int(ok.sum())
     if n < MIN_PIXELS:
         bright = float(area.max(axis=1).mean())
         code = "too_bright" if bright >= SATURATED - 10 else "too_dark"
-        raise WhiteBalanceError(code, f"the area has too few usable pixels ({n}): {code.replace('_', ' ')}")
+        raise AreaError(code, f"the area has too few usable pixels ({n}): {code.replace('_', ' ')}")
     b, g, r = area[ok].mean(axis=0)
     return AreaColour(float(b), float(g), float(r), n)
 

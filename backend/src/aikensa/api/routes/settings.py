@@ -3,13 +3,15 @@ SAM 2 model)."""
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.concurrency import run_in_threadpool
 
 from aikensa.api.deps import AppState, get_state
 from aikensa.api.schemas import (
+    AreaLevelOut,
     CameraAssignIn,
     CameraControlsIn,
     CameraControlsOut,
@@ -19,6 +21,8 @@ from aikensa.api.schemas import (
     DiscoveredCamera,
     DisplaySettingsIn,
     DisplaySettingsOut,
+    GainMatchIn,
+    GainMatchOut,
     ImageSettingsIn,
     ImageSettingsOut,
     IoAddressIn,
@@ -47,9 +51,10 @@ from aikensa.engine.part_settings import load_regions
 from aikensa.hardware.cameras.base import CameraError
 from aikensa.runtime.local_settings import load_camera_assignment, settings_dir
 from aikensa.runtime.pc_station import base_station
-from aikensa.vision.white_balance import WhiteBalanceError
+from aikensa.vision.white_balance import AreaError, Rect
 
 router = APIRouter(tags=["settings"])
+T = TypeVar("T")
 
 
 def discovered(state: AppState) -> tuple[list[DiscoveredCamera], str | None]:
@@ -178,15 +183,31 @@ async def put_camera_controls(
         raise HTTPException(422, str(exc)) from None
 
 
+def check_area(rect: Rect) -> None:
+    x, y, w, h = rect
+    if not (0 <= x < 1 and 0 <= y < 1 and 0 < w <= 1 and 0 < h <= 1):
+        raise HTTPException(422, "the area must lie inside the picture (parts of 0..1)")
+
+
+async def area_work(work: Callable[[], T]) -> T:
+    """Run ``work`` on an area of the live view; its problems become codes the page explains."""
+    try:
+        return await run_in_threadpool(work)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc.args[0]) if exc.args else "not found") from None
+    except AreaError as exc:
+        raise HTTPException(409, {"code": exc.code, "message": str(exc)}) from None
+    except CameraError as exc:
+        raise HTTPException(409, {"code": "camera", "message": str(exc)}) from None
+
+
 @router.post("/api/settings/cameras/{camera_id}/white-balance", response_model=WhiteBalanceOut)
 async def white_balance_area(
     camera_id: str, body: WhiteBalanceIn, state: AppState = Depends(get_state)
 ) -> WhiteBalanceOut:
     """White balance from an area of the live view (something white or grey): the camera's red / blue ratios
     make it neutral, auto white balance off; ``save`` keeps them for this station (locked)."""
-    x, y, w, h = body.rect
-    if not (0 <= x < 1 and 0 <= y < 1 and 0 < w <= 1 and 0 < h <= 1):
-        raise HTTPException(422, "the area must lie inside the picture (parts of 0..1)")
+    check_area(body.rect)
 
     def work() -> WhiteBalanceOut:
         out = state.runtime.white_balance_area(camera_id, body.rect, body.save)
@@ -195,14 +216,35 @@ async def white_balance_area(
             {**out, "controls": {**state.runtime.camera_controls(camera_id), "failed": []}}
         )
 
-    try:
-        return await run_in_threadpool(work)
-    except KeyError as exc:
-        raise HTTPException(404, str(exc.args[0]) if exc.args else "not found") from None
-    except WhiteBalanceError as exc:
-        raise HTTPException(409, {"code": exc.code, "message": str(exc)}) from None
-    except CameraError as exc:
-        raise HTTPException(409, {"code": "camera", "message": str(exc)}) from None
+    return await area_work(work)
+
+
+@router.get("/api/settings/cameras/{camera_id}/area", response_model=AreaLevelOut)
+async def camera_area(
+    camera_id: str, x: float, y: float, w: float, h: float, state: AppState = Depends(get_state)
+) -> AreaLevelOut:
+    """Mean colour and brightness of an area of the camera's newest picture (parts of the frame, 0..1)."""
+    rect = (x, y, w, h)
+    check_area(rect)
+    return await area_work(lambda: AreaLevelOut.model_validate(state.runtime.area_level(camera_id, rect)))
+
+
+@router.post("/api/settings/cameras/{camera_id}/gain-match", response_model=GainMatchOut)
+async def match_gain_area(
+    camera_id: str, body: GainMatchIn, state: AppState = Depends(get_state)
+) -> GainMatchOut:
+    """Change the camera's gain until a white area of the live view has the brightness ``target``; auto
+    exposure and auto gain go off and the values are saved for this camera."""
+    check_area(body.rect)
+
+    def work() -> GainMatchOut:
+        out = state.runtime.match_gain_area(camera_id, body.rect, body.target)
+        state.station = state.runtime.config
+        return GainMatchOut.model_validate(
+            {**out, "controls": {**state.runtime.camera_controls(camera_id), "failed": []}}
+        )
+
+    return await area_work(work)
 
 
 # -- PLC input timing ------------------------------------------------------------------------------

@@ -164,12 +164,20 @@ Perilaku umum sebagian besar kartu:
 
 ![Pengaturan → Gambar](img/e-settings-image.jpg)
 
-Atur exposure, gain, white balance, hue, saturasi, gamma, black level, ketajaman, kontras, dan pengurangan noise. Perubahan langsung diterapkan ke kamera (periksa di tampilan langsung). **Simpan (stasiun ini)** mencatatnya; nilai tersebut diterapkan setiap kali AIKENSA dimulai.
+Tampilan langsung cam1 dan cam2 berdampingan, sehingga warna dan kecerahannya dapat dibandingkan. Atur exposure, gain, white balance, hue, saturasi, gamma, black level, ketajaman, kontras, dan pengurangan noise. Perubahan langsung diterapkan ke kamera (periksa di tampilan langsung). **Simpan cam1** / **Simpan cam2** mencatatnya untuk kamera itu; nilai tersebut diterapkan setiap kali AIKENSA dimulai. Nilai mengikuti kameranya (nomor seri): bila cam1 dan cam2 ditukar, setiap kamera tetap memakai nilainya sendiri.
 
 > [!TIP] Rekomendasi
 > Setelah pencahayaan final, matikan auto exposure dan auto white balance, lalu simpan nilai tetap. Gambar menjadi stabil, begitu juga hasil AI.
 
-**White balance dari area**: letakkan benda putih atau abu-abu (kertas putih, kartu abu-abu) di depan kamera, tekan **Pilih area** dan seret kotak di atasnya pada tampilan langsung. **Samakan pada area ini dan simpan** mengatur merah dan biru (hijau tetap) agar area itu tampak putih / abu-abu, mematikan white balance otomatis, dan menyimpan nilainya (dikunci). Hasilnya menampilkan R/G dan B/G (1.00 = tanpa warna dominan). Bagian yang terpotong (terlalu terang) atau terlalu gelap tidak dapat dipakai.
+**Menyamakan warna dan kecerahan kamera**
+
+1. Letakkan benda putih yang sama (kertas putih, kartu abu-abu) di depan setiap kamera.
+2. Tekan **Pilih area** dan seret kotak di atas bagian putih pada tampilan langsung. **Kecerahan** (0–255) serta R, G, B bagian itu ditampilkan.
+3. **① Samakan white balance dan simpan**: mengatur merah dan biru (hijau tetap) agar area itu tampak putih / abu-abu. White balance otomatis dimatikan. Pada hasilnya, R/G dan B/G 1.00 berarti tanpa warna dominan.
+4. **② Samakan kecerahan ke 200 dan simpan**: mengubah gain sampai area itu mencapai kecerahan target. Auto exposure dan auto gain dimatikan; waktu exposure tetap pada nilai saat ini.
+5. Lakukan hal yang sama pada kamera lainnya.
+
+Target diatur di **Kecerahan bagian putih** di kanan atas (50–240, sama untuk semua kamera PC ini). Pakai nilai yang sama di PC lain agar antar mesin juga sama. Bila gain saja tidak mencapai target, kamera kembali ke nilai lamanya dan tidak ada yang disimpan: ubah waktu exposure atau pencahayaan, lalu samakan lagi. Untuk white balance, bagian yang terlalu terang atau terlalu gelap tidak dapat dipakai.
 
 ### Input PLC {#plc}
 

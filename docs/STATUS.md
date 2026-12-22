@@ -5,6 +5,12 @@ Last updated **2026-12-18**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-22, gain matched to a brightness, cameras side by side** (設定 → 画質): the live views and controls of cam1 / cam2
+  stand next to each other. A box over the same white on each camera shows its R / G / B and brightness live; ① white balance,
+  then ② gain until the box has the target brightness (default 200, one value per PC in `brightness.yaml`), auto exposure and
+  auto gain off, saved for that camera (`vision/gain_match.py`, `StationRuntime.match_gain_area`). Not reachable = the camera
+  goes back to its values. Saved image controls now follow the physical camera when cam1 / cam2 are swapped. Tested with
+  simulated cameras; **not yet tried on real DFK 33UX178** (gain steps, noise at high gain, flicker of the line's lights).
 - **2026-12-21, white balance from an area + 日常点検 before inspecting**: 設定 → 画質 → 範囲でホワイトバランス: a box drawn
   on the live view over something white / grey; red / blue ratios are set so it comes out neutral (a few rounds on new
   frames), auto white balance off, saved (`vision/white_balance.py`, `StationRuntime.white_balance_area`). 設定 → 検査画面 →

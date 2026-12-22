@@ -4,6 +4,7 @@ view (the area comes out neutral, auto white balance off)."""
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +18,8 @@ from aikensa.core.paths import AppPaths
 from aikensa.domain.results import OperatorEntry
 from aikensa.results.store import InspectionRow, ResultStore
 from aikensa.runtime.daily_gate import DailyGate
-from aikensa.vision.white_balance import WhiteBalanceError, area_colour, balance, corrected
+from aikensa.vision.gain_match import area_level, match_gain
+from aikensa.vision.white_balance import AreaError, area_colour, balance, corrected
 
 GAUGES = ("GAUGE/1", "GAUGE/2")
 
@@ -198,18 +200,64 @@ def test_white_balance_makes_the_area_neutral() -> None:
 
 
 def test_white_balance_refuses_an_unusable_area() -> None:
-    with pytest.raises(WhiteBalanceError) as e:
+    with pytest.raises(AreaError) as e:
         area_colour(Camera((1, 1, 1), grey=254).frame(), CARD)
     assert e.value.code == "too_bright"
-    with pytest.raises(WhiteBalanceError) as e:
+    with pytest.raises(AreaError) as e:
         area_colour(Camera((1, 1, 1), grey=10).frame(), CARD)  # a card in the dark
     assert e.value.code == "too_dark"
-    with pytest.raises(WhiteBalanceError) as e:
+    with pytest.raises(AreaError) as e:
         area_colour(Camera((1, 1, 1)).frame(), (0.5, 0.5, 0.001, 0.001))
     assert e.value.code == "small_area"
     # the camera's limits hold
     colour = area_colour(Camera((4.0, 1.0, 1.0), grey=50).frame(), CARD)
     assert corrected((1.0, 1.0, 1.0), colour, {"wb_red": (0.5, 4.0)})[0] == 0.5
+
+
+def test_gain_brings_the_white_area_to_the_target() -> None:
+    class Gained:
+        """White paper through a gamma curve and a black level; the gain multiplies the light."""
+
+        def __init__(self, light: float) -> None:
+            self.light, self.db = light, 0.0
+
+        def apply(self, db: float) -> None:
+            self.db = round(db, 1)  # the camera sets steps of 0.1 dB
+
+        def frame(self) -> np.ndarray:
+            v = min(self.light * 10 ** (self.db / 20), 1.0) ** (1 / 2.2) * 250 + 5
+            img = np.full((120, 160, 3), 20.0)
+            img[40:80, 50:110] = v
+            return img.astype(np.uint8)
+
+    ends = []
+    for light, start in ((0.10, 0.0), (0.18, 6.0), (0.30, 30.0)):  # the last one starts clipped
+        cam = Gained(light)
+        out = match_gain(cam.frame, cam.apply, start, (0.0, 48.0), CARD, 200)
+        assert out["reached"] and out["limit"] is None and out["rounds"] <= 10  # type: ignore[operator]
+        ends.append(area_level(cam.frame(), CARD).level)
+    assert max(ends) - min(ends) <= 4 and ends[0] == pytest.approx(200, abs=3)  # cameras match
+
+    dark, bright = Gained(0.0005), Gained(0.9)
+    out = match_gain(dark.frame, dark.apply, 0.0, (0.0, 24.0), CARD, 200)
+    assert not out["reached"] and out["limit"] == "max"
+    out = match_gain(bright.frame, bright.apply, 3.0, (0.0, 24.0), CARD, 120)
+    assert not out["reached"] and out["limit"] == "min"
+
+
+def test_area_level_on_the_page(client: TestClient) -> None:
+    url = "/api/settings/cameras/cam1"
+    deadline = time.monotonic() + 5
+    while (r := client.get(f"{url}/area?x=0.1&y=0.1&w=0.5&h=0.5")).status_code == 409:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert r.status_code == 200 and 0 <= r.json()["level"] <= 255
+    assert client.get(f"{url}/area?x=0.1&y=0.1&w=0&h=0.5").status_code == 422
+    assert client.get(f"{url}/controls").json()["target"] == 200
+    r = client.post(f"{url}/gain-match", json={"rect": [0.1, 0.1, 0.3, 0.3], "target": 200})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "no_gain"
+    r = client.post(f"{url}/gain-match", json={"rect": [0.1, 0.1, 0.3, 0.3], "target": 255})
+    assert r.status_code == 422
 
 
 def test_white_balance_needs_a_camera_with_it(client: TestClient) -> None:

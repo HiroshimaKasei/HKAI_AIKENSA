@@ -1360,7 +1360,8 @@ class CameraControlsOut(BaseModel):
     camera_id: str
     driver: str
     controls: list[CameraControlOut]
-    saved: dict[str, float | bool]  # values stored for this station (re-applied at every start)
+    saved: dict[str, float | bool]  # values stored for this camera (re-applied at every start)
+    target: int = Field(description="Brightness (0-255) of this PC for matching the gain, all cameras")
     error: str | None = None  # camera not running / does not answer
     failed: list[str] = []  # controls the camera refused in the last change
 
@@ -1389,6 +1390,35 @@ class WhiteBalanceOut(BaseModel):
     rounds: int
     neutral: bool = Field(description="The area came out neutral (within 3 %)")
     pixels: int = Field(description="Pixels of the area that were measured")
+    saved: bool
+    controls: CameraControlsOut
+
+
+class AreaLevelOut(BaseModel):
+    r: float
+    g: float
+    b: float
+    level: float = Field(description="Brightness of the area, 0-255")
+    clipped: float = Field(description="Part of the pixels at the limit of a channel (0..1)")
+    pixels: int
+
+
+class GainMatchIn(BaseModel):
+    rect: tuple[float, float, float, float] = Field(
+        description="x, y, width, height of the area as parts of the frame (0..1)"
+    )
+    target: int = Field(ge=50, le=240, description="Brightness the area gets (0-255); kept for this PC")
+
+
+class GainMatchOut(BaseModel):
+    before: AreaLevelOut
+    after: AreaLevelOut
+    target: int
+    gain_before: float
+    gain_db: float
+    rounds: int
+    reached: bool = Field(description="False: the camera went back to its values, nothing saved")
+    limit: Literal["min", "max"] | None = Field(description="End of the gain range where it stopped")
     saved: bool
     controls: CameraControlsOut
 

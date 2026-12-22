@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -122,26 +123,34 @@ def fake_ic4() -> Any:
     maps: dict[str, PropertyMap] = {}
 
     class Buffer:
+        def __init__(self, serial: str | None = None) -> None:
+            self.serial = serial
+
         def numpy_copy(self) -> np.ndarray:
-            return np.zeros((2048, 3072, 3), np.uint8)
+            light = shared.get("light", {}).get(self.serial)  # serial -> grey level at 0 dB
+            if light is None:
+                return np.zeros((2048, 3072, 3), np.uint8)
+            v = light * 10 ** (maps[self.serial].props["GAIN"].value / 20)  # type: ignore[index]
+            return np.full((2048, 3072, 3), min(v, 255), np.uint8)
 
         def release(self) -> None:
             pass
 
     class SnapSink:
         def __init__(self, strategy: Any = None, accepted_pixel_formats: list[str] | None = None) -> None:
-            pass
+            self.serial: str | None = None
 
         def snap_single(self, timeout_ms: int) -> Buffer:
-            return Buffer()
+            return Buffer(self.serial)
 
     class Grabber:
         def __init__(self, dev: Any) -> None:
             self.device_property_map = maps.setdefault(dev.serial, PropertyMap())
             self.is_streaming = self.is_device_open = False
+            self.serial = dev.serial
 
         def stream_setup(self, sink: Any) -> None:
-            pass
+            sink.serial = self.serial
 
     names = [
         "WIDTH", "HEIGHT", "PIXEL_FORMAT", "EXPOSURE_AUTO", "EXPOSURE_TIME", "GAIN_AUTO", "GAIN",
@@ -287,6 +296,69 @@ def test_runtime_saves_and_reapplies_controls(fake: Any, tmp_path: Path) -> None
     again = load_effective_station(paths, "two")
     assert again.camera("cam1").controls.hue == -5.0  # type: ignore[union-attr]
     assert again.camera("cam2").controls == CameraControls()  # type: ignore[union-attr]
+
+
+def test_gain_matched_and_saved_per_camera(fake: Any, tmp_path: Path) -> None:
+    from aikensa.runtime.local_settings import load_brightness, load_camera_controls, load_effective_station
+    from aikensa.runtime.station import StationRuntime
+
+    stations = tmp_path / "config" / "stations"
+    stations.mkdir(parents=True)
+    (stations / "two.yaml").write_text(yaml.safe_dump(STATION), encoding="utf-8")
+    paths = AppPaths(tmp_path, tmp_path / "data")
+    fake.shared["light"] = {"111": 60.0, "222": 100.0}  # the same white, one camera sees it darker
+    rt = StationRuntime(load_effective_station(paths, "two"), paths, EventBus())
+    rt.start()
+
+    def running() -> None:
+        deadline = time.monotonic() + 5
+        while any(s.latest() is None for s in rt.cameras.values()) and time.monotonic() < deadline:
+            time.sleep(0.02)
+
+    rect = (0.2, 0.2, 0.3, 0.3)
+    try:
+        running()
+        # both cameras saved at the same moment (they share one file): neither fails nor gets lost
+        with ThreadPoolExecutor(8) as pool:
+            list(
+                pool.map(
+                    lambda i: rt.set_camera_controls(
+                        f"cam{i % 2 + 1}", CameraControls(hue=float(i)), save=True
+                    ),
+                    range(40),
+                )
+            )
+        both = load_camera_controls(paths, "two")
+        assert both is not None and set(both.cameras) == {"cam1", "cam2"}
+
+        for cam in ("cam1", "cam2"):
+            out = rt.match_gain_area(cam, rect, 180)
+            assert out["reached"] and out["saved"]
+            assert rt.area_level(cam, rect)["level"] == pytest.approx(180, abs=3)
+        saved = {c: rt.camera_controls(c)["saved"] for c in ("cam1", "cam2")}
+        assert saved["cam1"]["gain_db"] == pytest.approx(9.5, abs=0.2)
+        assert saved["cam2"]["gain_db"] == pytest.approx(5.1, abs=0.2)
+        assert saved["cam1"]["gain_auto"] is False and saved["cam1"]["exposure_auto"] is False
+        assert saved["cam1"]["exposure_us"] == 10000.0  # auto exposure off, at the value it had
+        assert load_brightness(paths, "two").target == 180 and rt.camera_controls("cam2")["target"] == 180
+
+        # out of the camera's reach: the camera keeps its values and nothing is saved
+        fake.shared["light"]["222"] = 0.1
+        out = rt.match_gain_area("cam2", rect, 180)
+        assert not out["reached"] and out["limit"] == "max" and not out["saved"]
+        assert fake.maps["222"].props["GAIN"].value == saved["cam2"]["gain_db"]
+        assert rt.camera_controls("cam2")["saved"] == saved["cam2"]
+
+        # cam1 <-> cam2: the values go with the physical camera
+        rt.assign_cameras({"cam1": "222", "cam2": "111"})
+        running()
+        assert rt.camera_controls("cam1")["saved"] == saved["cam2"]
+        assert rt.camera_controls("cam2")["saved"] == saved["cam1"]
+        assert fake.maps["111"].props["GAIN"].value == saved["cam1"]["gain_db"]
+        file = load_camera_controls(paths, "two")
+        assert file is not None and file.cameras["cam2"].gain_db == saved["cam1"]["gain_db"]
+    finally:
+        rt.stop()
 
 
 def test_api_file_camera_has_no_controls(client: Any) -> None:

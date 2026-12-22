@@ -127,6 +127,15 @@ class CameraControlsFile(_Strict):
     updated_at: datetime | None = None
 
 
+class BrightnessFile(_Strict):
+    """Brightness (0-255) the white area gets with 設定 → 画質 → 明るさを合わせる: one value for every
+    camera of the PC (data/settings/<station>/brightness.yaml). The same default on every PC, so machines
+    match too."""
+
+    target: int = Field(200, ge=50, le=240)
+    updated_at: datetime | None = None
+
+
 CameraConfig = Annotated[
     FileCameraConfig | SyntheticCameraConfig | OpenCVCameraConfig | IC4CameraConfig,
     Field(discriminator="driver"),

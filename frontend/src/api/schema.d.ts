@@ -1426,6 +1426,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/cameras/{camera_id}/area": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Camera Area
+         * @description Mean colour and brightness of an area of the camera's newest picture (parts of the frame, 0..1).
+         */
+        get: operations["camera_area_api_settings_cameras__camera_id__area_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/cameras/{camera_id}/gain-match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Match Gain Area
+         * @description Change the camera's gain until a white area of the live view has the brightness ``target``; auto
+         *     exposure and auto gain go off and the values are saved for this camera.
+         */
+        post: operations["match_gain_area_api_settings_cameras__camera_id__gain_match_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/io": {
         parameters: {
             query?: never;
@@ -3845,6 +3886,27 @@ export interface components {
              */
             aliases: string[];
         };
+        /** AreaLevelOut */
+        AreaLevelOut: {
+            /** R */
+            r: number;
+            /** G */
+            g: number;
+            /** B */
+            b: number;
+            /**
+             * Level
+             * @description Brightness of the area, 0-255
+             */
+            level: number;
+            /**
+             * Clipped
+             * @description Part of the pixels at the limit of a channel (0..1)
+             */
+            clipped: number;
+            /** Pixels */
+            pixels: number;
+        };
         /** AssignIn */
         AssignIn: {
             /** Recipe Id */
@@ -4293,6 +4355,11 @@ export interface components {
             saved: {
                 [key: string]: number | boolean;
             };
+            /**
+             * Target
+             * @description Brightness (0-255) of this PC for matching the gain, all cameras
+             */
+            target: number;
             /** Error */
             error?: string | null;
             /**
@@ -5721,6 +5788,50 @@ export interface components {
         FilesIn: {
             /** File Ids */
             file_ids: string[];
+        };
+        /** GainMatchIn */
+        GainMatchIn: {
+            /**
+             * Rect
+             * @description x, y, width, height of the area as parts of the frame (0..1)
+             */
+            rect: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /**
+             * Target
+             * @description Brightness the area gets (0-255); kept for this PC
+             */
+            target: number;
+        };
+        /** GainMatchOut */
+        GainMatchOut: {
+            before: components["schemas"]["AreaLevelOut"];
+            after: components["schemas"]["AreaLevelOut"];
+            /** Target */
+            target: number;
+            /** Gain Before */
+            gain_before: number;
+            /** Gain Db */
+            gain_db: number;
+            /** Rounds */
+            rounds: number;
+            /**
+             * Reached
+             * @description False: the camera went back to its values, nothing saved
+             */
+            reached: boolean;
+            /**
+             * Limit
+             * @description End of the gain range where it stopped
+             */
+            limit: ("min" | "max") | null;
+            /** Saved */
+            saved: boolean;
+            controls: components["schemas"]["CameraControlsOut"];
         };
         /**
          * GeometryCopyIn
@@ -13222,6 +13333,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WhiteBalanceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    camera_area_api_settings_cameras__camera_id__area_get: {
+        parameters: {
+            query: {
+                x: number;
+                y: number;
+                w: number;
+                h: number;
+            };
+            header?: never;
+            path: {
+                camera_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AreaLevelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    match_gain_area_api_settings_cameras__camera_id__gain_match_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                camera_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GainMatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GainMatchOut"];
                 };
             };
             /** @description Validation Error */

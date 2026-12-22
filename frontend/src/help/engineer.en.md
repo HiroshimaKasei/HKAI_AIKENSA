@@ -164,12 +164,20 @@ Common behaviour of most cards:
 
 ![Settings → Image](img/e-settings-image.jpg)
 
-Adjust exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction. Changes reach the camera at once (check them on the live view). **Save (this station)** records them; they are applied at every start.
+The live views of cam1 and cam2 are side by side, so you can compare their colour and brightness. Adjust exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction. Changes reach the camera at once (check them on the live view). **Save cam1** / **Save cam2** records them for that camera; they are applied at every start. The values stay with the camera itself (its serial number): when you swap cam1 and cam2, each camera keeps its own.
 
 > [!TIP] Recommendation
 > Once the lighting is final, turn auto exposure and auto white balance off and save fixed values. The images stay stable, and so do the AI results.
 
-**White balance from an area**: put something white or grey (white paper, a grey card) in front of the camera, press **Choose an area** and drag a box over it on the live view. **Match on this area and save** sets red and blue (green stays) so that the area comes out white / grey, switches auto white balance off and saves the values (locked). The result shows R/G and B/G (1.00 = no colour cast). Clipped or very dark parts cannot be used.
+**Match the colour and brightness of the cameras**
+
+1. Put the same white thing (white paper, a grey card) in front of each camera.
+2. Press **Choose an area** and drag a box over the white part on the live view. Its **brightness** (0–255) and R, G, B are shown.
+3. **① Match white balance and save**: sets red and blue (green stays) so that the area comes out white / grey. Auto white balance goes off. In the result, R/G and B/G of 1.00 mean no colour cast.
+4. **② Match brightness to 200 and save**: changes the gain until the area has the target brightness. Auto exposure and auto gain go off; the exposure time stays at its present value.
+5. Do the same for the other camera.
+
+The target is **Brightness of the white part** at the top right (50–240, the same for every camera of this PC). Use the same value on other PCs and the machines match too. If the gain alone cannot reach the target, the camera goes back to its old values and nothing is saved: change the exposure time or the lighting and match again. For the white balance, overexposed or very dark parts cannot be used.
 
 ### PLC input {#plc}
 
