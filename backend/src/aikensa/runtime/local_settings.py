@@ -19,7 +19,9 @@ from aikensa.domain.station import (
     CameraAssignment,
     CameraControlsFile,
     DailyRuleFile,
+    DioFile,
     DisplayFile,
+    IoConfig,
     IoTimingFile,
     MetricsFile,
     MySqlConnectionFile,
@@ -28,6 +30,8 @@ from aikensa.domain.station import (
     apply_camera_assignment,
     apply_camera_controls,
     apply_io_timing,
+    check_io_bits,
+    known_cameras,
 )
 from aikensa.runtime.pc_station import base_station
 
@@ -99,9 +103,16 @@ def load_effective_station(paths: AppPaths, station_id: str) -> StationConfig:
     with an error in the log, so the station still starts)."""
     cfg = base_station(paths, station_id)
     try:
-        cfg = apply_camera_assignment(cfg, load_camera_assignment(paths, station_id))
+        cfg = apply_camera_assignment(cfg, known_cameras(load_camera_assignment(paths, station_id), cfg))
     except ValueError as exc:  # pydantic ValidationError is a ValueError too
         log.error("ignoring local camera assignment of station %s: %s", station_id, exc)
+    try:
+        dio = load_dio(paths, station_id)
+        if dio is not None:
+            check_io_bits(dio.io)
+            cfg = cfg.model_copy(update={"io": dio.io})
+    except ValueError as exc:
+        log.error("ignoring the local PLC connection of station %s: %s", station_id, exc)
     try:
         cfg = apply_io_timing(cfg, load_io_timing(paths, station_id))
     except ValueError as exc:
@@ -112,7 +123,12 @@ def load_effective_station(paths: AppPaths, station_id: str) -> StationConfig:
 def with_local_controls(paths: AppPaths, cfg: StationConfig) -> StationConfig:
     """``cfg`` with this machine's saved camera controls (an invalid file is logged and ignored)."""
     try:
-        return apply_camera_controls(cfg, load_camera_controls(paths, cfg.id))
+        local = load_camera_controls(paths, cfg.id)
+        if local is not None:  # a camera taken away keeps its values in the file
+            ids = {c.id for c in cfg.cameras}
+            mine = {k: v for k, v in local.cameras.items() if k in ids}
+            local = local.model_copy(update={"cameras": mine})
+        return apply_camera_controls(cfg, local)
     except ValueError as exc:
         log.error("ignoring local camera controls of station %s: %s", cfg.id, exc)
         return cfg
@@ -146,6 +162,46 @@ def load_io_timing(paths: AppPaths, station_id: str) -> IoTimingFile | None:
 def save_io_timing(paths: AppPaths, station_id: str, timing: IoTimingFile) -> Path:
     body = timing.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
     return _write_yaml(_io_file(paths, station_id), body.model_dump(mode="json"))
+
+
+def _dio_file(paths: AppPaths, station_id: str) -> Path:
+    return settings_dir(paths, station_id) / "dio.yaml"
+
+
+def load_dio(paths: AppPaths, station_id: str) -> DioFile | None:
+    """This PC's PLC connection (設定 → PLC入力), None = the station file's."""
+    f = _dio_file(paths, station_id)
+    if not f.is_file():
+        return None
+    return DioFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+
+
+def save_dio(paths: AppPaths, station_id: str, io: IoConfig | None) -> None:
+    """None = back to the station file (the file goes to history/)."""
+    f = _dio_file(paths, station_id)
+    if io is not None:
+        _write_yaml(f, {"io": io.model_dump(mode="json", exclude_none=True)})
+    elif f.is_file():
+        hist = f.parent / "history"
+        hist.mkdir(exist_ok=True)
+        os.replace(f, hist / f"dio-{datetime.now():%Y%m%d-%H%M%S-%f}.yaml")
+
+
+def load_dio_safe(paths: AppPaths, station_id: str) -> DioFile | None:
+    """None too for a broken file (reported at the start: load_effective_station)."""
+    try:
+        dio = load_dio(paths, station_id)
+        if dio is not None:
+            check_io_bits(dio.io)
+        return dio
+    except ValueError:
+        return None
+
+
+def station_io(paths: AppPaths, station_id: str) -> IoConfig:
+    """The I/O section before the button timing: this PC's, else the station file's."""
+    dio = load_dio_safe(paths, station_id)
+    return dio.io if dio is not None else base_station(paths, station_id).io
 
 
 def _metrics_file(paths: AppPaths, station_id: str) -> Path:

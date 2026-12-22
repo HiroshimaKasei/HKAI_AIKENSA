@@ -59,6 +59,7 @@ export function useLiveJpeg(
   window: string | null,
   maxWidth: number,
   fps: number,
+  position?: number, // of the selected inspection layout: the part where the layout has it
 ) {
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +75,7 @@ export function useLiveJpeg(
         max_width: String(maxWidth),
       });
       if (window) q.set("window", window);
+      if (position) q.set("position", String(position));
       ws = new WebSocket(wsUrl(`/ws/production/live?${q.toString()}`));
       ws.binaryType = "blob";
       ws.onmessage = (msg) => {
@@ -107,7 +109,7 @@ export function useLiveJpeg(
       setSrc(null);
       setError(null);
     };
-  }, [part, window, maxWidth, fps]);
+  }, [part, window, maxWidth, fps, position]);
   return { src, error };
 }
 

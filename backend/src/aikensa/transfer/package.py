@@ -673,14 +673,13 @@ class _Backup:
 
 
 def _crops(pf: PartFile) -> dict[str, ImageSource]:
-    """recipe id -> its crop (rectangle / warp and rotation), as the inspection uses it."""
+    """recipe id -> its crop (camera set, rectangle / warp and rotation), as the inspection uses it."""
     out = {}
     for rid in pf.recipe_ids():
         try:
-            img = pf.resolve(rid.partition("/")[2] or None).image
+            out[rid] = pf.resolve(rid.partition("/")[2] or None).image
         except Exception:
             continue
-        out[rid] = img.model_copy(update={"calibration_profile": "default"})
     return out
 
 
@@ -698,7 +697,11 @@ def _keep_crops(dest: Path, file_id: str, keep: dict[str, ImageSource]) -> bool:
     def values(img: ImageSource) -> dict[tuple[str, ...], Any] | None:
         if img.rect is None:
             return None
-        return {("image", "rect"): list(img.rect), ("image", "rotation"): img.rotation}
+        return {
+            ("image", "calibration_profile"): img.calibration_profile,  # the crop is on that set's canvas
+            ("image", "rect"): list(img.rect),
+            ("image", "rotation"): img.rotation,
+        }
 
     try:
         for only in (False, True):  # first where the value is written (base: once for all), then per variant
@@ -710,7 +713,11 @@ def _keep_crops(dest: Path, file_id: str, keep: dict[str, ImageSource]) -> bool:
                 now = pf.resolve(v).image
                 if now.rect is None or values(img) is None:
                     continue
-                if (tuple(now.rect), now.rotation) != (tuple(img.rect or ()), img.rotation):
+                if (now.calibration_profile, tuple(now.rect), now.rotation) != (
+                    img.calibration_profile,
+                    tuple(img.rect or ()),
+                    img.rotation,
+                ):
                     text = part_edit.edit_text(
                         pf, text, v, values(img) or {}, variant_only=only and v is not None
                     )

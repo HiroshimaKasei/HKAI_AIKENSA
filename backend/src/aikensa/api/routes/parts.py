@@ -1750,7 +1750,7 @@ def _geometry(state: AppState, recipe_id: str) -> PartGeometryOut:
     eff = insp.recipe(recipe_id)
     data = load_regions(insp.paths, station, file_id)
     key = geometry_key(base, recipe_id)
-    canvas = state.runtime.calibration.cfg.canvas
+    canvas = state.runtime.calibration.cfg.canvas_of(base.image.calibration_profile)
     path = regions_path(insp.paths, station, file_id)
     rect, quad, rotation = _crop_of(base, data, key)
     corners = quad if quad is not None else (rect_quad(rect) if rect is not None else None)
@@ -1773,6 +1773,8 @@ def _geometry(state: AppState, recipe_id: str) -> PartGeometryOut:
         rotation_deg=rotation,
         outline=_quad_out(rotate_quad(corners, rotation)) if corners is not None else None,
         part_image_size=part_image_size(eff),
+        camera_set=base.image.calibration_profile,
+        camera_set_known=base.image.calibration_profile in state.runtime.calibration.cfg.profile_names,
         canvas_size=(canvas.width, canvas.height),
         gauge_mm_per_px=gauge_scale(state),
         file=str(path) if path.is_file() else None,
@@ -1823,6 +1825,8 @@ def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> li
     if base.kind != "daily_check":
         _geometry_to_file(state, recipe_id, base, body)
         return []
+    if body.camera_set is not None:
+        raise ValueError("the 日常点検 gauge is measured on the main camera set")
     data = load_regions(insp.paths, station, file_id)
     key = geometry_key(base, recipe_id)  # 日常点検: the crop of every position at once
     scale, rects, quads = dict(data.scale), dict(data.image_rect), dict(data.image_quad)
@@ -1840,7 +1844,7 @@ def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> li
         else:
             scale[key] = body.mm_per_px
     if "image_rect" in body.model_fields_set:
-        canvas = state.runtime.calibration.cfg.canvas
+        canvas = state.runtime.calibration.cfg.canvas_of(base.image.calibration_profile)
         old_rect = rects.get(key) or base.image.rect
         if body.image_rect is None or tuple(body.image_rect) == base.image.rect:
             rects.pop(key, None)
@@ -1867,7 +1871,7 @@ def _apply_geometry(state: AppState, recipe_id: str, body: PartGeometryIn) -> li
                 if not own:
                     regions.pop(vk, None)
     if "warp_quad" in body.model_fields_set:
-        canvas = state.runtime.calibration.cfg.canvas
+        canvas = state.runtime.calibration.cfg.canvas_of(base.image.calibration_profile)
         fq = warp_quad(base.image)
         q = body.warp_quad
         if q is None or (
@@ -1903,9 +1907,19 @@ def _geometry_to_file(state: AppState, recipe_id: str, base: Any, body: PartGeom
     station = state.runtime.config.id
     file_id = recipe_id.partition("/")[0]
     key = variant_key(recipe_id)
-    canvas = state.runtime.calibration.cfg.canvas
+    cal = state.runtime.calibration.cfg
+    canvas = cal.canvas_of(body.camera_set or base.image.calibration_profile)
     fs = body.model_fields_set
     values: dict[tuple[str, ...], Any] = {}
+    if body.camera_set is not None and body.camera_set != base.image.calibration_profile:
+        if body.camera_set not in cal.profile_names:
+            raise ValueError(f"this station has no camera set '{body.camera_set}'")
+        size = (canvas.width, canvas.height)
+        if base.image.rect is not None and body.image_rect is None:
+            check_image_rect(base, base.image.rect, size)
+        if base.image.warp is not None and body.warp_quad is None and (q := warp_quad(base.image)):
+            check_image_quad(base, q, size)
+        values[("image", "calibration_profile")] = body.camera_set
     if body.mm_per_px is not None:
         values[("mm_per_px",)] = float(body.mm_per_px)
     if body.image_rect is not None:
@@ -2098,6 +2112,8 @@ async def copy_part_geometry(
                 tg = _geometry(state, target)
                 if body.area:
                     fields.update(_area_for(src, tg))
+                    if tg.camera_set != src.camera_set:  # the numbers only mean something on that canvas
+                        fields["camera_set"] = src.camera_set
                 if body.mm_per_px:
                     fields["mm_per_px"] = src.mm_per_px
                 # a value the part file shares with variants that were not chosen: this variant only

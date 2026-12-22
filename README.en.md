@@ -8,13 +8,14 @@
 
 </div>
 
-Software that inspects the clips of weatherstrip / seal parts with two cameras and AI. It checks that every clip is there,
+Software that inspects the clips of weatherstrip / seal parts with one to eight cameras and AI (this branch is the universal version: [plan](docs/UNIVERSAL_PLAN.md)). It checks that every clip is there,
 the clip pitch, half-inserted and flipped clips, side markings and other markings, and judges OK / NG. Everything about a
 part is configuration, so new parts are added on the screen.
 
 It replaces the earlier AIKENSA programs of 7号機 and 2号機・3号機 with one program.
 
 - **Screens for inspection and settings** (web UI): for workers and engineers, in Japanese, English and Indonesian
+- **Inspection builder**: judges several parts in one large merged image with one press (placed in a column, a row or a grid)
 - **Service** (Python): cameras, PLC inputs and outputs, AI inference, results (on this PC, MySQL)
 - **AI assistant Ai-chan**: answers how to use AIKENSA and why a part was NG, typed or spoken; takes orders if you allow it
   (off at first)

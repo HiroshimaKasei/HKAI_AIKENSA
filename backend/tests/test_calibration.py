@@ -6,11 +6,15 @@ Both boards are tested: the intrinsic board (24x16, DICT_4X4_250) and the templa
 
 from __future__ import annotations
 
+import os
+import time
+from datetime import datetime
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
+import yaml
 
 from aikensa.calibration.store import CalibrationStore
 from aikensa.domain.calibration import (
@@ -19,7 +23,9 @@ from aikensa.domain.calibration import (
     LEGACY_TEMPLATE_BOARD,
     BoardSpec,
     CanvasSpec,
+    HomographyProfile,
     IntrinsicsRecord,
+    MergeAdjust,
 )
 from aikensa.vision import boards, homography, intrinsics, synthetic
 from aikensa.vision.boards import BoardError
@@ -45,6 +51,9 @@ def solved(lens: Lens) -> intrinsics.IntrinsicsResult:
 
 
 # -- boards ------------------------------------------------------------------------------------
+T0 = datetime(2026, 1, 1)
+
+
 def test_legacy_boards_use_new_charuco_layout() -> None:
     """Even-row boards differ between OpenCV layouts; ours must detect fully only with the new one."""
     for spec in (LEGACY_INTRINSIC_BOARD, LEGACY_TEMPLATE_BOARD):
@@ -224,8 +233,6 @@ def test_fused_map_equals_legacy_two_step(lens: Lens) -> None:
 
 # -- store -------------------------------------------------------------------------------------
 def test_store_archives_previous_versions(tmp_path: Path) -> None:
-    from datetime import datetime
-
     store = CalibrationStore(tmp_path / "calibration")
     rec = IntrinsicsRecord(
         id="a",
@@ -242,6 +249,37 @@ def test_store_archives_previous_versions(tmp_path: Path) -> None:
     assert len(list(store.history_dir.glob("intrinsics-cam1-*.yaml"))) == 1
     with pytest.raises(ValueError):
         store.intrinsics_path("../evil")
+
+
+def test_a_calibration_file_is_parsed_once_per_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every live picture and every press asks for the homographies: read again only when changed."""
+    store = CalibrationStore(tmp_path / "lab")
+    path = store.save_profile(HomographyProfile(name="default", canvas=LEGACY_CANVAS, updated_at=T0))
+    parsed: list[int] = []
+    load = yaml.safe_load
+    monkeypatch.setattr(yaml, "safe_load", lambda text: parsed.append(1) or load(text))
+
+    # just written: a rewrite within the same step of the file clock could keep the stamp, so nothing is kept
+    store.load_profile("default")
+    store.load_profile("default")
+    assert len(parsed) == 2
+
+    old = time.time_ns() - 10_000_000_000
+    os.utime(path, ns=(old, old))
+    first = store.load_profile("default")
+    assert first is not None
+    first.adjust["cam1"] = MergeAdjust(dx=5)  # a loaded profile is changed before it is saved: only a copy
+    again = store.load_profile("default")
+    assert again is not None and again.adjust == {}
+    assert len(parsed) == 3
+
+    store.save_profile(first)
+    changed = store.load_profile("default")
+    assert changed is not None and changed.adjust["cam1"].dx == 5
+    path.unlink()
+    assert store.load_profile("default") is None
 
 
 def test_board_to_image_shows_board_and_orientation() -> None:

@@ -6,8 +6,8 @@ Buku panduan ini untuk engineer yang memasang, menyiapkan, dan merawat AIKENSA: 
 
 ### Cara kerja
 
-1. Dua kamera (DFK 33UX178, 3072×2048) memotret part.
-2. Setiap gambar dikoreksi dari distorsi lensa, lalu digabungkan dengan homografi ke satu **kanvas** (6751×3638 px, dalam koordinat papan templat).
+1. Satu sampai delapan kamera (DFK 33UX178, 3072×2048) memotret part.
+2. Setiap gambar dikoreksi dari distorsi lensa, lalu digabungkan dengan homografi ke satu **kanvas** (6751×3638 px, dalam koordinat papan templat). Dengan lebih banyak kamera, setiap **set kamera** bisa punya kanvas sendiri.
 3. Gambar part dipotong dari kanvas menurut **area crop** part tersebut.
 4. **Resep** part (langkah seperti deteksi, klasifikasi, dan pengukuran pitch) dijalankan pada gambar part dan menghasilkan OK / NG / RECHECK.
 5. Hasilnya disimpan di database dan folder gambar PC ini, lalu dikirim ke MySQL (server pusat).
@@ -34,6 +34,7 @@ Pengaturan disimpan di dua tempat: file part dan PC ini. Selalu perhatikan mana 
 |---|---|
 | Penyiapan | Daftar periksa untuk menyiapkan PC baru |
 | Part & resep | Semua pengaturan part; ekspor dan impor paket part |
+| Penyusun inspeksi | Membuat tata letak untuk menginspeksi beberapa part dengan satu kali tekan |
 | Model | Status, impor, penautan, dan riwayat model AI |
 | Penampil deteksi | Menjalankan resep pada satu gambar tanpa inspeksi |
 | Pengumpulan data | Menyimpan gambar untuk pelatihan model |
@@ -99,9 +100,9 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 |---|---|---|---|
 | 1 | PC ini (nama stasiun) | Stasiun sudah memiliki nama | [Pengaturan → PC ini](#settings) |
 | 2 | Instalasi | AIKENSA berjalan (tanpa GPU, berjalan lambat di CPU) | [Sistem](#system) |
-| 3 | Kamera | Kedua kamera berjalan | [Pengaturan → Kamera](#cameras) |
+| 3 | Kamera | Semua kamera berjalan | [Pengaturan → Kamera](#cameras) |
 | 4 | Kalibrasi lensa | Setiap kamera sudah dikalibrasi | [Kalibrasi](#calibration) |
-| 5 | Menggabungkan dua kamera (homografi) | Homografi valid | [Kalibrasi](#calibration) |
+| 5 | Menggabungkan kamera (homografi) | Homografi setiap set kamera valid | [Kalibrasi](#calibration) |
 | 6 | Part, model AI, dan crop | Part sudah ada dan modelnya siap | [Part & resep](#parts), [Model](#models) |
 
 - Setiap langkah memiliki badge: Selesai (hijau), Periksa (kuning), Belum dikerjakan (merah). Tombol di sebelah kanan membuka layar tempat langkah itu dikerjakan.
@@ -140,16 +141,16 @@ Perilaku umum sebagian besar kartu:
 - **Jenis mesin**: templat stasiun (mis. Lini produksi (2 kamera IC4 + SiO)). Ubah dengan **Ubah jenis mesin…** → **Ubah dan mulai ulang** (tidak saat inspeksi).
 
 > [!NOTE]
-> Gambar dalam buku panduan ini diambil di stasiun pengembangan simulasi. Karena itu tertulis "berjalan di stasiun pengembangan", dan jenis mesin serta pengaturan SiO tidak ditampilkan. Stasiun sungguhan menampilkannya.
+> Gambar dalam buku panduan ini diambil di stasiun pengembangan simulasi. Karena itu tertulis "berjalan di stasiun pengembangan", jenis mesin tidak ditampilkan, dan jumlah kamera tidak bisa diubah di sana. Stasiun sungguhan menampilkannya.
 
 ### Kamera {#cameras}
 
 ![Pengaturan → Kamera](img/e-settings-cameras.jpg)
 
-**Peran kamera (cam1 = kiri / cam2 = kanan)**: pilih berdasarkan nomor seri, kamera fisik mana yang menjadi cam1 dan mana yang menjadi cam2.
+**Peran kamera**: pilih berdasarkan nomor seri, kamera fisik mana yang menjadi cam1, cam2 dan seterusnya.
 
-1. Pastikan "Kamera terhubung" menampilkan dua DFK 33UX178 yang ditandai didukung.
-2. Untuk cam1 (kiri) dan cam2 (kanan), pilih **Kamera (nomor seri)**. Periksa kiri dan kanan pada gambar langsung; bila terbalik, tekan **Tukar cam1 dan cam2**.
+1. Pastikan "Kamera terhubung" menampilkan DFK 33UX178 sebanyak yang dipakai, ditandai didukung.
+2. Pilih **Kamera (nomor seri)** untuk masing-masing dan periksa di gambar langsung apa yang dilihatnya (dengan dua kamera: cam1 = kiri, cam2 = kanan; bila terbalik, tekan **Tukar cam1 dan cam2**).
 3. **Putar gambar 180°**: sesuaikan dengan cara pemasangan kamera (default templat ON).
 4. **fps yang diminta (batas pengambilan)**: default stasiun 15 fps. Nilai yang lebih tinggi menambah beban CPU dan USB.
 5. **Pindahkan kalibrasi bersama kamera** (default ON): bila kamera ditukar, kalibrasi lensa, homografi, dan penyesuaian manual mengikuti kamera fisiknya (nomor seri).
@@ -159,6 +160,19 @@ Perilaku umum sebagian besar kartu:
 > - Mengubah rotasi 180° akan mengonversi kalibrasi secara tepat: tidak perlu kalibrasi ulang.
 > - Setelah **mengganti** kamera, tetapkan nomor seri yang baru dan ulangi kalibrasi lensa serta homografi.
 > - Hanya DFK 33UX178 (3072×2048) yang dapat digunakan. Model lain ditampilkan sebagai tidak didukung.
+
+**Jumlah kamera dan set kamera**: di bagian bawah halaman yang sama.
+
+1. Atur **Jumlah kamera** (1 sampai 8), beri nama bila perlu (mis. depan 1).
+2. **Set kamera** adalah kelompok kamera yang digabung bersama. Setiap set punya kanvas dan homografi sendiri. Bila semuanya menjadi satu gambar, cukup pakai set "Utama". Untuk tampilan terpisah, misalnya depan dan belakang, gunakan **Tambah set kamera**. Satu kamera boleh ada di dua set (lensanya dikalibrasi satu kali untuk keduanya).
+3. Tekan **Simpan dan mulai ulang**. Setelah itu, pilih nomor seri kamera tambahan di Peran kamera di atas.
+4. Lakukan kalibrasi lensa untuk setiap kamera baru dan homografi untuk setiap set baru ([Kalibrasi](#calibration)).
+5. Setiap part menentukan set yang dipakai: Part & resep → Area & jendela → **Set kamera yang dipakai** (tampil bila ada dua set atau lebih). Periksa area potong setelah mengubahnya.
+
+> [!NOTE]
+> - Gauge pemeriksaan harian hanya mengukur set "Utama". Pemeriksaan harian untuk set lain belum ada.
+> - Bila jumlahnya dikurangi, pengaturan dan kalibrasi kamera yang tidak dipakai tetap disimpan.
+> - Beberapa kamera 3072×2048 memerlukan pengontrol USB3 terpisah. Dengan satu pengontrol, gambar terlambat atau terputus.
 
 ### Gambar {#image}
 
@@ -175,14 +189,49 @@ Atur exposure, gain, white balance, hue, saturasi, gamma, black level, ketajaman
 
 ![Pengaturan → Input PLC](img/e-settings-plc.jpg)
 
-**Alamat unit SiO (I/O PLC)** (hanya ditampilkan di stasiun sungguhan):
+**Koneksi PLC, input dan output**: cara PC ini berkomunikasi dengan PLC, dan fungsi setiap input dan output.
 
-1. Masukkan adapter jaringan PC ini ke jaringan unit SiO (mis. 192.168.0.x / 255.255.255.0).
-2. Masukkan **alamat IP** (default 192.168.0.100) dan **port** (default 40001).
-3. Tekan **Uji koneksi**. "Unit menjawab. Input 0–15: …" berarti OK. Uji ini hanya membaca input sekali; tidak pernah menulis output.
-4. Tekan **Simpan dan hubungkan**. Koneksi langsung disambung ulang dan menampilkan "Terhubung" (tidak saat inspeksi).
+1. Masukkan adapter jaringan PC ini ke jaringan PLC (mis. 192.168.0.x / 255.255.255.0).
+2. Pilih **Protokol**, lalu masukkan alamat IP dan port.
+3. Untuk Modbus dan SLMP, atur rentang yang dibaca (input) dan, bila perlu, **Tulis ke PLC** (output).
+4. Tekan **Uji koneksi**. "Ada jawaban" berarti OK. Uji ini membaca input satu kali dan tidak menulis apa pun.
+5. Tetapkan **input** dan **output**, lalu tekan **Simpan dan hubungkan** (tidak saat inspeksi). Bila ada output, muncul pertanyaan dulu.
 
-**Waktu tombol inspeksi PLC**: tombol inspeksi adalah input 0. Penekanan dikenali bila berlangsung setidaknya "interval polling + debounce".
+| Protokol | Untuk | Catatan |
+|---|---|---|
+| Unit SiO | Unit I/O stasiun yang ada sekarang | Default 192.168.0.100, port 40001 |
+| Modbus TCP | PLC dan remote I/O dari banyak merek | Alamat mulai dari 0. Coil, discrete input, dan register |
+| SLMP (protokol MC 3E) | Mitsubishi iQ-R / iQ-F / Q / L | Buka koneksi TCP dengan kode biner di PLC. Hanya M, L, B, D, W (bukan X, Y) |
+
+> [!WARNING] Rentang output adalah milik AIKENSA
+> AIKENSA menulis seluruh rentang "Tulis ke PLC", termasuk titik tanpa fungsi. Pilih alamat yang tidak dipakai hal lain di program PLC. Bila sebuah output menggerakkan mesin, pastikan aman sebelum menyimpan. Jangan pernah memakai sinyal ini untuk tombol darurat atau rangkaian keselamatan.
+
+**Fungsi input** (satu kali, saat menyala):
+
+| Fungsi | Arti |
+|---|---|
+| Mulai inspeksi | Sama dengan tombol inspeksi |
+| Izin inspeksi | Inspeksi hanya bisa selama menyala. Tanpa koneksi dianggap tidak diizinkan |
+| Jumlah OK / NG ±1, NG → OK, OK → NG | Sama dengan mengoreksi jumlah di layar Inspeksi. Hanya **jumlah** yang berubah, bukan hasil tersimpan atau keputusannya |
+| Reset jumlah lot | Ditahan minimal 500 ms, untuk mencegah salah tekan |
+| Konfirmasi pengikatan / pengepakan | Sama dengan tombol OK di layar |
+| Pilih part | Satu input untuk satu part (atau satu tata letak inspeksi) |
+| Bit kode part + ambil | Untuk banyak part. PLC mengatur kode, lalu menyalakan "ambil". Kodenya ada di tabel **Kode part** |
+| Part berikutnya / sebelumnya | Menurut urutan kode part |
+| Ada part di posisi | Sensor part untuk satu posisi (P1 …) dari [tata letak inspeksi](#layouts). Posisi tanpa part tidak diinspeksi dan tidak dihitung |
+| Simpan gambar untuk pelatihan | Dengan pengaturan [Pengumpulan data](#acquisition) |
+| Hasil sudah dibaca | Mematikan output hasil (OK, NG …) |
+
+**Yang bisa diberitahukan output**: siap inspeksi, sedang inspeksi, hasil sudah ada, OK, NG, RECHECK, inspeksi gagal, pengikatan / pengepakan menunggu konfirmasi, perintah input tidak bisa dijalankan, kode part yang dipilih, tanda aktif (berkedip), masalah kamera. Untuk setiap posisi [tata letak inspeksi](#layouts): OK, tidak OK, menunggu, lampu (berkedip = menunggu, menyala = tidak OK).
+
+- Hasil tetap menyala sampai inspeksi berikutnya. Dengan waktu **Pulsa**, hanya menyala selama waktu itu.
+- "NG" juga menyala untuk RECHECK. Bila inspeksi gagal dan tidak ada hasil, OK maupun NG tidak diberikan ("Inspeksi gagal" menyala).
+- Di PLC, anggap tanda aktif yang berhenti berkedip sebagai "AIKENSA tidak berjalan".
+
+> [!NOTE] Bila part yang diminta PLC tidak bisa dipilih
+> Setelah kode yang tidak ada di tabel, atau part yang tidak bisa dipakai, inspeksi tidak bisa dilakukan sampai part dipilih lagi. Kalau tidak, part sebelumnya akan diinspeksi karena keliru.
+
+**Waktu tombol inspeksi PLC**: berlaku untuk semua input. Penekanan dikenali bila berlangsung setidaknya "interval polling + debounce".
 
 | Kolom | Default | Penyesuaian |
 |---|---|---|
@@ -390,7 +439,7 @@ backend\.venv\Scripts\python.exe -m aikensa mcp tools
 
 ## Kalibrasi {#calibration}
 
-Kalibrasi mengubah dua gambar kamera menjadi satu kanvas tanpa distorsi. Lakukan dengan urutan ini: **lensa → homografi → pemeriksaan**.
+Kalibrasi mengubah gambar kamera menjadi satu kanvas tanpa distorsi. Dengan dua set kamera atau lebih, pilih set di bagian atas tab homografi dan gabungan; lensa dikalibrasi satu kali per kamera. Lakukan dengan urutan ini: **lensa → homografi → pemeriksaan**.
 
 | Papan | Ukuran | Digunakan untuk |
 |---|---|---|
@@ -403,13 +452,13 @@ Buat gambar siap cetak dengan `backend\.venv\Scripts\python.exe -m aikensa calib
 
 ![Kalibrasi lensa](img/e-calib-lens.jpg)
 
-1. Pilih kamera (cam1 / cam2).
+1. Pilih kamera (cam1, cam2 …).
 2. Pegang papan kecil di depan kamera dan tekan **Uji deteksi papan** untuk memastikan sudut-sudutnya ditemukan.
 3. Tekan **Tambah view**. Geser dan miringkan papan di antara tampilan (tampilan di tempat yang sama akan ditolak).
 4. Tutupi bagian tengah, tepi, dan terutama **keempat sudut**. Lanjutkan sampai grid cakupan tidak memiliki sel merah (kosong).
 5. Dengan 8 tampilan atau lebih (makin banyak makin baik), tekan **Kalibrasi**.
 6. Pastikan **error reproyeksi di bawah 1.0 px** (tidak ada badge "akurasi rendah") dan tekan **Simpan**.
-7. Lakukan hal yang sama untuk kamera lainnya.
+7. Lakukan hal yang sama untuk semua kamera lainnya.
 
 ![Cakupan kalibrasi lensa](img/e-calib-lens-quality.jpg)
 
@@ -429,16 +478,16 @@ Alasan utama tampilan ditolak:
 
 1. Letakkan papan templat besar rata di atas jig, tanpa lipatan dan tanpa sudut yang terangkat.
 2. Letakkan **kotak merah (titik asal, kolom 1 / baris 1)** di kiri atas, sesuai panduan penempatan. Papan yang terputar 180° menukar kiri dan kanan pada gambar gabungan.
-3. Di tampilan langsung setiap kamera, sejajarkan tepi luar papan dengan garis putus-putus kuning. Kolom bagian tengah harus terlihat oleh kedua kamera.
+3. Di tampilan langsung setiap kamera, sejajarkan tepi luar papan dengan garis putus-putus kuning. Kamera yang bersebelahan harus melihat beberapa kolom yang sama.
 4. Tekan **Uji deteksi papan** untuk setiap kamera dan pastikan muncul "Orientasi papan OK."
-5. Tanpa menggeser papan, tekan **Hitung & simpan** untuk cam1 dan untuk cam2.
+5. Tanpa menggeser papan, tekan **Hitung & simpan** untuk setiap kamera dalam set. Setiap kamera memerlukan minimal 20 sudut papan.
 6. Pastikan statusnya OK dan error reproyeksi (RMS) 1.5 px atau kurang.
 
 ### 3. Kanvas gabungan & crop
 
 ![Kanvas gabungan](img/e-calib-merge.jpg)
 
-1. Gambar gabungan langsung dari kedua kamera ditampilkan. Bingkai putus-putus adalah area masing-masing kamera; bingkai kuning adalah area pemeriksaan crop.
+1. Gambar gabungan langsung dari kamera dalam set ditampilkan. Bingkai putus-putus adalah area masing-masing kamera; bingkai kuning adalah area pemeriksaan crop.
 2. Letakkan bingkai kuning pada sambungan antarkamera dan gunakan **Tampilkan crop (resolusi penuh)** untuk memastikan garis-garis bertemu di sambungan.
 3. Bila tidak bertemu, gunakan **Penyesuaian manual** untuk menggeser, menskalakan, dan memutar setiap kamera sedikit demi sedikit, lalu tekan **Simpan penyesuaian**. Penyesuaian per part (untuk part dengan jarak berbeda ke kamera) juga dapat dilakukan. Penyesuaian manual yang sama juga dapat dibuka dari tombol **Setel kamera** di layar **Inspeksi** (dengan pratinjau crop part tersebut dan "Per part" terpilih).
 4. **Simpan kanvas resolusi penuh** menyimpan gambar gabungan yang dapat dipakai untuk mengatur crop part (tanpa kamera atau part).
@@ -460,9 +509,9 @@ Alasan utama tampilan ditolak:
 
 ![I/O (PLC)](img/e-io.jpg)
 
-- **Input** (IN0–IN15): hijau = aktif; garis tepi biru = pemicu inspeksi (IN0).
-- **Output** (OUT0–): hanya ditulis bila bit output diatur di file stasiun (default tidak ada).
-- **Kejadian I/O**: log langsung event I/O dan pemicu inspeksi. Tekan tombol PLC dan pastikan IN0 menjadi hijau dan sebuah event muncul.
+- **Input** (IN0–): hijau = aktif; garis tepi biru = input yang memulai inspeksi. Fungsi yang ditetapkan tercantum di bawahnya.
+- **Output** (OUT0–): hanya output yang ditetapkan di [Pengaturan → Input PLC](#plc) yang ditulis (default tidak ada).
+- **Kejadian I/O**: log langsung event I/O dan pemicu inspeksi. Tekan tombol PLC dan pastikan input menjadi hijau dan sebuah event muncul. Perintah yang tidak bisa dijalankan menampilkan alasannya.
 - Dengan I/O simulasi, mengklik sebuah input akan mengubah statusnya, dan **Tekan tombol inspeksi** mengirim pulsa 200 ms.
 
 > [!WARNING] Pemicu software adalah inspeksi sungguhan
@@ -712,6 +761,42 @@ Halaman membaca daftar terbaru dari server saat dibuka (**Periksa sekarang** mem
 - **Arsipkan**: PC lain tidak lagi melihat part tersebut (PC yang sudah punya part itu melihat "Diarsipkan"; file part-nya tetap ada). Semua versi tetap ada, dan **Pulihkan** menampilkannya lagi.
 - **Hapus dari server**: semua versi dihapus dari server; tidak bisa dibatalkan. File part di setiap PC tetap ada, jadi PC ini bisa menerbitkannya lagi.
 
+## Penyusun inspeksi {#layouts}
+
+Untuk menginspeksi **beberapa part dengan satu kali tekan** dalam satu gambar gabungan (misalnya tiga strip di satu jig besar). Part mana ada di mana disimpan sebagai **tata letak inspeksi**. Isinya boleh part yang sama beberapa kali atau part yang berbeda.
+
+![Penyusun inspeksi](img/e-layouts.jpg)
+
+1. Selesaikan dahulu [kalibrasi](#calibration) dan pengaturan part (area potong, model, toleransi). Tata letak memakai pengaturan part apa adanya.
+2. Tekan **Baru** dan isi nama.
+3. Pilih **susunan** (vertikal, horizontal, atau grid). Di **Tambah posisi**, pilih part dan jumlahnya lalu tekan **Tambah**. Paling banyak 16 posisi.
+4. Seret bingkai ke part di gambar gabungan. Tombol panah menggeser 1 px, Shift + panah 10 px. Gunakan **Rotasi** untuk part yang miring.
+5. **Jalankan uji** menginspeksi semua posisi satu kali. Tidak ada yang disimpan atau dihitung.
+6. Tekan **Simpan**, lalu **Pakai untuk inspeksi**. Operator juga bisa memilihnya di layar Pilih part.
+
+**Ada dua susunan**
+
+| Pengaturan | Arti |
+|---|---|
+| Susunan (di gambar gabungan) | Letak part yang sebenarnya. Dipakai saat menambah posisi. **Susun ulang posisi** juga memindahkan posisi yang sudah ada, berurutan dari P1. Jarak kosong berarti otomatis |
+| Susunan di layar inspeksi | Cara operator melihat posisi. Tidak mengubah apa yang diinspeksi. Vertikal cocok untuk strip panjang; horizontal atau grid untuk part pendek |
+
+**Untuk setiap posisi**
+
+- **Set kamera**: jika ada dua set atau lebih, gambar gabungan yang dipakai.
+- **Jika tidak ditemukan apa pun**: "NG" bila harus selalu ada part, "Kosong, tidak dihitung" bila part boleh tidak ada. Jika hanya sebagian yang ditemukan, hasilnya selalu NG.
+- **Inspeksi posisi ini**: jika dimatikan, hanya posisi ini yang dilewati. Layar Inspeksi menampilkan "Tidak diinspeksi".
+
+**Hasil**
+
+- Setiap part punya keputusan, hitungan, gambar, hasil, dan baris MySQL sendiri. Hasilnya diberi tanda P1, P2 …
+- Keputusan keseluruhan adalah NG jika satu part NG, dan RECHECK jika tidak ada NG tetapi ada RECHECK.
+- Pengikatan dan pengepakan menghitung setiap nomor part dari semua posisinya.
+- Sensor part dan lampu untuk setiap posisi juga bisa dipakai ([Pengaturan → Input PLC](#plc)).
+
+> [!NOTE] PC lain
+> Tata letak disimpan di PC ini (`data\settings\<stasiun>\layouts`). Tata letak tidak ikut dalam paket part atau manajer aset. Posisinya bergantung pada pemasangan kamera, jadi buatlah di setiap PC.
+
 ## Model {#models}
 
 Periksa model AI (.pt) dan tautkan ke slot model sebuah part. Resep merujuk model melalui alias (mis. `828XXW0X0P/clip@current`), sehingga pembaruan model tidak pernah mengubah resep.
@@ -837,7 +922,7 @@ Hanya menyimpan gambar, tanpa inspeksi (tidak ada keputusan, penghitung, atau My
 
 ![Pengumpulan data](img/e-acquisition.jpg)
 
-1. Pilih **Gambar yang disimpan**: Area part (untuk melatih ulang model part yang sudah ada), Gabungan, atau Kamera mentah.
+1. Pilih **Gambar yang disimpan**: Area part (untuk melatih ulang model part yang sudah ada), [Tata letak inspeksi](#layouts) (satu gambar per posisi), Gabungan, atau Kamera mentah.
 2. Untuk area part, pilih **Part**. Gunakan **PNG (lossless, disarankan)**.
 3. **Tujuan**: folder dasar (kosong = lokasi default; folder USB atau jaringan juga bisa), folder (mis. `<part>/OK`), dan awalan nama file (OK_ / NG_).
 4. Ambil gambar:
@@ -902,7 +987,7 @@ Bukan masalah GPU atau driver: PyTorch tidak dapat mulai karena runtime Microsof
 ### I/O (PLC) terputus
 
 - Header menampilkan "I/O: Terputus", dasbor menampilkan "PLC tidak terhubung". Koneksi tersambung kembali dengan sendirinya (paling lambat setiap 30 s).
-- Periksa kabel LAN, daya SiO, serta alamat dan subnet adaptor PC, lalu tekan **Uji koneksi** dan **Simpan dan hubungkan** di Pengaturan → Input PLC.
+- Periksa kabel LAN, daya PLC (SiO), serta alamat dan subnet adaptor PC, lalu tekan **Uji koneksi** dan **Simpan dan hubungkan** di Pengaturan → Input PLC.
 
 ### Server tidak merespons
 

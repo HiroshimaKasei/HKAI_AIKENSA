@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,6 +26,12 @@ class Debouncer:
         self.stable = [False] * n_bits
         self._candidate = [False] * n_bits
         self._since = [0.0] * n_bits
+
+    def prime(self, raw: Sequence[bool]) -> None:
+        """Take ``raw`` as it is, without edges (after a new connection)."""
+        n = len(self.stable)
+        self.stable = [bool(v) for v in raw[:n]] + [False] * (n - len(raw))
+        self._candidate = list(self.stable)
 
     def update(self, raw: tuple[bool, ...], now: float) -> list[tuple[int, bool]]:
         """Feed one sample; return the list of (bit, new_stable_value) changes."""
@@ -58,16 +64,37 @@ class IoMonitor:
         driver: IoDriver,
         driver_name: str,
         poll_interval_ms: int,
-        trigger_bit: int,
+        trigger_bit: int | None,
         debounce_ms: int,
-        on_trigger: Callable[[], None],
+        on_trigger: Callable[[], None] | None = None,
         bus: EventBus | None = None,
+        owns_outputs: bool = False,
+        prime_inputs: bool = False,
+        on_connect: Callable[[list[bool]], None] | None = None,
+        on_input: Callable[[int, bool, list[bool]], None] | None = None,
+        on_poll: Callable[[IoMonitor], None] | None = None,
+        quiet_outputs: frozenset[int] = frozenset(),
     ) -> None:
+        """``owns_outputs``: outputs are written once after every connection, so an old OK never stays (a PLC
+        keeps its memory when AIKENSA goes), and switched off when AIKENSA stops. Otherwise they are only
+        written when one changes.
+
+        ``prime_inputs``: what is already on when the connection comes is no press. ``on_connect(inputs)``,
+        ``on_input(bit, value, inputs)`` (every edge) and ``on_poll(monitor)`` (before outputs are written:
+        call :meth:`set_output` there) run on this thread: they must be quick. Changes of ``quiet_outputs``
+        alone (the heartbeat) are not published."""
         self.driver = driver
+        self.owns_outputs = owns_outputs
         self.poll_s = poll_interval_ms / 1000
         self.trigger_bit = trigger_bit
         self.on_trigger = on_trigger
         self.bus = bus
+        self.prime_inputs = prime_inputs
+        self.on_connect = on_connect
+        self.on_input = on_input
+        self.on_poll = on_poll
+        self.quiet_outputs = quiet_outputs
+        self._hook_failed = False
         self.debouncer = Debouncer(driver.input_count, debounce_ms / 1000)
         self.status = IoStatus(
             driver=driver_name, inputs=[False] * driver.input_count, outputs=[False] * driver.output_count
@@ -129,12 +156,20 @@ class IoMonitor:
                 self._stop.wait(backoff)
                 backoff = min(backoff * 2, 30.0)
                 continue
-            self._set_connected(True)
-            backoff = 0.5
             try:
+                if self.prime_inputs:
+                    self._prime()
+                if self.on_connect:
+                    self._hook(self.on_connect, list(self.status.inputs))
+                if self.owns_outputs:
+                    self._write_all()
+                self._set_connected(True)
                 while not self._stop.is_set():
                     self._poll_once()
+                    backoff = 0.5
                     self._stop.wait(self.poll_s)
+                if self.owns_outputs:
+                    self.driver.write_outputs([False] * self.driver.output_count)
             except Exception as exc:
                 log.warning("I/O error: %s", exc)
                 self._set_connected(False, str(exc))
@@ -143,7 +178,33 @@ class IoMonitor:
                     self.driver.close()
                 except Exception:
                     log.exception("I/O close failed")
+            if not self._stop.is_set():  # connected but refused (e.g. a wrong address): not in a tight loop
+                self._stop.wait(backoff)
+                backoff = min(backoff * 2, 30.0)
         self._set_connected(False)
+
+    def _hook(self, fn: Callable[..., None], *args: Any) -> None:
+        """A failing hook must not cut the connection; the same failure on every poll is logged once."""
+        try:
+            fn(*args)
+            self._hook_failed = False
+        except Exception:
+            if not self._hook_failed:
+                log.exception("I/O handler failed")
+            self._hook_failed = True
+
+    def _prime(self) -> None:
+        raw = self.driver.read_inputs()
+        self.debouncer.prime(raw)
+        self.status.inputs = list(self.debouncer.stable)
+
+    def _write_all(self) -> None:
+        if self.on_poll:  # what is true now, not what was wanted before the connection was lost
+            self._hook(self.on_poll, self)
+        with self._lock:
+            desired = list(self._desired_outputs)
+        self.driver.write_outputs(desired)
+        self.status.outputs = desired
 
     def _poll_once(self) -> None:
         raw = self.driver.read_inputs()
@@ -152,15 +213,23 @@ class IoMonitor:
         self.status.inputs = list(self.debouncer.stable)
         for bit, value in edges:
             self._publish("io.input", bit=bit, value=value)
-            if bit == self.trigger_bit and value:
+            if self.on_input:
+                self._hook(self.on_input, bit, value, list(self.status.inputs))
+            if bit == self.trigger_bit and value and self.on_trigger:
                 log.info("trigger input %d rising edge", bit)
                 try:
                     self.on_trigger()
                 except Exception:
                     log.exception("trigger handler failed")
+        if self.on_poll:
+            self._hook(self.on_poll, self)
         with self._lock:
             desired = list(self._desired_outputs)
         if desired != self.status.outputs:
             self.driver.write_outputs(desired)
-            self.status.outputs = desired
-            self._publish("io.outputs", outputs=desired)
+            before, self.status.outputs = self.status.outputs, desired
+            if any(
+                a != b and i not in self.quiet_outputs
+                for i, (a, b) in enumerate(zip(before, desired, strict=True))
+            ):
+                self._publish("io.outputs", outputs=desired)

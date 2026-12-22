@@ -3,12 +3,14 @@ import { Badge, Group, Tooltip, UnstyledButton } from "@mantine/core";
 interface Props {
   bits: boolean[];
   prefix: string;
-  highlight?: number;
+  highlight?: number | null;
+  /** What a bit does (shown as a tooltip and, when given, in the list of assigned bits). */
+  names?: Record<number, string>;
   onToggle?: (bit: number, value: boolean) => void;
 }
 
 /** Row of LED-style indicators, one per I/O bit. Clickable when `onToggle` is given (simulated I/O). */
-export function IoBits({ bits, prefix, highlight, onToggle }: Props) {
+export function IoBits({ bits, prefix, highlight, names, onToggle }: Props) {
   return (
     <Group gap={6}>
       {bits.map((on, i) => {
@@ -24,12 +26,10 @@ export function IoBits({ bits, prefix, highlight, onToggle }: Props) {
             {i}
           </Badge>
         );
-        return onToggle ? (
-          <Tooltip key={i} label={i === highlight ? "trigger" : `${prefix}${i}`}>
-            <UnstyledButton onClick={() => onToggle(i, !on)}>{led}</UnstyledButton>
+        return (
+          <Tooltip key={i} label={names?.[i] ?? `${prefix}${i}`}>
+            {onToggle ? <UnstyledButton onClick={() => onToggle(i, !on)}>{led}</UnstyledButton> : <span>{led}</span>}
           </Tooltip>
-        ) : (
-          <span key={i}>{led}</span>
         );
       })}
     </Group>

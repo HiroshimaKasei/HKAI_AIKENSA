@@ -24,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import { localText, type Lang } from "@/i18n";
 import type { PartRate, Production, ProductionSummary, Status } from "@/api/client";
 import { useNewEvents } from "@/hooks/useProduction";
+import { layoutName } from "@/layouts";
 import { partNumber, usePartInfo } from "@/partLabel";
 
 
@@ -128,7 +129,8 @@ function Kpi({
 export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefined; sum: ProductionSummary; lang: Lang }) {
   const { t } = useTranslation();
   const partInfo = usePartInfo();
-  const part = prod?.part;
+  const layout = prod?.layout; // several parts with one press: its name instead of one part's
+  const part = layout ? null : prod?.part;
   const running = sum.running;
   return (
     <Card withBorder padding="sm">
@@ -140,7 +142,12 @@ export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefin
               {t("metrics.currentPart")}
             </Text>
             <Text fz={22} fw={700} ff="monospace" lh={1.2}>
-              {part ? partNumber(partInfo(part.id) ?? part) : t("prod.noPart")}
+              {layout ? layoutName(layout, lang) : part ? partNumber(partInfo(part.id) ?? part) : t("prod.noPart")}
+              {layout && (
+                <Text span fz="md" fw={400} ff="inherit" ml="sm">
+                  {t("layout.positionsN", { n: layout.positions.filter((p) => p.enabled).length })}
+                </Text>
+              )}
               {part && partInfo(part.id)?.vehicle_code && (
                 <Badge ml="sm" variant="light" color="gray" style={{ verticalAlign: "middle" }}>
                   {partInfo(part.id)?.vehicle_code}
@@ -481,7 +488,7 @@ export function PartRateLine({ rate }: { rate: PartRate | undefined }) {
       <Text size="xs" c="dimmed">
         {label}
       </Text>
-      <Text fz={big ? 26 : 18} fw={big ? 800 : 600} lh={1.2}>
+      <Text fz={big ? 22 : 18} fw={big ? 800 : 600} lh={1.2} style={{ whiteSpace: "nowrap" }}>
         {value}
       </Text>
     </Stack>

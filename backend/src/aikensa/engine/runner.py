@@ -196,6 +196,13 @@ def part_not_found(c: CompiledRecipe, outputs: dict[str, Any]) -> str | None:
     return None
 
 
+def nothing_found(c: CompiledRecipe, outputs: dict[str, Any]) -> bool:
+    """Not one detection / keypoint / segmentation step found anything: an empty place. Stricter than
+    :func:`part_not_found`: a part that only misses an end is a part, and never counts as an empty place."""
+    chk = c.part_check
+    return chk is not None and all(_term("missing", s.cfg.id, outputs, {s.cfg.id: True}) for s in chk.finders)
+
+
 def _check_cascades(steps: list[CompiledStep]) -> list[str]:
     """``below_confidence: <step>`` must point to a later crop_classify whose source is '<this>.uncertain'.
     A compound check (``source: <check>.ok`` / ``.ng``) must come after that check and its whole cascade,
@@ -272,6 +279,7 @@ class InspectionResult:
     duration_ms: float
     image_size: tuple[int, int]
     decided_by: str | None = None  # the ``when`` of the rule that decided (None: OK or a step error)
+    nothing_found: bool = False  # no detection / keypoint / segmentation step found anything at all
     outputs: dict[str, Any] = field(default_factory=dict, repr=False)
 
     def to_json(self) -> dict[str, Any]:
@@ -520,5 +528,6 @@ def run(
         duration_ms=(time.perf_counter() - t0) * 1000,
         image_size=(w, h),
         decided_by=decided_by,
+        nothing_found=error_step is None and until is None and nothing_found(c, ctx.outputs),
         outputs=ctx.outputs,
     )

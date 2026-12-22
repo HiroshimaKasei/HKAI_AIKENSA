@@ -37,6 +37,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "@mantine/hooks";
 import { useTranslation } from "react-i18next";
+import { setLabel } from "@/cameraSets";
+import { useLiveJpeg } from "@/components/PartLiveView";
 import { PartSelect } from "@/components/PartSelect";
 import { uiLang } from "@/i18n";
 import {
@@ -51,7 +53,8 @@ import { FolderBrowser } from "@/components/FolderBrowser";
 import { ImageExportModal } from "@/components/ImageExportModal";
 import { LivePreview } from "@/components/LivePreview";
 import { MergePreview } from "@/components/MergePreview";
-import { useNewEvents } from "@/hooks/useProduction";
+import { useNewEvents, useProduction } from "@/hooks/useProduction";
+import { positionLabel } from "@/layouts";
 import { partOptions } from "@/partLabel";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -76,6 +79,7 @@ export function AcquisitionPage() {
     queryFn: api.acquisitionFolders,
   });
   const parts = useQuery({ queryKey: ["parts"], queryFn: api.parts });
+  const calib = useQuery({ queryKey: ["calibration"], queryFn: api.calibration });
   const [draft, setDraft] = useState<AcquisitionSettings | null>(null);
   const [notice, setNotice] = useState<{ color: string; text: string } | null>(
     null,
@@ -371,6 +375,7 @@ export function AcquisitionPage() {
                   }
                   data={[
                     { value: "part", label: t("acq.srcPart") },
+                    { value: "layout", label: t("acq.srcLayout") },
                     { value: "merged", label: t("acq.srcMerged") },
                     { value: "cameras", label: t("acq.srcCameras") },
                   ]}
@@ -406,9 +411,10 @@ export function AcquisitionPage() {
                 {s.source === "merged" && (
                   <Select
                     label={t("acq.profile")}
-                    data={
-                      a.profiles.length ? a.profiles : [s.profile ?? "default"]
-                    }
+                    data={(a.profiles.length ? a.profiles : [s.profile ?? "default"]).map((name) => ({
+                      value: name,
+                      label: setLabel(t, calib.data?.profiles.find((p) => p.name === name) ?? { name }),
+                    }))}
                     value={s.profile ?? "default"}
                     onChange={(v) => v && set({ profile: v })}
                   />
@@ -599,6 +605,7 @@ function Preview({ s, fit }: { s: AcquisitionSettings; fit: boolean }) {
         <MergePreview profile={s.profile ?? "default"} fps={2} height={fit ? "100%" : 420} />
       </FillBox>
     );
+  if (source === "layout") return <LayoutPreview fit={fit} />;
   if (!s.part) {
     return (
       <FillBox fit={fit}>
@@ -612,6 +619,41 @@ function Preview({ s, fit }: { s: AcquisitionSettings; fit: boolean }) {
     <FillBox fit={fit}>
       <PartLive id={s.part} fit={fit} />
     </FillBox>
+  );
+}
+
+/** Every position of the selected inspection layout, live. */
+function LayoutPreview({ fit }: { fit: boolean }) {
+  const { t } = useTranslation();
+  const { data: prod } = useProduction();
+  const rows = (prod?.layout?.positions ?? []).filter((p) => p.enabled);
+  if (rows.length === 0)
+    return (
+      <FillBox fit={fit}>
+        <Center h={fit ? "100%" : 300}>
+          <Text c="dimmed">{t("acq.noLayout")}</Text>
+        </Center>
+      </FillBox>
+    );
+  return (
+    <Box style={{ display: "grid", gap: 6, gridAutoRows: fit ? "minmax(60px, 1fr)" : "140px", ...(fit ? { flex: 1, minHeight: 0, overflowY: "auto" } : {}) }}>
+      {rows.map((p) => (
+        <PositionPreview key={p.no} part={p.part} no={p.no} label={positionLabel(p, p.no)} />
+      ))}
+    </Box>
+  );
+}
+
+function PositionPreview({ part, no, label }: { part: string; no: number; label: string }) {
+  const { src, error } = useLiveJpeg(part, null, 1200, 2, no);
+  return (
+    <Box pos="relative" bg="dark.8" style={{ borderRadius: 6, overflow: "hidden" }}>
+      {src && !error && <img src={src} alt={label} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" }} />}
+      <Text pos="absolute" top={4} left={8} fw={800} c="white" style={{ textShadow: "0 0 4px #000" }}>
+        {label}
+        {error && ` · ${error}`}
+      </Text>
+    </Box>
   );
 }
 

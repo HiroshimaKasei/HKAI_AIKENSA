@@ -13,6 +13,8 @@ results' station column); the ``name`` is free text and can change at any time.
 
 from __future__ import annotations
 
+import copy
+import io
 import json
 import logging
 import os
@@ -25,8 +27,10 @@ from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel
+from ruamel.yaml import YAML
 
 from aikensa.core.paths import AppPaths
+from aikensa.domain.calibration import MAX_CAMERAS, CameraSet
 from aikensa.domain.station import StationConfig, list_station_ids, load_station
 
 log = logging.getLogger(__name__)
@@ -285,6 +289,77 @@ def set_template(paths: AppPaths, template: str) -> StationConfig:
     text += "\n" + yaml.safe_dump(body, allow_unicode=True, sort_keys=False)
     _write(paths, text)
     log.info("this PC's station '%s': kind of machine %s -> %s", cfg.id, old.template, template)
+    return cfg
+
+
+def _next_camera(cams: list[Any], cid: str) -> dict[str, Any]:
+    """One more camera like the last one (same driver, frame size and rate); which physical camera it is, is
+    chosen on 設定 → カメラ."""
+    cam = {k: copy.deepcopy(v) for k, v in cams[-1].items() if k not in ("id", "name", "controls")}
+    if cam.get("driver") == "ic4":
+        cam["serial"] = ""
+    if cam.get("driver") == "opencv":
+        used = {int(c.get("index", 0)) for c in cams if c.get("driver") == "opencv"}
+        cam["index"] = next(i for i in range(len(cams) + 1) if i not in used)
+    return {"id": cid, **cam}
+
+
+def set_cameras(
+    paths: AppPaths, count: int, names: dict[str, str] | None = None, sets: list[CameraSet] | None = None
+) -> StationConfig:
+    """How many cameras this PC has (1 to 8), their names and the camera sets (カメラ構成). Cameras are added
+    and taken away at the end of the list. Settings and calibration of a camera taken away stay on the disk
+    and apply again when it comes back. Comments of the file are kept. Takes effect at the next start."""
+    if not 1 <= count <= MAX_CAMERAS:
+        raise ValueError(f"1 to {MAX_CAMERAS} cameras, not {count}")
+    f = paths.pc_station_file
+    old = read_pc_station(paths)
+    if old is None:
+        raise KeyError("this PC has no station of its own (a development station is not changed here)")
+    y = YAML()
+    y.preserve_quotes = True
+    y.width = 4096
+    doc = y.load(f.read_text(encoding="utf-8"))
+    cams = doc["cameras"]
+    while len(cams) > count:
+        cams.pop()
+    while len(cams) < count:
+        have = {c["id"] for c in cams}
+        cams.append(_next_camera(cams, next(i for i in (f"cam{n}" for n in range(1, 100)) if i not in have)))
+    for c in cams:
+        if names is not None and c["id"] in names:
+            name = names[c["id"]].strip()[:NAME_MAX]
+            if name:
+                c["name"] = name
+            else:
+                c.pop("name", None)
+    ids = {c["id"] for c in cams}
+    cal = doc.get("calibration")
+    if cal is None:
+        cal = {}
+    if cal.get("merge_cameras"):
+        left = [c for c in cal["merge_cameras"] if c in ids]
+        if left:
+            cal["merge_cameras"] = left
+        else:
+            cal.pop("merge_cameras")
+    if sets is not None:
+        body = [s.model_dump(mode="json", exclude_none=True) for s in sets]
+        if body:
+            cal["camera_sets"] = body
+        else:
+            cal.pop("camera_sets", None)
+    if cal:
+        doc["calibration"] = cal
+    else:
+        doc.pop("calibration", None)
+    out = io.StringIO()
+    y.dump(doc, out)
+    text = out.getvalue()
+    cfg = StationConfig.model_validate(yaml.safe_load(text))  # e.g. a set that names a camera taken away
+    _write(paths, text)
+    log.info("this PC's station '%s': %d camera(s), sets %s", cfg.id, len(cfg.cameras),
+             [s.name for s in cfg.calibration.camera_sets] or "default only")  # fmt: skip
     return cfg
 
 

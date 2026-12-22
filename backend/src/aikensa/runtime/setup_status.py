@@ -132,9 +132,9 @@ def setup_status(rt: StationRuntime) -> dict[str, Any]:
         )
     steps.append(_step("cameras", _worst(cams), cams))
 
-    # 3 lens calibration of every camera of the merge
+    # 3 lens calibration of every camera of a camera set
     cal = rt.calibration.status()
-    merge = set(cal["merge_cameras"])
+    merge = {c["camera_id"] for p in cal["profiles"] for c in p["cameras"]}
     lens = []
     for c in cal["cameras"]:
         if c["camera_id"] not in merge:
@@ -168,6 +168,11 @@ def setup_status(rt: StationRuntime) -> dict[str, Any]:
                 "detail": "; ".join(f"{c['camera_id']}: {c['problem'] or 'missing'}" for c in bad) or None,
             }
         )
+    have = {p["name"] for p in cal["profiles"]}
+    homo += [
+        {"label": n, "status": "todo", "detail": "camera set not on this station (Settings: cameras)"}
+        for n in sorted(used - have)
+    ]
     steps.append(_step("homography", _worst(homo), homo))
 
     # 5 parts: imported (enabled here), models ready, no crop values left on this PC (part file only). A draft

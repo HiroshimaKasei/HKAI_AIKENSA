@@ -36,7 +36,7 @@ BUSY_POLL_S = 0.05
 
 CSV_HEADER = [
     "id", "time", "station", "recipe", "part_number", "status", "reason", "reason_text",
-    "inspector", "ppms", "input_status", "cycle_ms", "labels", "values_mm", "results",
+    "inspector", "ppms", "input_status", "cycle_ms", "labels", "values_mm", "results", "layout", "position",
 ]  # fmt: skip
 
 
@@ -57,6 +57,7 @@ def csv_row(r: dict[str, Any], reasons: ReasonCatalog | None, lang: str) -> list
         " ".join(str(x) for x in m.get("labels") or []),
         " ".join("" if v is None else f"{v:.2f}" for v in m.get("values") or []),
         " ".join("1" if v else "0" for v in m.get("results") or []),
+        r.get("layout") or "", r.get("position") or "",
     ]  # fmt: skip
 
 

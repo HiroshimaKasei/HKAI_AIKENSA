@@ -234,15 +234,9 @@ class AcquisitionService:
     def _images(self, s: AcquisitionSettings) -> list[tuple[str, np.ndarray]]:
         if s.source == "cameras":
             ids = s.cameras or self._camera_ids()
-            out: list[tuple[str, np.ndarray]] = []
-            missing: list[str] = []
-            for cam in ids:
-                img = self.rt.frame(cam, fresh=True)
-                if img is None:
-                    missing.append(cam)
-                else:
-                    out.append((cam, img))
-            if missing:
+            frames = self.rt.frames(ids)
+            out = [(cam, img) for cam, img in frames.items() if img is not None]
+            if missing := [cam for cam, img in frames.items() if img is None]:
                 raise AcquisitionError(f"no frame from {', '.join(missing)}")
             return out
         if s.source == "merged":
@@ -250,6 +244,8 @@ class AcquisitionService:
             if missing:
                 raise AcquisitionError(f"no frame from {', '.join(missing)}")
             return [("merged", canvas)]
+        if s.source == "layout":
+            return self._layout_images()
         if not s.part:
             raise AcquisitionError("choose the part whose image region is saved")
         recipe = self.rt.inspector.recipe(s.part)
@@ -257,8 +253,21 @@ class AcquisitionService:
         canvas, missing = self.rt.calibration.merge(profile, 1.0, fresh=True, part=s.part)
         if missing:
             raise AcquisitionError(f"no frame from {', '.join(missing)}")
-        safe = re.sub(r"[^0-9A-Za-z_.-]+", "-", s.part).strip("-")
-        return [(safe, make_part_image(canvas, recipe.image))]
+        return [(_file_part(s.part), make_part_image(canvas, recipe.image))]
+
+    def _layout_images(self) -> list[tuple[str, np.ndarray]]:
+        """One picture per position, cut as the inspection cuts it. A position whose sensor sees no part is
+        left out."""
+        prod = self.rt.production
+        if prod.layout is None:
+            raise AcquisitionError("select an inspection layout first")
+        seen = self.rt.dio.positions_present()
+        todo = [(no, p) for no, p in prod.layout.numbered() if seen.get(no) is not False]
+        if not todo:
+            raise AcquisitionError("no part is at any position (sensors)")
+        recipes = {p.part: self.rt.inspector.recipe(p.part) for _, p in todo}
+        images = prod.capture_layout(todo, recipes)
+        return [(f"P{no}_{_file_part(p.part)}", images[no]) for no, p in todo]
 
     # -- the folder ------------------------------------------------------------------------------
     def recent(self, limit: int = 24) -> list[dict[str, Any]]:
@@ -297,6 +306,10 @@ class AcquisitionService:
 
     def close(self) -> None:
         self._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def _file_part(recipe_id: str) -> str:
+    return re.sub(r"[^0-9A-Za-z_.-]+", "-", recipe_id).strip("-")
 
 
 def count_images(folder: Path) -> int:

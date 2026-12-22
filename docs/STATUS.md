@@ -1,10 +1,30 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-18**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-22**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
 
+- **2026-12-22, branch `universal`: 検査ビルダー, several parts with one press** (docs/UNIVERSAL_PLAN.md §8, phase U2b).
+  Page 検査ビルダー: parts on the merged picture (add several, drag, arrow keys, re-arrange as a column / row / grid), test without
+  saving, use. 検査 shows every position with its verdict, vertical / horizontal / grid. One row, count and picture pair per part.
+  Sensors and lamps per position. Tried in a browser on `dev8` with real strip pictures on 4 simulated cameras (the same strip
+  three times, and two part numbers with an empty and a switched-off position). Also: all cameras are read at once, and a
+  calibration file is parsed once per change (it was parsed for every live picture and every press; **`main` still does**).
+  **Not verified:** real cameras, real sensors / lamps, more than 4 positions at once. **Missing:** layouts in part packages,
+  agents selecting a layout.
+  Trial data on the development PC (gitignored): `dev8` shows three real strips (`data/samples/calib8`, calibration of the
+  front set for them, part 828XXW0X0P/040P with changed `clip_ids`: never export that copy). The calibration boards are in
+  `data/samples/calib8_boards`, their calibration in `data/calibration/dev8_before_grid`.
+- **2026-12-22, branch `universal`: 1–8 cameras, camera sets, PLC protocols and functions** (docs/UNIVERSAL_PLAN.md, phases
+  U1 and U2). 設定 → カメラ: number of cameras and カメラ構成 (each with its own canvas and homographies); キャリブレーション and
+  品番・レシピ管理 → 領域・ウィンドウ choose the set. 設定 → PLC入力: SiO / Modbus TCP / SLMP, a function for every input and output
+  (`domain/dio.py`, `runtime/dio.py`). Tried in a browser: 8 simulated cameras calibrated and merged in two sets (`dev8`), 2 → 6
+  cameras with a restart, Modbus against a pretend PLC on this PC (counts, lot reset, inspect, outputs, all off at the change).
+  **Not verified:** a real PLC (any protocol), more than 2 real cameras (USB3 load), SLMP outside the automatic tests.
+  **Missing:** training (U3), rows longer than the board (U1b), 日常点検 for sets other than the main one, EtherNet/IP and
+  PROFINET (U4). The manual's pictures of these pages are new (from `dev8`); its PDFs were not made again.
+  Next: the user's answers to UNIVERSAL_PLAN §7 (PLC, cameras, kinds of model, where training runs), then U3.
 - **2026-12-21, white balance from an area + 日常点検 before inspecting**: 設定 → 画質 → 範囲でホワイトバランス: a box drawn
   on the live view over something white / grey; red / blue ratios are set so it comes out neutral (a few rounds on new
   frames), auto white balance off, saved (`vision/white_balance.py`, `StationRuntime.white_balance_area`). 設定 → 検査画面 →

@@ -179,7 +179,7 @@ async def remove_part(file_id: str, state: AppState = Depends(get_state)) -> dic
 
     def work() -> dict[str, str]:
         pf = _file(state, file_id)
-        if state.runtime.production.part and state.runtime.production.part.split("/")[0] == file_id:
+        if any(p.split("/")[0] == file_id for p in state.runtime.production.parts()):
             raise HTTPException(409, f"{file_id} is selected for inspection: select another part first")
         paths = state.runtime.inspector.paths
         e = part_trash.delete(paths, pf, paths.parts_dir)

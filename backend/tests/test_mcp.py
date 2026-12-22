@@ -895,7 +895,7 @@ def test_command_line_on_a_japanese_console(st: Station) -> None:
     ask = {"section": "io", "manual": "engineer", "language": "en"}
     r = subprocess.run(args, input=json.dumps(ask).encode(), capture_output=True, env=env, timeout=60)
     assert r.returncode == 0, r.stderr.decode("cp932", "replace")
-    assert b"\\u2013" in r.stdout and "IN0–IN15" in json.loads(r.stdout.decode("cp932"))["text"]
+    assert b"\\u2013" in r.stdout and "(IN0–)" in json.loads(r.stdout.decode("cp932"))["text"]
     tools = [sys.executable, "-m", "aikensa", "mcp", "tools", "--url", st.url]
     assert subprocess.run(tools, capture_output=True, env=env, timeout=60).returncode == 0
 
@@ -905,7 +905,7 @@ def test_command_line_on_a_japanese_console(st: Station) -> None:
         async with Client(cmd) as c:
             return await c.call_tool("read_manual_section", ask)
 
-    assert "IN0–IN15" in json.loads(anyio.run(agent).content[0].text)["text"]
+    assert "(IN0–)" in json.loads(anyio.run(agent).content[0].text)["text"]
 
 
 def test_readable_json() -> None:

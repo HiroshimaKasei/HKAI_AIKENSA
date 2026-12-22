@@ -15,6 +15,7 @@ import {
   MultiSelect,
   NumberInput,
   SegmentedControl,
+  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -23,6 +24,7 @@ import { IconArrowBackUp, IconCopy, IconDeviceFloppy, IconRefresh } from "@table
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { setOptions } from "@/cameraSets";
 import { PartSelect } from "@/components/PartSelect";
 import { localText, uiLang } from "@/i18n";
 
@@ -155,6 +157,35 @@ export function PartAreaCard({
       setRotDraft(null);
     },
   });
+
+  const calib = useQuery({ queryKey: ["calibration"], queryFn: api.calibration });
+  const saveSet = useMutation({
+    mutationFn: (camera_set: string) => api.setPartGeometry(part ?? "", { camera_set, ...only }),
+    onSuccess: (data) => {
+      qc.setQueryData(["part-geometry", part], data);
+      refresh();
+      void qc.invalidateQueries({ queryKey: ["parts"] }); // the merged image of this part is another one now
+      setStamp((n) => n + 1);
+    },
+  });
+  useEffect(() => saveSet.reset(), [part]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sets = calib.data ? setOptions(t, calib.data) : [];
+  const setPicker = g && fileMode && (sets.length > 1 || !g.camera_set_known) && (
+    <Stack gap="xs">
+      <Select
+        label={t("camSet.partSet")}
+        description={t("camSet.partSetHelp")}
+        w={480}
+        allowDeselect={false}
+        data={g.camera_set_known ? sets : [...sets, { value: g.camera_set, label: g.camera_set, disabled: true }]}
+        value={g.camera_set}
+        disabled={saveSet.isPending || dirty || quadDraft != null}
+        onChange={(v) => v && v !== g.camera_set && saveSet.mutate(v)}
+      />
+      {!g.camera_set_known && <Alert color="red">{t("camSet.unknown", { name: g.camera_set })}</Alert>}
+      {saveSet.error && <Alert color="red">{saveSet.error.message}</Alert>}
+    </Stack>
+  );
 
   const cw = g?.canvas_size[0] ?? 1;
   const ch = g?.canvas_size[1] ?? 1;
@@ -307,6 +338,7 @@ export function PartAreaCard({
         </Group>
         {geo.isLoading && <Loader size="sm" />}
         {geo.error && <Alert color="red">{String(geo.error)}</Alert>}
+        {setPicker}
         {g && !g.rect_mode && quad && (
           <>
             <div

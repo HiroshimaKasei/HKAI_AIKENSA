@@ -144,11 +144,12 @@ export const SHOTS = [
   },
   {
     name: "w-parts",
+    before: [{ api: { path: "/api/production/part", body: { recipe_id: PART } } }],
     url: "/parts",
     settle: 5000,
     steps: [{ js: "window.scrollTo(0, 0)", sleep: 800 }], // the page scrolls to the selected card when it opens
     marks: [
-      { text: T("選択中の品番", "Selected part"), closest: CARD, n: 1, at: "tl" },
+      { text: T("選択中の品番", "Selected part", "Part terpilih"), closest: CARD, n: 1, at: "tl" },
       { text: T("選択中 (検査中の品番)", "Selected (being inspected)"), closest: CARD, n: 2, at: "tl" },
       { text: T("LH 左", "LH left"), n: 3, at: "r" },
     ],
@@ -174,6 +175,23 @@ export const SHOTS = [
       { text: T("社員番号", "Employee no."), closest: CARD, n: 7, at: "tl" },
     ],
     after: [{ api: { path: "/api/settings/display", body: { result_hold_s: 3, result_line_width: 0.8 } } }],
+  },
+  {
+    // needs an inspection layout L1 (検査ビルダー) with a part at every position; skipped without one
+    name: "w-inspection-layout",
+    before: [{ api: { path: "/api/production/part", body: { recipe_id: "layout:L1" } } }],
+    url: "/inspection",
+    settle: 3000,
+    skipWithout: 'a[href="/engineering/layouts?id=L1"]',
+    steps: [
+      { api: { path: "/api/settings/display", body: { result_hold_s: 0, result_line_width: 0.8 } } },
+      { api: { path: "/api/production/trigger", method: "POST", body: {} }, sleep: 16000 },
+      { click: { text: T("結果", "Result"), within: { css: "main" } }, sleep: 1500 },
+    ],
+    after: [
+      { api: { path: "/api/settings/display", body: { result_hold_s: 3, result_line_width: 0.8 } } },
+      { api: { path: "/api/production/part", body: { recipe_id: PART } } },
+    ],
   },
   {
     name: "w-inspection-bottom",
@@ -411,6 +429,7 @@ export const SHOTS = [
   },
   { name: "e-parts-detect", url: `/engineering/parts?part=${PART}&ptab=detect`, settle: 3000 },
   { name: "e-transfer", url: "/engineering/parts?tab=transfer", settle: 2500 },
+  { name: "e-layouts", url: "/engineering/layouts?id=L1", settle: 5000, size: [1680, 1300] }, // needs a layout L1
   { name: "e-models-status", url: "/engineering/models?tab=status", settle: 3000 },
   { name: "e-models-import", url: `/engineering/models?tab=import&part=${encodeURIComponent(PART)}`, settle: 3000 },
   { name: "e-models-publish", url: "/engineering/models?tab=publish", settle: 2500 },

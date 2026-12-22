@@ -1,0 +1,43 @@
+# Simulated station with 8 cameras in 2 camera sets (カメラ構成): every camera replays rendered board images.
+# Generate the images once:  backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s dev8 --out samples/calib8
+id: dev8
+name: 8カメラ シミュレーション
+description: Development of the universal AIKENSA without hardware (8 cameras, 2 camera sets, simulated I/O)
+cameras:
+  - {id: cam1, name: 前 1 (sim), driver: file, path: samples/calib8/cam1, fps: 0.5}
+  - {id: cam2, name: 前 2 (sim), driver: file, path: samples/calib8/cam2, fps: 0.5}
+  - {id: cam3, name: 前 3 (sim), driver: file, path: samples/calib8/cam3, fps: 0.5}
+  - {id: cam4, name: 前 4 (sim), driver: file, path: samples/calib8/cam4, fps: 0.5}
+  - {id: cam5, name: 後 1 (sim), driver: file, path: samples/calib8/cam5, fps: 0.5}
+  - {id: cam6, name: 後 2 (sim), driver: file, path: samples/calib8/cam6, fps: 0.5}
+  - {id: cam7, name: 後 3 (sim), driver: file, path: samples/calib8/cam7, fps: 0.5}
+  - {id: cam8, name: 後 4 (sim), driver: file, path: samples/calib8/cam8, fps: 0.5}
+io:
+  driver: sim
+  functions:
+    inputs:
+      - {bit: 0, function: inspect}
+      - {bit: 1, function: ok_plus}
+      - {bit: 2, function: ok_minus}
+      - {bit: 3, function: ng_plus}
+      - {bit: 4, function: ng_minus}
+      - {bit: 5, function: prompt_confirm}
+      - {bit: 6, function: lot_reset, hold_ms: 1000}
+    outputs:
+      - {bit: 0, function: ready}
+      - {bit: 1, function: busy}
+      - {bit: 2, function: ok}
+      - {bit: 3, function: ng}
+      - {bit: 4, function: prompt}
+      - {bit: 5, function: heartbeat}
+inference:
+  device: cuda:0   # Use cpu on a PC without an NVIDIA GPU.
+calibration:
+  camera_sets:
+    - {name: default, label: 前面, cameras: [cam1, cam2, cam3, cam4]}
+    - {name: rear, label: 後面, cameras: [cam5, cam6, cam7, cam8]}
+  intrinsics:
+    min_views: 8
+mysql:
+  enabled: false
+  part_name_override: AIKENSA_TEST

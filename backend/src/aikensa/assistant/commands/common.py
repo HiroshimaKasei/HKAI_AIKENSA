@@ -34,6 +34,18 @@ def need_part(ctx: Ctx) -> str:
     return part
 
 
+def need_counted_part(ctx: Ctx) -> str:
+    """The part whose count is on the screen; a layout with several parts has one count each."""
+    part = need_part(ctx)
+    if len(production(ctx).parts()) > 1:
+        raise CommandError(
+            "refused",
+            "not done: the selected layout inspects several parts, each with its own count: "
+            "change them on the inspection screen",
+        )
+    return part
+
+
 def infos(ctx: Ctx) -> dict[str, RecipeInfo]:
     return {i.id: i for i in ctx.state.runtime.inspector.library.infos()}
 

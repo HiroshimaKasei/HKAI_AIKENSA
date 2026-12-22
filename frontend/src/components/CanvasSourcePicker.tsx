@@ -11,7 +11,10 @@ import { api } from "@/api/client";
 export function CanvasSourcePicker({
   value,
   onChange,
+  profile,
 }: {
+  /** Only the saved pictures of this camera set. */
+  profile?: string;
   value: string | null;
   onChange: (sample: string | null) => void;
 }) {
@@ -32,7 +35,7 @@ export function CanvasSourcePicker({
       return out.sort((a, b) => b.saved_at.localeCompare(a.saved_at));
     },
   });
-  const list = samples.data ?? [];
+  const list = (samples.data ?? []).filter((s) => !profile || s.profile === profile);
   const many = new Set(list.map((s) => s.profile)).size > 1;
   // a deleted image falls back to the live cameras
   useEffect(() => {

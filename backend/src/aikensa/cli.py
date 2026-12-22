@@ -344,31 +344,45 @@ def calib_synth_scene(
     height: int = 2048,
     station: StationOpt = None,
 ) -> None:
-    """Render a simulated calibration scene (both boards, known lens) for the 'devcalib' station."""
+    """Render a simulated calibration scene (both boards, known lens) for every camera of a development
+    station ('devcalib': 2 cameras, 'dev8': 8 cameras in 2 camera sets)."""
     import numpy as np
 
+    from aikensa.domain.calibration import DEFAULT_SET
     from aikensa.imageio import imwrite
     from aikensa.runtime.local_settings import load_effective_station
     from aikensa.vision import boards, synthetic
 
     settings = _settings(station)
-    cfg = load_effective_station(settings.paths, settings.station).calibration
+    station_cfg = load_effective_station(settings.paths, settings.station)
+    cfg = station_cfg.calibration
     root = settings.paths.resolve_data(out)
     size = (width, height)
     lens = synthetic.demo_lens(size, fx=3.0 * width)
-    hs = synthetic.demo_two_camera_homographies(cfg.canvas, size)
-    canvas_img = boards.render_canvas(
-        cfg.canvas, cfg.template_board, px_per_square=round(cfg.canvas.square_px)
-    )
+    if not cfg.camera_sets and station_cfg.merge_camera_ids == ["cam1", "cam2"]:
+        scene = {
+            c: (cfg.canvas, h) for c, h in synthetic.demo_two_camera_homographies(cfg.canvas, size).items()
+        }
+    else:  # every camera set has its own canvas; a camera in several sets is drawn for the first one
+        scene = {}
+        for name in [s.name for s in cfg.camera_sets] or [DEFAULT_SET]:
+            cv, ids = cfg.canvas_of(name), station_cfg.set_camera_ids(name)
+            for c, h in synthetic.demo_homographies(cv, size, ids).items():
+                scene.setdefault(c, (cv, h))
+    canvas_img = None
+    drawn = None
     rng = np.random.default_rng(7)
-    for cam, h in hs.items():
+    for cam, (cv, h) in scene.items():
+        if canvas_img is None or cv != drawn:
+            canvas_img = boards.render_canvas(cv, cfg.template_board, px_per_square=round(cv.square_px))
+            drawn = cv
         d = root / cam
         d.mkdir(parents=True, exist_ok=True)
         for old in d.glob("*.png"):
             old.unlink()
         imwrite(
             d / "a_template.png",
-            synthetic.template_view(cfg.canvas, cfg.template_board, h, lens, size, canvas_img),
+            synthetic.template_view(cv, cfg.template_board, h, lens, size, canvas_img),
         )
         for i, img in enumerate(
             synthetic.random_board_views(cfg.intrinsic_board, lens, views, rng, px_per_square=40)

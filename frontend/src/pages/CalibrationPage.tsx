@@ -46,7 +46,8 @@ import {
 } from "@/api/client";
 import { PointsOverlay, PolygonsOverlay } from "@/components/ImageOverlay";
 import { DetectedBoardOverlay, OrientationNotice } from "@/components/BoardOrientation";
-import { BoardOutlineOverlay, CAMERA_COLORS, TemplateGuideCard } from "@/components/TemplateGuide";
+import { cameraColor, setOf, setOptions } from "@/cameraSets";
+import { BoardOutlineOverlay, TemplateGuideCard } from "@/components/TemplateGuide";
 import type { CalibTab } from "@/components/CalibrationNotReady";
 import { LensQualityCard } from "@/components/LensQualityCard";
 import { LivePreview } from "@/components/LivePreview";
@@ -54,7 +55,6 @@ import { MergeAdjustPanel } from "@/components/MergeAdjustPanel";
 import { MergePreview } from "@/components/MergePreview";
 
 const fmt = (v: number | null | undefined, d = 3) => (v == null ? "-" : v.toFixed(d));
-const COLORS = ["#4dabf7", "#ff922b", "#51cf66", "#f06595"];
 
 function useCalibration() {
   return useQuery({ queryKey: ["calibration"], queryFn: api.calibration, refetchInterval: 10000 });
@@ -443,6 +443,20 @@ function HomographyCard({
   );
 }
 
+/** Which camera set (カメラ構成) is calibrated / shown; nothing to choose on a PC with one. */
+function SetPicker({ status, value, onChange }: { status: CalibrationStatus; value: string; onChange: (v: string) => void }) {
+  const { t } = useTranslation();
+  if (status.profiles.length < 2) return <span />;
+  return (
+    <Group gap="xs">
+      <Text size="sm" fw={600}>
+        {t("camSet.choose")}
+      </Text>
+      <SegmentedControl value={value} onChange={onChange} data={setOptions(t, status)} />
+    </Group>
+  );
+}
+
 function HomographyTab({ status }: { status: CalibrationStatus }) {
   const { t } = useTranslation();
   const [profile, setProfile] = useState(status.profiles[0]?.name ?? "default");
@@ -452,7 +466,7 @@ function HomographyTab({ status }: { status: CalibrationStatus }) {
   return (
     <Stack>
       <Group justify="space-between">
-        <SegmentedControl value={profile} onChange={setProfile} data={status.profiles.map((p) => p.name)} />
+        <SetPicker status={status} value={profile} onChange={setProfile} />
         <Text size="sm" c="dimmed">
           {t("calib.templateHelp", {
             squares: status.template_board.squares.join("×"),
@@ -463,7 +477,7 @@ function HomographyTab({ status }: { status: CalibrationStatus }) {
       {layout.data && <TemplateGuideCard layout={layout.data} detections={dets} />}
       <ProfileTable status={status} profile={profile} />
       <SimpleGrid cols={{ base: 1, lg: 2 }}>
-        {status.merge_cameras.map((c, i) => {
+        {setOf(status, profile).cameras.map((c, i) => {
           const cam = layout.data?.cameras.find((x) => x.camera_id === c);
           return (
             <HomographyCard
@@ -471,7 +485,7 @@ function HomographyTab({ status }: { status: CalibrationStatus }) {
               profile={profile}
               cameraId={c}
               camera={cam}
-              overlay={cam ? <BoardOutlineOverlay camera={cam} color={CAMERA_COLORS[i % 4]!} /> : undefined}
+              overlay={cam ? <BoardOutlineOverlay camera={cam} color={cameraColor(i)} /> : undefined}
               onDetected={(d) => setDets((s) => ({ ...s, [c]: d }))}
             />
           );
@@ -493,14 +507,16 @@ function MergeTab({ status, onGo }: { status: CalibrationStatus; onGo: (tab: Cal
     retry: false,
   });
   const capture = useMutation({ mutationFn: () => api.mergeCapture(profile) });
-  const { width: cw, height: ch } = status.canvas;
-  const [crop, setCrop] = useState<CanvasRect>({ x: 0, y: Math.round(ch * 0.45), w: cw, h: Math.round(ch * 0.12) });
+  const { width: cw, height: ch } = setOf(status, profile).canvas ?? status.canvas;
+  const band = (): CanvasRect => ({ x: 0, y: Math.round(ch * 0.45), w: cw, h: Math.round(ch * 0.12) });
+  const [crop, setCrop] = useState<CanvasRect>(band);
+  useEffect(() => setCrop(band()), [cw, ch]); // eslint-disable-line react-hooks/exhaustive-deps -- another set, another canvas
   const [cropUrl, setCropUrl] = useState<string | null>(null);
 
   const polygons = Object.entries(info.data?.footprints ?? {}).map(([cam, pts], i) => ({
     key: cam,
     points: pts,
-    color: COLORS[i % COLORS.length] ?? "#4dabf7",
+    color: cameraColor(i),
   }));
   polygons.push({
     key: t("calib.crop"),
@@ -526,13 +542,13 @@ function MergeTab({ status, onGo }: { status: CalibrationStatus; onGo: (tab: Cal
   return (
     <Stack>
       <Group justify="space-between">
-        <SegmentedControl
+        <SetPicker
+          status={status}
           value={profile}
           onChange={(v) => {
             setProfile(v);
             setPart(null);
           }}
-          data={status.profiles.map((p) => p.name)}
         />
         <Text size="sm" c="dimmed">
           {t("calib.canvasInfo", { w: cw, h: ch })}

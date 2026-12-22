@@ -7,6 +7,9 @@ single inspection is not 0 s of work. 出来高 = inspections / 稼働時間 (pa
 稼働時間 / inspections (seconds per part: 3600 / サイクルタイム = 出来高). The AI time (``duration_ms``) is
 only the recipe run of one inspection (models + measuring), not the operator's handling between inspections.
 
+Parts inspected with one press (inspection layout) took the same time: it counts once in the total and once
+for each different part of the press.
+
 Daily-check inspections (日常点検 gauge) are reported apart and never counted as production. RECHECK is
 counted on its own (not NG), like the counters. Counter adjustments made by hand are not inspections and are
 not counted here.
@@ -31,6 +34,7 @@ class Insp:
     status: str
     reason: str | None
     duration_ms: float | None
+    press: str | None = None  # parts inspected together (inspection layout) share it
 
 
 @dataclass
@@ -111,6 +115,7 @@ def summarize(
     reasons: Counter[str] = Counter()
     stopped_s = 0.0
     prev: Insp | None = None
+    press_s, press_parts = 0.0, set[str]()  # running time of the current press, the parts that have it
     for r in prod:
         part = parts.get(r)
         total.add(r, now)
@@ -118,6 +123,12 @@ def summarize(
         hours[r.ts.hour]["ok" if r.status == "OK" else "recheck" if r.status == "RECHECK" else "ng"] += 1
         if r.status != "OK":
             reasons[r.reason or "UNKNOWN"] += 1
+        if prev is not None and r.press is not None and r.press == prev.press:
+            if r.recipe_id not in press_parts:
+                part.active_s += press_s
+                press_parts.add(r.recipe_id)
+            prev = r
+            continue
         gap = (r.ts - prev.ts).total_seconds() if prev else None
         if gap is not None and gap <= idle_gap_s:
             run_s = gap  # the time since the previous inspection was spent on this one
@@ -127,6 +138,7 @@ def summarize(
             run_s = (r.duration_ms or 0.0) / 1000.0  # first inspection of a run
         total.active_s += run_s
         part.active_s += run_s
+        press_s, press_parts = run_s, {r.recipe_id}
         prev = r
 
     is_today = now.date().isoformat() == day

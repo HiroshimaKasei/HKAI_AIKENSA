@@ -37,6 +37,8 @@ import { ImageSharePanel } from "@/components/ImageSharePanel";
 import { ModelUpdatesPanel } from "@/components/ModelUpdatesPanel";
 import { SamSettingsPanel } from "@/components/SamSettingsCard";
 import { StateBadge } from "@/components/StateBadge";
+import { CameraLayoutCard } from "@/components/CameraLayoutCard";
+import { DioCard } from "@/components/DioCard";
 import { ThisPcForm } from "@/components/ThisPcCard";
 import {
   DisplayCard,
@@ -44,7 +46,6 @@ import {
   MetricsCard,
   MySqlSettingsCard,
   PlcTimingCard,
-  SioAddressCard,
 } from "@/components/StationSettingsCards";
 import { useStatus } from "@/hooks/useStatus";
 
@@ -446,13 +447,18 @@ export function SettingsPage() {
               <DevicesCard data={q.data} />
             </Box>
           )}
+          <Box mt="md">
+            <CameraLayoutCard />
+          </Box>
         </Tabs.Panel>
         <Tabs.Panel value="image" style={fit ? fillStyle() : undefined}>
           {q.data && <CameraControlsCard cameraIds={q.data.cameras.map((c) => c.id)} fit={fit} />}
         </Tabs.Panel>
         <Tabs.Panel value="plc" style={panel}>
-          <SioAddressCard />
-          <PlcTimingCard />
+          <Stack>
+            <DioCard />
+            <PlcTimingCard />
+          </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="display" style={panel}>
           <DisplayCard />

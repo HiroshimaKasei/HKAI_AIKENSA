@@ -7,10 +7,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { boardImageUrl, type CalibrationLayout, type Detection } from "@/api/client";
+import { cameraColor } from "@/cameraSets";
 import { ImageOverlay } from "@/components/ImageOverlay";
 
 type Pt = [number, number];
-export const CAMERA_COLORS = ["#228be6", "#fd7e14", "#40c057", "#be4bdb"];
 const poly = (pts: readonly (readonly number[])[]) => pts.map(([x, y]) => `${x},${y}`).join(" ");
 
 export function TemplateGuideCard({
@@ -50,7 +50,7 @@ export function TemplateGuideCard({
     (detections[c.camera_id]?.ids ?? []).map((id) => {
       const col = (id % (cols - 1)) + 1;
       const row = Math.floor(id / (cols - 1)) + 1;
-      return <circle key={`${c.camera_id}-${id}`} cx={bx + col * sq} cy={by + row * sq} r={sq * 0.16} fill={CAMERA_COLORS[i % 4]} />;
+      return <circle key={`${c.camera_id}-${id}`} cx={bx + col * sq} cy={by + row * sq} r={sq * 0.16} fill={cameraColor(i)} />;
     }),
   );
 
@@ -105,7 +105,7 @@ export function TemplateGuideCard({
           </text>
           {ticks}
           {layout.cameras.map((c, i) => {
-            const col = CAMERA_COLORS[i % 4];
+            const col = cameraColor(i);
             return (
               <g key={c.camera_id}>
                 {show !== "current" && c.reference && (
@@ -134,7 +134,7 @@ export function TemplateGuideCard({
         <Group gap="lg" align="flex-start">
           {layout.cameras.map((c, i) => (
             <Stack key={c.camera_id} gap={2}>
-              <Text fw={700} c={CAMERA_COLORS[i % 4]}>
+              <Text fw={700} c={cameraColor(i)}>
                 {c.camera_id}
               </Text>
               <Text size="sm">

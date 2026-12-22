@@ -6,8 +6,8 @@ This manual is for the engineers who install, set up and maintain AIKENSA: the P
 
 ### How it works
 
-1. Two cameras (DFK 33UX178, 3072×2048) take a picture of the part.
-2. Each image is corrected for lens distortion, then merged by a homography onto one **canvas** (6751×3638 px, in the template board's coordinates).
+1. One to eight cameras (DFK 33UX178, 3072×2048) take a picture of the part.
+2. Each image is corrected for lens distortion, then merged by a homography onto one **canvas** (6751×3638 px, in the template board's coordinates). With more cameras, every **camera set** can have a canvas of its own.
 3. The part image is cut from the canvas with the part's **crop area**.
 4. The part's **recipe** (steps such as detection, classification and pitch measurement) runs on the part image and gives OK / NG / RECHECK.
 5. The result is stored in this PC's database and image folder, and sent to MySQL (the central server).
@@ -34,6 +34,7 @@ Settings live in two places: the part file and this PC. Always be aware which on
 |---|---|
 | Setup | Checklist for preparing a new PC |
 | Parts & recipes | Every setting of a part; export and import of part packages |
+| Inspection builder | Make layouts that inspect several parts with one press |
 | Models | AI model status, import, linking and history |
 | Detection viewer | Run a recipe on one image without inspecting |
 | Data acquisition | Save images for training |
@@ -99,9 +100,9 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 |---|---|---|---|
 | 1 | This PC (station name) | The station has a name | [Settings → This PC](#settings) |
 | 2 | Install | AIKENSA runs (without a GPU, slowly on the CPU) | [System](#system) |
-| 3 | Cameras | Both cameras run | [Settings → Cameras](#cameras) |
+| 3 | Cameras | All cameras run | [Settings → Cameras](#cameras) |
 | 4 | Lens calibration | Each camera is calibrated | [Calibration](#calibration) |
-| 5 | Merging the two cameras (homography) | The homographies are valid | [Calibration](#calibration) |
+| 5 | Merging the cameras (homography) | The homographies of every camera set are valid | [Calibration](#calibration) |
 | 6 | Parts, AI models and crops | Parts exist and their models are ready | [Parts & recipes](#parts), [Models](#models) |
 
 - Each step has a badge: Done (green), Check (yellow), To do (red). The buttons on the right open the screen where the step is done.
@@ -140,16 +141,16 @@ Common behaviour of most cards:
 - **Kind of machine**: the station template (e.g. Production line (2 IC4 cameras + SiO)). Change it with **Change kind of machine…** → **Change and restart** (not during an inspection).
 
 > [!NOTE]
-> The pictures in this manual were taken on a simulated development station. That is why they say "running on a development station" and do not show the kind of machine or the SiO settings. A real station shows them.
+> The pictures in this manual were taken on a simulated development station. That is why they say "running on a development station" do not show the kind of machine, and the number of cameras cannot be changed there. A real station shows them.
 
 ### Cameras {#cameras}
 
 ![Settings → Cameras](img/e-settings-cameras.jpg)
 
-**Camera roles (cam1 = left / cam2 = right)**: choose by serial number which physical camera is cam1 and which is cam2.
+**Camera roles**: choose by serial number which physical camera is cam1, cam2 and so on.
 
-1. Check that "Connected cameras" lists two DFK 33UX178 marked as supported.
-2. For cam1 (left) and cam2 (right), choose the **Camera (serial number)**. Check left and right on the live images; if they are the wrong way round, press **Swap cam1 and cam2**.
+1. Check that "Connected cameras" lists as many DFK 33UX178 as you use, marked as supported.
+2. Choose each **Camera (serial number)** and check on the live image what it sees (with two cameras: cam1 = left, cam2 = right; if they are the wrong way round, press **Swap cam1 and cam2**).
 3. **Turn image 180°**: set it to match the mounting (template default ON).
 4. **Requested fps (capture limit)**: the station default is 15 fps. Higher values load the CPU and USB more.
 5. **Move calibration with the camera** (default ON): when cameras are swapped, the lens calibration, homographies and manual adjustments follow the physical camera (serial).
@@ -159,6 +160,19 @@ Common behaviour of most cards:
 > - Changing the 180° rotation converts the calibration exactly: no recalibration is needed.
 > - After **replacing** a camera, assign the new serial and redo the lens calibration and the homography.
 > - Only the DFK 33UX178 (3072×2048) can be used. Other models are shown as not supported.
+
+**Number of cameras and camera sets**: further down on the same page.
+
+1. Set the **Number of cameras** (1 to 8), with names if you like (e.g. front 1).
+2. A **camera set** is a group of cameras that are merged together. Every set has its own canvas and its own homographies. If everything goes into one picture, keep the set "Main". For separate views, such as front and back, use **Add a camera set**. A camera may be in two sets (its lens is calibrated once, for both).
+3. Press **Save and restart**. After the restart, choose the serial numbers of the added cameras under Camera roles above.
+4. Calibrate the lens of every new camera and the homography of every new set ([Calibration](#calibration)).
+5. Each part says which set it is inspected with: Parts & recipes → Area & windows → **Camera set used** (shown when there are two or more sets). Check the crop after changing it.
+
+> [!NOTE]
+> - The daily-check gauge measures the "Main" set only. There is no daily check for other sets yet.
+> - When the number is reduced, the settings and calibration of the unused cameras are kept.
+> - Several 3072×2048 cameras need separate USB3 controllers. On a single one the images lag or drop out.
 
 ### Image {#image}
 
@@ -175,14 +189,49 @@ Adjust exposure, gain, white balance, hue, saturation, gamma, black level, sharp
 
 ![Settings → PLC input](img/e-settings-plc.jpg)
 
-**SiO unit (PLC I/O) address** (shown on real stations only):
+**PLC connection, inputs and outputs**: how this PC talks to the PLC, and what every input and output does.
 
-1. Put this PC's network adapter in the SiO unit's network (e.g. 192.168.0.x / 255.255.255.0).
-2. Enter the **IP address** (default 192.168.0.100) and the **port** (default 40001).
-3. Press **Test connection**. "The unit answers. Inputs 0–15: …" means OK. The test only reads the inputs once; it never writes outputs.
-4. Press **Save and connect**. It reconnects at once and shows "Connected" (not during an inspection).
+1. Put this PC's network adapter in the PLC's network (e.g. 192.168.0.x / 255.255.255.0).
+2. Choose the **Protocol** and enter the IP address and port.
+3. For Modbus and SLMP, set the range that is read (inputs) and, if you need it, **Write to the PLC** (outputs).
+4. Press **Test connection**. "Answer received" means OK. The test reads the inputs once and writes nothing.
+5. Assign the **inputs** and **outputs** and press **Save and connect** (not during an inspection). With outputs, a question comes first.
 
-**PLC inspect button timing**: the inspect button is input 0. A press is recognised when it lasts at least "poll interval + debounce".
+| Protocol | For | Note |
+|---|---|---|
+| SiO unit | The I/O unit of the present stations | Default 192.168.0.100, port 40001 |
+| Modbus TCP | PLCs and remote I/O of many makers | Addresses from 0. Coils, discrete inputs and registers |
+| SLMP (MC protocol 3E) | Mitsubishi iQ-R / iQ-F / Q / L | Open a TCP connection in binary code on the PLC. Only M, L, B, D, W (not X, Y) |
+
+> [!WARNING] The output range belongs to AIKENSA
+> AIKENSA writes the whole range of "Write to the PLC", also the points without a function. Choose addresses the PLC program uses for nothing else. If an output moves equipment, make sure it is safe before you save. Never use these signals for an emergency stop or a safety circuit.
+
+**What inputs can do** (once, when they switch on):
+
+| Function | Meaning |
+|---|---|
+| Start an inspection | The same as the inspect button |
+| Inspection allowed | Inspections are possible only while it is on. No connection counts as not allowed |
+| OK / NG count ±1, NG → OK, OK → NG | The same as correcting the counts on the Inspection screen. Only the **count** changes, never a saved result or its verdict |
+| Reset the lot count | Held for at least 500 ms, against mistakes |
+| Confirm bundling / packing | The same as the OK button on the screen |
+| Select a part | One input stands for one part (or one inspection layout) |
+| Bit of the part code + take over | For many parts. The PLC sets the code, then switches "take over" on. The codes are in the table **Part codes** |
+| Next / previous part | In the order of the part codes |
+| Part lies at a position | Part sensor of a position (P1 …) of the [inspection layout](#layouts). A position without a part is not inspected and not counted |
+| Save a picture for training | With the settings of [Data acquisition](#acquisition) |
+| Result has been read | Clears the result outputs (OK, NG …) |
+
+**What outputs can tell**: ready to inspect, inspecting, result is there, OK, NG, RECHECK, inspection failed, bundling / packing waits for confirmation, an input could not be carried out, code of the selected part, sign of life (blinks), camera problem. For every position of the [inspection layout](#layouts): OK, not OK, waiting, lamp (blinks = waiting, on = not OK).
+
+- A result stays on until the next inspection. With a **Pulse** time it is on for that time only.
+- "NG" is on for RECHECK too. When an inspection fails and there is no result, neither OK nor NG is given ("Inspection failed" is on).
+- On the PLC, treat a sign of life that stops blinking as "AIKENSA is not running".
+
+> [!NOTE] When the part the PLC asks for cannot be selected
+> After a code that is not in the table, or a part that cannot be used, no inspection is possible until a part is selected again. Otherwise the part before it would be inspected by mistake.
+
+**PLC inspect button timing**: used for every input. A press is recognised when it lasts at least "poll interval + debounce".
 
 | Field | Default | Adjust |
 |---|---|---|
@@ -390,7 +439,7 @@ backend\.venv\Scripts\python.exe -m aikensa mcp tools
 
 ## Calibration {#calibration}
 
-Calibration turns the two camera images into one undistorted canvas. Do it in this order: **lens → homography → check**.
+Calibration turns the camera images into one undistorted canvas. With two or more camera sets, choose the set at the top of the homography and merge tabs; a lens is calibrated once per camera. Do it in this order: **lens → homography → check**.
 
 | Board | Size | Used for |
 |---|---|---|
@@ -403,13 +452,13 @@ Make a printable image with `backend\.venv\Scripts\python.exe -m aikensa calib b
 
 ![Lens calibration](img/e-calib-lens.jpg)
 
-1. Choose the camera (cam1 / cam2).
+1. Choose the camera (cam1, cam2 …).
 2. Hold the small board in front of the camera and press **Test board detection** to check that its corners are found.
 3. Press **Add view**. Move and tilt the board between views (a view at the same place is refused).
 4. Cover the centre, the edges and especially the **four corners**. Continue until the coverage grid has no red (empty) cell.
 5. With 8 views or more (more is better), press **Calibrate**.
 6. Check that the **reprojection error is below 1.0 px** (no "poor accuracy" badge) and press **Save**.
-7. Do the same for the other camera.
+7. Do the same for the other cameras.
 
 ![Lens calibration coverage](img/e-calib-lens-quality.jpg)
 
@@ -429,16 +478,16 @@ Main reasons a view is refused:
 
 1. Lay the large template board flat on the jig, with no creases and no lifted corners.
 2. Put the **red square (origin, column 1 / row 1)** at the top left, as in the placement guide. A board turned 180° swaps left and right in the merged image.
-3. In each camera's live view, line the board's outer edge up with the yellow dashed outline. The middle columns must be seen by both cameras.
+3. In each camera's live view, line the board's outer edge up with the yellow dashed outline. Neighbouring cameras must see some of the same columns.
 4. Press **Test board detection** for each camera and check "Board orientation OK."
-5. Without moving the board, press **Compute & save** for cam1 and for cam2.
+5. Without moving the board, press **Compute & save** for every camera of the set. Each camera needs at least 20 board corners.
 6. Check that the state is OK and the reprojection error (RMS) is 1.5 px or less.
 
 ### 3. Merged canvas & crop
 
 ![Merged canvas](img/e-calib-merge.jpg)
 
-1. The live merged image of both cameras is shown. Dashed frames are each camera's area; the yellow frame is the crop check area.
+1. The live merged image of the set's cameras is shown. Dashed frames are each camera's area; the yellow frame is the crop check area.
 2. Put the yellow frame on the seam between the cameras and use **Show crop (full resolution)** to check that lines meet at the seam.
 3. If they do not, use **Manual adjustment** to shift, scale and rotate each camera a little, then **Save adjustment**. A per-part adjustment (for parts at another distance to the cameras) is possible too. The same manual adjustment opens from the **Camera adjust** button on the **Inspection** screen (previewing that part's crop, with "Per part" chosen).
 4. **Save full-resolution canvas** saves a merged image that can be used to set part crops (without cameras or parts).
@@ -460,9 +509,9 @@ Main reasons a view is refused:
 
 ![I/O (PLC)](img/e-io.jpg)
 
-- **Inputs** (IN0–IN15): green = on; blue outline = the inspection trigger (IN0).
-- **Outputs** (OUT0–): written only when output bits are set in the station file (none by default).
-- **I/O events**: a live log of I/O events and inspection triggers. Press the PLC button and check that IN0 turns green and an event appears.
+- **Inputs** (IN0–): green = on; blue outline = the input that starts an inspection. The assigned functions are listed below.
+- **Outputs** (OUT0–): only the outputs assigned on [Settings → PLC input](#plc) are written (none by default).
+- **I/O events**: a live log of I/O events and inspection triggers. Press the PLC button and check that the input turns green and an event appears. An order that could not be carried out shows its reason.
 - With simulated I/O, clicking an input toggles it, and **Press inspect button** sends a 200 ms pulse.
 
 > [!WARNING] The software trigger is a real inspection
@@ -712,6 +761,42 @@ The page reads the newest list from the server when it opens (**Check now** read
 - **Archive**: the other PCs no longer see the part (a PC that already has it sees "Archived"; its part file stays). Every version stays, and **Restore** shows it again.
 - **Delete from the server**: every version is removed from the server; this cannot be undone. The part files on the PCs stay, so this PC can publish it again.
 
+## Inspection builder {#layouts}
+
+For inspecting **several parts with one press** in one merged image (for example three strips on one large jig). Which part lies where is saved as an **inspection layout**. It can hold the same part several times or different parts.
+
+![Inspection builder](img/e-layouts.jpg)
+
+1. Finish the [calibration](#calibration) and the settings of the parts (crop, models, tolerances) first. A layout uses the parts as they are.
+2. Press **New** and enter a name.
+3. Choose the **arrangement** (vertical, horizontal or grid). Under **Add positions**, choose the part and the number and press **Add**. At most 16 positions.
+4. Drag the frames onto the parts in the merged image. Arrow keys move by 1 px, Shift + arrow keys by 10 px. Use **Rotation** for a part that lies at an angle.
+5. **Run the test** inspects every position once. Nothing is saved or counted.
+6. Press **Save**, then **Use for inspection**. Workers can also choose the layout on the Select part screen.
+
+**There are two arrangements**
+
+| Setting | Meaning |
+|---|---|
+| Arrangement (on the merged image) | Where the parts really lie. Used when you add positions. **Re-arrange the positions** also moves the ones already placed, in the order P1, P2 … An empty distance is set automatically |
+| Arrangement on the inspection screen | How the worker sees the positions. It does not change what is inspected. Vertical suits long strips; horizontal or grid suits short parts |
+
+**For every position**
+
+- **Camera set**: with two or more sets, the merged image it is cut from.
+- **When nothing is found**: "NG" where a part must always lie, "Empty, not counted" where a part may be left out. When only some of a part is found, it is always NG.
+- **Inspect this position**: when off, only this position is left out. The Inspection screen shows "Not inspected".
+
+**Results**
+
+- Every part has its own verdict, count, images, result and MySQL row. The results are marked P1, P2 …
+- The verdict of the whole press is NG if one part is NG, and RECHECK if there is no NG but a RECHECK.
+- Bundling and packing count each part number over all its positions.
+- Part sensors and a lamp for every position are possible ([Settings → PLC input](#plc)).
+
+> [!NOTE] Other PCs
+> Layouts are saved on this PC (`data\settings\<station>\layouts`). They are not in part packages or the asset manager. The positions depend on how the cameras are mounted, so make them on each PC.
+
 ## Models {#models}
 
 Check AI models (.pt) and link them to a part's model slots. Recipes refer to models by an alias (e.g. `828XXW0X0P/clip@current`), so updating a model never edits a recipe.
@@ -837,7 +922,7 @@ Saves images only, without inspecting (no verdict, counters or MySQL). Use it to
 
 ![Data acquisition](img/e-acquisition.jpg)
 
-1. Choose **Image to save**: Part region (to retrain an existing part's model), Merged, or Raw cameras.
+1. Choose **Image to save**: Part region (to retrain an existing part's model), [Inspection layout](#layouts) (one image per position), Merged, or Raw cameras.
 2. For a part region, choose the **Part**. Use **PNG (lossless, recommended)**.
 3. **Destination**: base folder (empty = the default place; USB or network folders work too), folder (e.g. `<part>/OK`) and file name prefix (OK_ / NG_).
 4. Capture:
@@ -902,7 +987,7 @@ Not a GPU or driver problem: PyTorch cannot start because the Microsoft Visual C
 ### The I/O (PLC) drops out
 
 - The header shows "I/O: Disconnected", the dashboard "PLC not connected". It reconnects by itself (at least every 30 s).
-- Check the LAN cable, the SiO power and the PC adapter's address and subnet, then **Test connection** and **Save and connect** on Settings → PLC input.
+- Check the LAN cable, the power of the PLC (SiO) and the PC adapter's address and subnet, then **Test connection** and **Save and connect** on Settings → PLC input.
 
 ### The server does not answer
 

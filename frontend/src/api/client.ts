@@ -27,6 +27,12 @@ export type HfModel = Schemas["HfModelOut"];
 export type HfFiles = Schemas["HfFilesOut"];
 export type CameraStatus = Schemas["CameraStatusOut"];
 export type IoStatus = Schemas["IoStatusOut"];
+export type DioSettings = Schemas["DioSettingsOut"];
+export type DioIo = DioSettings["io"];
+export type DioFunctions = Schemas["DioFunctions"];
+export type DioInput = Schemas["DioInput"];
+export type DioOutput = Schemas["DioOutput"];
+export type StationCameras = Schemas["StationCamerasOut"];
 export type SystemInfo = Schemas["SystemInfo"];
 export type QuitInfo = Schemas["QuitInfo"];
 export type AikensaEvent = Schemas["EventOut"];
@@ -85,6 +91,16 @@ export type AliasDetail = Schemas["AliasDetailOut"];
 export type Production = Schemas["ProductionStatusOut"];
 export type PartTimer = Schemas["PartTimerOut"];
 export type LastResult = Schemas["LastResultOut"];
+export type ProductionPart = Schemas["ProductionPartOut"];
+export type ProductionLayout = Schemas["ProductionLayoutOut"];
+export type PositionResult = Schemas["PositionResultOut"];
+export type Prompt = Schemas["PromptOut"];
+export type InspectionLayout = Schemas["InspectionLayout"];
+export type LayoutPosition = Schemas["LayoutPosition"];
+export type LayoutRow = Schemas["LayoutOut"];
+export type LayoutPart = Schemas["LayoutPartOut"];
+export type LayoutProblem = Schemas["LayoutProblemOut"];
+export type LayoutTest = Schemas["LayoutTestOut"];
 export type Counters = Schemas["CountersOut"];
 export type ResultRow = Schemas["ResultRowOut"];
 export type ResultDetail = Schemas["ResultDetailOut"];
@@ -598,10 +614,14 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-  setIoAddress: (body: Schemas["IoAddressIn"]) =>
-    request<IoTiming>("/api/settings/io/address", { method: "PUT", body: JSON.stringify(body) }),
-  testIoAddress: (body: Schemas["IoTestIn"]) =>
-    request<Schemas["IoTestOut"]>("/api/settings/io/test", { method: "POST", body: JSON.stringify(body) }),
+  dio: () => request<DioSettings>("/api/settings/dio"),
+  /** null = back to the station file */
+  setDio: (io: DioIo | null) => request<DioSettings>("/api/settings/dio", { method: "PUT", body: JSON.stringify({ io }) }),
+  testDio: (io: DioIo) =>
+    request<Schemas["IoTestOut"]>("/api/settings/dio/test", { method: "POST", body: JSON.stringify({ io }) }),
+  stationCameras: () => request<StationCameras>("/api/this-pc/cameras"),
+  setStationCameras: (body: Schemas["StationCamerasIn"]) =>
+    request<StationCameras>("/api/this-pc/cameras", { method: "PUT", body: JSON.stringify(body) }),
   mysqlSettings: () => request<MySqlSettings>("/api/settings/mysql"),
   thisPc: () => request<ThisPc>("/api/this-pc"),
   setThisPc: (body: Schemas["ThisPcIn"]) =>
@@ -817,16 +837,31 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ result_id }),
     }),
-  adjustCounters: (ok_delta: number, ng_delta: number) =>
+  /** ``part``: needed when the selected layout inspects several parts (each has its own count). */
+  adjustCounters: (ok_delta: number, ng_delta: number, part?: string) =>
     request<Counters>("/api/production/counters", {
       method: "POST",
-      body: JSON.stringify({ action: "adjust", ok_delta, ng_delta }),
+      body: JSON.stringify({ action: "adjust", ok_delta, ng_delta, part }),
     }),
-  resetLot: () =>
+  resetLot: (part?: string) =>
     request<Counters>("/api/production/counters", {
       method: "POST",
-      body: JSON.stringify({ action: "reset" }),
+      body: JSON.stringify({ action: "reset", part }),
     }),
+  setPartPpms: (part: string, ppms: string | null) =>
+    request<Production>("/api/production/ppms", { method: "PUT", body: JSON.stringify({ part, ppms }) }),
+  layouts: () => request<Schemas["LayoutsOut"]>("/api/layouts"),
+  layoutParts: () => request<LayoutPart[]>("/api/layouts/parts"),
+  checkLayout: (layout: InspectionLayout) =>
+    request<LayoutProblem[]>("/api/layouts/check", { method: "POST", body: JSON.stringify(layout) }),
+  /** Nothing is stored. ``samples``: camera set -> saved merged canvas; the others use the cameras. */
+  testLayout: (layout: InspectionLayout, samples: Record<string, string>) =>
+    request<LayoutTest>("/api/layouts/test", { method: "POST", body: JSON.stringify({ layout, samples }) }),
+  createLayout: (layout: InspectionLayout) =>
+    request<LayoutRow>("/api/layouts", { method: "POST", body: JSON.stringify(layout) }),
+  saveLayout: (layout: InspectionLayout) =>
+    request<LayoutRow>(`/api/layouts/${layout.id}`, { method: "PUT", body: JSON.stringify(layout) }),
+  deleteLayout: (id: string) => request<Schemas["LayoutsOut"]>(`/api/layouts/${id}`, { method: "DELETE" }),
   results: (q: ResultQuery = {}) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(q))
@@ -864,6 +899,9 @@ export const resultsCsvUrl = (q: ResultQuery, lang: string) => {
 /** The last result image (annotated); ``key`` busts the browser cache per result. */
 export const lastResultUrl = (key: number | string) =>
   `/api/production/last.jpg?k=${key}`;
+/** The picture of one position of the last press on a layout. */
+export const positionImageUrl = (no: number, press: string) =>
+  `/api/production/positions/${no}.jpg?k=${enc(press)}`;
 export const resultImageUrl = (id: number, kind: "nama" | "kekka") =>
   `/api/results/${id}/${kind}.jpg`;
 /** An image of the data acquisition folder; ``folder`` only keeps the browser cache apart per folder. */

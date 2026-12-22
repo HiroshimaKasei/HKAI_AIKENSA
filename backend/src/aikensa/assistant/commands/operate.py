@@ -10,7 +10,15 @@ from urllib.parse import urlencode
 from pydantic import Field
 
 from aikensa.api.routes.daily_check import daily_check
-from aikensa.assistant.commands.common import find_part, infos, labels, need_idle, need_part, production
+from aikensa.assistant.commands.common import (
+    find_part,
+    infos,
+    labels,
+    need_counted_part,
+    need_idle,
+    need_part,
+    production,
+)
 from aikensa.assistant.commands.read import result_view
 from aikensa.assistant.core import CommandError, Ctx, Inputs, NoInputs, Plan, command
 from aikensa.domain.results import OperatorEntry
@@ -23,6 +31,8 @@ REFUSED = {
     "busy": "an inspection is running",
     "draft": "the part is a draft (下書き)",
     "no_inspector": "no employee number is entered; every result must say who inspected it",
+    "interlock": "the PLC does not allow it now (its 検査許可 input is off)",
+    "part_refused": "the PLC asked for a part that could not be selected: select the part again first",
     "daily_check": "the 日常点検 (daily check with the gauge) is too old or not OK: do it on 日常点検 first",
 }
 
@@ -39,7 +49,7 @@ def select_part(ctx: Ctx, p: SelectPart) -> Plan:
     i = find_part(ctx, p.part, kind="part")
     prod = production(ctx)
     prod.check_part(i.id)  # enabled here, valid, not a draft: refused before the question is asked
-    old = prod.part
+    old = prod.selected
     if old == i.id:
         raise CommandError("no_change", f"{i.id} is already selected")
 
@@ -185,7 +195,7 @@ def _note(ctx: Ctx, note: str | None) -> str:
 
 def _adjust(ctx: Ctx, ok: int, ng: int, note: str | None) -> Plan:
     prod = production(ctx)
-    lot = prod.store.counters(need_part(ctx)).lot
+    lot = prod.store.counters(need_counted_part(ctx)).lot
     if lot.ok + ok < 0 or lot.ng + ng < 0:
         raise CommandError("bad_value", f"not done: a count cannot go below 0 (now OK {lot.ok}, NG {lot.ng})")
     if ok == 0 and ng == 0:
@@ -225,7 +235,7 @@ class SetCount(Inputs):
 def set_finished_count(ctx: Ctx, p: SetCount) -> Plan:
     """Set the finished count on the inspection screen to these numbers. No inspection is added."""
     need_idle(ctx)
-    lot = production(ctx).store.counters(need_part(ctx)).lot
+    lot = production(ctx).store.counters(need_counted_part(ctx)).lot
     ok = 0 if p.ok is None else p.ok - lot.ok
     ng = 0 if p.ng is None else p.ng - lot.ng
     return _adjust(ctx, ok, ng, p.note)
@@ -240,7 +250,7 @@ def reset_finished_count(ctx: Ctx, p: ResetCount) -> Plan:
     """Set the finished count of the selected part back to 0. Today's count keeps counting."""
     need_idle(ctx)
     prod = production(ctx)
-    lot = prod.store.counters(need_part(ctx)).lot
+    lot = prod.store.counters(need_counted_part(ctx)).lot
     old = f"OK {lot.ok} / NG {lot.ng}"
 
     def run() -> dict[str, Any]:
@@ -271,7 +281,6 @@ def confirm_prompt(ctx: Ctx, p: NoInputs) -> Plan:
 
     def run() -> dict[str, Any]:
         prod.prompt_done(rid)
-        ctx.state.bus.publish("production.prompt_done", result_id=rid)  # the 検査 page closes its window
         return {"confirmed": last["prompt"]["kind"], "result_id": rid}
 
     return Plan(
@@ -302,7 +311,7 @@ def start_daily_check(ctx: Ctx, p: Position) -> Plan:
     if not pos.valid:
         raise CommandError("refused", f"not done: position {p.position} has a problem: {pos.error}")
     prod = production(ctx)
-    old = prod.part
+    old = prod.selected
     ids = [x.recipe_id for x in d.positions]
 
     def run() -> dict[str, Any]:

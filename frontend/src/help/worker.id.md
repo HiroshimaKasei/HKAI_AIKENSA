@@ -2,7 +2,7 @@
 
 ## Pendahuluan {#intro}
 
-AIKENSA (inspeksi AI) memeriksa klip pada weatherstrip dengan kamera dan AI. Anda meletakkan part di jig lalu menekan tombol inspeksi: dua kamera memotret part, dan perangkat lunak menilai sendiri jumlah klip, jenisnya, dan pitch (jarak antarklip).
+AIKENSA (inspeksi AI) memeriksa klip pada weatherstrip dengan kamera dan AI. Anda meletakkan part di jig lalu menekan tombol inspeksi: kamera memotret part, dan perangkat lunak menilai sendiri jumlah klip, jenisnya, dan pitch (jarak antarklip).
 
 Buku panduan ini untuk operator yang menginspeksi part di lini produksi. Satu hari kerja biasa berjalan seperti ini:
 
@@ -61,7 +61,7 @@ Layar terdiri dari tiga bagian:
 2. **Tanggal dan waktu**: tanggal hari ini (hari) dan waktu sekarang, dari jam PC ini. Tampil di setiap layar.
 3. **Server**: koneksi ke AIKENSA itu sendiri. "Terhubung" (hijau) berarti normal.
 4. **I/O**: koneksi ke PLC (tombol inspeksi). "Terhubung" (hijau) berarti normal.
-5. **cam1 / cam2**: dua kamera. "Berjalan" (hijau) berarti normal.
+5. **cam1 / cam2**: kamera. "Berjalan" (hijau) berarti normal. Tiga kamera atau lebih ditampilkan sebagai satu, misalnya "Kamera 8".
 6. **Manual**: membuka buku panduan ini, pada bagian tentang layar yang sedang Anda buka.
 7. **日本語 / EN / ID**: mengganti bahasa layar (Jepang, Inggris, Indonesia).
 8. **Keluar**: keluar dari AIKENSA.
@@ -183,6 +183,9 @@ Isi sebuah kartu:
 > [!IMPORTANT] LH dan RH adalah part yang berbeda
 > LH dan RH dihitung secara terpisah. Selalu periksa warna dan teks lencana sisi agar sisi kiri dan kanan tidak tertukar.
 
+> [!NOTE] Tata letak inspeksi
+> Kartu di "Tata letak inspeksi" menginspeksi beberapa part dengan satu kali tekan.
+
 > [!NOTE]
 > Kartu tidak dapat dipilih selama inspeksi berlangsung. Tunggu sampai selesai.
 
@@ -229,6 +232,17 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 
 > [!NOTE] Jika muncul pertanyaan di kiri bawah layar (hanya di PC yang fiturnya dihidupkan teknisi)
 > Agen AI dapat bertanya, misalnya "Ganti part ke …. Apakah benar?". Tekan **Ya** hanya jika benar. Jika ragu, tekan **Tidak** atau tunggu saja (hilang setelah 20 detik dan tidak ada yang berubah).
+
+### Beberapa part dengan satu kali tekan {#inspection-layout}
+
+Jika Anda memilih **tata letak inspeksi** di layar Pilih part, beberapa part diinspeksi dengan satu kali tekan.
+
+![Menginspeksi beberapa part](img/w-inspection-layout.jpg)
+
+- **P1, P2 …** adalah tempat part diletakkan. Setiap tempat punya keputusan sendiri: bingkai hijau = OK, bingkai merah = NG. Ambil hanya part di tempat yang NG.
+- Keputusan besar berlaku untuk semuanya. Satu part NG membuatnya NG.
+- **Kosong** berarti tidak ada part di tempat itu. Tidak dihitung.
+- Setiap part dihitung satu per satu. Tekan gambar suatu tempat untuk memperbesarnya.
 
 ### Keputusan
 

@@ -19,6 +19,17 @@ export function IoPage() {
   const soft = useMutation({ mutationFn: api.trigger });
 
   if (!io) return null;
+  const named = (name: string, position?: number | null) => (position ? `P${position} ${name}` : name);
+  const inNames = Object.fromEntries(io.functions.inputs.map((r) => [r.bit, named(t(`dio.in.${r.function}`), r.position)]));
+  const outNames = Object.fromEntries(io.functions.outputs.map((r) => [r.bit, named(t(`dio.out.${r.function}`), r.position)]));
+  const legend = (names: Record<number, string>, prefix: string) =>
+    Object.keys(names).length > 0 && (
+      <Text size="sm" c="dimmed" mt={6}>
+        {Object.entries(names)
+          .map(([bit, name]) => `${prefix}${bit}: ${name}`)
+          .join(" · ")}
+      </Text>
+    );
 
   return (
     <Stack>
@@ -41,30 +52,30 @@ export function IoPage() {
           )}
           <div>
             <Text fw={600} mb={6}>
-              {t("io.inputs")}{" "}
-              <Text span c="dimmed" size="sm">
-                ({t("io.trigger")}: IN{io.trigger_bit})
-              </Text>
+              {t("io.inputs")}
             </Text>
             <IoBits
               bits={io.inputs}
               prefix="IN"
               highlight={io.trigger_bit}
+              names={inNames}
               onToggle={simulated ? (bit, value) => toggle.mutate({ bit, value }) : undefined}
             />
+            {legend(inNames, "IN")}
           </div>
           <div>
             <Text fw={600} mb={6}>
               {t("io.outputs")}
             </Text>
-            <IoBits bits={io.outputs} prefix="OUT" />
+            <IoBits bits={io.outputs} prefix="OUT" names={outNames} />
+            {legend(outNames, "OUT")}
           </div>
           <Group>
-            {simulated && (
+            {simulated && io.trigger_bit != null && (
               <Button
                 size="lg"
                 leftSection={<IconHandFinger size={20} />}
-                onClick={() => press.mutate(io.trigger_bit)}
+                onClick={() => press.mutate(io.trigger_bit!)}
               >
                 {t("io.pressButton")}
               </Button>
@@ -80,7 +91,7 @@ export function IoPage() {
         <Text fw={600} mb="sm">
           {t("io.eventLog")}
         </Text>
-        <EventList filter={(type) => type.startsWith("io.") || type === "inspection.trigger"} height={320} />
+        <EventList filter={(type) => type.startsWith("io.") || type.startsWith("dio.") || type === "inspection.trigger"} height={320} />
       </Card>
     </Stack>
   );

@@ -23,6 +23,7 @@ from aikensa.api.routes import (
     image_export,
     image_share,
     io,
+    layouts,
     local_ai,
     model_updates,
     new_part,
@@ -109,6 +110,7 @@ def create_app(
     app.include_router(variants.router)
     app.include_router(new_part.router)
     app.include_router(production.router)
+    app.include_router(layouts.router)
     app.include_router(image_export.router)
     app.include_router(image_share.router)
     app.include_router(daily_check.router)

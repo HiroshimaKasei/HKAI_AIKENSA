@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-AcquisitionSource = Literal["cameras", "merged", "part"]
+AcquisitionSource = Literal["cameras", "merged", "part", "layout"]
 
 
 class AcquisitionSettings(BaseModel):
@@ -19,7 +19,8 @@ class AcquisitionSettings(BaseModel):
     source: AcquisitionSource = Field(
         "part",
         description="part (default) = the canvas cut to a part's image region (what its models see, not the "
-        "whole canvas); cameras = raw frame of each camera; merged = the calibrated two-camera canvas",
+        "whole canvas); cameras = raw frame of each camera; merged = the calibrated canvas; "
+        "layout = the part image of every position of the inspection layout that is selected",
     )
     cameras: list[str] = Field([], description="Cameras saved for source 'cameras'; empty = all")
     profile: str = Field("default", description="Calibration profile for source 'merged'")

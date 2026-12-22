@@ -104,6 +104,29 @@ def demo_lens(
     return Lens(k, np.array([k1, k2, 0.0004, -0.0003, 0.0]), image_size)
 
 
+def demo_homographies(
+    canvas: CanvasSpec, image_size: tuple[int, int], cameras: list[str]
+) -> dict[str, np.ndarray]:
+    """1 to 8 cameras side by side over the canvas width, each with some overlap and its own perspective
+    (undistorted camera px -> canvas px)."""
+    w, h = image_size
+    cw, ch = canvas.width, canvas.height
+    src = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], np.float32)
+    n = len(cameras)
+    out = {}
+    for i, cam in enumerate(cameras):
+        half = (0.5 / n + (0.06 / n if n > 1 else 0.0)) * cw  # 12 % of a camera's share overlaps
+        cx = (i + 0.5) / n * cw
+        hh = min(half * h / w, 0.5 * ch)  # the camera's aspect ratio
+        k = 0.02 * half * (1 if i % 2 == 0 else -1)
+        cy = 0.5 * ch
+        dst = np.array(
+            [[cx - half, cy - hh + k], [cx + half, cy - hh], [cx + half, cy + hh - k], [cx - half, cy + hh]]
+        )
+        out[cam] = cv2.getPerspectiveTransform(src, dst.astype(np.float32)).astype(np.float64)
+    return out
+
+
 def demo_two_camera_homographies(canvas: CanvasSpec, image_size: tuple[int, int]) -> dict[str, np.ndarray]:
     """Two cameras looking at the left / right part of the canvas with some overlap and perspective."""
     w, h = image_size

@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Any, Literal
 
@@ -30,12 +31,18 @@ from aikensa.domain.station import (
     IoConfig,
     IoTimingFile,
     MetricsFile,
+    ModbusIoConfig,
     MySqlConnectionFile,
+    OutputMap,
     SioIoConfig,
+    SlmpIoConfig,
     StationConfig,
+    TriggerConfig,
     apply_camera_assignment,
     apply_io_timing,
     camera_key,
+    check_io_bits,
+    io_functions,
 )
 from aikensa.engine.library import Inspector
 from aikensa.hardware.cameras.factory import create_camera
@@ -53,20 +60,25 @@ from aikensa.results.store import ResultStore
 from aikensa.results.summary import summarize
 from aikensa.runtime.acquisition import AcquisitionService
 from aikensa.runtime.daily_gate import DailyGate
+from aikensa.runtime.dio import DioController
 from aikensa.runtime.gpu_priority import GpuPriority
 from aikensa.runtime.image_retention import ImageRetention
+from aikensa.runtime.layouts import LayoutStore
 from aikensa.runtime.local_settings import (
     load_camera_controls,
+    load_dio_safe,
     load_display,
     load_io_timing,
     load_metrics,
     load_mysql_connection,
     save_camera_assignment,
     save_camera_controls,
+    save_dio,
     save_display,
     save_io_timing,
     save_metrics,
     save_mysql_connection,
+    station_io,
     with_local_controls,
 )
 from aikensa.runtime.pc_station import base_station
@@ -97,7 +109,7 @@ class StationRuntime:
         self._trigger_count = 0
         self._sdk_check: tuple[float, str | None] | None = None  # (when, IC4 SDK / driver problem)
         self._started = False
-        self.calibration = CalibrationService(config, paths, self._frame, bus)
+        self.calibration = CalibrationService(config, paths, self._frame, bus, self.frames)
         self.inspector = Inspector(paths, config.inference.device, config.inference.half, station=config.id)
         self.results = ResultStore(paths.resolve_data(config.storage.db_file))
         self.images_root = paths.resolve_data(config.storage.images_dir)
@@ -110,6 +122,8 @@ class StationRuntime:
         self._env_mysql = mysql or MySqlCredentials(None, None, None)
         creds = self._apply_mysql_local()
         self.mysql = MySqlWriter(self.results, self.config.mysql, creds, machine_no=self._machine_no)
+        self.dio = DioController(self)  # what the PLC inputs do and what the outputs tell
+        self.layouts = LayoutStore(self)  # 検査レイアウト: several parts with one press
         self.gpu = GpuPriority()  # inspections first; the local AI assistant steps aside
         self.production = ProductionController(self, self.results, self.images_root)
         # 日常点検 before inspecting (Settings page, off by default): 検査 is refused when it is too old
@@ -147,8 +161,8 @@ class StationRuntime:
         self.model_updates.start()
         self.image_share.start()
         self.daily_gate.start()
-        if self.production.part:  # the part remembered from the last run
-            self.production.warm_up(self.production.part)
+        for part in self.production.parts():  # what was selected in the last run
+            self.production.warm_up(part)
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
         self.bus.publish("station.started", station=self.config.id)
 
@@ -161,6 +175,7 @@ class StationRuntime:
             for s in self.cameras.values():
                 s.stop()
             self._started = False
+        self.dio.close()
         self.acquisition.close()
         self.daily_gate.stop()
         self.mysql.stop()
@@ -184,15 +199,18 @@ class StationRuntime:
 
     def _models_changed(self, aliases: set[str]) -> None:
         """Other checkpoints are linked: load the selected part's now, not at the operator's next press."""
-        part = self.production.part
-        if part is None:
-            return
-        try:
-            mine = {m.alias for m in self.inspector.recipe(part).models.values()}
-        except Exception:  # a broken part fails on its own in the cycle
-            return
-        if mine & aliases:
-            self.production.warm_up(part)
+        for part in self.production.parts():
+            try:
+                mine = {m.alias for m in self.inspector.recipe(part).models.values()}
+            except Exception:  # a broken part fails on its own in the cycle
+                continue
+            if mine & aliases:
+                self.production.warm_up(part)
+
+    def part_enabled(self, recipe_id: str) -> bool:
+        """Is the part inspected on this station (station file ``parts.enabled``: file ids or recipe ids)?"""
+        enabled = self.config.parts.enabled
+        return enabled == "all" or recipe_id in enabled or recipe_id.partition("/")[0] in enabled
 
     def _stream(self, c: CameraConfig) -> CameraStream:
         drv = create_camera(c, self.paths, self.config.camera_requirements)
@@ -213,6 +231,8 @@ class StationRuntime:
         A rotation change converts that camera's lens and homography records to the turned image (exact, no
         recalibration; the previous records go to history)."""
         base = base_station(self.paths, self.config.id)
+        if [c.id for c in base.cameras] != [c.id for c in self.config.cameras]:
+            raise ValueError("the number of cameras was changed: restart AIKENSA first")
         if rotate is None:
             rotate = {c.id: c.rotate_180 for c in self.config.cameras}
         ids = {c.id for c in base.cameras}  # unknown ids pass on: apply_camera_assignment names them
@@ -488,18 +508,25 @@ class StationRuntime:
 
     # -- PLC input timing (Settings page) --------------------------------------------------------
     def _io_monitor(self, io_cfg: IoConfig) -> IoMonitor:
+        fn = io_functions(io_cfg)
         return IoMonitor(
             create_io(io_cfg),
             io_cfg.driver,
             io_cfg.poll_interval_ms,
-            io_cfg.trigger.input,
+            fn.input_bit("inspect"),
             io_cfg.trigger.debounce_ms,
-            on_trigger=lambda: self.trigger("io"),
             bus=self.bus,
+            owns_outputs=bool(fn.outputs),
+            # memory of a PLC can be on for hours; the old single button on a unit keeps its behaviour
+            prime_inputs=io_cfg.functions is not None or isinstance(io_cfg, ModbusIoConfig | SlmpIoConfig),
+            on_connect=self.dio.on_connect,
+            on_input=self.dio.on_input,
+            on_poll=self.dio.tick,
+            quiet_outputs=frozenset(o.bit for o in fn.outputs if o.function == "heartbeat"),
         )
 
     def io_timing(self) -> dict[str, Any]:
-        base = base_station(self.paths, self.config.id).io
+        base = station_io(self.paths, self.config.id)
         local = load_io_timing(self.paths, self.config.id) or IoTimingFile()
         io = self.config.io
         sio = isinstance(io, SioIoConfig)
@@ -510,7 +537,7 @@ class StationRuntime:
             "station_debounce_ms": base.trigger.debounce_ms,
             "local": local.poll_interval_ms is not None or local.debounce_ms is not None,
             "min_press_ms": io.poll_interval_ms + io.trigger.debounce_ms,
-            "trigger_input": io.trigger.input,
+            "trigger_input": io_functions(io).input_bit("inspect"),
             "driver": io.driver,
             "host": io.host if sio else None,
             "port": io.port if sio else None,
@@ -521,11 +548,12 @@ class StationRuntime:
             "last_error": self.io.status.last_error if self.io else None,
         }
 
-    def _apply_io_local(self, local: IoTimingFile, reconnect: bool) -> None:
-        """Rebuild the ``io`` section from the station file + ``local`` and apply it to the running monitor:
-        timing live; a new address replaces the monitor (it connects to the new unit)."""
-        base = base_station(self.paths, self.config.id).io
-        base = base.model_copy(update={"outputs": self.config.io.outputs})
+    def _apply_io_local(self, local: IoTimingFile, reconnect: bool, keep_outputs: bool = True) -> None:
+        """Rebuild the ``io`` section from this PC's connection (else the station file) + ``local`` and apply
+        it to the running monitor: timing live; a new address replaces the monitor (it connects again)."""
+        base = station_io(self.paths, self.config.id)
+        if keep_outputs:
+            base = base.model_copy(update={"outputs": self.config.io.outputs})
         io = apply_io_timing(self.config.model_copy(update={"io": base}), local).io
         with self._lock:
             self.config = self.config.model_copy(update={"io": io})
@@ -585,6 +613,82 @@ class StationRuntime:
                 log.debug("SiO test close failed", exc_info=True)
         return {"ok": True, "in_use": False, "error": None, "inputs": [int(b) for b in inputs]}
 
+    # -- PLC connection and functions (Settings page) --------------------------------------------
+    def dio_settings(self) -> dict[str, Any]:
+        io = self.config.io
+        fn = io_functions(io)
+        timing = load_io_timing(self.paths, self.config.id) or IoTimingFile()
+        own = load_dio_safe(self.paths, self.config.id) is not None or timing.host is not None
+        known = {i.id for i in self.inspector.library.infos()} | {x.key for x in self.layouts.all()[0]}
+        asked = [r.part for r in fn.inputs if r.part] + [c.part for c in fn.part_codes]
+        return {
+            "io": io,
+            "functions": fn,
+            "local": own or timing.port is not None,
+            "station_driver": base_station(self.paths, self.config.id).io.driver,
+            "connected": bool(self.io and self.io.status.connected),
+            "last_error": self.io.status.last_error if self.io else None,
+            "unknown_parts": sorted({p for p in asked if p not in known}),
+            "min_press_ms": io.poll_interval_ms + io.trigger.debounce_ms,
+        }
+
+    def set_dio(self, io: IoConfig | None) -> dict[str, Any]:
+        """Save the PLC connection and what its inputs / outputs do on this PC (None = back to the station
+        file) and connect again. The button timing is kept. Refused while an inspection is running."""
+        if self.production.state == "busy":
+            raise RuntimeError("an inspection is running; try again when it has finished")
+        base = station_io(self.paths, self.config.id)
+        if io is not None:
+            # timing belongs to io.yaml; the old short form is replaced by the functions
+            io = io.model_copy(
+                update={
+                    "poll_interval_ms": base.poll_interval_ms,
+                    "trigger": TriggerConfig(debounce_ms=base.trigger.debounce_ms),
+                    "outputs": OutputMap(),
+                    "functions": io_functions(io),
+                }
+            )
+            check_io_bits(io)
+        save_dio(self.paths, self.config.id, io)
+        local = load_io_timing(self.paths, self.config.id) or IoTimingFile()
+        if local.host is not None or local.port is not None:  # the address is in dio.yaml now
+            local = local.model_copy(update={"host": None, "port": None})
+            save_io_timing(self.paths, self.config.id, local)
+        self._apply_io_local(local, reconnect=True, keep_outputs=False)
+        log.info("PLC connection saved: %s, %s", self.config.io.driver, "own" if io else "station file")
+        self.bus.publish("station.dio", driver=self.config.io.driver)
+        return self.dio_settings()
+
+    def test_dio(self, io: IoConfig) -> dict[str, Any]:
+        """Connect and read the inputs once (never writes). The address in use is not opened a second time:
+        a PLC port may take one client; its live state is returned."""
+        now = self.config.io
+        same = (getattr(io, "host", None), getattr(io, "port", None)) == (
+            getattr(now, "host", None),
+            getattr(now, "port", None),
+        )
+        if same and self.io and self.io.status.connected:
+            st = self.io.status
+            return {"ok": True, "in_use": True, "error": None, "inputs": [int(b) for b in st.inputs]}
+        drv = create_io(io)
+        try:
+            drv.connect()
+            inputs = drv.read_inputs()
+        except Exception as exc:
+            return {"ok": False, "in_use": False, "error": str(exc) or type(exc).__name__, "inputs": None}
+        finally:
+            try:
+                drv.close()
+            except Exception:
+                log.debug("I/O test close failed", exc_info=True)
+        return {"ok": True, "in_use": False, "error": None, "inputs": [int(b) for b in inputs]}
+
+    def io_state(self) -> dict[str, Any] | None:
+        """The live state with what every input and output does."""
+        if self.io is None:
+            return None
+        return {**self.io.describe(), "functions": io_functions(self.config.io).model_dump()}
+
     @property
     def sim_io(self) -> SimIo | None:
         drv = self.io.driver if self.io else None
@@ -596,14 +700,22 @@ class StationRuntime:
 
     def _frame(self, camera_id: str, fresh: bool) -> np.ndarray | None:
         """Latest frame of a camera; ``fresh`` waits for one captured after this call."""
-        stream = self.cameras.get(camera_id)
-        if stream is None:
-            return None
-        cur = stream.latest()
+        return self.frames([camera_id], fresh)[camera_id]
+
+    def frames(self, camera_ids: Iterable[str], fresh: bool = True) -> dict[str, np.ndarray | None]:
+        """Frames of several cameras from the same moment. ``fresh`` waits for one new frame of every camera
+        after this call: all are asked at once, so the wait is one frame time, not one per camera (with 8
+        cameras the pictures would otherwise lie 8 frame times apart)."""
+        streams = {cam: self.cameras.get(cam) for cam in camera_ids}
+        cur = {cam: s.latest() if s else None for cam, s in streams.items()}
         if fresh:
-            timeout = 2.0 / max(stream.max_fps, 0.5) + 1.0
-            cur = stream.wait_next(cur.seq if cur else -1, timeout)
-        return None if cur is None else cur.image
+            t0 = time.monotonic()
+            seen = {cam: f.seq if f else -1 for cam, f in cur.items()}
+            for cam, s in streams.items():
+                if s is not None:
+                    timeout = 2.0 / max(s.max_fps, 0.5) + 1.0
+                    cur[cam] = s.wait_next(seen[cam], max(t0 + timeout - time.monotonic(), 0.0))
+        return {cam: None if f is None else f.image for cam, f in cur.items()}
 
     def camera(self, camera_id: str) -> CameraStream:
         try:
@@ -617,7 +729,7 @@ class StationRuntime:
             "running": self._started,
             "trigger_count": self._trigger_count,
             "cameras": [s.describe() for s in self.cameras.values()],
-            "io": self.io.describe() if self.io else None,
+            "io": self.io_state(),
             "production": self.production.state,
             "camera_warnings": self.camera_warnings(),
             "camera_problems": self.camera_problems(),

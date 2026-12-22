@@ -13,12 +13,10 @@ import {
   Grid,
   Group,
   Loader,
-  Modal,
   SegmentedControl,
   SimpleGrid,
   Stack,
   Switch,
-  Table,
   Text,
   Title,
 } from "@mantine/core";
@@ -36,11 +34,12 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { localText, type Lang, uiLang } from "@/i18n";
 import { Link } from "react-router-dom";
-import { api, lastResultUrl, type AikensaEvent, type LastResult, type PitchSpec, type Production } from "@/api/client";
+import { api, lastResultUrl, type AikensaEvent, type LastResult } from "@/api/client";
 import { CameraAdjustModal } from "@/components/CameraAdjustModal";
 import { FitScreen, fillStyle, useFitScreen } from "@/components/FitScreen";
 import { ImageExportModal } from "@/components/ImageExportModal";
-import { spanText } from "@/components/pitchSpan";
+import { CounterCard, MySqlBadge, type PitchTable, PitchStrip, PromptModal, VERDICT_COLOR } from "@/components/InspectionPieces";
+import { LayoutInspection } from "@/components/LayoutInspection";
 import { LivePreview } from "@/components/LivePreview";
 import { OperatorInputs, rejectedKey } from "@/components/OperatorInputs";
 import { PartLiveView } from "@/components/PartLiveView";
@@ -52,22 +51,13 @@ import { useStatus } from "@/hooks/useStatus";
 import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
 import { partNumber, usePartInfo } from "@/partLabel";
 
-const VERDICT_COLOR: Record<string, string> = {
-  OK: "green",
-  NG: "red",
-  RECHECK: "orange",
-};
-
-interface PitchTable {
-  labels?: string[];
-  values?: (number | null)[];
-  results?: boolean[];
-  spec?: (number | null)[];
-  tol?: number[];
-  tol_minus?: number[];
+export function InspectionPage() {
+  const { data: prod } = useProduction();
+  // several parts with one press (検査レイアウト) have a screen of their own
+  return prod?.layout ? <LayoutInspection key={prod.layout.id} prod={prod} layout={prod.layout} /> : <PartInspection />;
 }
 
-export function InspectionPage() {
+function PartInspection() {
   const { t, i18n } = useTranslation();
   const lang: Lang = uiLang(i18n.language);
   // wide enough for the three columns under the image: the page fits the window, the image takes the free height
@@ -103,16 +93,16 @@ export function InspectionPage() {
   };
   const closePrompt = () => {
     setPrompt(null);
-    // the part timer waits for this; without a timer nothing else happens
-    if (prod?.timer && promptOf.current !== null) {
+    // the part timer and the PLC's "waits for confirmation" output wait for this
+    if (promptOf.current !== null) {
       void api
         .promptDone(promptOf.current)
         .catch(() => undefined)
         .then(() => qc.invalidateQueries({ queryKey: ["production"] }));
     }
   };
-  // the part timer is held by a prompt this page does not show (reload, back from another page): show it again
-  const held = prod?.timer?.pause === "bundle" || prod?.timer?.pause === "pack" ? prod.last : null;
+  // a prompt that waits and that this page does not show (reload, back from another page): show it again
+  const held = prod?.prompt_open != null && prod.last?.id === prod.prompt_open ? prod.last : null;
   useEffect(() => {
     if (held?.prompt && promptOf.current !== held.id) openPrompt(held.prompt, held.id);
   }, [held]);
@@ -130,7 +120,7 @@ export function InspectionPage() {
         window.setTimeout(() => playSound(p.sound), 700);
       }
     } else if (ev.type === "production.prompt_done") {
-      // confirmed by an agent (after a はい here): close the window, the server already knows
+      // confirmed on another screen, by the PLC or by an agent: close the window, the server already knows
       if (d.result_id === promptOf.current) setPrompt(null);
     } else if (ev.type === "production.error") {
       setNotice({
@@ -303,7 +293,7 @@ export function InspectionPage() {
           </Stack>
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 6, lg: 4 }}>
-          <CounterCard prod={prod} />
+          <CounterCard part={prod.part} counters={prod.counters} />
         </Grid.Col>
         <Grid.Col span={{ base: 12, lg: 4 }}>
           <Stack gap="sm">
@@ -313,29 +303,7 @@ export function InspectionPage() {
         </Grid.Col>
       </Grid>
 
-      <Modal
-        opened={prompt !== null}
-        onClose={closePrompt}
-        centered
-        size="lg"
-        withCloseButton={false}
-        closeOnClickOutside={false}
-      >
-        {prompt && (
-          <Stack align="center" gap="lg" py="lg">
-            <Badge size="xl" color={prompt.kind === "pack" ? "hkRed" : "hkBlue"}>
-              {t(prompt.kind === "pack" ? "prod.packTitle" : "prod.bundleTitle")}
-            </Badge>
-            <Text fz={36} fw={800} ta="center">
-              {localText(prompt.text, lang) ??
-                t(prompt.kind === "pack" ? "prod.packDefault" : "prod.bundleDefault", { n: prompt.every })}
-            </Text>
-            <Button size="xl" onClick={closePrompt} data-autofocus>
-              {t("prod.promptOk")}
-            </Button>
-          </Stack>
-        )}
-      </Modal>
+      <PromptModal prompt={prompt} lang={lang} onClose={closePrompt} />
       <ImageExportModal opened={exporting} onClose={() => setExporting(false)} part={prod.part.id} />
       {prod.part.profile && (
         <CameraAdjustModal
@@ -466,198 +434,6 @@ function PartRate({ partId }: { partId: string }) {
   return <PartRateLine rate={data?.parts.find((p) => p.recipe_id === partId)} />;
 }
 
-function CounterCard({ prod }: { prod: Production }) {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const [confirmReset, setConfirmReset] = useState(false);
-  const done = () => void qc.invalidateQueries({ queryKey: ["production"] });
-  const adjust = useMutation({
-    mutationFn: ({ ok, ng }: { ok: number; ng: number }) => api.adjustCounters(ok, ng),
-    onSuccess: done,
-  });
-  const reset = useMutation({
-    mutationFn: api.resetLot,
-    onSuccess: () => (done(), setConfirmReset(false)),
-  });
-  const c = prod.counters;
-  const lot = c?.lot ?? { ok: 0, ng: 0 };
-  const steps = [-10, -1, 1, 10];
-  const row = (kind: "ok" | "ng") => (
-    <Group gap={4} wrap="nowrap" justify="center">
-      {steps.map((d) => (
-        <Button
-          key={d}
-          size="compact-sm"
-          variant="default"
-          disabled={adjust.isPending || (d < 0 && lot[kind] === 0)}
-          onClick={() => adjust.mutate(kind === "ok" ? { ok: d, ng: 0 } : { ok: 0, ng: d })}
-        >
-          {d > 0 ? `+${d}` : d}
-        </Button>
-      ))}
-    </Group>
-  );
-  const every = [prod.part?.bundle_every, prod.part?.pack_every].filter(Boolean);
-  return (
-    <Card withBorder padding="sm">
-      <Group justify="space-between" mb={4}>
-        <Group gap={6}>
-          <Text fw={700}>{t("prod.lot")}</Text>
-          {(c?.lot.recheck ?? 0) > 0 && (
-            <Badge color={VERDICT_COLOR.RECHECK} variant="filled" title={t("prod.recheckHelp")}>
-              RECHECK {c?.lot.recheck}
-            </Badge>
-          )}
-        </Group>
-        <Text size="sm" c="dimmed">
-          {t("prod.today")}: OK {c?.today.ok ?? 0} / NG {c?.today.ng ?? 0}
-          {(c?.today.recheck ?? 0) > 0 && (
-            <Text span inherit c={VERDICT_COLOR.RECHECK} fw={700}>
-              {" "}
-              / RECHECK {c?.today.recheck}
-            </Text>
-          )}
-        </Text>
-      </Group>
-      <SimpleGrid cols={2} spacing="xs">
-        {(["ok", "ng"] as const).map((k) => (
-          <Stack key={k} gap={4} align="center">
-            <Text fw={700} c={k === "ok" ? "green" : "red"}>
-              {k.toUpperCase()}
-            </Text>
-            <Text fz={56} fw={900} lh={1} ff="monospace">
-              {lot[k]}
-            </Text>
-            {row(k)}
-          </Stack>
-        ))}
-      </SimpleGrid>
-      <Group justify="space-between" mt="sm">
-        <Text size="xs" c="dimmed">
-          {every.length > 0 &&
-            [
-              prod.part?.bundle_every && t("prod.bundleEvery", { n: prod.part.bundle_every }),
-              prod.part?.pack_every && t("prod.packEvery", { n: prod.part.pack_every }),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-        </Text>
-        <Button size="compact-sm" color="hkRed" variant="light" onClick={() => setConfirmReset(true)}>
-          {t("prod.resetLot")}
-        </Button>
-      </Group>
-      {(adjust.error || reset.error) && (
-        <Text c="red" size="sm" mt={4}>
-          {(adjust.error ?? reset.error)?.message}
-        </Text>
-      )}
-      <Modal opened={confirmReset} onClose={() => setConfirmReset(false)} title={t("prod.resetLot")} centered>
-        <Text mb="md">{t("prod.resetConfirm")}</Text>
-        <Group justify="flex-end">
-          <Button variant="default" onClick={() => setConfirmReset(false)}>
-            {t("prod.cancel")}
-          </Button>
-          <Button color="hkRed" loading={reset.isPending} onClick={() => reset.mutate()}>
-            {t("prod.resetLot")}
-          </Button>
-        </Group>
-      </Modal>
-    </Card>
-  );
-}
-
-/** Pitch values of the last result, one column per pitch, under the image so they are always in view. */
-/** The pitch table: the part's nominal values and displayed tolerance (from the part settings, always shown) and
- * the measured values of the last inspection (red cell = out of the judging tolerance). */
-function PitchStrip({ spec, m }: { spec: PitchSpec | null | undefined; m: PitchTable }) {
-  const { t } = useTranslation();
-  const values = m.values ?? [];
-  const nominal = spec?.spec ?? m.spec ?? [];
-  const tol = spec?.tol ?? m.tol ?? [];
-  const tolMinus = spec?.tol_minus?.length ? spec.tol_minus : (m.tol_minus ?? tol);
-  const labels = (values.length ? m.labels : spec?.labels) ?? spec?.labels ?? [];
-  const n = Math.max(nominal.length, values.length);
-  const fmt = (v: number | null | undefined) => (v === null || v === undefined ? "—" : v.toFixed(1));
-  if (n === 0) {
-    return (
-      <Card withBorder padding="xs">
-        <Text c="dimmed" ta="center">
-          {t("prod.noPitch")}
-        </Text>
-      </Card>
-    );
-  }
-  const cols = [...Array(n).keys()];
-  const head = (label: string) => (
-    <Table.Td ta="left" c="dimmed" fz="sm" style={{ whiteSpace: "nowrap" }}>
-      {label}
-    </Table.Td>
-  );
-  return (
-    <Card withBorder padding="xs">
-      <Table.ScrollContainer minWidth={n * 76 + 120}>
-        <Table withColumnBorders withRowBorders ta="center" verticalSpacing={2}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th ta="left" w={120}>
-                {t("prod.pitch")}
-              </Table.Th>
-              {cols.map((i) => (
-                <Table.Th key={i} ta="center">
-                  {labels[i] ?? `P${i + 1}`}
-                  <Text size="xs" c="dimmed" fw={400} style={{ whiteSpace: "nowrap" }}>
-                    {spanText(t, spec?.spans?.[i])}
-                  </Text>
-                </Table.Th>
-              ))}
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            <Table.Tr>
-              {head(t("prod.spec"))}
-              {cols.map((i) => (
-                <Table.Td key={i} ff="monospace" fz="md" fw={600}>
-                  {fmt(nominal[i])}
-                </Table.Td>
-              ))}
-            </Table.Tr>
-            <Table.Tr>
-              {head(t("prod.tolerance"))}
-              {cols.map((i) => (
-                <Table.Td key={i} ff="monospace" fz="sm" c="dimmed">
-                  {tol[i] === undefined
-                    ? "—"
-                    : tolMinus[i] !== undefined && Math.abs(tolMinus[i]! - tol[i]!) > 1e-9
-                      ? `+${fmt(tol[i])} / −${fmt(tolMinus[i])}`
-                      : `±${fmt(tol[i])}`}
-                </Table.Td>
-              ))}
-            </Table.Tr>
-            <Table.Tr>
-              {head(t("prod.measured"))}
-              {cols.map((i) => {
-                const ok = values.length ? m.results?.[i] : undefined;
-                return (
-                  <Table.Td
-                    key={i}
-                    fz={22}
-                    fw={800}
-                    ff="monospace"
-                    c={ok === undefined ? "dimmed" : ok ? "green" : "white"}
-                    bg={ok === false ? "var(--mantine-color-red-filled)" : undefined}
-                  >
-                    {values.length ? fmt(values[i]) : "—"}
-                  </Table.Td>
-                );
-              })}
-            </Table.Tr>
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-    </Card>
-  );
-}
-
 /** LH / RH (recipe side, else the variant name) in its colour, plus the variant name when it says more. */
 function SideBadges({ partId, side }: { partId: string; side?: Side | null }) {
   const { t } = useTranslation();
@@ -676,18 +452,5 @@ function SideBadges({ partId, side }: { partId: string; side?: Side | null }) {
         </Badge>
       )}
     </>
-  );
-}
-
-function MySqlBadge({ prod }: { prod: Production }) {
-  const { t } = useTranslation();
-  const m = prod.mysql;
-  if (m.state === "disabled") return null;
-  const color = m.state === "ok" && m.pending === 0 ? "green" : m.state === "ok" ? "yellow" : m.state === "offline" ? "orange" : "red";
-  return (
-    <Badge color={color} variant="light" size="lg" title={m.last_error ?? undefined}>
-      MySQL {t(`prod.mysql.${m.state}`)}
-      {m.pending > 0 ? ` · ${t("prod.mysqlPending", { n: m.pending })}` : ""}
-    </Badge>
   );
 }

@@ -18,7 +18,7 @@ import json
 import logging
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +32,7 @@ from aikensa.core.events import EventBus
 from aikensa.core.paths import AppPaths
 from aikensa.domain.calibration import (
     BoardSpec,
+    CanvasSpec,
     HomographyCamera,
     HomographyProfile,
     IntrinsicsRecord,
@@ -51,6 +52,8 @@ _SAMPLE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.png")
 
 BoardKind = Literal["intrinsic", "template"]
 FrameGetter = Callable[[str, bool], np.ndarray | None]  # (camera_id, fresh) -> BGR frame
+# (camera_ids, fresh) -> BGR frame of every camera, all from the same moment
+FramesGetter = Callable[[Sequence[str], bool], Mapping[str, np.ndarray | None]]
 
 
 class CalibrationError(RuntimeError):
@@ -95,13 +98,19 @@ class _ViewSession:
 
 class CalibrationService:
     def __init__(
-        self, station: StationConfig, paths: AppPaths, get_frame: FrameGetter, bus: EventBus | None = None
+        self,
+        station: StationConfig,
+        paths: AppPaths,
+        get_frame: FrameGetter,
+        bus: EventBus | None = None,
+        get_frames: FramesGetter | None = None,
     ) -> None:
         self.station = station
         self.cfg = station.calibration
         self.paths = paths
         self.store = CalibrationStore.for_station(paths.calibration_dir, station.id)
         self._get_frame = get_frame
+        self._get_frames = get_frames or (lambda cams, fresh: {cam: get_frame(cam, fresh) for cam in cams})
         self.bus = bus
         self._lock = threading.RLock()
         self._sample_lock = threading.Lock()
@@ -123,8 +132,8 @@ class CalibrationService:
 
     def _check_profile(self, name: str) -> str:
         check_name(name, "profile name")
-        if name not in self.cfg.profiles:
-            raise KeyError(f"unknown profile '{name}' (configured: {self.cfg.profiles})")
+        if name not in self.cfg.profile_names:
+            raise KeyError(f"unknown camera set '{name}' (this station has: {self.cfg.profile_names})")
         return name
 
     def frame(self, camera_id: str, fresh: bool = True) -> np.ndarray:
@@ -404,7 +413,7 @@ class CalibrationService:
 
     # -- homography ------------------------------------------------------------------------------
     def _estimate(
-        self, camera_id: str, pts: np.ndarray, ids: np.ndarray, size: tuple[int, int]
+        self, profile: str, camera_id: str, pts: np.ndarray, ids: np.ndarray, size: tuple[int, int]
     ) -> tuple[homography.HomographyResult, IntrinsicsRecord | None]:
         lens, rec = self.lens(camera_id)
         if lens is not None and lens.image_size != size:
@@ -416,7 +425,7 @@ class CalibrationService:
             res = homography.estimate(
                 pts,
                 ids,
-                self.cfg.canvas,
+                self.cfg.canvas_of(profile),
                 self.cfg.template_board,
                 size,
                 lens,
@@ -428,8 +437,12 @@ class CalibrationService:
 
     def estimate_homography(self, profile: str, camera_id: str, save: bool = False) -> dict[str, Any]:
         self._check_profile(profile)
+        self._check_camera(camera_id)
+        if camera_id not in self.station.set_camera_ids(profile):
+            raise CalibrationError(f"camera '{camera_id}' is not in the camera set '{profile}'")
+        canvas = self.cfg.canvas_of(profile)
         det, img = self.detect(camera_id, "template")
-        res, lens_rec = self._estimate(camera_id, det.corners, det.ids, det.image_size)
+        res, lens_rec = self._estimate(profile, camera_id, det.corners, det.ids, det.image_size)
         now = datetime.now()
         entry = HomographyCamera(
             rotate_180=self.station.camera(camera_id).rotate_180,
@@ -453,7 +466,7 @@ class CalibrationService:
             with self._lock:
                 prof = self.store.load_profile(profile) or HomographyProfile(
                     name=profile,
-                    canvas=self.cfg.canvas,
+                    canvas=canvas,
                     template_board=self.cfg.template_board,
                     updated_at=now,
                 )
@@ -461,7 +474,7 @@ class CalibrationService:
                 if prof.adjust.pop(camera_id, None) is not None:
                     log.info("manual adjustment of %s/%s reset by the new homography", profile, camera_id)
                 prof.canvas, prof.template_board, prof.updated_at = (
-                    self.cfg.canvas,
+                    canvas,
                     self.cfg.template_board,
                     now,
                 )
@@ -483,7 +496,7 @@ class CalibrationService:
         key = camera_key(self.station.camera(entry.camera_id))
         if entry.camera_key is not None and entry.camera_key != key:
             return f"made for camera {entry.camera_key}, station now has {key}"
-        if prof.canvas != self.cfg.canvas:
+        if prof.canvas != self.cfg.canvas_of(prof.name):
             return "canvas spec changed"
         if prof.template_board is not None and prof.template_board != self.cfg.template_board:
             return "template board changed"
@@ -515,6 +528,7 @@ class CalibrationService:
                     continue
                 try:
                     res, lens_rec = self._estimate(
+                        name,
                         cam,
                         np.asarray(entry.image_points),
                         np.asarray(entry.corner_ids),
@@ -529,7 +543,7 @@ class CalibrationService:
                 changed = True
             if changed:
                 prof.canvas, prof.template_board, prof.updated_at = (
-                    self.cfg.canvas,
+                    self.cfg.canvas_of(name),
                     self.cfg.template_board,
                     datetime.now(),
                 )
@@ -546,7 +560,8 @@ class CalibrationService:
             return names
 
     # -- merging ---------------------------------------------------------------------------------
-    MERGER_CACHE = 16  # live part views add one per part image and per window
+    MERGER_CACHE = 16  # whole canvases (large maps)
+    PLANE_CACHE = 48  # live views: one per part image, per window and per position of an inspection layout
 
     @staticmethod
     def _adjust_key(adj: dict[str, MergeAdjust]) -> tuple[Any, ...]:
@@ -589,14 +604,15 @@ class CalibrationService:
         pkey = None if plane is None else (np.round(plane[0], 6).tobytes(), tuple(plane[1]))
         key = (profile, round(scale, 4), self._adjust_key(prof_adj), self._adjust_key(part_adj), pkey)
         with self._lock:
-            m = self._mergers.get(key)
+            m = self._mergers.pop(key, None)
             if m is not None:
+                self._mergers[key] = m  # used last
                 return m
             prof = self.store.load_profile(profile)
             if prof is None:
                 raise CalibrationError(f"profile '{profile}' has no homographies yet")
             warps = []
-            for cam in self.station.merge_camera_ids:
+            for cam in self.station.set_camera_ids(profile):
                 entry = prof.cameras.get(cam)
                 if entry is None or self.homography_problem(entry, prof) is not None:
                     continue
@@ -610,12 +626,14 @@ class CalibrationService:
             if not warps:
                 raise CalibrationError(f"profile '{profile}' has no valid homography")
             try:
-                out = (self.cfg.canvas.width, self.cfg.canvas.height) if plane is None else plane[1]
+                canvas = self.cfg.canvas_of(profile)
+                out = (canvas.width, canvas.height) if plane is None else plane[1]
                 m = CanvasMerger((int(out[0]), int(out[1])), warps, scale)
             except MergeError as exc:
                 raise CalibrationError(str(exc)) from exc
-            if len(self._mergers) >= self.MERGER_CACHE:  # drafts create many variants: keep a few
-                self._mergers.pop(next(iter(self._mergers)))
+            same = [k for k in self._mergers if (k[-1] is None) == (pkey is None)]
+            if len(same) >= (self.MERGER_CACHE if pkey is None else self.PLANE_CACHE):
+                self._mergers.pop(same[0])  # drafts create many variants: the one not used for longest goes
             self._mergers[key] = m
             return m
 
@@ -627,11 +645,14 @@ class CalibrationService:
         part: str | None = None,
         draft: AdjustDraft | None = None,
         plane: tuple[np.ndarray, tuple[int, int]] | None = None,
+        frames: Mapping[str, np.ndarray | None] | None = None,
     ) -> tuple[np.ndarray, list[str]]:
+        """``frames``: merge these instead of asking the cameras (several merges of the same moment)."""
         m = self.merger(profile, scale, part, draft, plane)
-        frames = {cam: self._get_frame(cam, fresh) for cam in m.camera_ids}
+        if frames is None:
+            frames = self._get_frames(m.camera_ids, fresh)
         try:
-            return m.merge({k: v for k, v in frames.items() if v is not None})
+            return m.merge({k: v for k, v in frames.items() if v is not None and k in m.camera_ids})
         except MergeError as exc:
             raise CalibrationError(str(exc)) from exc
 
@@ -742,7 +763,8 @@ class CalibrationService:
                     raise CalibrationError(f"cannot read {name}")
                 self._sample_cache = (key, img)
             img = self._sample_cache[1]
-        want = (self.cfg.canvas.width, self.cfg.canvas.height)
+        canvas = self.cfg.canvas_of(profile)
+        want = (canvas.width, canvas.height)
         if (img.shape[1], img.shape[0]) != want:
             raise CalibrationError(
                 f"{name} is {img.shape[1]}x{img.shape[0]} px, this station's canvas is {want[0]}x{want[1]}"
@@ -915,11 +937,10 @@ class CalibrationService:
         return tuple(res) if res else (3072, 2048)  # type: ignore[return-value]
 
     def _default_reference(
-        self, cams: list[str], size: tuple[int, int]
+        self, cams: list[str], size: tuple[int, int], cv: CanvasSpec
     ) -> dict[str, list[tuple[float, float]]]:
         """Even split: each camera sees its share of the canvas width plus one square of overlap, centred on
         the board vertically, with the camera's aspect ratio."""
-        cv = self.cfg.canvas
         bh = self.cfg.template_board.squares[1] * cv.square_px
         cy = cv.board_origin_px[1] + bh / 2
         n = max(1, len(cams))
@@ -938,18 +959,17 @@ class CalibrationService:
         image."""
         import cv2
 
-        check_name(profile)
-        cv, tb = self.cfg.canvas, self.cfg.template_board
+        self._check_profile(profile)
+        cv, tb = self.cfg.canvas_of(profile), self.cfg.template_board
         sq = cv.square_px
         bx, by = cv.board_origin_px
         bw, bh = tb.squares[0] * sq, tb.squares[1] * sq
         board = [(bx, by), (bx + bw, by), (bx + bw, by + bh), (bx, by + bh)]
         prof = self.store.load_profile(profile)
-        cams = self.station.merge_camera_ids
+        cams = self.station.set_camera_ids(profile)
         sizes = {c: self._frame_size(c, prof.cameras.get(c) if prof else None) for c in cams}
-        ref = dict(self.cfg.reference_views) or self._default_reference(
-            cams, sizes[cams[0]] if cams else (3072, 2048)
-        )
+        own = self.cfg.reference_views if profile in self.cfg.profiles else {}  # legacy layout: that canvas
+        ref = dict(own) or self._default_reference(cams, sizes[cams[0]] if cams else (3072, 2048), cv)
 
         def frame(size: tuple[int, int]) -> np.ndarray:
             w, h = size
@@ -1010,7 +1030,7 @@ class CalibrationService:
                 "square_px": sq,
                 "dictionary": tb.dictionary,
             },
-            "reference_source": "station" if self.cfg.reference_views else "default",
+            "reference_source": "station" if own else "default",
             "cameras": out,
             "overlaps": [{**o, "mm": None if mm is None else o["px"] * mm} for o in overlaps],
         }
@@ -1044,10 +1064,10 @@ class CalibrationService:
                 }
             )
         profiles = []
-        for name in self.cfg.profiles:
+        for name in self.cfg.profile_names:
             prof = self.store.load_profile(name)
             entries = []
-            for cam in self.station.merge_camera_ids:
+            for cam in self.station.set_camera_ids(name):
                 e = prof.cameras.get(cam) if prof else None
                 entries.append(
                     {
@@ -1065,6 +1085,8 @@ class CalibrationService:
             profiles.append(
                 {
                     "name": name,
+                    "label": s.label if (s := self.cfg.camera_set(name)) else None,
+                    "canvas": self.cfg.canvas_of(name),
                     "updated_at": prof.updated_at if prof else None,
                     "cameras": entries,
                     "adjust": dict(prof.adjust) if prof else {},

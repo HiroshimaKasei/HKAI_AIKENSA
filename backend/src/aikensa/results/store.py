@@ -56,7 +56,10 @@ CREATE TABLE IF NOT EXISTS inspections (
     trace TEXT,                     -- JSON: step trace
     image_raw TEXT,                 -- relative to the images dir
     image_result TEXT,
-    decided_by TEXT                 -- the verdict rule that decided (NULL: OK, step error, old row)
+    decided_by TEXT,                -- the verdict rule that decided (NULL: OK, step error, old row)
+    layout TEXT,                    -- inspection layout (L1 ...) the part was inspected in; NULL = alone
+    position INTEGER,               -- its position there (1 = P1)
+    press TEXT                      -- the same for all parts of one press
 );
 CREATE INDEX IF NOT EXISTS ix_insp_part_day ON inspections (recipe_id, day);
 CREATE INDEX IF NOT EXISTS ix_insp_ts ON inspections (ts);
@@ -70,7 +73,8 @@ CREATE TABLE IF NOT EXISTS counter_events (
     ok_delta INTEGER NOT NULL DEFAULT 0,
     ng_delta INTEGER NOT NULL DEFAULT 0,
     inspector_id TEXT,
-    note TEXT
+    note TEXT,
+    last_insp INTEGER               -- reset: the newest inspection then; the lot is what came after it
 );
 CREATE INDEX IF NOT EXISTS ix_cnt_part ON counter_events (recipe_id, id);
 CREATE TABLE IF NOT EXISTS outbox (
@@ -129,6 +133,9 @@ class InspectionRow:
     image_raw: str | None = None
     image_result: str | None = None
     decided_by: str | None = None
+    layout: str | None = None
+    position: int | None = None
+    press: str | None = None
     id: int | None = None
 
 
@@ -153,6 +160,11 @@ class ResultStore:
             have = {r["name"] for r in db.execute("PRAGMA table_info(inspections)")}
             if "decided_by" not in have:  # a database from before 2026-12-15; older programs ignore it
                 db.execute("ALTER TABLE inspections ADD COLUMN decided_by TEXT")
+            for col, kind in (("layout", "TEXT"), ("position", "INTEGER"), ("press", "TEXT")):  # 2026-12-22
+                if col not in have:
+                    db.execute(f"ALTER TABLE inspections ADD COLUMN {col} {kind}")
+            if "last_insp" not in {r["name"] for r in db.execute("PRAGMA table_info(counter_events)")}:
+                db.execute("ALTER TABLE counter_events ADD COLUMN last_insp INTEGER")
             db.execute(
                 "INSERT INTO meta (key, value) VALUES ('schema', ?) ON CONFLICT(key) DO NOTHING",
                 (str(SCHEMA_VERSION),),
@@ -181,8 +193,8 @@ class ResultStore:
                 "INSERT INTO inspections (ts, day, station, recipe_id, part_number, status, reason,"
                 " inspector_id,"
                 " ppms, input_status, trigger, duration_ms, measurements, models, trace, image_raw,"
-                " image_result, decided_by)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " image_result, decided_by, layout, position, press)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     row.ts.isoformat(timespec="milliseconds"),
                     _day(row.ts),
@@ -202,6 +214,9 @@ class ResultStore:
                     row.image_raw,
                     row.image_result,
                     row.decided_by,
+                    row.layout,
+                    row.position,
+                    row.press,
                 ),
             )
             rid = int(cur.lastrowid or 0)
@@ -226,7 +241,8 @@ class ResultStore:
             cur = db.execute(
                 "INSERT INTO counter_events (ts, day, station, recipe_id, kind, ok_delta, ng_delta,"
                 " inspector_id,"
-                " note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " note, last_insp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,"
+                " (SELECT COALESCE(MAX(id), 0) FROM inspections))",
                 (
                     ts.isoformat(timespec="milliseconds"),
                     _day(ts),
@@ -256,8 +272,8 @@ class ResultStore:
         with self._lock:
             db = self._db
             last_reset = db.execute(
-                "SELECT id, ts FROM counter_events WHERE recipe_id = ? AND kind = 'reset' ORDER BY id"
-                " DESC LIMIT 1",
+                "SELECT id, ts, last_insp FROM counter_events WHERE recipe_id = ? AND kind = 'reset'"
+                " ORDER BY id DESC LIMIT 1",
                 (recipe_id,),
             ).fetchone()
             since_ts = last_reset["ts"] if last_reset else ""
@@ -281,7 +297,10 @@ class ResultStore:
                 return Counts(int(r["ok"] or 0), int(r["ng"] or 0))
 
             t_i, t_a = insp("day = ?", (day,)), adj("day = ?", (day,))
-            l_i, l_a = insp("ts > ?", (since_ts,)), adj("id > ?", (since_id,))
+            # by row, not by time: parts of one press have the same time, and the lot can end between them
+            by_row = last_reset is not None and last_reset["last_insp"] is not None
+            l_i = insp("id > ?", (last_reset["last_insp"],)) if by_row else insp("ts > ?", (since_ts,))
+            l_a = adj("id > ?", (since_id,))
         clamp = lambda a, b: Counts(max(0, a.ok + b.ok), max(0, a.ng + b.ng), a.recheck)  # noqa: E731
         return Counters(today=clamp(t_i, t_a), lot=clamp(l_i, l_a))
 
@@ -463,7 +482,7 @@ class ResultStore:
         """Every inspection of one local day (YYYY-MM-DD), the columns the metrics need (no JSON)."""
         with self._lock:
             rows = self._db.execute(
-                "SELECT ts, recipe_id, part_number, status, reason, duration_ms FROM inspections"
+                "SELECT ts, recipe_id, part_number, status, reason, duration_ms, press FROM inspections"
                 " WHERE day = ? ORDER BY ts",
                 (day,),
             ).fetchall()
@@ -475,6 +494,7 @@ class ResultStore:
                 status=r["status"],
                 reason=r["reason"],
                 duration_ms=r["duration_ms"],
+                press=r["press"],
             )
             for r in rows
         ]

@@ -11,6 +11,9 @@ export function rejectedKey(reason: unknown): string {
   if (reason === "no_inspector") return "prod.rejectedNoInspector";
   if (reason === "draft") return "prod.rejectedDraft";
   if (reason === "daily_check") return "prod.rejectedDailyCheck";
+  if (reason === "interlock") return "prod.rejectedInterlock";
+  if (reason === "part_refused") return "prod.rejectedPartRefused";
+  if (reason === "layout_invalid") return "prod.rejectedLayoutInvalid";
   return "prod.rejectedNoPart";
 }
 

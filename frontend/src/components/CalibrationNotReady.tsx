@@ -5,6 +5,7 @@ import { IconAlertTriangle, IconArrowRight, IconCheck, IconX } from "@tabler/ico
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, type CalibrationStatus } from "@/api/client";
+import { setLabel, setOf } from "@/cameraSets";
 
 export type CalibTab = "intrinsics" | "homography";
 type Mark = "ok" | "missing" | "stale" | "optional";
@@ -30,7 +31,7 @@ export function CalibrationNotReady({ profile, message, status, onGo, height, co
   const q = useQuery({ queryKey: ["calibration"], queryFn: api.calibration, enabled: !status });
   const st = status ?? q.data;
   const prof = st?.profiles.find((p) => p.name === profile);
-  const cams = st?.merge_cameras ?? [];
+  const cams = setOf(st, profile).cameras;
   const rows = cams.map((cid) => {
     const c = st?.cameras.find((x) => x.camera_id === cid);
     const h = prof?.cameras.find((x) => x.camera_id === cid);
@@ -83,7 +84,7 @@ export function CalibrationNotReady({ profile, message, status, onGo, height, co
           <Stack gap={0}>
             <Title order={compact ? 5 : 3}>{headline}</Title>
             <Text size="sm" c="dimmed">
-              {t("calib.nr.sub", { profile })}
+              {t("calib.nr.sub", { profile: setLabel(t, prof ?? { name: profile }) })}
             </Text>
           </Stack>
         </Group>

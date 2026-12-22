@@ -17,6 +17,7 @@ from aikensa.api.schemas import (
     CounterActionIn,
     CountersOut,
     OperatorIn,
+    PartPpmsIn,
     ProductionStatusOut,
     ProductionSummaryOut,
     PromptDoneIn,
@@ -35,6 +36,7 @@ from aikensa.engine.part_settings import rect_windows
 from aikensa.imageio import encode_jpeg
 from aikensa.results.export import CSV_HEADER, csv_row
 from aikensa.results.images import resolve
+from aikensa.runtime.layouts import place
 from aikensa.runtime.production import ProductionError
 
 router = APIRouter(tags=["production"])
@@ -50,11 +52,18 @@ def production_status(state: AppState = Depends(get_state)) -> dict[str, Any]:
 
 
 def _live_plan(
-    state: AppState, part: str, window: str | None, max_w: int, max_h: int
+    state: AppState, part: str, window: str | None, max_w: int, max_h: int, position: int | None = None
 ) -> tuple[str, Plane, float]:
-    """(calibration profile, plane, scale) of a part's live view: the part image, or one window of it."""
+    """(calibration profile, plane, scale) of a part's live view: the part image, or one window of it.
+    ``position``: where the selected layout has it, instead of the part's own crop."""
     r = state.runtime.inspector.recipe(part)  # this PC's crop and windows
-    profile = r.image.calibration_profile
+    src = r.image
+    if position is not None:
+        layout = state.runtime.production.layout
+        if layout is None or not 1 <= position <= len(layout.positions):
+            raise KeyError(f"no position {position} in the selected layout")
+        src = place(src, layout.positions[position - 1])
+    profile = src.calibration_profile
     if not profile:
         raise ValueError(f"{part}: the part has no calibration profile (no merged image)")
     win = None
@@ -63,7 +72,7 @@ def _live_plan(
         if window not in wins:
             raise KeyError(f"{part}: step '{window}' has no window")
         win = wins[window]
-    plane = part_plane(r.image, win)
+    plane = part_plane(src, win)
     w, h = plane[1]
     return profile, plane, min(1.0, max_w / w, max_h / h)
 
@@ -76,13 +85,16 @@ async def part_live(
     max_width: int = 1400,
     max_height: int = 1400,
     fps: float = 6.0,
+    position: int | None = None,
     state: AppState = Depends(get_ws_state),
 ) -> None:
     """Live view of a part as the inspection sees it: binary JPEG frames of the part image (both cameras
     merged straight onto the part's crop, its own adjustment applied), or of one window of it
     (``window`` = step id, e.g. the 型部 detection). Only the shown area is computed, at its own
-    resolution. A text message ``{"error": ...}`` reports problems (no calibration, unknown window ...);
-    the stream keeps trying."""
+    resolution. ``position``: the part at this position of the selected layout. A text message
+    ``{"error": ...}`` reports problems (no calibration, unknown window ...); the stream keeps trying.
+    No new picture while an inspection runs: its merge and its AI go first (a layout shows one stream per
+    position)."""
     await websocket.accept()
     svc = state.runtime.calibration
     period = 1.0 / min(max(fps, 0.5), 15.0)
@@ -94,9 +106,12 @@ async def part_live(
         planned = 0.0
         while True:
             t0 = time.monotonic()
+            if state.runtime.production.state == "busy":
+                await asyncio.sleep(0.05)
+                continue
             try:
                 if plan is None or t0 - planned > 2.0:  # the crop / windows can change while the page is open
-                    plan = await run_in_threadpool(_live_plan, state, part, window, mw, mh)
+                    plan = await run_in_threadpool(_live_plan, state, part, window, mw, mh, position)
                     planned = t0
                 profile, plane, scale = plan
                 img, _missing = await run_in_threadpool(svc.merge, profile, scale, False, part, None, plane)
@@ -162,6 +177,16 @@ def set_operator(body: OperatorIn, state: AppState = Depends(get_state)) -> dict
     return _status(state)
 
 
+@router.put("/api/production/ppms", response_model=ProductionStatusOut)
+def set_part_ppms(body: PartPpmsIn, state: AppState = Depends(get_state)) -> dict[str, Any]:
+    """PPMS of one part of the selected layout (with several parts each one is a lot of its own)."""
+    try:
+        state.runtime.production.set_part_ppms(body.part, body.ppms)
+    except ProductionError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return _status(state)
+
+
 @router.post("/api/production/trigger", response_model=TriggerOut)
 def trigger(state: AppState = Depends(get_state)) -> TriggerOut:
     """The software inspect button (same as the PLC button). The result arrives as an ``inspection.result``
@@ -183,9 +208,9 @@ def counters(body: CounterActionIn, state: AppState = Depends(get_state)) -> dic
     prod = state.runtime.production
     try:
         if body.action == "reset":
-            c = prod.reset_lot(body.note)
+            c = prod.reset_lot(body.note, body.part)
         else:
-            c = prod.adjust(body.ok_delta, body.ng_delta, body.note)
+            c = prod.adjust(body.ok_delta, body.ng_delta, body.note, body.part)
     except ProductionError as exc:
         raise HTTPException(409, str(exc)) from None
     return c.to_json()
@@ -195,6 +220,15 @@ def counters(body: CounterActionIn, state: AppState = Depends(get_state)) -> dic
 def last_image(state: AppState = Depends(get_state)) -> Response:
     """The last result image (annotated), downsized for the screen."""
     jpg = state.runtime.production.last_jpeg
+    if jpg is None:
+        raise HTTPException(404, "no result yet")
+    return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/production/positions/{no}.jpg", response_class=Response)
+def position_image(no: int, state: AppState = Depends(get_state)) -> Response:
+    """The picture of one position of the last press on a layout (annotated), downsized for the screen."""
+    jpg = state.runtime.production.position_jpegs.get(no)
     if jpg is None:
         raise HTTPException(404, "no result yet")
     return Response(jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})

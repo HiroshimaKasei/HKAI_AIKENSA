@@ -122,10 +122,10 @@ def _out(state: AppState, file_id: str) -> VariantsOut:
 def _guard(state: AppState, pf: PartFile, vid: str | None) -> None:
     """The part being inspected keeps its recipe id while it is selected; nothing changes while busy."""
     prod = state.runtime.production
-    if prod.state == "busy" and prod.part and prod.part.split("/")[0] == pf.file_id:
+    if prod.state == "busy" and any(p.split("/")[0] == pf.file_id for p in prod.parts()):
         raise HTTPException(409, "an inspection of this part is running: try again in a moment")
-    if vid is not None and prod.part == f"{pf.file_id}/{vid}":
-        raise HTTPException(409, f"{prod.part} is the part being inspected: select another part first")
+    if vid is not None and f"{pf.file_id}/{vid}" in prod.parts():
+        raise HTTPException(409, f"{pf.file_id}/{vid} is the part being inspected: select another part first")
 
 
 def _follow(state: AppState, old: str, new: str) -> None:
@@ -133,15 +133,17 @@ def _follow(state: AppState, old: str, new: str) -> None:
     the new id, so the 検査 page goes on with the same part. Its counters are per recipe id: they start again
     from 0 under the new id (the inspections stay stored under the old one)."""
     prod = state.runtime.production
-    if prod.part == old:
+    state.runtime.layouts.rename_part(old, new)
+    if prod.selected == old:
         prod.select_part(new)
         log.info("part being inspected %s is now %s", old, new)
 
 
 def selection(state: AppState, file_id: str) -> tuple[str, str] | None:
     """The part being inspected, if it is one of this part file: (recipe id, part number)."""
-    part = state.runtime.production.part
-    if not part or part.split("/")[0] != file_id:
+    prod = state.runtime.production
+    part = prod.part
+    if prod.layout is not None or not part or part.split("/")[0] != file_id:  # a layout checks its parts
         return None
     try:
         return part, state.runtime.inspector.recipe(part).part_number
@@ -223,7 +225,7 @@ async def add_variant(file_id: str, body: VariantAddIn, state: AppState = Depend
             src_id, _, src_vid = body.move_from.partition("/")
             src = _file(state, src_id)
             _guard(state, src, src_vid or None)
-            if state.runtime.production.part == body.move_from:
+            if body.move_from in state.runtime.production.parts():
                 raise HTTPException(
                     409, f"{body.move_from} is the part being inspected: select another part first"
                 )

@@ -22,6 +22,7 @@ import {
   IconGauge,
   IconHistory,
   IconInfoCircle,
+  IconLayoutRows,
   IconListDetails,
   IconMoon,
   IconPlugConnected,
@@ -33,7 +34,7 @@ import {
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink as RouterLink, Outlet, useLocation } from "react-router-dom";
-import { StateBadge } from "./StateBadge";
+import { CameraBadges, StateBadge } from "./StateBadge";
 import { AgentScreen } from "@/components/AgentCard";
 import { AssistantButton } from "@/components/AssistantChat";
 import { AssistantFloat } from "@/components/AssistantFloat";
@@ -57,6 +58,7 @@ const HELP: [string, string][] = [
   ["/results", "worker#results"],
   ["/engineering/setup", "engineer#setup"],
   ["/engineering/parts", "engineer#parts"],
+  ["/engineering/layouts", "engineer#layouts"],
   ["/engineering/models", "engineer#models"],
   ["/engineering/detection", "engineer#detection"],
   ["/engineering/acquisition", "engineer#acquisition"],
@@ -106,6 +108,7 @@ const PRODUCTION: NavItem[] = [
 const ENGINEERING: NavItem[] = [
   { to: "/engineering/setup", key: "setup", icon: <IconRocket size={20} /> },
   { to: "/engineering/parts", key: "partsEditor", icon: <IconBox size={20} /> },
+  { to: "/engineering/layouts", key: "layouts", icon: <IconLayoutRows size={20} /> },
   { to: "/engineering/models", key: "models", icon: <IconCpu size={20} /> },
   {
     to: "/engineering/detection",
@@ -213,13 +216,7 @@ export function AppLayout() {
                 label={`I/O: ${t(status.io.connected ? "state.connected" : "state.disconnected")}`}
               />
             )}
-            {status?.cameras.map((c) => (
-              <StateBadge
-                key={c.camera_id}
-                state={c.state}
-                label={`${c.camera_id}: ${t(`state.${c.state}`)}`}
-              />
-            ))}
+            {status && <CameraBadges cameras={status.cameras} />}
             <Button
               component={Link}
               to={helpLink(pathname, search)}

@@ -5,9 +5,9 @@ Two different ChArUco boards are involved — do not mix them up:
 * **intrinsic board** — small board (legacy: A3, 24x16 squares, DICT_4X4_250) moved around in front of
   each camera to measure its lens (camera matrix + distortion). One result per camera.
 * **template board** — large board (legacy: A1, 30x20 squares, DICT_APRILTAG_36H10) lying on the
-  inspection jig, seen by *both* cameras. Its corners have fixed positions on the **canvas**
+  inspection jig, seen by *every* camera of a camera set. Its corners have fixed positions on the **canvas**
   (the legacy ``homography_template_border.png``, 6751x3638 px), so each camera gets a homography
-  camera-px -> canvas-px and the two images merge into one.
+  camera-px -> canvas-px and the images of the set merge into one.
 
 ``square_length`` / ``marker_length`` define the board *layout* (only their ratio and the grid matter
 for detection). ``printed_square_mm`` is the physical size of a printed square, measured with a ruler;
@@ -104,6 +104,39 @@ class HomographyOptions(_Strict):
     max_rms_px: float = Field(1.5, gt=0, description="Canvas px; above this the result is flagged as poor")
 
 
+DEFAULT_SET = "default"
+MAX_CAMERAS = 8  # of one station (docs/UNIVERSAL_PLAN.md)
+
+
+class CameraSet(_Strict):
+    """カメラ構成: cameras merged into one picture, with their own canvas and their own homography per camera
+    (stored as the calibration profile of the same name). A camera may be in several sets; its lens
+    calibration is shared. docs/UNIVERSAL_PLAN.md §3."""
+
+    name: str = Field(
+        pattern=r"^[A-Za-z0-9_-]{1,32}$", description="Profile name; a part names it (calibration_profile)"
+    )
+    label: str | None = Field(None, max_length=40, description="Shown on the screens (default: the name)")
+    cameras: list[str] = Field(
+        min_length=1, max_length=MAX_CAMERAS, description="Drawn in this order (later over earlier)"
+    )
+    canvas: CanvasSpec | None = Field(None, description="Own canvas (None = calibration.canvas)")
+
+    @field_validator("name")
+    @classmethod
+    def _free_name(cls, v: str) -> str:
+        if v == "high":  # part files from before 2026-12-14 name it and are read as 'default'
+            raise ValueError("the name 'high' is reserved (old part files), choose another one")
+        return v
+
+    @field_validator("cameras")
+    @classmethod
+    def _once(cls, v: list[str]) -> list[str]:
+        if len(set(v)) != len(v):
+            raise ValueError("a camera is in the set twice")
+        return v
+
+
 class CalibrationConfig(_Strict):
     intrinsic_board: BoardSpec = LEGACY_INTRINSIC_BOARD
     template_board: BoardSpec = LEGACY_TEMPLATE_BOARD
@@ -118,6 +151,12 @@ class CalibrationConfig(_Strict):
     profiles: list[str] = Field(
         default_factory=lambda: ["default"],
         description="Homography profiles, e.g. 'default' and 'high' (legacy: second mounting height)",
+    )
+    camera_sets: list[CameraSet] = Field(
+        [],
+        max_length=16,
+        description="カメラ構成: named camera groups, each with its own canvas and homographies. "
+        "'default' always exists (merge_cameras) unless it is listed here with its own cameras.",
     )
     preview_scale: float = Field(0.2, gt=0, le=1, description="Canvas scale of the live merged preview")
     reference_views: dict[str, list[tuple[float, float]]] = Field(
@@ -134,6 +173,28 @@ class CalibrationConfig(_Strict):
         if bad:
             raise ValueError(f"reference_views needs 4 points per camera: {', '.join(bad)}")
         return v
+
+    @field_validator("camera_sets")
+    @classmethod
+    def _unique_sets(cls, v: list[CameraSet]) -> list[CameraSet]:
+        names = [s.name.lower() for s in v]  # file names: Windows does not tell upper from lower case
+        dupes = sorted({n for n in names if names.count(n) > 1})
+        if dupes:
+            raise ValueError(f"two camera sets have the same name: {dupes}")
+        return v
+
+    def camera_set(self, name: str) -> CameraSet | None:
+        return next((s for s in self.camera_sets if s.name == name), None)
+
+    @property
+    def profile_names(self) -> list[str]:
+        """Every homography profile: the listed ones, then the camera sets'."""
+        return [*self.profiles, *(s.name for s in self.camera_sets if s.name not in self.profiles)]
+
+    def canvas_of(self, name: str) -> CanvasSpec:
+        """The canvas a profile / camera set is merged on."""
+        s = self.camera_set(name)
+        return s.canvas if s is not None and s.canvas is not None else self.canvas
 
 
 # --------------------------------------------------------------------------------------------

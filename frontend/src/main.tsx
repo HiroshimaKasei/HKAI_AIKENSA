@@ -20,6 +20,7 @@ import { InspectionPage } from "@/pages/InspectionPage";
 import { IoPage } from "@/pages/IoPage";
 import { PartSelectPage } from "@/pages/PartSelectPage";
 import { DetectionPage } from "@/pages/DetectionPage";
+import { InspectionBuilderPage } from "@/pages/InspectionBuilderPage";
 import { SetupPage } from "@/pages/SetupPage";
 import { PlaceholderPage } from "@/pages/PlaceholderPage";
 import { SettingsPage } from "@/pages/SettingsPage";
@@ -102,6 +103,7 @@ createRoot(document.getElementById("root")!).render(
                     element={<DetectionPage />}
                   />
                   <Route path="/engineering/setup" element={<SetupPage />} />
+                  <Route path="/engineering/layouts" element={<InspectionBuilderPage />} />
                   <Route path="/results" element={<ResultsPage />} />
                   <Route
                     path="/engineering/parts"

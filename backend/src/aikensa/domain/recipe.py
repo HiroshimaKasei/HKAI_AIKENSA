@@ -85,11 +85,12 @@ class ModelRef(_Strict):
 class ImageSource(_Strict):
     """How the part image is made from the merged canvas of a calibration profile."""
 
-    calibration_profile: Literal["default"] = Field(
+    calibration_profile: str = Field(
         "default",
-        description="Always the one merged canvas (the default homography) since 2026-12-14; a part at "
-        "another distance to the cameras gets its own offset (手動補正, 品番毎). An older value (legacy "
-        "'high') is read as 'default'.",
+        pattern=r"^[A-Za-z0-9_-]{1,32}$",
+        description="Camera set (カメラ構成) whose merged canvas the part is cut from; 'default' = the "
+        "station's main one. A part at another distance to the cameras gets its own offset (手動補正, "
+        "品番毎). The legacy value 'high' is read as 'default'.",
     )
     rect: tuple[int, int, int, int] | None = Field(None, description="Canvas crop [x, y, w, h]")
     warp: list[list[float]] | None = Field(None, description="3x3 canvas -> part image (legacy planarize)")
@@ -105,7 +106,7 @@ class ImageSource(_Strict):
     @field_validator("calibration_profile", mode="before")
     @classmethod
     def _one_canvas(cls, v: Any) -> str:
-        return "default"  # part files from before 2026-12-14 may name 'high': every part uses one canvas
+        return "default" if v in (None, "", "high") else v  # 'high': part files from before 2026-12-14
 
     @model_validator(mode="after")
     def _one_mode(self) -> ImageSource:

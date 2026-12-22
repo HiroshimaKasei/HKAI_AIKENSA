@@ -37,7 +37,7 @@ _hash_lock = threading.Lock()
 _SETTLE_NS = 2_000_000_000
 
 
-def _settled(mtime_ns: int, now_ns: int) -> bool:
+def settled(mtime_ns: int, now_ns: int) -> bool:
     """True when every later write to the file gets a newer mtime (``now_ns`` taken before the stat)."""
     return now_ns - mtime_ns > _SETTLE_NS
 
@@ -54,7 +54,7 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     digest = h.hexdigest()
-    if _settled(st.st_mtime_ns, now):
+    if settled(st.st_mtime_ns, now):
         with _hash_lock:
             _hash_cache[key] = digest
     return digest
@@ -103,7 +103,7 @@ class ModelRegistry:
             cached = (stamp, raw)
             # Another registry object (the library, a package import) may rewrite the file within one step
             # of the file clock without changing its size: a fresh stamp is read again, never trusted.
-            self._cached = cached if _settled(st.st_mtime_ns, now) else None
+            self._cached = cached if settled(st.st_mtime_ns, now) else None
         return copy.deepcopy(cached[1])  # callers change it before saving
 
     def _save(self, data: dict[str, Any]) -> None:

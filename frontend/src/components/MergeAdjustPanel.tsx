@@ -33,6 +33,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { setLabel, setOf } from "@/cameraSets";
 import { PartSelect } from "@/components/PartSelect";
 import { CalibrationNotReady, type CalibTab } from "@/components/CalibrationNotReady";
 import { api, type CalibrationStatus, type CanvasRect, type MergeAdjust, mergeSnapshotUrl } from "@/api/client";
@@ -77,9 +78,11 @@ interface Props {
 export function MergeAdjustPanel({ status, profile, crop, part, onPartChange, onGo }: Props) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const cams = status.merge_cameras;
+  const cams = setOf(status, profile).cameras;
+  const setName = setLabel(t, status.profiles.find((p) => p.name === profile) ?? { name: profile });
   const [target, setTarget] = useState<Target>(part ? "part" : "profile");
-  const [cam, setCam] = useState(cams[0] ?? "");
+  const [camChosen, setCam] = useState(cams[0] ?? "");
+  const cam = cams.includes(camChosen) ? camChosen : (cams[0] ?? ""); // another set has other cameras
   const [step, setStep] = useState<Step>("fine");
   const partFor = target === "part" ? part : null;
 
@@ -198,7 +201,7 @@ export function MergeAdjustPanel({ status, profile, crop, part, onPartChange, on
             value={target}
             onChange={(v) => setTarget(v as Target)}
             data={[
-              { value: "profile", label: t("calib.adjTargetProfile", { profile }) },
+              { value: "profile", label: t("calib.adjTargetProfile", { profile: setName }) },
               { value: "part", label: t("calib.adjTargetPart") },
             ]}
           />
@@ -206,7 +209,7 @@ export function MergeAdjustPanel({ status, profile, crop, part, onPartChange, on
             <PartSelect
               w={360}
               placeholder={t("calib.adjPartPlaceholder")}
-              nothingFoundMessage={t("calib.adjNoParts", { profile })}
+              nothingFoundMessage={t("calib.adjNoParts", { profile: setName })}
               data={partChoices}
               value={part}
               onChange={onPartChange}

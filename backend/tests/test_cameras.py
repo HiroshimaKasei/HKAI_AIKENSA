@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -10,6 +11,7 @@ from aikensa.hardware.cameras.base import CameraDriver
 from aikensa.hardware.cameras.sim import FileCamera, SyntheticCamera
 from aikensa.hardware.cameras.stream import CameraStream
 from aikensa.imageio import imread, imwrite
+from aikensa.runtime.station import StationRuntime
 
 
 def test_imageio_roundtrip_japanese_path(tmp_path: Path) -> None:
@@ -90,3 +92,34 @@ def test_stream_recovers_from_open_failure() -> None:
         assert stream.status.state == "running"
     finally:
         stream.stop()
+
+
+class _Clocked:
+    """A camera whose every wait lets one frame time pass on all cameras."""
+
+    max_fps = 5.0
+    now = 10
+
+    def __init__(self) -> None:
+        self.asked_after: list[int] = []
+
+    def _frame(self) -> SimpleNamespace:
+        return SimpleNamespace(seq=_Clocked.now, image=np.full((1, 1, 3), _Clocked.now, np.uint8))
+
+    def latest(self) -> SimpleNamespace:
+        return self._frame()
+
+    def wait_next(self, after_seq: int, timeout: float) -> SimpleNamespace:
+        self.asked_after.append(after_seq)
+        if _Clocked.now <= after_seq:
+            _Clocked.now += 1
+        return self._frame()
+
+
+def test_one_press_asks_all_cameras_at_once() -> None:
+    """8 cameras: one frame time for all of them, and pictures of the same moment."""
+    cams = {f"cam{n}": _Clocked() for n in range(1, 9)}
+    got = StationRuntime.frames(SimpleNamespace(cameras=cams), [*cams, "cam9"])  # type: ignore[arg-type]
+    assert [int(got[c][0, 0, 0]) for c in cams] == [11] * 8  # type: ignore[index]
+    assert all(c.asked_after == [10] for c in cams.values())
+    assert got["cam9"] is None

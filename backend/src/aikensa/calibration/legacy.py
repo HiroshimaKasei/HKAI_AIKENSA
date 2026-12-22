@@ -98,7 +98,7 @@ def import_legacy(
             )
             rep.imported.append(f"homography {profile}/{cam} <- {f.name}")
         if entries:
-            if profile not in station.calibration.profiles:
+            if profile not in station.calibration.profile_names:
                 rep.warnings.append(f"profile '{profile}' is not in calibration.profiles of the station")
             store.save_profile(
                 HomographyProfile(

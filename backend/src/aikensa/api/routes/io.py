@@ -34,7 +34,8 @@ def _sim(state: AppState) -> SimIo:
 
 @router.get("/api/io", response_model=IoStatusOut | None)
 def io_state(state: AppState = Depends(get_state)) -> IoStatusOut | None:
-    return IoStatusOut.model_validate(state.runtime.io.describe()) if state.runtime.io else None
+    now = state.runtime.io_state()
+    return None if now is None else IoStatusOut.model_validate(now)
 
 
 @router.post("/api/io/sim/inputs/{bit}", status_code=204)

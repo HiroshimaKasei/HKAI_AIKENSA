@@ -12,7 +12,9 @@ from aikensa.assistant.local.models import ModelInfo
 from aikensa.domain.acquisition import AcquisitionSettings
 from aikensa.domain.assistant import Area
 from aikensa.domain.calibration import BoardSpec, CanvasSpec, HomographyCamera, IntrinsicsRecord, MergeAdjust
-from aikensa.domain.station import IO_HOST, CameraControls
+from aikensa.domain.dio import DioFunctions
+from aikensa.domain.layout import InspectionLayout, LayoutPosition
+from aikensa.domain.station import IO_HOST, CameraControls, IoConfig
 
 
 class CameraProblemOut(BaseModel):
@@ -41,7 +43,10 @@ class IoStatusOut(BaseModel):
     last_error: str | None = None
     inputs: list[bool]
     outputs: list[bool]
-    trigger_bit: int
+    trigger_bit: int | None = Field(
+        None, description="Input that starts an inspection (None = no such input)"
+    )
+    functions: DioFunctions = Field(DioFunctions(), description="What every input and output does")
     driver_info: dict[str, Any] = {}
 
 
@@ -169,7 +174,11 @@ class ProfileCameraOut(BaseModel):
 
 
 class ProfileOut(BaseModel):
+    """A camera set (カメラ構成) with its own canvas and homographies."""
+
     name: str
+    label: str | None = None
+    canvas: CanvasSpec
     updated_at: datetime | None
     cameras: list[ProfileCameraOut]
     adjust: dict[str, MergeAdjust] = {}  # manual per-camera corrections (missing = none)
@@ -1044,6 +1053,8 @@ class PartGeometryOut(BaseModel):
         None, description="Canvas corners TL, TR, BR, BL actually cut on this station (rotation applied)"
     )
     part_image_size: tuple[int, int] | None = None
+    camera_set: str = Field("default", description="Camera set (カメラ構成) the part is cut from")
+    camera_set_known: bool = Field(True, description="False: this station has no such camera set")
     canvas_size: tuple[int, int]
     gauge_mm_per_px: float | None = Field(
         None, description="Scale of this station's 日常点検 gauge (reference the part value is compared to)"
@@ -1082,6 +1093,9 @@ class PartGeometryIn(BaseModel):
     )
     rotation_deg: float | None = Field(
         None, ge=-45, le=45, description="Turn the crop frame (degrees, + = clockwise); null / 0 = none"
+    )
+    camera_set: str | None = Field(
+        None, description="A part: camera set (カメラ構成) it is cut from; the crop must fit its canvas"
     )
     variant_only: bool | None = Field(
         None, description="A part: write the crop into this variant only (not the value shared by variants)"
@@ -1486,6 +1500,7 @@ class ProductionPartOut(BaseModel):
     )
     pitch: PitchSpecOut | None = Field(None, description="Pitch table spec, shown before the first result")
     side: Literal["LH", "RH"] | None = None
+    size: tuple[int, int] | None = Field(None, description="Part image width, height")
     error: str | None = None
 
 
@@ -1518,6 +1533,108 @@ class LastResultOut(BaseModel):
     input_status: str
 
 
+# -- inspection layouts (検査ビルダー): several parts with one press --------------------------------------
+PositionState = Literal["OK", "NG", "RECHECK", "EMPTY", "OFF"]
+
+
+class LayoutProblemOut(BaseModel):
+    no: int = Field(description="Position number")
+    code: Literal["no_part", "invalid", "draft", "gauge", "not_enabled", "camera_set", "outside", "overlap"]
+    detail: str | None = None
+    level: Literal["error", "warning"]
+
+
+class LayoutOut(BaseModel):
+    layout: InspectionLayout
+    problems: list[LayoutProblemOut]
+    usable: bool
+    selected: bool = Field(description="Selected for inspection now")
+
+
+class LayoutsOut(BaseModel):
+    layouts: list[LayoutOut]
+    broken: list[str] = Field(description="Files that cannot be read")
+
+
+class LayoutPartOut(BaseModel):
+    recipe_id: str
+    camera_set: str
+    corners: list[tuple[float, float]] = Field(
+        description="Own crop frame on the canvas before its rotation: TL, TR, BR, BL"
+    )
+    rotation: float
+    size: tuple[int, int] | None = Field(description="Part image width, height")
+
+
+class LayoutTestIn(BaseModel):
+    layout: InspectionLayout
+    samples: dict[str, str] = Field({}, description="Camera set -> saved merged canvas; others: live")
+
+
+class LayoutTestPositionOut(BaseModel):
+    no: int
+    part: str
+    state: Literal["OK", "NG", "RECHECK", "EMPTY"]
+    reason: str | None
+    message: dict[str, str | None]
+    measurements: dict[str, Any]
+    duration_ms: float
+    image_jpeg_b64: str
+
+
+class LayoutTestOut(BaseModel):
+    status: Literal["OK", "NG", "RECHECK", "EMPTY"]
+    positions: list[LayoutTestPositionOut]
+
+
+class ProductionPositionOut(LayoutPosition):
+    no: int
+    present: bool | None = Field(description="Part sensor of the PLC; null = no sensor")
+
+
+class ProductionLayoutPartOut(ProductionPartOut):
+    counters: CountersOut
+    ppms: str | None = Field(description="With several parts each one has its own PPMS")
+
+
+class PositionResultOut(BaseModel):
+    no: int
+    part: str
+    state: PositionState = Field(description="EMPTY = no part there; OFF = switched off in the layout")
+    by: Literal["sensor", "vision"] | None = Field(description="EMPTY: who said so")
+    result: LastResultOut | None
+
+
+class LayoutResultOut(BaseModel):
+    """One press on a layout."""
+
+    press: str
+    ts: str
+    status: Literal["OK", "NG", "RECHECK", "EMPTY"]
+    duration_ms: float
+    positions: list[PositionResultOut]
+
+
+class ProductionLayoutOut(BaseModel):
+    id: str
+    name: dict[str, str | None]
+    columns: int = Field(description="Positions side by side on the 検査 screen")
+    result_hold_s: float
+    positions: list[ProductionPositionOut]
+    parts: list[ProductionLayoutPartOut] = Field(description="Every different part, with its counters")
+    last: LayoutResultOut | None
+
+
+class OpenPromptOut(BaseModel):
+    """The 拘束 / 梱包 prompt on the screen; with a layout the next one follows after 確認."""
+
+    result_id: int
+    recipe_id: str
+    part_number: str
+    position: int | None
+    prompt: PromptOut
+
+
 class MySqlStatusOut(BaseModel):
     state: Literal["disabled", "not_configured", "driver_missing", "ok", "offline", "error"]
     last_error: str | None
@@ -1542,16 +1659,31 @@ class PromptDoneIn(BaseModel):
 
 class ProductionStatusOut(BaseModel):
     state: Literal["no_part", "ready", "busy"]
-    part: ProductionPartOut | None
+    selected: str | None = Field(description="Recipe id, or layout:<id>")
+    part: ProductionPartOut | None = Field(description="With a layout: its first part")
+    layout: ProductionLayoutOut | None = Field(None, description="The selected inspection layout")
     operator: OperatorOut
-    counters: CountersOut | None
+    counters: CountersOut | None = Field(
+        description="Of the inspected part; null for a layout with several parts (layout.parts has them)"
+    )
     last: LastResultOut | None
     timer: PartTimerOut | None = Field(None, description="Timer per part; None = off for this part")
+    prompt_open: int | None = Field(
+        None, description="Result id whose 拘束 / 梱包 prompt waits for a confirmation"
+    )
+    prompt: OpenPromptOut | None = Field(None, description="That prompt")
     mysql: MySqlStatusOut
 
 
 class SelectPartIn(BaseModel):
-    recipe_id: str | None = Field(description="Recipe id (file id or file id/variant); null = no part")
+    recipe_id: str | None = Field(
+        description="Recipe id (file id or file id/variant), or layout:<id>; null = no part"
+    )
+
+
+class PartPpmsIn(BaseModel):
+    part: str = Field(description="Recipe id, one of the selected layout")
+    ppms: str | None = None
 
 
 class OperatorIn(BaseModel):
@@ -1564,6 +1696,7 @@ class CounterActionIn(BaseModel):
     ok_delta: int = Field(0, ge=-1000, le=1000)
     ng_delta: int = Field(0, ge=-1000, le=1000)
     note: str | None = Field(None, max_length=200)
+    part: str | None = Field(None, description="Needed when the layout inspects several parts")
 
 
 class TriggerOut(BaseModel):
@@ -1592,6 +1725,9 @@ class ResultRowOut(BaseModel):
     decided_by: str | None = Field(
         None, description="The verdict rule that decided; null: OK, step error, or stored before 2026-12-15"
     )
+    layout: str | None = Field(None, description="Inspection layout (L1 ...); null = inspected alone")
+    position: int | None = Field(None, description="Position in the layout (1 = P1)")
+    press: str | None = Field(None, description="The same for all parts of one press")
 
 
 class ResultDetailOut(ResultRowOut):
@@ -1612,7 +1748,7 @@ class IoTimingOut(BaseModel):
     station_debounce_ms: int
     local: bool = Field(description="True when this PC overrides the station file")
     min_press_ms: int = Field(description="Shortest button press that is recognised (poll + debounce)")
-    trigger_input: int
+    trigger_input: int | None = Field(description="None = no input starts an inspection")
     driver: str = Field(description="I/O driver of this station (sio = SiO Ethernet unit, sim = simulated)")
     host: str | None = Field(description="SiO unit address in use (sio only)")
     port: int | None
@@ -1838,6 +1974,27 @@ class IoTestOut(BaseModel):
     in_use: bool = Field(description="Address in use: the live connection's state (no second connection)")
     error: str | None
     inputs: list[int] | None = Field(description="Input bits read once (0 / 1), when a new address answered")
+
+
+class DioSettingsOut(BaseModel):
+    """設定 → PLC入力: how this PC talks to the PLC and what every input / output does."""
+
+    io: IoConfig = Field(description="In use (timing included: it is set separately)")
+    functions: DioFunctions = Field(description="In use; send them back in `io.functions`")
+    local: bool = Field(description="True = set on this PC, False = the station file's")
+    station_driver: str
+    connected: bool
+    last_error: str | None
+    unknown_parts: list[str] = Field(description="Parts in the functions that this PC does not have")
+    min_press_ms: int = Field(description="Shortest input signal that is recognised (poll + debounce)")
+
+
+class DioSettingsIn(BaseModel):
+    io: IoConfig | None = Field(description="null = back to the station file")
+
+
+class DioTestIn(BaseModel):
+    io: IoConfig
 
 
 class MySqlSettingsOut(BaseModel):

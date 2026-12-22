@@ -1491,6 +1491,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/dio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dio
+         * @description Protocol, address and the function of every input and output.
+         */
+        get: operations["get_dio_api_settings_dio_get"];
+        /**
+         * Put Dio
+         * @description Save on this PC (null = back to the station file) and connect again. 409 while an inspection runs.
+         */
+        put: operations["put_dio_api_settings_dio_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/dio/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Dio
+         * @description 接続テスト: connect and read the inputs once (never writes an output; nothing saved).
+         */
+        post: operations["test_dio_api_settings_dio_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/metrics": {
         parameters: {
             query?: never;
@@ -2205,6 +2249,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/production/ppms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Part Ppms
+         * @description PPMS of one part of the selected layout (with several parts each one is a lot of its own).
+         */
+        put: operations["set_part_ppms_api_production_ppms_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/production/trigger": {
         parameters: {
             query?: never;
@@ -2284,6 +2348,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/production/positions/{no}.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Position Image
+         * @description The picture of one position of the last press on a layout (annotated), downsized for the screen.
+         */
+        get: operations["position_image_api_production_positions__no__jpg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/results": {
         parameters: {
             query?: never;
@@ -2353,6 +2437,110 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/layouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Layouts */
+        get: operations["layouts_api_layouts_get"];
+        put?: never;
+        /** Create */
+        post: operations["create_api_layouts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/layouts/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Layout Parts
+         * @description The parts a position can hold, with their own crop frame on the canvas (where it starts).
+         */
+        get: operations["layout_parts_api_layouts_parts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/layouts/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check
+         * @description What is wrong with a layout being edited. Nothing is saved.
+         */
+        post: operations["check_api_layouts_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/layouts/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test
+         * @description Inspect every position of a layout (also an unsaved one) with the pictures of now, or with saved merged
+         *     canvases. Nothing is stored, counted or sent to the PLC; sensors are not asked.
+         */
+        post: operations["test_api_layouts_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/layouts/{lid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save
+         * @description Save a layout. The one selected for inspection is used from the next press on (its last result leaves
+         *     the screen); refused while an inspection runs.
+         */
+        put: operations["save_api_layouts__lid__put"];
+        post?: never;
+        /**
+         * Delete
+         * @description Remove a layout (its file goes to ``layouts/deleted/``). Results stay. Refused while it is selected.
+         */
+        delete: operations["delete_api_layouts__lid__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2736,6 +2924,31 @@ export interface paths {
          * @description Name (live: header, window title) and 号機 number (MySQL machineNo, live).
          */
         put: operations["set_this_pc_api_this_pc_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/this-pc/cameras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Station Cameras
+         * @description How many cameras this PC has and which are merged together (カメラ構成).
+         */
+        get: operations["station_cameras_api_this_pc_cameras_get"];
+        /**
+         * Set Station Cameras
+         * @description 1 to 8 cameras and the camera sets, each with its own canvas and homographies. Applied at the next
+         *     start: with ``restart`` AIKENSA restarts at once (refused while an inspection runs).
+         */
+        put: operations["set_station_cameras_api_this_pc_cameras_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3722,11 +3935,11 @@ export interface components {
             folder: string;
             /**
              * Source
-             * @description part (default) = the canvas cut to a part's image region (what its models see, not the whole canvas); cameras = raw frame of each camera; merged = the calibrated two-camera canvas
+             * @description part (default) = the canvas cut to a part's image region (what its models see, not the whole canvas); cameras = raw frame of each camera; merged = the calibrated canvas; layout = the part image of every position of the inspection layout that is selected
              * @default part
              * @enum {string}
              */
-            source: "cameras" | "merged" | "part";
+            source: "cameras" | "merged" | "part" | "layout";
             /**
              * Cameras
              * @description Cameras saved for source 'cameras'; empty = all
@@ -4379,6 +4592,24 @@ export interface components {
              * @default 0
              */
             station_fps: number;
+        };
+        /** CameraSetIn */
+        CameraSetIn: {
+            /** Name */
+            name: string;
+            /** Label */
+            label?: string | null;
+            /** Cameras */
+            cameras: string[];
+        };
+        /** CameraSetOut */
+        CameraSetOut: {
+            /** Name */
+            name: string;
+            /** Label */
+            label?: string | null;
+            /** Cameras */
+            cameras: string[];
         };
         /** CameraSettingsOut */
         CameraSettingsOut: {
@@ -5212,6 +5443,11 @@ export interface components {
             ng_delta: number;
             /** Note */
             note?: string | null;
+            /**
+             * Part
+             * @description Needed when the layout inspects several parts
+             */
+            part?: string | null;
         };
         /** CountersOut */
         CountersOut: {
@@ -5498,6 +5734,133 @@ export interface components {
             board_to_image?: number[][] | null;
             /** Image Jpeg B64 */
             image_jpeg_b64: string;
+        };
+        /** DioFunctions */
+        DioFunctions: {
+            /**
+             * Inputs
+             * @default []
+             */
+            inputs: components["schemas"]["DioInput"][];
+            /**
+             * Outputs
+             * @default []
+             */
+            outputs: components["schemas"]["DioOutput"][];
+            /**
+             * Part Codes
+             * @description Part number code of the PLC -> part
+             * @default []
+             */
+            part_codes: components["schemas"]["PartCode"][];
+            /**
+             * Heartbeat S
+             * @default 1
+             */
+            heartbeat_s: number;
+        };
+        /** DioInput */
+        DioInput: {
+            /** Bit */
+            bit: number;
+            /**
+             * Function
+             * @enum {string}
+             */
+            function: "inspect" | "inspect_enable" | "ok_plus" | "ok_minus" | "ng_plus" | "ng_minus" | "ng_to_ok" | "ok_to_ng" | "lot_reset" | "prompt_confirm" | "part_select" | "part_bit" | "part_set" | "part_next" | "part_prev" | "capture" | "result_ack" | "position_present";
+            /**
+             * Hold Ms
+             * @description Must stay on this long before it counts
+             * @default 0
+             */
+            hold_ms: number;
+            /**
+             * Part
+             * @description part_select: the part (recipe id) or layout:<id>. Counters: the part they belong to; needed only while a layout with several parts is inspected
+             */
+            part?: string | null;
+            /**
+             * Index
+             * @description part_bit: 0 = value 1, 1 = 2, 2 = 4 ...
+             */
+            index?: number | null;
+            /**
+             * Position
+             * @description position_present: 1 = P1 of the layout
+             */
+            position?: number | null;
+        };
+        /** DioOutput */
+        DioOutput: {
+            /** Bit */
+            bit: number;
+            /**
+             * Function
+             * @enum {string}
+             */
+            function: "ok" | "ng" | "recheck" | "done" | "error" | "busy" | "ready" | "prompt" | "part_bit" | "refused" | "heartbeat" | "fault" | "position_ok" | "position_ng" | "position_wait" | "position_signal";
+            /**
+             * Pulse Ms
+             * @description Results: on for this long; None = until the next inspection
+             */
+            pulse_ms?: number | null;
+            /**
+             * Index
+             * @description part_bit: 0 = value 1, 1 = 2, 2 = 4 ...
+             */
+            index?: number | null;
+            /**
+             * Position
+             * @description position_*: 1 = P1 of the layout
+             */
+            position?: number | null;
+        };
+        /** DioSettingsIn */
+        DioSettingsIn: {
+            /**
+             * Io
+             * @description null = back to the station file
+             */
+            io: (components["schemas"]["SimIoConfig"] | components["schemas"]["SioIoConfig"] | components["schemas"]["ModbusIoConfig"] | components["schemas"]["SlmpIoConfig"]) | null;
+        };
+        /**
+         * DioSettingsOut
+         * @description 設定 → PLC入力: how this PC talks to the PLC and what every input / output does.
+         */
+        DioSettingsOut: {
+            /**
+             * Io
+             * @description In use (timing included: it is set separately)
+             */
+            io: components["schemas"]["SimIoConfig"] | components["schemas"]["SioIoConfig"] | components["schemas"]["ModbusIoConfig"] | components["schemas"]["SlmpIoConfig"];
+            /** @description In use; send them back in `io.functions` */
+            functions: components["schemas"]["DioFunctions"];
+            /**
+             * Local
+             * @description True = set on this PC, False = the station file's
+             */
+            local: boolean;
+            /** Station Driver */
+            station_driver: string;
+            /** Connected */
+            connected: boolean;
+            /** Last Error */
+            last_error: string | null;
+            /**
+             * Unknown Parts
+             * @description Parts in the functions that this PC does not have
+             */
+            unknown_parts: string[];
+            /**
+             * Min Press Ms
+             * @description Shortest input signal that is recognised (poll + debounce)
+             */
+            min_press_ms: number;
+        };
+        /** DioTestIn */
+        DioTestIn: {
+            /** Io */
+            io: components["schemas"]["SimIoConfig"] | components["schemas"]["SioIoConfig"] | components["schemas"]["ModbusIoConfig"] | components["schemas"]["SlmpIoConfig"];
         };
         /** DiscoverOut */
         DiscoverOut: {
@@ -6407,6 +6770,44 @@ export interface components {
              */
             pulse_ms?: number | null;
         };
+        /** InspectionLayout */
+        InspectionLayout: {
+            /**
+             * Schema
+             * @default 1
+             * @constant
+             */
+            schema: 1;
+            /**
+             * Id
+             * @description Given by the program; L0 = not saved yet
+             * @default L0
+             */
+            id: string;
+            name: components["schemas"]["LocalizedText"];
+            /** Positions */
+            positions: components["schemas"]["LayoutPosition"][];
+            /**
+             * Arrangement
+             * @description 検査 screen: positions one under the other, side by side, or as a grid
+             * @default vertical
+             * @enum {string}
+             */
+            arrangement: "vertical" | "horizontal" | "grid";
+            /**
+             * Columns
+             * @description Grid: positions side by side
+             * @default 2
+             */
+            columns: number;
+            /**
+             * Result Hold S
+             * @description Seconds the results stay on screen; None = this PC's default
+             */
+            result_hold_s?: number | null;
+            /** @description Timer from one press to the next; None = off */
+            timer?: components["schemas"]["PartTimerConfig"] | null;
+        };
         /** InspectionOut */
         InspectionOut: {
             /** Recipe Id */
@@ -6594,8 +6995,21 @@ export interface components {
             inputs: boolean[];
             /** Outputs */
             outputs: boolean[];
-            /** Trigger Bit */
-            trigger_bit: number;
+            /**
+             * Trigger Bit
+             * @description Input that starts an inspection (None = no such input)
+             */
+            trigger_bit?: number | null;
+            /**
+             * @description What every input and output does
+             * @default {
+             *       "inputs": [],
+             *       "outputs": [],
+             *       "part_codes": [],
+             *       "heartbeat_s": 1
+             *     }
+             */
+            functions: components["schemas"]["DioFunctions"];
             /**
              * Driver Info
              * @default {}
@@ -6661,8 +7075,11 @@ export interface components {
              * @description Shortest button press that is recognised (poll + debounce)
              */
             min_press_ms: number;
-            /** Trigger Input */
-            trigger_input: number;
+            /**
+             * Trigger Input
+             * @description None = no input starts an inspection
+             */
+            trigger_input: number | null;
             /**
              * Driver
              * @description I/O driver of this station (sio = SiO Ethernet unit, sim = simulated)
@@ -6809,6 +7226,19 @@ export interface components {
             ][] | null;
             current_visible?: components["schemas"]["BoardRange"] | null;
         };
+        /** LayoutOut */
+        LayoutOut: {
+            layout: components["schemas"]["InspectionLayout"];
+            /** Problems */
+            problems: components["schemas"]["LayoutProblemOut"][];
+            /** Usable */
+            usable: boolean;
+            /**
+             * Selected
+             * @description Selected for inspection now
+             */
+            selected: boolean;
+        };
         /** LayoutOverlapOut */
         LayoutOverlapOut: {
             /** Cameras */
@@ -6819,6 +7249,176 @@ export interface components {
             squares: number;
             /** Mm */
             mm?: number | null;
+        };
+        /** LayoutPartOut */
+        LayoutPartOut: {
+            /** Recipe Id */
+            recipe_id: string;
+            /** Camera Set */
+            camera_set: string;
+            /**
+             * Corners
+             * @description Own crop frame on the canvas before its rotation: TL, TR, BR, BL
+             */
+            corners: [
+                number,
+                number
+            ][];
+            /** Rotation */
+            rotation: number;
+            /**
+             * Size
+             * @description Part image width, height
+             */
+            size: [
+                number,
+                number
+            ] | null;
+        };
+        /** LayoutPosition */
+        LayoutPosition: {
+            /**
+             * Part
+             * @description Recipe id
+             */
+            part: string;
+            /**
+             * Camera Set
+             * @description Camera set (canvas)
+             * @default default
+             */
+            camera_set: string;
+            /**
+             * X
+             * @description Canvas px: left edge of the crop frame (before the rotation)
+             */
+            x: number;
+            /**
+             * Y
+             * @description Canvas px: top edge of the crop frame (before the rotation)
+             */
+            y: number;
+            /**
+             * Rotation
+             * @description Degrees around the frame's centre (+ = clockwise)
+             * @default 0
+             */
+            rotation: number;
+            /**
+             * Label
+             * @description Name on the screen; None = P1, P2 …
+             */
+            label?: string | null;
+            /**
+             * Enabled
+             * @description False = kept in the layout, not inspected
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Empty
+             * @description Nothing at all found here: ng = the part is missing (NG); skip = no part was put here (not counted, no result)
+             * @default ng
+             * @enum {string}
+             */
+            empty: "ng" | "skip";
+        };
+        /** LayoutProblemOut */
+        LayoutProblemOut: {
+            /**
+             * No
+             * @description Position number
+             */
+            no: number;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "no_part" | "invalid" | "draft" | "gauge" | "not_enabled" | "camera_set" | "outside" | "overlap";
+            /** Detail */
+            detail?: string | null;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "error" | "warning";
+        };
+        /**
+         * LayoutResultOut
+         * @description One press on a layout.
+         */
+        LayoutResultOut: {
+            /** Press */
+            press: string;
+            /** Ts */
+            ts: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "OK" | "NG" | "RECHECK" | "EMPTY";
+            /** Duration Ms */
+            duration_ms: number;
+            /** Positions */
+            positions: components["schemas"]["PositionResultOut"][];
+        };
+        /** LayoutTestIn */
+        LayoutTestIn: {
+            layout: components["schemas"]["InspectionLayout"];
+            /**
+             * Samples
+             * @description Camera set -> saved merged canvas; others: live
+             * @default {}
+             */
+            samples: {
+                [key: string]: string;
+            };
+        };
+        /** LayoutTestOut */
+        LayoutTestOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "OK" | "NG" | "RECHECK" | "EMPTY";
+            /** Positions */
+            positions: components["schemas"]["LayoutTestPositionOut"][];
+        };
+        /** LayoutTestPositionOut */
+        LayoutTestPositionOut: {
+            /** No */
+            no: number;
+            /** Part */
+            part: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "OK" | "NG" | "RECHECK" | "EMPTY";
+            /** Reason */
+            reason: string | null;
+            /** Message */
+            message: {
+                [key: string]: string | null;
+            };
+            /** Measurements */
+            measurements: {
+                [key: string]: unknown;
+            };
+            /** Duration Ms */
+            duration_ms: number;
+            /** Image Jpeg B64 */
+            image_jpeg_b64: string;
+        };
+        /** LayoutsOut */
+        LayoutsOut: {
+            /** Layouts */
+            layouts: components["schemas"]["LayoutOut"][];
+            /**
+             * Broken
+             * @description Files that cannot be read
+             */
+            broken: string[];
         };
         /** LensQualityGrid */
         LensQualityGrid: {
@@ -7332,6 +7932,18 @@ export interface components {
              */
             action: "adopt" | "discard";
         };
+        /** LocalizedText */
+        LocalizedText: {
+            /** Ja */
+            ja: string;
+            /** En */
+            en?: string | null;
+            /**
+             * Id
+             * @description Indonesian (None: English, then Japanese)
+             */
+            id?: string | null;
+        };
         /**
          * MergeAdjust
          * @description Small manual correction of one camera's mapping onto the canvas, in full-canvas px.
@@ -7460,6 +8072,83 @@ export interface components {
              * @description True when this PC overrides the station file
              */
             local: boolean;
+        };
+        /**
+         * ModbusIoConfig
+         * @description Modbus TCP: AIKENSA connects to the PLC / remote I/O (hardware/io/modbus.py).
+         */
+        ModbusIoConfig: {
+            /**
+             * Poll Interval Ms
+             * @default 50
+             */
+            poll_interval_ms: number;
+            /**
+             * @default {
+             *       "input": 0,
+             *       "debounce_ms": 40
+             *     }
+             */
+            trigger: components["schemas"]["TriggerConfig"];
+            /** @default {} */
+            outputs: components["schemas"]["OutputMap"];
+            /** @description What every input and output does; None = `trigger.input` inspects + `outputs` */
+            functions?: components["schemas"]["DioFunctions"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            driver: "modbus";
+            /** Host */
+            host: string;
+            /**
+             * Port
+             * @default 502
+             */
+            port: number;
+            /**
+             * Unit Id
+             * @default 1
+             */
+            unit_id: number;
+            /**
+             * Timeout S
+             * @default 2
+             */
+            timeout_s: number;
+            /**
+             * @default {
+             *       "area": "discrete_input",
+             *       "address": 0,
+             *       "count": 16
+             *     }
+             */
+            input_range: components["schemas"]["ModbusRange"];
+            /** @description None = nothing is ever written */
+            output_range?: components["schemas"]["ModbusRange"] | null;
+        };
+        /**
+         * ModbusRange
+         * @description Bits in a row: coils / discrete inputs, or packed into registers (bit 0 = lowest bit).
+         */
+        ModbusRange: {
+            /**
+             * Area
+             * @enum {string}
+             */
+            area: "coil" | "discrete_input" | "holding_register" | "input_register";
+            /**
+             * Address
+             * @description First address, counted from 0
+             * @default 0
+             */
+            address: number;
+            /**
+             * Count
+             * @description Number of bits
+             * @default 16
+             */
+            count: number;
         };
         /** ModelAliasOut */
         ModelAliasOut: {
@@ -7848,6 +8537,21 @@ export interface components {
              */
             linked: string[];
         };
+        /**
+         * OpenPromptOut
+         * @description The 拘束 / 梱包 prompt on the screen; with a layout the next one follows after 確認.
+         */
+        OpenPromptOut: {
+            /** Result Id */
+            result_id: number;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Part Number */
+            part_number: string;
+            /** Position */
+            position: number | null;
+            prompt: components["schemas"]["PromptOut"];
+        };
         /** OperatorIn */
         OperatorIn: {
             /** Inspector Id */
@@ -7863,6 +8567,36 @@ export interface components {
             ppms: string | null;
             /** Input Status */
             input_status: string;
+        };
+        /**
+         * OutputMap
+         * @description Output bits driven by the program. None = not used. (Legacy never drove outputs.)
+         */
+        OutputMap: {
+            /** Ok */
+            ok?: number | null;
+            /** Ng */
+            ng?: number | null;
+            /** Busy */
+            busy?: number | null;
+            /**
+             * Error
+             * @description The last inspection failed: no result
+             */
+            error?: number | null;
+        };
+        /** PartCode */
+        PartCode: {
+            /**
+             * Code
+             * @description 0 = no code (all bits off)
+             */
+            code: number;
+            /**
+             * Part
+             * @description Recipe id, or layout:<id>
+             */
+            part: string;
         };
         /**
          * PartGeometryIn
@@ -7892,6 +8626,11 @@ export interface components {
              * @description Turn the crop frame (degrees, + = clockwise); null / 0 = none
              */
             rotation_deg?: number | null;
+            /**
+             * Camera Set
+             * @description A part: camera set (カメラ構成) it is cut from; the crop must fit its canvas
+             */
+            camera_set?: string | null;
             /**
              * Variant Only
              * @description A part: write the crop into this variant only (not the value shared by variants)
@@ -7987,6 +8726,18 @@ export interface components {
                 number,
                 number
             ] | null;
+            /**
+             * Camera Set
+             * @description Camera set (カメラ構成) the part is cut from
+             * @default default
+             */
+            camera_set: string;
+            /**
+             * Camera Set Known
+             * @description False: this station has no such camera set
+             * @default true
+             */
+            camera_set_known: boolean;
             /** Canvas Size */
             canvas_size: [
                 number,
@@ -8283,6 +9034,16 @@ export interface components {
              */
             crop?: ("new" | "same" | "changed") | null;
         };
+        /** PartPpmsIn */
+        PartPpmsIn: {
+            /**
+             * Part
+             * @description Recipe id, one of the selected layout
+             */
+            part: string;
+            /** Ppms */
+            ppms?: string | null;
+        };
         /** PartRateOut */
         PartRateOut: {
             /** Ok */
@@ -8519,6 +9280,25 @@ export interface components {
             } | null;
         };
         /**
+         * PartTimerConfig
+         * @description Timer per part on the 検査 page (``aikensa.runtime.part_timer``): a bar that counts down to 0 and
+         *     then below. Display only: it never changes a verdict.
+         */
+        PartTimerConfig: {
+            /**
+             * Enabled
+             * @description Show the timer on the 検査 page (the seconds stay when off)
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Seconds
+             * @description Time for one part, from one result to the next
+             * @default 60
+             */
+            seconds: number;
+        };
+        /**
          * PartTimerOut
          * @description The running timer of the selected part, at the moment of the answer.
          */
@@ -8638,6 +9418,25 @@ export interface components {
                 string
             ][];
         };
+        /** PositionResultOut */
+        PositionResultOut: {
+            /** No */
+            no: number;
+            /** Part */
+            part: string;
+            /**
+             * State
+             * @description EMPTY = no part there; OFF = switched off in the layout
+             * @enum {string}
+             */
+            state: "OK" | "NG" | "RECHECK" | "EMPTY" | "OFF";
+            /**
+             * By
+             * @description EMPTY: who said so
+             */
+            by: ("sensor" | "vision") | null;
+            result: components["schemas"]["LastResultOut"] | null;
+        };
         /** ProblemOut */
         ProblemOut: {
             /**
@@ -8647,6 +9446,75 @@ export interface components {
             code: string;
             /** Message */
             message: string;
+        };
+        /** ProductionLayoutOut */
+        ProductionLayoutOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: {
+                [key: string]: string | null;
+            };
+            /**
+             * Columns
+             * @description Positions side by side on the 検査 screen
+             */
+            columns: number;
+            /** Result Hold S */
+            result_hold_s: number;
+            /** Positions */
+            positions: components["schemas"]["ProductionPositionOut"][];
+            /**
+             * Parts
+             * @description Every different part, with its counters
+             */
+            parts: components["schemas"]["ProductionLayoutPartOut"][];
+            last: components["schemas"]["LayoutResultOut"] | null;
+        };
+        /** ProductionLayoutPartOut */
+        ProductionLayoutPartOut: {
+            /** Id */
+            id: string;
+            /** Part Number */
+            part_number: string;
+            /** Name */
+            name: {
+                [key: string]: string | null;
+            };
+            /** Bundle Every */
+            bundle_every?: number | null;
+            /** Pack Every */
+            pack_every?: number | null;
+            /**
+             * Result Hold S
+             * @description Seconds the result stays on screen before the live view (0 = until switched)
+             */
+            result_hold_s?: number | null;
+            /**
+             * Profile
+             * @description Calibration profile whose merged canvas the part is cut from
+             */
+            profile?: string | null;
+            /** @description Pitch table spec, shown before the first result */
+            pitch?: components["schemas"]["PitchSpecOut"] | null;
+            /** Side */
+            side?: ("LH" | "RH") | null;
+            /**
+             * Size
+             * @description Part image width, height
+             */
+            size?: [
+                number,
+                number
+            ] | null;
+            /** Error */
+            error?: string | null;
+            counters: components["schemas"]["CountersOut"];
+            /**
+             * Ppms
+             * @description With several parts each one has its own PPMS
+             */
+            ppms: string | null;
         };
         /** ProductionPartOut */
         ProductionPartOut: {
@@ -8676,8 +9544,71 @@ export interface components {
             pitch?: components["schemas"]["PitchSpecOut"] | null;
             /** Side */
             side?: ("LH" | "RH") | null;
+            /**
+             * Size
+             * @description Part image width, height
+             */
+            size?: [
+                number,
+                number
+            ] | null;
             /** Error */
             error?: string | null;
+        };
+        /** ProductionPositionOut */
+        ProductionPositionOut: {
+            /**
+             * Part
+             * @description Recipe id
+             */
+            part: string;
+            /**
+             * Camera Set
+             * @description Camera set (canvas)
+             * @default default
+             */
+            camera_set: string;
+            /**
+             * X
+             * @description Canvas px: left edge of the crop frame (before the rotation)
+             */
+            x: number;
+            /**
+             * Y
+             * @description Canvas px: top edge of the crop frame (before the rotation)
+             */
+            y: number;
+            /**
+             * Rotation
+             * @description Degrees around the frame's centre (+ = clockwise)
+             * @default 0
+             */
+            rotation: number;
+            /**
+             * Label
+             * @description Name on the screen; None = P1, P2 …
+             */
+            label?: string | null;
+            /**
+             * Enabled
+             * @description False = kept in the layout, not inspected
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Empty
+             * @description Nothing at all found here: ng = the part is missing (NG); skip = no part was put here (not counted, no result)
+             * @default ng
+             * @enum {string}
+             */
+            empty: "ng" | "skip";
+            /** No */
+            no: number;
+            /**
+             * Present
+             * @description Part sensor of the PLC; null = no sensor
+             */
+            present: boolean | null;
         };
         /** ProductionStatusOut */
         ProductionStatusOut: {
@@ -8686,12 +9617,28 @@ export interface components {
              * @enum {string}
              */
             state: "no_part" | "ready" | "busy";
+            /**
+             * Selected
+             * @description Recipe id, or layout:<id>
+             */
+            selected: string | null;
+            /** @description With a layout: its first part */
             part: components["schemas"]["ProductionPartOut"] | null;
+            /** @description The selected inspection layout */
+            layout?: components["schemas"]["ProductionLayoutOut"] | null;
             operator: components["schemas"]["OperatorOut"];
+            /** @description Of the inspected part; null for a layout with several parts (layout.parts has them) */
             counters: components["schemas"]["CountersOut"] | null;
             last: components["schemas"]["LastResultOut"] | null;
             /** @description Timer per part; None = off for this part */
             timer?: components["schemas"]["PartTimerOut"] | null;
+            /**
+             * Prompt Open
+             * @description Result id whose 拘束 / 梱包 prompt waits for a confirmation
+             */
+            prompt_open?: number | null;
+            /** @description That prompt */
+            prompt?: components["schemas"]["OpenPromptOut"] | null;
             mysql: components["schemas"]["MySqlStatusOut"];
         };
         /**
@@ -8794,10 +9741,16 @@ export interface components {
             /** Problem */
             problem: string | null;
         };
-        /** ProfileOut */
+        /**
+         * ProfileOut
+         * @description A camera set (カメラ構成) with its own canvas and homographies.
+         */
         ProfileOut: {
             /** Name */
             name: string;
+            /** Label */
+            label?: string | null;
+            canvas: components["schemas"]["CanvasSpec"];
             /** Updated At */
             updated_at: string | null;
             /** Cameras */
@@ -9329,6 +10282,21 @@ export interface components {
              * @description The verdict rule that decided; null: OK, step error, or stored before 2026-12-15
              */
             decided_by?: string | null;
+            /**
+             * Layout
+             * @description Inspection layout (L1 ...); null = inspected alone
+             */
+            layout?: string | null;
+            /**
+             * Position
+             * @description Position in the layout (1 = P1)
+             */
+            position?: number | null;
+            /**
+             * Press
+             * @description The same for all parts of one press
+             */
+            press?: string | null;
             /** Trace */
             trace: {
                 [key: string]: unknown;
@@ -9429,6 +10397,21 @@ export interface components {
              * @description The verdict rule that decided; null: OK, step error, or stored before 2026-12-15
              */
             decided_by?: string | null;
+            /**
+             * Layout
+             * @description Inspection layout (L1 ...); null = inspected alone
+             */
+            layout?: string | null;
+            /**
+             * Position
+             * @description Position in the layout (1 = P1)
+             */
+            position?: number | null;
+            /**
+             * Press
+             * @description The same for all parts of one press
+             */
+            press?: string | null;
         };
         /** SamApplyIn */
         SamApplyIn: {
@@ -9610,7 +10593,7 @@ export interface components {
         SelectPartIn: {
             /**
              * Recipe Id
-             * @description Recipe id (file id or file id/variant); null = no part
+             * @description Recipe id (file id or file id/variant), or layout:<id>; null = no part
              */
             recipe_id: string | null;
         };
@@ -9850,6 +10833,149 @@ export interface components {
             /** Bytes */
             bytes: number;
         };
+        /** SimIoConfig */
+        SimIoConfig: {
+            /**
+             * Poll Interval Ms
+             * @default 50
+             */
+            poll_interval_ms: number;
+            /**
+             * @default {
+             *       "input": 0,
+             *       "debounce_ms": 40
+             *     }
+             */
+            trigger: components["schemas"]["TriggerConfig"];
+            /** @default {} */
+            outputs: components["schemas"]["OutputMap"];
+            /** @description What every input and output does; None = `trigger.input` inspects + `outputs` */
+            functions?: components["schemas"]["DioFunctions"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            driver: "sim";
+            /**
+             * Input Count
+             * @default 16
+             */
+            input_count: number;
+            /**
+             * Output Count
+             * @default 16
+             */
+            output_count: number;
+        };
+        /**
+         * SioIoConfig
+         * @description Ethernet I/O unit speaking the ASCII '@R01' / '@W04...' protocol (hardware/io/sio.py).
+         */
+        SioIoConfig: {
+            /**
+             * Poll Interval Ms
+             * @default 50
+             */
+            poll_interval_ms: number;
+            /**
+             * @default {
+             *       "input": 0,
+             *       "debounce_ms": 40
+             *     }
+             */
+            trigger: components["schemas"]["TriggerConfig"];
+            /** @default {} */
+            outputs: components["schemas"]["OutputMap"];
+            /** @description What every input and output does; None = `trigger.input` inspects + `outputs` */
+            functions?: components["schemas"]["DioFunctions"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            driver: "sio";
+            /** Host */
+            host: string;
+            /**
+             * Port
+             * @default 40001
+             */
+            port: number;
+            /**
+             * Timeout S
+             * @default 3
+             */
+            timeout_s: number;
+        };
+        /**
+         * SlmpIoConfig
+         * @description Mitsubishi SLMP / MC protocol 3E, binary, TCP (hardware/io/slmp.py).
+         */
+        SlmpIoConfig: {
+            /**
+             * Poll Interval Ms
+             * @default 50
+             */
+            poll_interval_ms: number;
+            /**
+             * @default {
+             *       "input": 0,
+             *       "debounce_ms": 40
+             *     }
+             */
+            trigger: components["schemas"]["TriggerConfig"];
+            /** @default {} */
+            outputs: components["schemas"]["OutputMap"];
+            /** @description What every input and output does; None = `trigger.input` inspects + `outputs` */
+            functions?: components["schemas"]["DioFunctions"] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            driver: "slmp";
+            /** Host */
+            host: string;
+            /**
+             * Port
+             * @description The port opened in the PLC's Ethernet settings
+             */
+            port: number;
+            /**
+             * Network No
+             * @default 0
+             */
+            network_no: number;
+            /**
+             * Station No
+             * @description 255 = the PLC that is connected
+             * @default 255
+             */
+            station_no: number;
+            /**
+             * Timeout S
+             * @default 2
+             */
+            timeout_s: number;
+            input_range: components["schemas"]["SlmpRange"];
+            /** @description None = nothing is ever written */
+            output_range?: components["schemas"]["SlmpRange"] | null;
+        };
+        /**
+         * SlmpRange
+         * @description Bits in a row from a device: M / L / B are bits, D / W are words (bit 0 = lowest bit).
+         */
+        SlmpRange: {
+            /**
+             * Start
+             * @description First device, e.g. M100, D200, B1F (B and W hexadecimal). X / Y are not allowed
+             */
+            start: string;
+            /**
+             * Count
+             * @description Number of bits
+             * @default 16
+             */
+            count: number;
+        };
         /** SoundFileOut */
         SoundFileOut: {
             /** Name */
@@ -9880,6 +11006,76 @@ export interface components {
              * @enum {string}
              */
             language: "ja" | "en" | "id";
+        };
+        /** StationCameraOut */
+        StationCameraOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name?: string | null;
+            /** Driver */
+            driver: string;
+        };
+        /** StationCamerasIn */
+        StationCamerasIn: {
+            /** Count */
+            count: number;
+            /**
+             * Names
+             * @description camera id -> name shown on the screens ('' = none)
+             * @default {}
+             */
+            names: {
+                [key: string]: string;
+            };
+            /**
+             * Sets
+             * @default []
+             */
+            sets: components["schemas"]["CameraSetIn"][];
+            /**
+             * Restart
+             * @description Restart AIKENSA now (cameras are opened at the start)
+             * @default true
+             */
+            restart: boolean;
+        };
+        /**
+         * StationCamerasOut
+         * @description The cameras and camera sets (カメラ構成) of this PC as saved in its station file.
+         */
+        StationCamerasOut: {
+            /**
+             * Editable
+             * @description False: a development station (config/stations) is running
+             */
+            editable: boolean;
+            /** Max Cameras */
+            max_cameras: number;
+            /** Cameras */
+            cameras: components["schemas"]["StationCameraOut"][];
+            /**
+             * Sets
+             * @description Own sets; without a 'default' every camera is in it
+             */
+            sets: components["schemas"]["CameraSetOut"][];
+            /**
+             * Default Cameras
+             * @description The cameras of the 'default' set
+             */
+            default_cameras: string[];
+            /**
+             * Pending
+             * @description Saved but not running yet (restart needed)
+             */
+            pending: boolean;
+            /** Can Restart */
+            can_restart: boolean;
+            /**
+             * Restarting
+             * @default false
+             */
+            restarting: boolean;
         };
         /** StationRef */
         StationRef: {
@@ -10114,6 +11310,20 @@ export interface components {
             output: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** TriggerConfig */
+        TriggerConfig: {
+            /**
+             * Input
+             * @description Input bit that starts an inspection
+             * @default 0
+             */
+            input: number;
+            /**
+             * Debounce Ms
+             * @default 40
+             */
+            debounce_ms: number;
         };
         /** TriggerOut */
         TriggerOut: {
@@ -13354,6 +14564,92 @@ export interface operations {
             };
         };
     };
+    get_dio_api_settings_dio_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DioSettingsOut"];
+                };
+            };
+        };
+    };
+    put_dio_api_settings_dio_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DioSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DioSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_dio_api_settings_dio_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DioTestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IoTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_metrics_settings_api_settings_metrics_get: {
         parameters: {
             query?: never;
@@ -14599,6 +15895,39 @@ export interface operations {
             };
         };
     };
+    set_part_ppms_api_production_ppms_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartPpmsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     trigger_api_production_trigger_post: {
         parameters: {
             query?: never;
@@ -14700,6 +16029,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    position_image_api_production_positions__no__jpg_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                no: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -14840,6 +16198,211 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    layouts_api_layouts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayoutsOut"];
+                };
+            };
+        };
+    };
+    create_api_layouts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionLayout"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayoutOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    layout_parts_api_layouts_parts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayoutPartOut"][];
+                };
+            };
+        };
+    };
+    check_api_layouts_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionLayout"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayoutProblemOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_api_layouts_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LayoutTestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayoutTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_api_layouts__lid__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionLayout"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayoutOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_api_layouts__lid__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayoutsOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -15417,6 +16980,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThisPcOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    station_cameras_api_this_pc_cameras_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationCamerasOut"];
+                };
+            };
+        };
+    };
+    set_station_cameras_api_this_pc_cameras_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StationCamerasIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationCamerasOut"];
                 };
             };
             /** @description Validation Error */

@@ -2,7 +2,8 @@
 // A part file with an LH and an RH variant is shown as one pair, LH on the left and RH on the right, each side in
 // its own colour; a part can show a picture (part file `thumbnail:` or one uploaded on 品番・レシピ管理).
 // The part selected now is named in a green bar at the top (button: show it) and its card is filled green with a
-// thick border and a 選択中 ribbon; the page scrolls to it when it opens.
+// thick border and a 選択中 ribbon; the page scrolls to it when it opens. The inspection layouts of the 検査ビルダー
+// (several parts with one press) come first.
 import {
   Alert,
   Badge,
@@ -20,16 +21,17 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
-import { IconAlertTriangle, IconCheck, IconPlayerPlay, IconScan } from "@tabler/icons-react";
+import { IconAlertTriangle, IconCheck, IconLayoutRows, IconPlayerPlay, IconScan } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { localText, type Lang, uiLang } from "@/i18n";
 import { Link, useNavigate } from "react-router-dom";
-import { api, partPictureUrl, type PartStatus, type RecipeInfo } from "@/api/client";
+import { api, type LayoutRow, partPictureUrl, type PartStatus, type RecipeInfo } from "@/api/client";
 import { useProduction } from "@/hooks/useProduction";
+import { layoutKey, layoutName, positionLabel, useLayouts } from "@/layouts";
 import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
-import { partNumber } from "@/partLabel";
+import { partNumber, usePartInfo } from "@/partLabel";
 import { useNoParts } from "@/components/NoPartsBanner";
 import { DailyCheckNotice } from "@/components/DailyCheckNotice";
 
@@ -91,8 +93,16 @@ export function PartSelectPage() {
     },
   });
   const lang = uiLang(i18n.language);
-  const activeId = prod?.part?.id ?? null;
-  const active = (parts.data ?? []).find((p) => p.id === activeId);
+  const layouts = useLayouts().data?.layouts ?? [];
+  const activeId = prod?.selected ?? null;
+  const activePart = (parts.data ?? []).find((p) => p.id === activeId);
+  const activeLayout = layouts.find((r) => layoutKey(r.layout.id) === activeId);
+  const active = activePart
+    ? { number: partNumber(activePart), name: localText(activePart.name, lang) }
+    : activeLayout && {
+        number: layoutName(activeLayout.layout, lang),
+        name: t("layout.positionsN", { n: activeLayout.layout.positions.filter((p) => p.enabled).length }),
+      };
   // scroll to the selected part once, when the list is there
   const scrolled = useRef(false);
   const showActive = (smooth = true) =>
@@ -103,14 +113,14 @@ export function PartSelectPage() {
     if (scrolled.current || !active) return;
     scrolled.current = true;
     window.setTimeout(() => showActive(false), 50);
-  }, [active]);
+  }, [active?.number]);
   const card = (p: RecipeInfo) => (
     <PartCard
       key={p.id}
       p={p}
       status={statusOf.get(p.id)}
       lang={lang}
-      active={p.id === prod?.part?.id}
+      active={p.id === activeId}
       disabled={!p.valid || select.isPending || prod?.state === "busy"}
       pending={select.isPending && select.variables === p.id}
       onSelect={() => select.mutate(p.id)}
@@ -131,10 +141,10 @@ export function PartSelectPage() {
                 {t("prod.currentPart")}
               </Text>
               <Text fw={800} size="xl" ff="monospace">
-                {partNumber(active)}
+                {active.number}
               </Text>
               <Text size="lg" truncate>
-                {localText(active.name, lang)}
+                {active.name}
               </Text>
             </Group>
             <Group gap="xs" wrap="nowrap">
@@ -161,6 +171,27 @@ export function PartSelectPage() {
       )}
       {parts.isLoading && <Loader />}
       {parts.data?.length === 0 && !noPartsOnPc && <Alert color="yellow">{t("prod.noParts")}</Alert>}
+      {layouts.length > 0 && (
+        <Stack gap="xs">
+          <Text fw={700} size="lg">
+            {t("layout.many")}
+          </Text>
+          <Grid>
+            {layouts.map((r) => (
+              <Grid.Col key={r.layout.id} span={{ base: 12, sm: 6, lg: 4 }}>
+                <LayoutCard
+                  row={r}
+                  lang={lang}
+                  active={layoutKey(r.layout.id) === activeId}
+                  disabled={!r.usable || select.isPending || prod?.state === "busy"}
+                  pending={select.isPending && select.variables === layoutKey(r.layout.id)}
+                  onSelect={() => select.mutate(layoutKey(r.layout.id))}
+                />
+              </Grid.Col>
+            ))}
+          </Grid>
+        </Stack>
+      )}
       {groupParts(parts.data ?? []).map(([group, items]) => (
         <Stack key={group} gap="xs">
           <Text fw={700} size="lg">
@@ -191,6 +222,69 @@ export function PartSelectPage() {
 }
 
 const PICTURE = 112;
+
+/** An inspection layout: its name and which part lies at which position. */
+function LayoutCard({
+  row,
+  lang,
+  active,
+  disabled,
+  pending,
+  onSelect,
+}: {
+  row: LayoutRow;
+  lang: Lang;
+  active: boolean;
+  disabled: boolean;
+  pending: boolean;
+  onSelect: () => void;
+}) {
+  const { t } = useTranslation();
+  const info = usePartInfo();
+  const { layout } = row;
+  return (
+    <UnstyledButton disabled={disabled} onClick={onSelect} h="100%" w="100%" data-active-part={active || undefined}>
+      <Card
+        withBorder
+        padding="md"
+        h="100%"
+        bg={active ? "var(--mantine-color-green-light)" : undefined}
+        style={{
+          borderColor: active ? "var(--mantine-color-green-filled)" : undefined,
+          borderWidth: active ? 4 : undefined,
+          opacity: row.usable ? 1 : 0.6,
+        }}
+      >
+        <Group gap="sm" wrap="nowrap" mb="xs">
+          <IconLayoutRows size={26} style={{ flexShrink: 0 }} />
+          <Text fw={800} size="xl" lineClamp={2}>
+            {layoutName(layout, lang)}
+          </Text>
+          {active && (
+            <Badge color="green" size="lg" ml="auto" style={{ flexShrink: 0 }}>
+              {t("layout.inUse")}
+            </Badge>
+          )}
+        </Group>
+        <Group gap={6}>
+          {layout.positions.map((p, i) =>
+            p.enabled ? (
+              <Badge key={i} size="lg" variant="light" color="gray" tt="none">
+                {positionLabel(p, i + 1)} · {info(p.part) ? partNumber(info(p.part)!) : p.part}
+              </Badge>
+            ) : null,
+          )}
+        </Group>
+        {!row.usable && (
+          <Text size="sm" c="red" mt="xs">
+            {t("layout.unusable")}
+          </Text>
+        )}
+        {pending && <Loader size="sm" mt="xs" />}
+      </Card>
+    </UnstyledButton>
+  );
+}
 
 interface CardProps {
   p: RecipeInfo;

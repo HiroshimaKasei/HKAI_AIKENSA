@@ -16,6 +16,9 @@ from aikensa.api.schemas import (
     CameraRequirementsOut,
     CameraRoleOut,
     CameraSettingsOut,
+    DioSettingsIn,
+    DioSettingsOut,
+    DioTestIn,
     DiscoveredCamera,
     DisplaySettingsIn,
     DisplaySettingsOut,
@@ -75,6 +78,7 @@ def camera_settings(state: AppState, moved: list[str] | None = None) -> CameraSe
     cfg = rt.config
     paths = rt.paths
     base = base_station(paths, cfg.id)
+    in_file = {c.id: c for c in base.cameras}  # a camera taken away runs until the restart
     devices, problem = discovered(state)
     roles = []
     for c in cfg.cameras:
@@ -87,7 +91,7 @@ def camera_settings(state: AppState, moved: list[str] | None = None) -> CameraSe
                 name=c.name,
                 driver=c.driver,
                 device=device_id(c),
-                station_device=device_id(base.camera(c.id)),
+                station_device=device_id(in_file.get(c.id, c)),
                 state=st.get("state", "stopped"),
                 fps=st.get("fps", 0.0),
                 max_fps=st.get("max_fps", c.fps),
@@ -96,9 +100,9 @@ def camera_settings(state: AppState, moved: list[str] | None = None) -> CameraSe
                 last_error=st.get("last_error"),
                 model=info.get("model"),
                 rotate_180=c.rotate_180,
-                station_rotate_180=base.camera(c.id).rotate_180,
+                station_rotate_180=in_file.get(c.id, c).rotate_180,
                 hw_rotation=info.get("hw_rotation"),
-                station_fps=base.camera(c.id).fps,
+                station_fps=in_file.get(c.id, c).fps,
             )
         )
     local = settings_dir(paths, cfg.id) / "cameras.yaml"
@@ -247,6 +251,36 @@ async def test_io_address(body: IoTestIn, state: AppState = Depends(get_state)) 
     """接続テスト: connect to a SiO unit and read its inputs once (never writes an output; nothing saved)."""
     out = await run_in_threadpool(state.runtime.test_io_address, body.host, body.port)
     return IoTestOut.model_validate(out)
+
+
+# -- PLC connection and what its inputs / outputs do -----------------------------------------------
+@router.get("/api/settings/dio", response_model=DioSettingsOut)
+async def get_dio(state: AppState = Depends(get_state)) -> DioSettingsOut:
+    """Protocol, address and the function of every input and output."""
+    return DioSettingsOut.model_validate(await run_in_threadpool(state.runtime.dio_settings))
+
+
+@router.put("/api/settings/dio", response_model=DioSettingsOut)
+async def put_dio(body: DioSettingsIn, state: AppState = Depends(get_state)) -> DioSettingsOut:
+    """Save on this PC (null = back to the station file) and connect again. 409 while an inspection runs."""
+
+    def work() -> DioSettingsOut:
+        try:
+            out = state.runtime.set_dio(body.io)
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        state.station = state.runtime.config
+        return DioSettingsOut.model_validate(out)
+
+    return await run_in_threadpool(work)
+
+
+@router.post("/api/settings/dio/test", response_model=IoTestOut)
+async def test_dio(body: DioTestIn, state: AppState = Depends(get_state)) -> IoTestOut:
+    """接続テスト: connect and read the inputs once (never writes an output; nothing saved)."""
+    return IoTestOut.model_validate(await run_in_threadpool(state.runtime.test_dio, body.io))
 
 
 # -- production metrics ---------------------------------------------------------------------------

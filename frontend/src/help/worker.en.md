@@ -2,7 +2,7 @@
 
 ## Introduction {#intro}
 
-AIKENSA (AI inspection) checks the clips of weatherstrips with cameras and AI. You place the part on the jig and press the inspect button: two cameras take a picture of the part, and the software judges the number of clips, their types and the pitch (distance between clips) by itself.
+AIKENSA (AI inspection) checks the clips of weatherstrips with cameras and AI. You place the part on the jig and press the inspect button: the cameras take a picture of the part, and the software judges the number of clips, their types and the pitch (distance between clips) by itself.
 
 This manual is for the workers who inspect parts on the line. A normal day goes like this:
 
@@ -61,7 +61,7 @@ The screen has three parts:
 2. **Date and time**: today's date (weekday) and the time now, from this PC's clock. Shown on every screen.
 3. **Server**: the link to AIKENSA itself. "Connected" (green) is normal.
 4. **I/O**: the link to the PLC (inspect button). "Connected" (green) is normal.
-5. **cam1 / cam2**: the two cameras. "Running" (green) is normal.
+5. **cam1 / cam2**: the cameras. "Running" (green) is normal. Three or more are shown as one, such as "Cameras 8".
 6. **Manual**: opens this manual, at the part about the screen you are on.
 7. **日本語 / EN / ID**: switches the language of the screen (Japanese, English, Indonesian).
 8. **Quit**: quits AIKENSA.
@@ -183,6 +183,9 @@ What a card shows:
 > [!IMPORTANT] LH and RH are different parts
 > LH and RH are counted separately. Always check the colour and the text of the side badge so you do not mix up the sides.
 
+> [!NOTE] Inspection layouts
+> The cards under "Inspection layouts" inspect several parts with one press.
+
 > [!NOTE]
 > Cards cannot be selected during an inspection. Wait until it has finished.
 
@@ -229,6 +232,17 @@ The screen for inspecting parts. You spend most of the working time on it.
 
 > [!NOTE] When a question appears at the bottom left (only on PCs where an engineer switched it on)
 > An AI agent may ask something like "Change the part to …. Is that right?". Press **Yes** only when it is correct. If you are not sure, press **No** or just wait (it disappears after 20 seconds and nothing changes).
+
+### Several parts with one press {#inspection-layout}
+
+When you choose an **inspection layout** on the Select part screen, several parts are inspected with one press.
+
+![Inspecting several parts](img/w-inspection-layout.jpg)
+
+- **P1, P2 …** are the places where the parts lie. Each place has its own verdict: green frame = OK, red frame = NG. Take out only the parts at the NG places.
+- The large verdict is for all of them together. One NG part makes it NG.
+- **Empty** means that no part lies there. It is not counted.
+- Every part is counted by itself. Press the image of a place to enlarge it.
 
 ### Verdicts
 

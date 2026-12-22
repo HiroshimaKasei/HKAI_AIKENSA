@@ -98,10 +98,27 @@ def explain_reason(ctx: Ctx, p: ExplainReason) -> dict[str, Any]:
     }
 
 
+def layout_view(s: dict[str, Any]) -> dict[str, Any]:
+    """The selected inspection layout: several parts inspected with one press."""
+    last = {r["no"]: r["state"] for r in (s["last"] or {}).get("positions", [])}
+    return {
+        "name": s["name"],
+        "positions": [
+            {"position": p["no"], "part": p["part"], "inspected": p["enabled"], "last": last.get(p["no"])}
+            for p in s["positions"]
+        ],
+        "counts": {p["id"]: p["counters"] for p in s["parts"]},
+    }
+
+
 @command("knowledge", "R")
 def get_screen_context(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
     """Which page is open on the AIKENSA screen now, and the part selected for inspection."""
-    return {"screen": ctx.service.screen, "current_part": production(ctx).part}
+    prod = production(ctx)
+    out: dict[str, Any] = {"screen": ctx.service.screen, "current_part": prod.part}
+    if prod.layout is not None:
+        out["layout"] = layout_view(prod.status()["layout"])
+    return out
 
 
 PAGES: dict[str, str] = {
@@ -340,6 +357,7 @@ def get_inspection_state(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
     return {
         "state": s["state"],
         "part": s["part"]["id"] if s["part"] else None,
+        **({"layout": layout_view(s["layout"])} if s["layout"] else {}),
         "employee_number": s["operator"]["inspector_id"],
         "ppms": s["operator"]["ppms"],
         "counts": s["counters"],

@@ -43,6 +43,14 @@ export function eventLine(
         color: d.connected ? undefined : "red",
       };
     case "inspection.result": {
+      if (d.positions) {
+        const list = (d.positions as { no: number; state: string }[]).filter((p) => p.state !== "OFF");
+        const name = localText(d.layout_name as Parameters<typeof localText>[0], lang) ?? s("layout");
+        return {
+          text: `${name}: ${list.map((p) => `P${p.no} ${t(`layout.state.${p.state}`)}`).join(" · ")}`,
+          color: { OK: "green", NG: "red" }[s("status")] ?? "orange",
+        };
+      }
       const why = localText(d.message as Parameters<typeof localText>[0], lang) ?? s("reason");
       const color = { OK: "green", NG: "red" }[s("status")] ?? "orange";
       return { text: `${part(s("recipe_id"))}: ${s("status")}${why && s("status") !== "OK" ? ` (${why})` : ""}`, color };
@@ -51,6 +59,20 @@ export function eventLine(
       return { text: t("events.warmed", { part: part(s("part")) }) };
     case "production.rejected":
       return { text: t(`events.rejected.${s("reason")}`, { defaultValue: t("events.rejected.other") }), color: "orange" };
+    case "dio.action": {
+      const v = { bit: s("bit"), name: t(`dio.in.${s("function")}`, { defaultValue: s("function") }) };
+      if (d.ok) return { text: t("events.dioDone", v) };
+      const why = t(`dio.why.${s("reason")}`, { defaultValue: s("detail") });
+      return { text: t("events.dioRefused", { ...v, why }), color: "orange" };
+    }
+    case "production.empty": {
+      const name = localText(d.layout_name as Parameters<typeof localText>[0], lang) ?? s("layout");
+      return { text: t("events.layoutEmpty", { name }), color: "orange" };
+    }
+    case "layouts.changed":
+      return { text: t(d.deleted ? "events.layoutDeleted" : "events.layoutSaved") };
+    case "station.dio":
+      return { text: t("events.dioSaved") };
     case "production.error":
     case "acquisition.error":
       return { text: t("events.error", { message: s("message") }), color: "red" };

@@ -1,6 +1,7 @@
 """Inspection images on disk: the part image as captured (nama) and the annotated result (kekka).
 
-``<images dir>/<YYYYMMDD>/<recipe id, '/' -> '_'>/<HHMMSS_mmm>_<STATUS>_{nama,kekka}.jpg``
+``<images dir>/<YYYYMMDD>/<recipe id, '/' -> '_'>/<HHMMSS_mmm>_<STATUS>[_P<position>]_{nama,kekka}.jpg``
+(``_P2``: position 2 of an inspection layout; several positions can hold the same part in the same press)
 
 Paths stored in the results DB are relative to the images dir, so the data folder can move. Files are
 written with
@@ -34,9 +35,9 @@ class ImagePaths:
     result: str
 
 
-def image_paths(ts: datetime, recipe_id: str, status: str) -> ImagePaths:
+def image_paths(ts: datetime, recipe_id: str, status: str, position: int | None = None) -> ImagePaths:
     folder = f"{ts:%Y%m%d}/{recipe_id.replace('/', '_')}"
-    stem = f"{ts:%H%M%S}_{ts.microsecond // 1000:03d}_{status}"
+    stem = f"{ts:%H%M%S}_{ts.microsecond // 1000:03d}_{status}" + (f"_P{position}" if position else "")
     return ImagePaths(raw=f"{folder}/{stem}_nama.jpg", result=f"{folder}/{stem}_kekka.jpg")
 
 

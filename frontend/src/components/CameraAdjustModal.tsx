@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type CanvasRect } from "@/api/client";
+import { setOf } from "@/cameraSets";
 import { MergeAdjustPanel } from "@/components/MergeAdjustPanel";
 
 interface Props {
@@ -39,7 +40,7 @@ function Body({ part, profile }: { part: string; profile: string }) {
     );
   }
   if (!status.data || !geo.data) return <Loader />;
-  const crop = cropOf(geo.data.outline, geo.data.image_rect, status.data.canvas);
+  const crop = cropOf(geo.data.outline, geo.data.image_rect, setOf(status.data, profile).canvas ?? status.data.canvas);
   return (
     <Stack>
       <Alert color="blue" variant="light" py={6}>

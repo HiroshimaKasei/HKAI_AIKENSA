@@ -402,10 +402,9 @@ class LocalAi:
         return [r.tokens for r in rules if total >= r.min_gpu_gb] or [rules[-1].tokens]
 
     def _keep(self) -> list[str]:
-        """Recipes whose models stay loaded: the selected part and the 日常点検 gauge."""
-        part = self.rt.production.part
+        """Recipes whose models stay loaded: what is selected for inspection and the 日常点検 gauge."""
         gauge = [i.id for i in self.rt.inspector.library.infos() if i.kind == "daily_check" and i.valid]
-        return [*([part] if part else []), *gauge]
+        return [*self.rt.production.parts(), *gauge]
 
     def _make_memory(self) -> None:
         n = self.rt.inspector.release_models(self._keep())

@@ -13,7 +13,8 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from aikensa.domain.calibration import CalibrationConfig
+from aikensa.domain.calibration import DEFAULT_SET, MAX_CAMERAS, CalibrationConfig
+from aikensa.domain.dio import DioFunctions, DioInput, DioOutput
 
 
 class _Strict(BaseModel):
@@ -136,6 +137,9 @@ CameraConfig = Annotated[
 # --------------------------------------------------------------------------------------------
 # I/O (PLC / button box)
 # --------------------------------------------------------------------------------------------
+IO_HOST = r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$"  # IPv4 address or host name
+
+
 class TriggerConfig(_Strict):
     input: int = Field(0, ge=0, le=31, description="Input bit that starts an inspection")
     debounce_ms: int = Field(40, ge=0, le=2000)
@@ -147,13 +151,26 @@ class OutputMap(_Strict):
     ok: int | None = Field(None, ge=0, le=31)
     ng: int | None = Field(None, ge=0, le=31)
     busy: int | None = Field(None, ge=0, le=31)
-    error: int | None = Field(None, ge=0, le=31)
+    error: int | None = Field(None, ge=0, le=31, description="The last inspection failed: no result")
+
+    @property
+    def used(self) -> list[int]:
+        return [b for b in (self.ok, self.ng, self.busy, self.error) if b is not None]
+
+    @model_validator(mode="after")
+    def _one_meaning_per_bit(self) -> OutputMap:
+        if len(set(self.used)) != len(self.used):
+            raise ValueError("two results are on the same output bit")
+        return self
 
 
 class _IoBase(_Strict):
     poll_interval_ms: int = Field(50, ge=5, le=1000)
     trigger: TriggerConfig = TriggerConfig()
     outputs: OutputMap = OutputMap()
+    functions: DioFunctions | None = Field(
+        None, description="What every input and output does; None = `trigger.input` inspects + `outputs`"
+    )
 
 
 class SimIoConfig(_IoBase):
@@ -171,7 +188,134 @@ class SioIoConfig(_IoBase):
     timeout_s: float = Field(3.0, gt=0)
 
 
-IoConfig = Annotated[SimIoConfig | SioIoConfig, Field(discriminator="driver")]
+class ModbusRange(_Strict):
+    """Bits in a row: coils / discrete inputs, or packed into registers (bit 0 = lowest bit)."""
+
+    area: Literal["coil", "discrete_input", "holding_register", "input_register"]
+    address: int = Field(0, ge=0, le=65535, description="First address, counted from 0")
+    count: int = Field(16, ge=1, le=32, description="Number of bits")
+
+
+class ModbusIoConfig(_IoBase):
+    """Modbus TCP: AIKENSA connects to the PLC / remote I/O (hardware/io/modbus.py)."""
+
+    driver: Literal["modbus"]
+    host: str = Field(pattern=IO_HOST)
+    port: int = Field(502, ge=1, le=65535)
+    unit_id: int = Field(1, ge=0, le=255)
+    timeout_s: float = Field(2.0, gt=0, le=10)
+    input_range: ModbusRange = ModbusRange(area="discrete_input")
+    output_range: ModbusRange | None = Field(None, description="None = nothing is ever written")
+
+    @model_validator(mode="after")
+    def _writable(self) -> ModbusIoConfig:
+        o, i = self.output_range, self.input_range
+        if o is None:
+            return self
+        if o.area not in ("coil", "holding_register"):
+            raise ValueError("outputs go to coils or holding registers")
+        if o.area == i.area and _overlap(o.address, _size(o), i.address, _size(i)):
+            raise ValueError("inputs and outputs use the same addresses")
+        return self
+
+
+class SlmpRange(_Strict):
+    """Bits in a row from a device: M / L / B are bits, D / W are words (bit 0 = lowest bit)."""
+
+    start: str = Field(
+        pattern=r"^([MLD][0-9]{1,6}|[BW][0-9A-F]{1,5})$",
+        description="First device, e.g. M100, D200, B1F (B and W hexadecimal). X / Y are not allowed",
+    )
+    count: int = Field(16, ge=1, le=32, description="Number of bits")
+
+    @property
+    def device(self) -> str:
+        return self.start[0]
+
+    @property
+    def number(self) -> int:
+        return int(self.start[1:], 16 if self.device in "BW" else 10)
+
+    @property
+    def is_word(self) -> bool:
+        return self.device in "DW"
+
+
+class SlmpIoConfig(_IoBase):
+    """Mitsubishi SLMP / MC protocol 3E, binary, TCP (hardware/io/slmp.py)."""
+
+    driver: Literal["slmp"]
+    host: str = Field(pattern=IO_HOST)
+    port: int = Field(ge=1, le=65535, description="The port opened in the PLC's Ethernet settings")
+    network_no: int = Field(0, ge=0, le=255)
+    station_no: int = Field(255, ge=0, le=255, description="255 = the PLC that is connected")
+    timeout_s: float = Field(2.0, gt=0, le=10)
+    input_range: SlmpRange
+    output_range: SlmpRange | None = Field(None, description="None = nothing is ever written")
+
+    @model_validator(mode="after")
+    def _apart(self) -> SlmpIoConfig:
+        o, i = self.output_range, self.input_range
+        if o is not None and o.device == i.device and _overlap(o.number, _size(o), i.number, _size(i)):
+            raise ValueError("inputs and outputs use the same devices")
+        return self
+
+
+def _size(r: ModbusRange | SlmpRange) -> int:
+    """Addresses a range takes: one per bit, or one per 16 bits."""
+    word = r.is_word if isinstance(r, SlmpRange) else r.area.endswith("register")
+    return (r.count + 15) // 16 if word else r.count
+
+
+def _overlap(a: int, na: int, b: int, nb: int) -> bool:
+    return a < b + nb and b < a + na
+
+
+IoConfig = Annotated[SimIoConfig | SioIoConfig | ModbusIoConfig | SlmpIoConfig, Field(discriminator="driver")]
+
+
+def io_counts(io: IoConfig) -> tuple[int, int]:
+    """(inputs, outputs) of an I/O section."""
+    if isinstance(io, SimIoConfig):
+        return io.input_count, io.output_count
+    if isinstance(io, SioIoConfig):
+        return 16, 16
+    return io.input_range.count, io.output_range.count if io.output_range else 0
+
+
+def io_functions(io: IoConfig) -> DioFunctions:
+    """What every input and output does: ``functions``, else the inspect button and ``outputs``."""
+    if io.functions is not None:
+        return io.functions
+    o = io.outputs
+    return DioFunctions(
+        inputs=[DioInput(bit=io.trigger.input, function="inspect")],
+        outputs=[
+            DioOutput(bit=bit, function=f)
+            for bit, f in ((o.ok, "ok"), (o.ng, "ng"), (o.busy, "busy"), (o.error, "error"))
+            if bit is not None
+        ],
+    )
+
+
+def check_io_bits(io: IoConfig) -> None:
+    n_in, n_out = io_counts(io)
+    fn = io_functions(io)
+    for r in fn.inputs:
+        if r.bit >= n_in:
+            what = "trigger input bit" if io.functions is None else f"{r.function}: input bit"
+            raise ValueError(f"{what} {r.bit} >= number of inputs {n_in}")
+    for w in fn.outputs:
+        if w.bit >= n_out:
+            raise ValueError(f"{w.function}: output bit {w.bit} >= number of outputs {n_out}")
+
+
+class DioFile(_Strict):
+    """This PC's PLC connection (設定 → PLC入力; data/settings/<station>/dio.yaml): replaces the station
+    file's ``io`` section. The button timing stays in io.yaml."""
+
+    io: IoConfig
+    updated_at: datetime | None = None
 
 
 # --------------------------------------------------------------------------------------------
@@ -316,7 +460,7 @@ class StationConfig(_Strict):
     template: str | None = Field(
         None, description="config/station_templates/<template>.yaml it was made from"
     )
-    cameras: list[CameraConfig] = Field(min_length=1)
+    cameras: list[CameraConfig] = Field(min_length=1, max_length=MAX_CAMERAS)
     io: IoConfig
     parts: PartsSelection = PartsSelection()
     storage: StorageConfig = StorageConfig()
@@ -338,9 +482,7 @@ class StationConfig(_Strict):
 
     @model_validator(mode="after")
     def _io_bits_in_range(self) -> StationConfig:
-        n_in = self.io.input_count if isinstance(self.io, SimIoConfig) else 16
-        if self.io.trigger.input >= n_in:
-            raise ValueError(f"trigger input bit {self.io.trigger.input} >= number of inputs {n_in}")
+        check_io_bits(self.io)
         return self
 
     @model_validator(mode="after")
@@ -349,6 +491,10 @@ class StationConfig(_Strict):
         unknown = [c for c in self.calibration.merge_cameras or [] if c not in known]
         if unknown:
             raise ValueError(f"calibration.merge_cameras: unknown camera ids {unknown}")
+        for s in self.calibration.camera_sets:
+            unknown = [c for c in s.cameras if c not in known]
+            if unknown:
+                raise ValueError(f"camera set '{s.name}': unknown camera ids {unknown}")
         return self
 
     @model_validator(mode="after")
@@ -373,6 +519,14 @@ class StationConfig(_Strict):
 
     @property
     def merge_camera_ids(self) -> list[str]:
+        """The cameras of the 'default' set."""
+        return self.set_camera_ids(DEFAULT_SET)
+
+    def set_camera_ids(self, name: str) -> list[str]:
+        """The cameras merged by a profile / camera set, in drawing order."""
+        s = self.calibration.camera_set(name)
+        if s is not None:
+            return list(s.cameras)
         return list(self.calibration.merge_cameras or [c.id for c in self.cameras])
 
     def camera(self, camera_id: str) -> CameraConfig:
@@ -449,6 +603,20 @@ def apply_camera_assignment(cfg: StationConfig, assign: CameraAssignment | None)
     return cfg.model_copy(update={"cameras": cams})
 
 
+def known_cameras(assign: CameraAssignment | None, cfg: StationConfig) -> CameraAssignment | None:
+    """Without the values of cameras this station does not have (a camera taken away on 設定 → カメラ keeps
+    its values in the file, so they apply again when it comes back)."""
+    if assign is None:
+        return None
+    ids = {c.id for c in cfg.cameras}
+    return assign.model_copy(
+        update={
+            f: {k: v for k, v in getattr(assign, f).items() if k in ids}
+            for f in ("cameras", "rotate_180", "fps")
+        }
+    )
+
+
 def apply_camera_controls(cfg: StationConfig, local: CameraControlsFile | None) -> StationConfig:
     if local is None or not local.cameras:
         return cfg
@@ -478,9 +646,6 @@ def load_station(stations_dir: Path, station_id: str) -> StationConfig:
 
 def list_station_ids(stations_dir: Path) -> list[str]:
     return sorted(p.stem for p in stations_dir.glob("*.yaml"))
-
-
-IO_HOST = r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$"  # IPv4 address or host name
 
 
 class IoTimingFile(_Strict):

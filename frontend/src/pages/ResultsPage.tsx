@@ -227,7 +227,14 @@ export function ResultsPage() {
                 {rows.map((r) => (
                   <Table.Tr key={r.id} onClick={() => setOpen(r.id)} style={{ cursor: "pointer" }}>
                     <Table.Td style={{ whiteSpace: "nowrap" }}>{r.ts.slice(0, 19).replace("T", " ")}</Table.Td>
-                    <Table.Td>{partText(r)}</Table.Td>
+                    <Table.Td>
+                      {partText(r)}
+                      {r.position != null && (
+                        <Badge ml={6} variant="light" color="gray" title={t("results.position")}>
+                          P{r.position}
+                        </Badge>
+                      )}
+                    </Table.Td>
                     <Table.Td>
                       <Badge color={STATUS_COLOR[r.status]}>{r.status}</Badge>
                     </Table.Td>
@@ -327,6 +334,11 @@ function ResultModal({
             <Text size="sm">
               {t("results.input")}: {r.input_status} · {t("results.trigger")}: {r.trigger ?? "–"}
             </Text>
+            {r.position != null && (
+              <Text size="sm">
+                {t("results.position")}: P{r.position} ({r.layout})
+              </Text>
+            )}
             {r.duration_ms != null && (
               <Text size="sm">
                 {t("results.cycle")}: {(r.duration_ms / 1000).toFixed(2)} s

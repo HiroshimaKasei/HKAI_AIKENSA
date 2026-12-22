@@ -80,12 +80,12 @@ export function DailyCheckPage() {
   const before = useRef<string | null | undefined>(undefined);
   const current = useRef<string | null>(null);
   const dailyIds = useRef<Set<string>>(new Set());
-  current.current = prod?.part?.id ?? null;
+  current.current = prod?.selected ?? null;
   dailyIds.current = ids;
   useEffect(() => {
     if (prod && dc.data && before.current === undefined) {
       // ?before=… : an agent opened this page and the gauge position is already selected
-      before.current = prod.part && !ids.has(prod.part.id) ? prod.part.id : params.get("before");
+      before.current = prod.selected && !ids.has(prod.selected) ? prod.selected : params.get("before");
     }
   });
   useEffect(
@@ -116,7 +116,7 @@ export function DailyCheckPage() {
   });
 
   const choose = useMutation({
-    mutationFn: async (id: string) => (prod?.part?.id === id ? prod : api.selectPart(id)),
+    mutationFn: async (id: string) => (prod?.selected === id ? prod : api.selectPart(id)),
     onSuccess: (p) => {
       if (p) qc.setQueryData(["production"], p);
       setShowResult(false);
@@ -124,7 +124,7 @@ export function DailyCheckPage() {
   });
   const measure = useMutation({
     mutationFn: async (id: string) => {
-      if (prod?.part?.id !== id) qc.setQueryData(["production"], await api.selectPart(id));
+      if (prod?.selected !== id) qc.setQueryData(["production"], await api.selectPart(id));
       return api.inspect();
     },
     onSuccess: (r) => {
@@ -135,13 +135,13 @@ export function DailyCheckPage() {
 
   // the step on screen: the selected position, else the first one not passed today
   const firstOpen = positions.findIndex((p) => p.today?.status !== "OK");
-  const selected = positions.findIndex((p) => p.recipe_id === prod?.part?.id);
+  const selected = positions.findIndex((p) => p.recipe_id === prod?.selected);
   const asked = positions.findIndex((p) => p.recipe_id === params.get("position")); // opened by an agent
   const step = selected >= 0 ? selected : asked >= 0 ? asked : Math.max(0, firstOpen);
   // the PLC button measures the step on screen: select it as the production part
   const stepId = positions[step]?.recipe_id;
   useEffect(() => {
-    if (stepId && prod && prod.state !== "busy" && prod.part?.id !== stepId && selected < 0 && !choose.isPending) {
+    if (stepId && prod && prod.state !== "busy" && prod.selected !== stepId && selected < 0 && !choose.isPending) {
       choose.mutate(stepId);
     }
   }, [stepId, selected]); // eslint-disable-line react-hooks/exhaustive-deps

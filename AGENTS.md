@@ -5,6 +5,10 @@ Guide for AI agents (Claude Code, Codex, …) and developers working in this rep
 
 ## 1. What this is
 
+> **This is the branch `universal`** (cut from `main`, own worktree): the version for any machine, 1–8 cameras in camera
+> sets (カメラ構成), PLC protocols and assignable inputs / outputs, later training. Plan and state:
+> [`docs/UNIVERSAL_PLAN.md`](docs/UNIVERSAL_PLAN.md). Fixes of the platform come from `main` by merging.
+
 **AIKENSA** (AI検査) is an AI visual inspection system for automotive rubber weatherstrips / seals with
 clips, used on production lines (Windows PCs, two industrial cameras, PLC push-button I/O).
 This repo replaces two legacy PyQt5 apps (`../AIKENSA7GO`, `../AIKENSA23_GO`) with one universal,
@@ -53,6 +57,7 @@ extra detection / classification on a window; §5.6), which replaced 設定 → 
 | 梱包 konpō | packing (prompt every N OK parts) |
 | KENGEN / クリップ挿入機 CLIPSOUNYUUKI | MMC 5A45 W/STRIP-RR DOOR checks: KENGEN (with strip ends, retired 2026-12-09) / clip-insertion machine (clip→clip pitches only) |
 | PPMS | lot / production management number entered by the operator |
+| 検査レイアウト / 位置 | inspection layout: several parts inspected with one press; its positions P1, P2 … (made in the 検査ビルダー) |
 | nama / kekka | raw image / annotated result image |
 
 ## 3. Repository map
@@ -66,6 +71,7 @@ backend/src/aikensa/
                     assistant = switches, はい / いいえ card and log of the MCP server,
                     local_ai = the local AI assistant: chat (NDJSON stream), settings, models,
                     acquisition = データ収集, setup = セットアップ checklist + /api/part-status,
+                    layouts = 検査ビルダー (/api/layouts),
                     model_updates = 設定 → モデル更新, モデル管理 → 公開, part_updates = 品番・レシピ管理 → アセット管理,
                     uploads = big files in 8 MB pieces: the station window (WebView2) dies on a 1 GB request body),
                     schemas, deps, streams (every websocket stream ends as soon as its client goes:
@@ -77,16 +83,21 @@ backend/src/aikensa/
                     single_instance (one server / supervisor / station window per PC: named mutexes),
                     startup_status (start-up steps in data/logs/startup.json: update / install / server, written by
                     run.ps1, update.ps1 and serve; shown by the station window's loading page)
-  domain/           Pydantic schemas: station.py (station files), recipe.py (part files), calibration.py,
+  domain/           Pydantic schemas: station.py (station files), recipe.py (part files), calibration.py (canvas,
+                    camera sets), dio.py (what a PLC input does / an output tells), layout.py (検査レイアウト: positions),
                     reasons.py (config/reasons.yaml), results.py (inspector / PPMS / input status)
   hardware/cameras/ base (driver + Frame), stream (capture thread), sim (file/synthetic), opencv_cam, ic4_cam
-  hardware/io/      base, sim (virtual I/O), sio (SiO Ethernet unit), monitor (poll + debounce + trigger)
+  hardware/io/      base, sim (virtual I/O), sio (SiO Ethernet unit), modbus (Modbus TCP), slmp (Mitsubishi MC
+                    protocol 3E binary), tcp (their connection), monitor (poll + debounce + trigger + hooks)
   runtime/          pc_station.py: this PC's own station (data/station/station.yaml: made from a template or taken
                     over from config/stations on the first start; name / kind of machine edited on この PC);
                     station.py: owns hardware + results store + MySQL writer, hands triggers to production;
                     setup_status.py: onboarding checklist (install → cameras → lens → homography → parts) and
                     which parts are ready (models registered, loadable, right task, class ids);
-                    production.py: the inspection cycle (no_part / ready / busy), counters, prompts, PLC outputs;
+                    production.py: the inspection cycle (no_part / ready / busy), counters, prompts; the selection is a
+                    recipe id or `layout:<id>` (one press = one result per part of the layout; docs/UNIVERSAL_PLAN.md §8);
+                    layouts.py: the layouts of this PC (data/settings/<station>/layouts/L<n>.yaml), their check and test;
+                    dio.py: carries out the PLC inputs (one worker thread) and keeps the outputs right;
                     part_timer.py: 検査タイマー (part file operator.timer): counts down per part, paused while
                     inspecting / while a 拘束 / 梱包 prompt is open; WORKFLOW_DESIGN.md §3.10;
                     acquisition.py: データ収集 = save images only (raw cameras / merged / part region) into a folder
@@ -98,7 +109,7 @@ backend/src/aikensa/
                     model (config/models/sam2.yaml sources, in order; error when all fail, nothing linked) and links it
                     to every part's `sam` slot; at the start (auto_download) only slots without a model;
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
-                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing + SiO address, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px / tolerances only (its file comes with the program) (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
+                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing, dio.yaml = PLC protocol, address and functions of the inputs / outputs, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px / tolerances only (its file comes with the program) (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
                     data/settings/mysql.yaml = MySQL connection of this PC; local_ai.yaml = AI assistant of this PC);
                     gpu_priority.py: inspection first: the AI process is frozen from the press to the result;
                     daily_gate.py: 日常点検 before inspecting (設定 → 検査画面, off by default; daily_check.yaml): every gauge
@@ -159,13 +170,16 @@ frontend/src/       main.tsx (routes + Mantine theme: font sizes two steps over 
                     components/PartSelect.tsx (the box to choose a part, with search: use it for every part list),
                     components/aichan/ (あい-ちゃん: 60 outfits, 60 animations, the days with their own outfit; calendar.test.ts
                     runs with `npm test` = node --test, also in check.ps1),
+                    layouts.ts + layoutGeometry.ts (検査レイアウト: placing in a column / row / grid; layoutGeometry.test.ts),
+                    pages/InspectionBuilderPage.tsx (検査ビルダー), components/LayoutInspection.tsx (検査 with a layout),
                     eventText.ts (events of the dashboard in words: a new event type needs its text there),
                     api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en, id),
                     help/ = the in-app manual 取扱説明書 (worker / engineer × ja / en / id Markdown, page /help, header
                     button 説明書 opens the section of the open screen: HELP map in AppLayout.tsx; print page /manual-print)
 frontend/public/manual/  the manual's pictures (<lang>/<name>.jpg) and PDFs, made by scripts/manual.mjs
 config/station_templates/  kinds of machine a PC's own station is made from: ic4x2-sio (line PC), simulated
-config/stations/    development stations: dev.yaml (simulated), devcalib.yaml (simulated calibration boards); old
+config/stations/    development stations: dev.yaml (simulated), devcalib.yaml (simulated calibration boards), dev8.yaml
+                    (8 simulated cameras in 2 camera sets, assigned I/O); old
                     hand-written lab.yaml / 7go.yaml / 23go.yaml, taken over once by the PC started with that id
 config/part_templates/  templates for 新規 (part files without identity; `__PART__` = the new file id in aliases)
 config/builtin_parts/   parts that come with the program (in git, updated with it): the 日常点検 gauge GAUGE_100MM. Never
@@ -204,6 +218,7 @@ data/               runtime output, gitignored (db, images, models, calibration,
 .\scripts\update.ps1 -DryRun               # boot-time git fast-forward (run.ps1 prod + autostart; AIKENSA_AUTO_UPDATE=0 = off;
                                            # GitHub not reached in AIKENSA_UPDATE_WAIT_S = 60 s: starts offline)
 backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib   # render simulated calibration boards
+backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s dev8 --out samples/calib8   # the same for 8 cameras
 backend\.venv\Scripts\python.exe -m aikensa calib board out.png --board template   # printable board image
 backend\.venv\Scripts\python.exe -m aikensa calib import-legacy <legacy param\camera dir> -s 7go
 backend\.venv\Scripts\python.exe -m aikensa ml check                    # torch build + does the GPU really run?
@@ -274,7 +289,7 @@ After changing any API route or response model: `.\scripts\check.ps1` regenerate
 **Add a station (machine):** nothing in git. Install AIKENSA on the PC and start it without `-Station`: the first start
 makes `data/station/station.yaml` from `config/station_templates/ic4x2-sio.yaml` (id from the computer name; an old
 `-Station 7go|23go|lab` takes that file over once). Name it on セットアップ → この PC (also 設定 → この PC), choose
-cam1 / cam2 on 設定 → カメラ. A new *kind* of machine (other cameras / I/O) = a new file in `config/station_templates/`
+the cameras on 設定 → カメラ (there also: how many, 1–8, and the camera sets). A new *kind* of machine (other cameras / I/O) = a new file in `config/station_templates/`
 (same sections as a station file + `label: {ja, en}`), checked by `aikensa config check --all`. Details:
 docs/WORKFLOW_DESIGN.md §6.3; code `runtime/pc_station.py`.
 
@@ -295,6 +310,17 @@ agent reads, an `Inputs` model its inputs). Call the same service function as th
 ja + en + id, `{#id}` + the `HELP` map in AppLayout.tsx) and its pictures (`scripts/manual-shots.mjs`). A changed screen
 changes its manual section too.
 
+**Inspection layouts:** what is selected is a recipe id **or** `layout:<id>`: code that reads `prod.selected` must handle both
+(`domain/layout.py`: `PREFIX`; frontend `isLayout()`). A layout holds places only, never part values. Several cameras are read
+with `StationRuntime.frames()` (all at once), never one after another with `frame()`.
+
+**Add a PLC function:** the name in `domain/dio.py` (`InputFunction` / `OutputFunction`), what it does in `runtime/dio.py`
+(inputs: in the worker thread, through the same service call as the screen, refusal with a reason), texts `dio.in.*` /
+`dio.out.*` / `dio.why.*` (ja, en, id), the list in `components/DioCard.tsx`, the table in the manual, a test in
+`tests/test_dio_functions.py`. **Add a PLC protocol:** a driver in `hardware/io/` (subclass `base.IoDriver`), a
+`*IoConfig` in `domain/station.py`, `factory.py`, a fake PLC in `tests/test_plc_protocols.py`, the form in `DioCard.tsx`.
+A PLC input never changes a saved result (rule 6): OK ± / NG ± and NG → OK are counter events.
+
 **Calibration rules:** two different boards — intrinsic (lens, per camera) and template (homography to the
 canvas). Both legacy boards use OpenCV's *new* ChArUco layout (`legacy_pattern: false`, verified). Never warp
 with a homography whose lens id / canvas no longer matches — the service recomputes from stored corners or
@@ -304,9 +330,10 @@ reports it stale. Calibration files are per station and bound to the physical ca
 same way is a variant instead), or a YAML file in `data/parts/<CUSTOMER>/<VEHICLE>/` of a PC (schema `domain/recipe.py`; examples:
 `backend/tests/fixtures/library/`), then move it to other PCs with a part package (.zip). Never add part files to
 git: parts are per PC (`config/parts/` is gitignored). Variants (RH/LH, 080P/090P) go under `variants:`;
-`steps: {<id>: {...}}` patches single steps. Every part is cut from the one merged canvas (the default homography;
-`calibration_profile` is read as `default`): a part at another distance to the cameras gets its own offset
-(手動補正, 品番毎), not its own homography. Run
+`steps: {<id>: {...}}` patches single steps. Every part is cut from the merged canvas of its camera set
+(`image.calibration_profile` = the set's name; `default` = the main one, an old `high` is read as `default`): a part at
+another distance to the cameras gets its own offset (手動補正, 品番毎), not its own homography. A set is for other
+cameras, not for another distance. Run
 `aikensa parts check`, then `parts run` / `parts replay` on stored images. Record legacy deviations in `legacy.notes`.
 Verdict rules name a reason **code** from `config/reasons.yaml` (no `msg:` text in recipes).
 
@@ -333,15 +360,21 @@ sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be tra
   Every station uses the IC4 driver (`camera_requirements.drivers`); 2号機 / 3号機 (station `23go`) moved from the
   legacy DirectShow setup. Only DFK 33UX178 at 3072×2048 is accepted (`camera_requirements`); which serial is
   cam1 / cam2, 180° rotation and fps are set on the Settings page (machine-local).
-- **I/O:** "SiO" Ethernet I/O unit, ASCII over TCP 192.168.0.100:40001 (`@R01` read, `@W04…` write). The address
+- **PLC:** protocol, address and functions on 設定 → PLC入力 (`dio.yaml`): SiO, Modbus TCP or SLMP. The PC is the side that
+  connects. PROFINET cannot be spoken by a normal network card: it needs an interface card or a gateway to Modbus TCP.
+  Outputs are written only when one is assigned; then the whole output range belongs to AIKENSA, is written after every
+  connection and switched off at the stop. An input that is on at the connection is no press. A part the PLC asked for
+  that cannot be selected blocks inspections (`part_refused`) until a part is selected. Tested with fake PLCs only.
+- **SiO unit:** ASCII over TCP 192.168.0.100:40001 (`@R01` read, `@W04…` write). The address
   is set per PC on Settings → PLC入力 (saved in `io.yaml`, reconnects at once; 接続テスト reads the inputs once and
   never writes, and never opens a second connection to the address in use).
   Input 0 = inspect button; a press must last poll interval + debounce (default 50 + 40 ms; Settings → PLC入力,
   saved per PC in `data/settings/<station>/io.yaml`). Driver
-  `hardware/io/sio.py` (tested against a fake unit; not yet on a real one). Outputs only on bits set in
-  `io.outputs` (legacy drove none).
-- **Two-camera merge:** both images are warped by per-camera homographies onto one canvas (the printed
-  template board, 6751×3638 px) and each part is cropped from it. Details: `docs/LEGACY_NOTES.md` §3.
+  `hardware/io/sio.py` (tested against a fake unit; not yet on a real one). Station files without `io.functions` keep the
+  old meaning: `trigger.input` = inspect, `io.outputs` = OK / NG / busy / error (legacy drove none).
+- **Merge:** the images of a camera set are warped by per-camera homographies onto the set's canvas (default: the printed
+  template board, 6751×3638 px) and each part is cropped from it. Details: `docs/LEGACY_NOTES.md` §3. Every camera needs
+  ≥ 20 corners of the board at one board position; 8 cameras merge in about 20 ms (full canvas, this PC).
 - **One instance per PC:** a second `aikensa serve` exits with code 75 (the supervisor then waits 30 s), a second
   `aikensa app` focuses the open window. `AIKENSA_SINGLE_INSTANCE=0` disables it (development only).
   `run.ps1` (the AIKENSA shortcut) holds `Local\AIKENSA-launcher` while it runs: a second double-click during the

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -22,6 +23,7 @@ import yaml
 from pydantic import BaseModel
 
 from aikensa.domain.calibration import HomographyProfile, IntrinsicsRecord, PartAdjust
+from aikensa.inference.registry import settled
 
 _NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -40,6 +42,7 @@ class CalibrationStore:
     def __init__(self, root: Path, data_dir: Path | None = None) -> None:
         self.root = root
         self.data_dir = data_dir or root.parent
+        self._parsed: dict[Path, tuple[tuple[int, int], dict]] = {}  # file -> (mtime, size), its content
 
     @classmethod
     def for_station(cls, calibration_dir: Path, station_id: str) -> CalibrationStore:
@@ -85,11 +88,26 @@ class CalibrationStore:
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
 
-    @staticmethod
-    def _read(path: Path) -> dict | None:
-        if not path.is_file():
+    def _read(self, path: Path) -> dict | None:
+        """A file's content, parsed once per change: every live picture and every press asks for it, and the
+        homographies of 4 cameras with their board corners took 0.37 s to parse. Never change what it returns
+        (the models made from it are copies)."""
+        now = time.time_ns()
+        try:
+            st = path.stat()
+        except FileNotFoundError:
+            self._parsed.pop(path, None)
             return None
-        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        stamp = (st.st_mtime_ns, st.st_size)
+        known = self._parsed.get(path)
+        if known is not None and known[0] == stamp:
+            return known[1]
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if settled(st.st_mtime_ns, now):  # a fresh stamp is read again: a rewrite could keep it
+            self._parsed[path] = (stamp, raw)
+        else:
+            self._parsed.pop(path, None)
+        return raw
 
     def load_intrinsics(self, camera_id: str) -> IntrinsicsRecord | None:
         raw = self._read(self.intrinsics_path(camera_id))
