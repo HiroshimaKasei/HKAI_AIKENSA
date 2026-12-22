@@ -136,6 +136,15 @@ class BrightnessFile(_Strict):
     updated_at: datetime | None = None
 
 
+class EngineeringLockFile(_Strict):
+    """Password in front of engineering (設定 → ロック; data/settings/engineering.yaml, this PC). No file = no
+    password = open."""
+
+    password_hash: str = Field(repr=False, description="scrypt$n$r$p$salt$hash, never the password")
+    lock_after_min: int = Field(15, ge=0, le=480, description="Locks after this idle time; 0 = never")
+    updated_at: datetime | None = None
+
+
 CameraConfig = Annotated[
     FileCameraConfig | SyntheticCameraConfig | OpenCVCameraConfig | IC4CameraConfig,
     Field(discriminator="driver"),

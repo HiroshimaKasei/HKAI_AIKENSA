@@ -103,6 +103,7 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 | 4 | Lens calibration | Each camera is calibrated | [Calibration](#calibration) |
 | 5 | Merging the two cameras (homography) | The homographies are valid | [Calibration](#calibration) |
 | 6 | Parts, AI models and crops | Parts exist and their models are ready | [Parts & recipes](#parts), [Models](#models) |
+| 7 | Lock for engineering (password) | A password is set (inspecting works without) | [Settings → Lock](#lock) |
 
 - Each step has a badge: Done (green), Check (yellow), To do (red). The buttons on the right open the screen where the step is done.
 - When everything is done: "Every step is done. Inspection can start."
@@ -121,7 +122,7 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 
 ## Settings {#settings}
 
-Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, MySQL, Model updates, SAM 2, Assistant, Agents (MCP).
+Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, MySQL, Model updates, SAM 2, Assistant, Agents (MCP), Lock.
 
 Common behaviour of most cards:
 
@@ -229,7 +230,7 @@ Each station sends a share of its inspection images to one place, and the collec
 - **Share sent** (default 30 %) and **Always send every NG / recheck** (default on): which inspection is sent is decided per inspection and stays the same after a restart. Choose **Image as taken (nama)** and **Result image (kekka)**.
 - Sending runs in the background of the server: nothing is sent during an inspection, a few files go between inspections, so the operator never waits. When it cannot send (no network, …) it goes on later where it stopped. Inspections made before sending was switched on are not sent.
 - **Days kept in the shared place** (default 14): older images are not sent, and the collecting PC **deletes them there automatically** (about every 30 minutes).
-- **Collecting PC** (default: the publishing PC): downloads the new images about every 30 minutes into `data\collected_images\<station>\<date>\<part>\` (stops when less than 5 GB is free). The table shows the images of each station there and on this PC. **Collect and delete now** runs it at once.
+- **Collecting PC** (default: the publishing PC): downloads the new images about every 30 minutes into `data\collected_images\<station>\<date>\<part>\` (stops when less than 5 GB is free). The table shows the images of each station there and on this PC. **Collect and delete now** runs it at once. **Open the downloaded images** opens their folder in Windows Explorer (only on the screen of this PC).
 
 > [!WARNING]
 > Images deleted from the shared place cannot be brought back. Only the collecting PC deletes. Images downloaded to this PC are not deleted.
@@ -395,6 +396,30 @@ You can also try commands by hand while AIKENSA runs. In PowerShell, pipe the in
 backend\.venv\Scripts\python.exe -m aikensa mcp tools
 '{"part": "TP1"}' | backend\.venv\Scripts\python.exe -m aikensa mcp call select_part -
 ```
+
+### Lock {#lock}
+
+Protects the engineering pages with a password. Until a password is set, everybody can open them as before.
+
+![Settings → Lock](img/e-settings-lock.jpg)
+
+1. **Set the password**: enter at least 4 characters, twice. The first password can only be set on the screen of the station PC itself. Every PC has its own password.
+2. To lock, press the orange **Lock** at the top of the screen.
+3. While locked, the left menu shows only **Engineering mode**. Press it and enter the password: all pages appear. When you open a locked page directly, it opens after you unlock.
+
+| While locked | What |
+|---|---|
+| Works | Dashboard, measuring in the daily check, part selection, inspection, results, image export, manual, quit |
+| Locked | Setup, parts & recipes, models, detection viewer, data acquisition, calibration, I/O, settings, system. Also **Camera adjust** and **Edit recipe** on the inspection page, the crop and frame of the daily check, and the model update button on the dashboard |
+
+- Only the browser that was unlocked can use engineering. Other PCs and browsers stay locked.
+- **Locks by itself** after 15 minutes (can be changed) without mouse or keyboard. Input that was not saved is lost. After a restart of AIKENSA everything is locked.
+- After 5 wrong passwords you wait 30 seconds.
+- Changing or removing the password needs the current one. A change locks every other browser.
+- Agents (MCP) cannot test, save pictures or read settings either until somebody unlocks on this PC's screen.
+
+> [!WARNING] Forgotten password
+> Double-click `bat\reset-password.bat` in the AIKENSA folder of this PC and answer **y**. Only the password is removed (every other setting stays, no restart). Set a new one at once on Settings → Lock. Anybody who can open the AIKENSA folder in Windows can do this.
 
 ## Calibration {#calibration}
 

@@ -103,6 +103,7 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 | 4 | Kalibrasi lensa | Setiap kamera sudah dikalibrasi | [Kalibrasi](#calibration) |
 | 5 | Menggabungkan dua kamera (homografi) | Homografi valid | [Kalibrasi](#calibration) |
 | 6 | Part, model AI, dan crop | Part sudah ada dan modelnya siap | [Part & resep](#parts), [Model](#models) |
+| 7 | Kunci engineering (kata sandi) | Kata sandi ada (inspeksi tetap bisa tanpa itu) | [Pengaturan → Kunci](#lock) |
 
 - Setiap langkah memiliki badge: Selesai (hijau), Periksa (kuning), Belum dikerjakan (merah). Tombol di sebelah kanan membuka layar tempat langkah itu dikerjakan.
 - Bila semuanya selesai: "Semua langkah selesai. Inspeksi dapat dimulai."
@@ -121,7 +122,7 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 
 ## Pengaturan {#settings}
 
-Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, Input PLC, Layar inspeksi, Waktu operasi, Penyimpanan gambar, MySQL, Pembaruan model, SAM 2, Asisten, Agen (MCP).
+Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, Input PLC, Layar inspeksi, Waktu operasi, Penyimpanan gambar, MySQL, Pembaruan model, SAM 2, Asisten, Agen (MCP), Kunci.
 
 Perilaku umum sebagian besar kartu:
 
@@ -229,7 +230,7 @@ Setiap stasiun mengirim sebagian gambar inspeksinya ke satu tempat, dan PC pengu
 - **Bagian yang dikirim** (default 30 %) dan **Selalu kirim semua NG / periksa ulang** (default menyala): inspeksi mana yang dikirim ditentukan per inspeksi dan tetap sama setelah restart. Pilih **Gambar asli (nama)** dan **Gambar hasil (kekka)**.
 - Pengiriman berjalan di latar belakang server: tidak ada yang dikirim saat inspeksi, beberapa file dikirim di antara inspeksi, jadi operator tidak pernah menunggu. Jika tidak bisa mengirim (tidak ada jaringan, …), dilanjutkan nanti dari tempat berhenti. Inspeksi sebelum pengiriman dinyalakan tidak dikirim.
 - **Hari disimpan di tempat bersama** (default 14): gambar yang lebih lama tidak dikirim, dan PC pengumpul **menghapusnya di sana secara otomatis** (sekitar setiap 30 menit).
-- **PC pengumpul** (default: PC penerbit): mengunduh gambar baru sekitar setiap 30 menit ke `data\collected_images\<stasiun>\<tanggal>\<part>\` (berhenti jika ruang kosong kurang dari 5 GB). Tabel menampilkan jumlah gambar tiap stasiun di sana dan di PC ini. **Kumpulkan dan hapus sekarang** menjalankannya segera.
+- **PC pengumpul** (default: PC penerbit): mengunduh gambar baru sekitar setiap 30 menit ke `data\collected_images\<stasiun>\<tanggal>\<part>\` (berhenti jika ruang kosong kurang dari 5 GB). Tabel menampilkan jumlah gambar tiap stasiun di sana dan di PC ini. **Kumpulkan dan hapus sekarang** menjalankannya segera. **Buka gambar yang diunduh** membuka foldernya di Windows Explorer (hanya di layar PC ini).
 
 > [!WARNING]
 > Gambar yang dihapus dari tempat bersama tidak dapat dikembalikan. Hanya PC pengumpul yang menghapus. Gambar yang sudah diunduh ke PC ini tidak dihapus.
@@ -395,6 +396,30 @@ Perintah juga dapat dicoba sendiri selama AIKENSA berjalan. Di PowerShell, kirim
 backend\.venv\Scripts\python.exe -m aikensa mcp tools
 '{"part": "TP1"}' | backend\.venv\Scripts\python.exe -m aikensa mcp call select_part -
 ```
+
+### Kunci {#lock}
+
+Melindungi halaman engineering dengan kata sandi. Selama kata sandi belum ditetapkan, semua orang bisa membukanya seperti biasa.
+
+![Pengaturan → Kunci](img/e-settings-lock.jpg)
+
+1. **Tetapkan kata sandi**: masukkan minimal 4 karakter, dua kali. Kata sandi pertama hanya bisa ditetapkan di layar PC stasiun itu sendiri. Setiap PC punya kata sandi sendiri.
+2. Untuk mengunci, tekan tombol oranye **Kunci** di bagian atas layar.
+3. Saat terkunci, menu kiri hanya menampilkan **Mode engineering**. Tekan lalu masukkan kata sandi: semua halaman muncul. Jika halaman yang terkunci dibuka langsung, halaman itu terbuka setelah kunci dibuka.
+
+| Saat terkunci | Isi |
+|---|---|
+| Bisa dipakai | Dasbor, pengukuran pemeriksaan harian, pilih part, inspeksi, hasil, ekspor gambar, buku panduan, keluar |
+| Terkunci | Penyiapan, part & resep, model, penampil deteksi, pengumpulan data, kalibrasi, I/O, pengaturan, sistem. Juga **Penyesuaian kamera** dan **Edit resep** di halaman inspeksi, crop dan bingkai pemeriksaan harian, serta tombol pembaruan model di dasbor |
+
+- Hanya browser yang dibuka kuncinya yang bisa memakai engineering. PC dan browser lain tetap terkunci.
+- **Terkunci sendiri** setelah 15 menit (bisa diubah) tanpa mouse atau keyboard. Isian yang belum disimpan akan hilang. Setelah AIKENSA dimulai ulang, semuanya terkunci.
+- Setelah 5 kali kata sandi salah, tunggu 30 detik.
+- Mengubah atau menghapus kata sandi memerlukan kata sandi sekarang. Perubahan mengunci semua browser lain.
+- Agen (MCP) juga tidak bisa menguji, menyimpan gambar, atau membaca pengaturan sampai seseorang membuka kunci di layar PC ini.
+
+> [!WARNING] Lupa kata sandi
+> Klik dua kali `bat\reset-password.bat` di folder AIKENSA pada PC ini lalu jawab **y**. Hanya kata sandi yang dihapus (pengaturan lain tetap, tanpa mulai ulang). Segera tetapkan yang baru di Pengaturan → Kunci. Siapa pun yang bisa membuka folder AIKENSA di Windows bisa melakukannya.
 
 ## Kalibrasi {#calibration}
 

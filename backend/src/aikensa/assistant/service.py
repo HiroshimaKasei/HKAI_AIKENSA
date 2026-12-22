@@ -41,6 +41,9 @@ log = logging.getLogger(__name__)
 CONFIRM_S = 20.0
 HIDDEN = "[hidden]"
 WHERE = "a person can switch them on in 設定 → エージェント (MCP)"
+ENGINEERING = frozenset({"test_part", "run_detection", "capture_image", "get_settings"})
+"""Commands that do or show what the password (設定 → ロック) protects: they run inside the server, past the
+check in front of the API, so they are refused here while nobody unlocked engineering on this PC's screen."""
 _SECRET_KEYS = re.compile(r"(^|_)(host|user|password|passwd|token|database|table|address)($|_)", re.I)
 
 
@@ -91,6 +94,11 @@ class AssistantService:
             self._card.answer.set_result("off")
         self.state.bus.publish("assistant.settings", enabled=new.enabled)
 
+    def why_locked(self, cmd: Command) -> str | None:
+        if cmd.name not in ENGINEERING or self.state.lock.unlocked_here():
+            return None
+        return f"'{cmd.name}' needs engineering mode: a person has to enter the password on this PC first"
+
     def why_off(self, cmd: Command, caller: Caller) -> str | None:
         s = self.settings
         if caller.only is not None:  # the local AI; its own switch is 設定 → アシスタント
@@ -137,6 +145,9 @@ class AssistantService:
             why = self.why_off(cmd, caller)
             if why:
                 raise CommandError("off", why)
+            locked = self.why_locked(cmd)
+            if locked:
+                raise CommandError("locked", locked)
             try:
                 inputs = cmd.inputs.model_validate(args or {})
             except ValidationError as exc:
@@ -183,6 +194,9 @@ class AssistantService:
             why = self.why_off(cmd, ctx.caller)
             if why:
                 raise CommandError("off", why)
+            locked = self.why_locked(cmd)
+            if locked:
+                raise CommandError("locked", locked)
             again: Plan = await _thread(cmd.fn, ctx, inputs)
             if again.text != plan.text:
                 raise CommandError("changed", "not done: the situation changed while the question was open")

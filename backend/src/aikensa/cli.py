@@ -828,6 +828,31 @@ def mysql_add_columns(
         typer.echo(("ran: " if out["applied"] else "would run (add --apply): ") + out["sql"])
 
 
+@app.command("reset-password")
+def reset_password(
+    yes: Annotated[bool, typer.Option("--yes", help="Do not ask first")] = False,
+) -> None:
+    """Forgotten engineering password (Settings -> Lock): remove it on this PC. A running AIKENSA notices."""
+    from aikensa.core.settings import load_settings
+    from aikensa.runtime.local_settings import engineering_file
+
+    f = engineering_file(load_settings().paths)
+    if not f.exists():
+        typer.echo("この PC にパスワードはありません。 / No password is set on this PC.")
+        return
+    typer.echo(
+        "エンジニアモードのパスワードを消します。新しく決めるまで、誰でも設定を開けます。\n"
+        "This removes the engineering password. Until a new one is set, everybody can open the settings."
+    )
+    if not yes:
+        typer.confirm("消しますか？ / Remove it?", abort=True)
+    f.unlink()
+    typer.echo(
+        "消しました。設定 → ロック で新しいパスワードを決めてください。\n"
+        "Done. Set a new password on Settings -> Lock."
+    )
+
+
 # -- commands for agents (MCP) --------------------------------------------------------------------
 ReadOnlyOpt = Annotated[bool, typer.Option("--read-only", help="Only commands that look, none that act")]
 UrlOpt = Annotated[str | None, typer.Option(help="Default: http://127.0.0.1:<port>/mcp of this PC")]

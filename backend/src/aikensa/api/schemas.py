@@ -511,7 +511,7 @@ class SetupItemOut(BaseModel):
 
 
 class SetupStepOut(BaseModel):
-    key: Literal["pc", "install", "cameras", "lens", "homography", "parts"]
+    key: Literal["pc", "install", "cameras", "lens", "homography", "parts", "lock"]
     status: Literal["ok", "warn", "todo"]
     items: list[SetupItemOut]
     counts: dict[str, int] | None = None
@@ -1421,6 +1421,33 @@ class GainMatchOut(BaseModel):
     limit: Literal["min", "max"] | None = Field(description="End of the gain range where it stopped")
     saved: bool
     controls: CameraControlsOut
+
+
+# -- the password in front of engineering (設定 → ロック) ---------------------------------------------
+class EngineeringOut(BaseModel):
+    password_set: bool = Field(description="False: engineering is open for everybody")
+    unlocked: bool = Field(description="This browser may use engineering now")
+    lock_after_min: int = Field(description="Locks after this idle time; 0 = never")
+    min_length: int
+    damaged: bool = Field(description="The password file cannot be read: locked until it is deleted")
+    here: bool = Field(description="This browser runs on the station PC itself")
+
+
+class EngineeringUnlockIn(BaseModel):
+    password: str = Field(max_length=200)
+
+
+class EngineeringPasswordIn(BaseModel):
+    new: str = Field(max_length=200)
+    current: str | None = Field(None, max_length=200, description="Needed to change a password")
+
+
+class EngineeringRemoveIn(BaseModel):
+    current: str = Field(max_length=200)
+
+
+class EngineeringTimeIn(BaseModel):
+    lock_after_min: int = Field(ge=0, le=480)
 
 
 # -- model import / linking (Models page) -----------------------------------------------------------

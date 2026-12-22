@@ -21,6 +21,7 @@ from aikensa.domain.station import (
     CameraControlsFile,
     DailyRuleFile,
     DisplayFile,
+    EngineeringLockFile,
     IoTimingFile,
     MetricsFile,
     MySqlConnectionFile,
@@ -294,6 +295,28 @@ def load_storage(paths: AppPaths, station_id: str) -> StorageFile | None:
 def save_storage(paths: AppPaths, station_id: str, storage: StorageFile) -> Path:
     body = storage.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
     return _write_yaml(_storage_file(paths, station_id), body.model_dump(mode="json"))
+
+
+def engineering_file(paths: AppPaths) -> Path:
+    """Machine-wide (not per station), like the MySQL connection."""
+    return paths.settings_dir / "engineering.yaml"
+
+
+def load_engineering_lock(paths: AppPaths) -> EngineeringLockFile | None:
+    """None = no password. A file that cannot be read raises: the caller must not take it for "open"."""
+    f = engineering_file(paths)
+    if not f.exists():
+        return None
+    return EngineeringLockFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")))
+
+
+def save_engineering_lock(paths: AppPaths, data: EngineeringLockFile | None) -> None:
+    """None removes the password. No history copies: they would keep the hashes of old passwords."""
+    if data is None:
+        engineering_file(paths).unlink(missing_ok=True)
+        return
+    body = data.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
+    _write_yaml(engineering_file(paths), body.model_dump(mode="json"), keep_history=False)
 
 
 def mysql_file(paths: AppPaths) -> Path:

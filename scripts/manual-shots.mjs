@@ -340,6 +340,7 @@ export const SHOTS = [
     settle: 2500,
     after: [{ api: { path: "/api/settings/assistant", body: { enabled: false } } }],
   },
+  { name: "e-settings-lock", url: "/settings?tab=lock" }, // on a server without a password
   // needs an open question: while this shot runs, let `aikensa mcp call select_part …` wait for an answer
   { name: "e-agent-question", url: "/inspection", settle: 2500, clip: { css: "[role=alertdialog]" }, clipPad: 12, skipWithout: "[role=alertdialog]" },
   { name: "e-calib-lens", url: "/engineering/calibration?tab=intrinsics", settle: 3500 },

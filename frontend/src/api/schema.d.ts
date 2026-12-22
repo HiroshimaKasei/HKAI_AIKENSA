@@ -114,6 +114,147 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/engineering": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Lock
+         * @description Is a password set, and is this browser unlocked?
+         */
+        get: operations["get_lock_api_engineering_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unlock
+         * @description Unlock engineering for this browser.
+         */
+        post: operations["unlock_api_engineering_unlock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lock
+         * @description Lock engineering again for this browser.
+         */
+        post: operations["lock_api_engineering_lock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/touch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Touch
+         * @description Somebody is using the mouse or keyboard: the time until it locks starts again.
+         */
+        post: operations["touch_api_engineering_touch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Password
+         * @description Set the first password (only on the station PC itself) or change it (needs the current one). Every
+         *     other browser is locked.
+         */
+        put: operations["put_password_api_engineering_password_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/password/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Password
+         * @description Remove the password (needs it): engineering is open again for everybody.
+         */
+        post: operations["remove_password_api_engineering_password_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/lock-after": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Lock After
+         * @description After how many minutes without mouse / keyboard it locks by itself (0 = never).
+         */
+        put: operations["put_lock_after_api_engineering_lock_after_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cameras": {
         parameters: {
             query?: never;
@@ -2501,6 +2642,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/image-share/open-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Images
+         * @description Open the folder of the downloaded images in Windows Explorer, on this PC's own screen.
+         */
+        post: operations["open_images_api_image_share_open_folder_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/daily-check": {
         parameters: {
             query?: never;
@@ -2731,8 +2892,8 @@ export interface paths {
         };
         /**
          * Get Setup
-         * @description The onboarding steps of this PC: install (GPU), cameras, lens calibration, homography, parts + models.
-         *     Each step is ok / warn / todo with one line per camera, profile or part.
+         * @description The onboarding steps of this PC: install (GPU), cameras, lens calibration, homography, parts + models,
+         *     password. Each step is ok / warn / todo with one line per camera, profile or part.
          */
         get: operations["get_setup_api_setup_get"];
         put?: never;
@@ -5720,6 +5881,61 @@ export interface components {
             /** Passed */
             passed: boolean;
         };
+        /** EngineeringOut */
+        EngineeringOut: {
+            /**
+             * Password Set
+             * @description False: engineering is open for everybody
+             */
+            password_set: boolean;
+            /**
+             * Unlocked
+             * @description This browser may use engineering now
+             */
+            unlocked: boolean;
+            /**
+             * Lock After Min
+             * @description Locks after this idle time; 0 = never
+             */
+            lock_after_min: number;
+            /** Min Length */
+            min_length: number;
+            /**
+             * Damaged
+             * @description The password file cannot be read: locked until it is deleted
+             */
+            damaged: boolean;
+            /**
+             * Here
+             * @description This browser runs on the station PC itself
+             */
+            here: boolean;
+        };
+        /** EngineeringPasswordIn */
+        EngineeringPasswordIn: {
+            /** New */
+            new: string;
+            /**
+             * Current
+             * @description Needed to change a password
+             */
+            current?: string | null;
+        };
+        /** EngineeringRemoveIn */
+        EngineeringRemoveIn: {
+            /** Current */
+            current: string;
+        };
+        /** EngineeringTimeIn */
+        EngineeringTimeIn: {
+            /** Lock After Min */
+            lock_after_min: number;
+        };
+        /** EngineeringUnlockIn */
+        EngineeringUnlockIn: {
+            /** Password */
+            password: string;
+        };
         /** EventOut */
         EventOut: {
             /** Type */
@@ -6199,6 +6415,11 @@ export interface components {
             collector: boolean;
             /** Publisher */
             publisher: boolean;
+            /**
+             * Here
+             * @description This browser runs on the PC itself: it can open the folder there
+             */
+            here: boolean;
             send: components["schemas"]["ShareSendOut"];
             collect: components["schemas"]["ShareCollectOut"];
         };
@@ -9809,7 +10030,7 @@ export interface components {
              * Key
              * @enum {string}
              */
-            key: "pc" | "install" | "cameras" | "lens" | "homography" | "parts";
+            key: "pc" | "install" | "cameras" | "lens" | "homography" | "parts" | "lock";
             /**
              * Status
              * @enum {string}
@@ -10966,6 +11187,198 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuitInfo"];
+                };
+            };
+        };
+    };
+    get_lock_api_engineering_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+        };
+    };
+    unlock_api_engineering_unlock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngineeringUnlockIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lock_api_engineering_lock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+        };
+    };
+    touch_api_engineering_touch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+        };
+    };
+    put_password_api_engineering_password_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngineeringPasswordIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_password_api_engineering_password_remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngineeringRemoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_lock_after_api_engineering_lock_after_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngineeringTimeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -15219,6 +15632,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ImageShareOut"];
                 };
+            };
+        };
+    };
+    open_images_api_image_share_open_folder_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

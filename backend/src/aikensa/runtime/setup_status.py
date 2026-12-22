@@ -84,7 +84,8 @@ def _worst(items: list[dict[str, Any]], empty: str = "todo") -> str:
     return "todo" if "todo" in states else "warn" if "warn" in states else "ok"
 
 
-def setup_status(rt: StationRuntime) -> dict[str, Any]:
+def setup_status(rt: StationRuntime, *, locked: bool = False) -> dict[str, Any]:
+    """``locked``: engineering has a password (設定 → ロック)."""
     steps: list[dict[str, Any]] = []
 
     # 0 この PC: this PC's station has a name (a development station of config/stations needs none)
@@ -206,4 +207,8 @@ def setup_status(rt: StationRuntime) -> dict[str, Any]:
             },
         )
     )
+
+    # 6 a password in front of engineering: advised, inspecting works without
+    lock_state = "ok" if locked else "warn"
+    steps.append(_step("lock", lock_state, [{"label": "LOCK", "status": lock_state, "detail": None}]))
     return {"station": rt.config.id, "steps": steps, "done": all(s["status"] == "ok" for s in steps)}
