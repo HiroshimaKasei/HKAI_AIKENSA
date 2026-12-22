@@ -8,6 +8,7 @@ Guide for AI agents (Claude Code, Codex, …) and developers working in this rep
 > **This is the branch `universal`** (cut from `main`, own worktree): the version for any machine, 1–8 cameras in camera
 > sets (カメラ構成), PLC protocols and assignable inputs / outputs, later training. Plan and state:
 > [`docs/UNIVERSAL_PLAN.md`](docs/UNIVERSAL_PLAN.md). Fixes of the platform come from `main` by merging.
+> **Commit, merge and push to the branch, never to `main`** (§5 rule 12).
 
 **AIKENSA** (AI検査) is an AI visual inspection system for automotive rubber weatherstrips / seals with
 clips, used on production lines (Windows PCs, two industrial cameras, PLC push-button I/O).
@@ -283,6 +284,10 @@ After changing any API route or response model: `.\scripts\check.ps1` regenerate
 11. **UI text goes through i18n** (`frontend/src/i18n/ja.ts` first — Japanese is the primary language —
     then `en.ts` and `id.ts` (Indonesian); TypeScript enforces identical keys). Texts that come with data ({ja, en, id?}:
     part names, reasons, templates) go through `localText()` from `@/i18n`: Indonesian falls back to English.
+12. **Git: always commit, merge and push to the branch, never to `main`** (user, 2026-12-22). Work for this version goes to
+    `universal`; a fix for another version gets a new branch of its own, cut from where it belongs. `main` is changed only
+    when the user names `main` for that very change: the line PCs take what is on their GitHub branch at every start
+    (`scripts/update.ps1`). Bringing `main` *into* a branch is fine. `agc` is never merged into `main`.
 
 ## 6. How-to checklists
 

@@ -175,3 +175,5 @@ selecting a layout, 日常点検 of a camera set other than the main one.
 
 `main` = the line machines, `agc` = the AGC machine, `universal` = this one. Fixes of the platform come in by merging
 `main` into `universal`. Whether `universal` replaces `main` one day is the user's decision.
+
+Work is always merged and pushed to the branch, not to `main` (user, 2026-12-22; AGENTS.md §5 rule 12).
