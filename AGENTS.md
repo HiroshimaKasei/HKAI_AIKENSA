@@ -18,8 +18,8 @@ configuration-driven platform:
   switch it also operates (検査, 品番, 日常点検 …), every time behind はい / いいえ.
 
 **Branch `agc` (this worktree, `..\AIKENSA_AGC_COMPLETE`): the AGC machine.** Same platform, plus the AGC cycle in
-`backend/src/aikensa/agc/` (Modbus TCP server for the PLC, tray of 5 positions, set / tape / re-inspection). Never merged
-into `main`; merge `main` into `agc` to take platform changes. Plan and phases: [`docs/AGC_PLAN.md`](docs/AGC_PLAN.md);
+`backend/src/aikensa/agc/` (Modbus TCP server for the PLC, tray of 5 positions, set / tape / re-inspection). **Always commit, merge
+and push to `agc`, never to `main`** (§5 rule 12); merge `main` into `agc` to take platform changes. Plan and phases: [`docs/AGC_PLAN.md`](docs/AGC_PLAN.md);
 the legacy app `..\AIKENSA_AGC` (read-only, never its `mysql/id.yaml`): [`docs/AGC_LEGACY_NOTES.md`](docs/AGC_LEGACY_NOTES.md).
 
 **Start here when resuming work:** [`docs/STATUS.md`](docs/STATUS.md) (state, next steps, what is not verified).
@@ -287,6 +287,10 @@ After changing any API route or response model: `.\scripts\check.ps1` regenerate
 11. **UI text goes through i18n** (`frontend/src/i18n/ja.ts` first — Japanese is the primary language —
     then `en.ts` and `id.ts` (Indonesian); TypeScript enforces identical keys). Texts that come with data ({ja, en, id?}:
     part names, reasons, templates) go through `localText()` from `@/i18n`: Indonesian falls back to English.
+12. **Git: always commit, merge and push to the branch, never to `main`** (user, 2026-12-22). AGC work goes to `agc`
+    (`git push origin agc`); a fix for another version gets a new branch of its own, cut from where it belongs. `main` is
+    changed only when the user names `main` for that very change: the line PCs take what is on their GitHub branch at
+    every start (`scripts/update.ps1`). Bringing `main` *into* `agc` is fine; `agc` is never merged into `main`.
 
 ## 6. How-to checklists
 

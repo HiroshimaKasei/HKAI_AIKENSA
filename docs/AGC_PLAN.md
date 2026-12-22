@@ -9,6 +9,8 @@ set / tape / re-inspection phases). The user decided not to merge it into `main`
 `..\AIKENSA_AGC_COMPLETE`) keeps everything of the platform and adds the AGC cycle. Merging `main` into `agc` from time
 to time keeps the platform parts current; AGC code lives in its own package so those merges rarely conflict.
 
+**Git rule (user, 2026-12-22):** always commit, merge and push to the branch `agc`, never to `main` (AGENTS.md §5 rule 12).
+
 ## How the AGC maps onto the platform
 
 | Legacy | Here |
