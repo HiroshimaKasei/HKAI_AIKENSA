@@ -1,10 +1,10 @@
 """White balance from an area of the live view (設定 → 画質 → 範囲でホワイトバランス).
 
 The operator draws a box over something white or grey. The camera's balance ratios (red, blue; green
-stays) are set so that the area comes out neutral: ``red *= G / R``, ``blue *= G / B`` on the mean of the
-area's pixels, measured again on a new frame after each change, for a few rounds (the image is not linear
-in the ratios: gamma, the camera's own processing). Auto white balance is switched off, so the values
-stay (locked).
+stays) are set so that the area gets the wanted R / G and B / G (1, 1 = neutral, the default; others give
+white a set tint): ``red *= wanted / (R / G)``, blue the same, on the mean of the area's pixels, measured
+again on a new frame after each change, for a few rounds (the image is not linear in the ratios: gamma, the
+camera's own processing). Auto white balance is switched off, so the values stay (locked).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ SATURATED = 250  # a pixel with a channel this bright says nothing about the col
 DARK = 15  # nor one this dark
 MIN_PIXELS = 200
 TOLERANCE = 0.01  # R / G and B / G within 1 %: done
+NEUTRAL = (1.0, 1.0)  # R / G, B / G of white without a tint
 ROUNDS = 4
 
 Rect = tuple[float, float, float, float]  # x, y, w, h as parts of the frame (0..1)
@@ -68,12 +69,15 @@ def area_colour(image: np.ndarray, rect: Rect) -> AreaColour:
 
 
 def corrected(
-    current: tuple[float, float, float], colour: AreaColour, limits: dict[str, tuple[float, float]]
+    current: tuple[float, float, float],
+    colour: AreaColour,
+    limits: dict[str, tuple[float, float]],
+    target: tuple[float, float] = NEUTRAL,
 ) -> tuple[float, float, float]:
-    """New (red, green, blue) ratios that make the area neutral; green stays."""
+    """New (red, green, blue) ratios that give the area ``target`` (R / G, B / G); green stays."""
     red, green, blue = current
     rg, bg = colour.ratios()
-    new_red, new_blue = red / rg, blue / bg
+    new_red, new_blue = red * target[0] / rg, blue * target[1] / bg
 
     def clamp(v: float, name: str) -> float:
         lo, hi = limits.get(name, (0.0, float("inf")))
@@ -88,17 +92,21 @@ def balance(
     current: tuple[float, float, float],
     limits: dict[str, tuple[float, float]],
     rect: Rect,
+    target: tuple[float, float] = NEUTRAL,
 ) -> dict[str, object]:
     """Measure, correct, measure again (``frame`` gives a picture taken after the last ``apply``)."""
+
+    def off(c: AreaColour) -> float:
+        return max(abs(a / b - 1) for a, b in zip(c.ratios(), target, strict=True))
+
     apply(current)  # auto off with the values it had: they stay while we measure
     before = area_colour(frame(), rect)
     colour, rounds = before, 0
     values = current
     while rounds < ROUNDS:
-        rg, bg = colour.ratios()
-        if abs(rg - 1) <= TOLERANCE and abs(bg - 1) <= TOLERANCE:
+        if off(colour) <= TOLERANCE:
             break
-        new = corrected(values, colour, limits)
+        new = corrected(values, colour, limits, target)
         if all(abs(a - b) < 1e-4 for a, b in zip(new, values, strict=True)):
             break  # at a limit of the camera: no better
         values = new
@@ -109,8 +117,9 @@ def balance(
     return {
         "before": {"r_g": round(before.ratios()[0], 4), "b_g": round(before.ratios()[1], 4)},
         "after": {"r_g": round(rg, 4), "b_g": round(bg, 4)},
+        "target": {"r_g": target[0], "b_g": target[1]},
         "values": {"wb_red": values[0], "wb_green": values[1], "wb_blue": values[2]},
         "rounds": rounds,
-        "neutral": abs(rg - 1) <= 3 * TOLERANCE and abs(bg - 1) <= 3 * TOLERANCE,
+        "reached": off(colour) <= 3 * TOLERANCE,
         "pixels": colour.pixels,
     }

@@ -12,6 +12,8 @@ from fastapi.concurrency import run_in_threadpool
 from aikensa.api.deps import AppState, get_state
 from aikensa.api.schemas import (
     AreaLevelOut,
+    BrightnessMatchIn,
+    BrightnessMatchOut,
     CameraAssignIn,
     CameraControlsIn,
     CameraControlsOut,
@@ -21,8 +23,6 @@ from aikensa.api.schemas import (
     DiscoveredCamera,
     DisplaySettingsIn,
     DisplaySettingsOut,
-    GainMatchIn,
-    GainMatchOut,
     ImageSettingsIn,
     ImageSettingsOut,
     IoAddressIn,
@@ -206,11 +206,13 @@ async def white_balance_area(
     camera_id: str, body: WhiteBalanceIn, state: AppState = Depends(get_state)
 ) -> WhiteBalanceOut:
     """White balance from an area of the live view (something white or grey): the camera's red / blue ratios
-    make it neutral, auto white balance off; ``save`` keeps them for this station (locked)."""
+    give it the wanted colour (neutral by default), auto white balance off; ``save`` keeps them for this
+    station (locked)."""
     check_area(body.rect)
 
     def work() -> WhiteBalanceOut:
-        out = state.runtime.white_balance_area(camera_id, body.rect, body.save)
+        white = (body.white.r_g, body.white.b_g) if body.white else None
+        out = state.runtime.white_balance_area(camera_id, body.rect, body.save, white)
         state.station = state.runtime.config
         return WhiteBalanceOut.model_validate(
             {**out, "controls": {**state.runtime.camera_controls(camera_id), "failed": []}}
@@ -229,18 +231,18 @@ async def camera_area(
     return await area_work(lambda: AreaLevelOut.model_validate(state.runtime.area_level(camera_id, rect)))
 
 
-@router.post("/api/settings/cameras/{camera_id}/gain-match", response_model=GainMatchOut)
-async def match_gain_area(
-    camera_id: str, body: GainMatchIn, state: AppState = Depends(get_state)
-) -> GainMatchOut:
-    """Change the camera's gain until a white area of the live view has the brightness ``target``; auto
-    exposure and auto gain go off and the values are saved for this camera."""
+@router.post("/api/settings/cameras/{camera_id}/brightness-match", response_model=BrightnessMatchOut)
+async def match_brightness_area(
+    camera_id: str, body: BrightnessMatchIn, state: AppState = Depends(get_state)
+) -> BrightnessMatchOut:
+    """Change the camera's gain or exposure time until a white area of the live view has the brightness
+    ``target``; auto exposure and auto gain go off and the values are saved for this camera."""
     check_area(body.rect)
 
-    def work() -> GainMatchOut:
-        out = state.runtime.match_gain_area(camera_id, body.rect, body.target)
+    def work() -> BrightnessMatchOut:
+        out = state.runtime.match_brightness_area(camera_id, body.rect, body.target, body.by)
         state.station = state.runtime.config
-        return GainMatchOut.model_validate(
+        return BrightnessMatchOut.model_validate(
             {**out, "controls": {**state.runtime.camera_controls(camera_id), "failed": []}}
         )
 

@@ -127,11 +127,13 @@ def fake_ic4() -> Any:
             self.serial = serial
 
         def numpy_copy(self) -> np.ndarray:
-            light = shared.get("light", {}).get(self.serial)  # serial -> grey level at 0 dB
+            light = shared.get("light", {}).get(self.serial)  # serial -> grey level at 0 dB, 10 ms
             if light is None:
                 return np.zeros((2048, 3072, 3), np.uint8)
-            v = light * 10 ** (maps[self.serial].props["GAIN"].value / 20)  # type: ignore[index]
-            return np.full((2048, 3072, 3), min(v, 255), np.uint8)
+            pm = maps[self.serial]  # type: ignore[index]
+            v = light * 10 ** (pm.props["GAIN"].value / 20) * pm.props["EXPOSURE_TIME"].value / 10000
+            bgr = [min(v * pm.ratio[c], 255) for c in ("Blue", "Green", "Red")]
+            return np.full((2048, 3072, 3), bgr, np.uint8)
 
         def release(self) -> None:
             pass
@@ -332,7 +334,7 @@ def test_gain_matched_and_saved_per_camera(fake: Any, tmp_path: Path) -> None:
         assert both is not None and set(both.cameras) == {"cam1", "cam2"}
 
         for cam in ("cam1", "cam2"):
-            out = rt.match_gain_area(cam, rect, 180)
+            out = rt.match_brightness_area(cam, rect, 180)
             assert out["reached"] and out["saved"]
             assert rt.area_level(cam, rect)["level"] == pytest.approx(180, abs=3)
         saved = {c: rt.camera_controls(c)["saved"] for c in ("cam1", "cam2")}
@@ -344,7 +346,7 @@ def test_gain_matched_and_saved_per_camera(fake: Any, tmp_path: Path) -> None:
 
         # out of the camera's reach: the camera keeps its values and nothing is saved
         fake.shared["light"]["222"] = 0.1
-        out = rt.match_gain_area("cam2", rect, 180)
+        out = rt.match_brightness_area("cam2", rect, 180)
         assert not out["reached"] and out["limit"] == "max" and not out["saved"]
         assert fake.maps["222"].props["GAIN"].value == saved["cam2"]["gain_db"]
         assert rt.camera_controls("cam2")["saved"] == saved["cam2"]
@@ -357,6 +359,49 @@ def test_gain_matched_and_saved_per_camera(fake: Any, tmp_path: Path) -> None:
         assert fake.maps["111"].props["GAIN"].value == saved["cam1"]["gain_db"]
         file = load_camera_controls(paths, "two")
         assert file is not None and file.cameras["cam2"].gain_db == saved["cam1"]["gain_db"]
+    finally:
+        rt.stop()
+
+
+def test_brightness_matched_by_exposure_and_white_to_a_colour(fake: Any, tmp_path: Path) -> None:
+    from aikensa.runtime.local_settings import load_brightness, load_effective_station
+    from aikensa.runtime.station import StationRuntime
+
+    stations = tmp_path / "config" / "stations"
+    stations.mkdir(parents=True)
+    (stations / "two.yaml").write_text(yaml.safe_dump(STATION), encoding="utf-8")
+    paths = AppPaths(tmp_path, tmp_path / "data")
+    fake.shared["light"] = {"111": 60.0, "222": 100.0}
+    rt = StationRuntime(load_effective_station(paths, "two"), paths, EventBus())
+    rt.start()
+    rect = (0.2, 0.2, 0.3, 0.3)
+    try:
+        deadline = time.monotonic() + 5
+        while any(s.latest() is None for s in rt.cameras.values()) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        # the exposure time changes, the gain keeps its value
+        out = rt.match_brightness_area("cam1", rect, 180, "exposure")
+        assert out["reached"] and out["saved"] and out["by"] == "exposure"
+        assert out["value_before"] == 10000.0 and out["value"] == pytest.approx(30000, rel=0.03)
+        saved = rt.camera_controls("cam1")["saved"]
+        assert saved["exposure_us"] == pytest.approx(30000, rel=0.03) and saved["gain_db"] == 0.0
+        assert saved["exposure_auto"] is False and saved["gain_auto"] is False
+        assert rt.camera_controls("cam2")["match_by"] == "exposure"  # the choice is the PC's
+
+        # never longer than the limit of this PC, though the camera could
+        fake.shared["light"]["222"] = 1.0
+        rt.set_camera_controls("cam2", CameraControls(exposure_auto=False, exposure_us=10000), save=False)
+        out = rt.match_brightness_area("cam2", rect, 180, "exposure")
+        assert not out["reached"] and out["limit"] == "max" and not out["saved"]
+        assert out["value"] == pytest.approx(load_brightness(paths, "two").exposure_max_us)
+        assert fake.maps["222"].props["EXPOSURE_TIME"].value == 10000.0
+
+        # white with a set tint; kept, and used when none is given
+        out = rt.white_balance_area("cam1", rect, white=(1.1, 0.9))
+        assert out["reached"] and out["after"]["r_g"] == pytest.approx(1.1, abs=0.03)
+        kept = load_brightness(paths, "two")
+        assert (kept.white_rg, kept.white_bg, kept.target, kept.by) == (1.1, 0.9, 180, "exposure")
+        assert rt.white_balance_area("cam1", rect)["target"] == {"r_g": 1.1, "b_g": 0.9}
     finally:
         rt.stop()
 

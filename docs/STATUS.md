@@ -5,6 +5,10 @@ Last updated **2026-12-22**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-22, matching by gain or by exposure, and a target colour for white** (設定 → 画質): the page chooses what ②
+  changes (ゲイン default / 露光時間, at most `exposure_max_us` = 100 ms), and ① aims at a set R/G, B/G (1.00 = neutral)
+  instead of always neutral. One set per PC in `brightness.yaml`, kept when a camera is matched. Tests and simulated cameras
+  only; **not yet on real DFK 33UX178**.
 - **2026-12-22, engineering behind a password** (設定 → ロック, `runtime/engineering_lock.py`, `api/lock_gate.py`): with a
   password every engineering page shows an unlock screen (エンジニアモード) and the server refuses every engineering call
   (423 `locked`); the worker screens go on. Off until a password is set (セットアップ step 7 says so, yellow). Unlocked per

@@ -2,7 +2,8 @@
 // side, so that the cameras can be compared and matched. Every change goes to the camera at once (on its capture
 // thread); "save" stores the values of that one camera so they are applied again at every start
 // (data/settings/<station>/camera_controls.yaml). Matching: a box over the same white on each camera, first the
-// white balance, then the gain until the box has the wanted brightness (one value for all cameras).
+// white balance (neutral or a set R/G, B/G), then the gain or the exposure time until the box has the wanted
+// brightness. The targets are one set for all cameras, kept on the PC when a camera is matched.
 import {
   ActionIcon,
   Alert,
@@ -12,6 +13,7 @@ import {
   Divider,
   Group,
   NumberInput,
+  SegmentedControl,
   SimpleGrid,
   Slider,
   Stack,
@@ -28,6 +30,13 @@ import { type Box as AreaBox, BoxSelect } from "@/components/BoxSelect";
 import { LivePreview } from "@/components/LivePreview";
 
 type Values = Record<string, number | boolean>;
+/** What white gets on every camera; null = typed something that is not a number. */
+interface Targets {
+  level: number | null;
+  by: "gain" | "exposure";
+  rg: number | null;
+  bg: number | null;
+}
 
 // manual value -> the auto mode that controls it while on
 const AUTO_OF: Record<string, string> = {
@@ -46,6 +55,8 @@ const GROUPS: { key: string; items: string[] }[] = [
 const LOG_SCALE = new Set(["exposure_us"]); // 20 µs .. 60 s: a linear slider is useless
 const TARGET_MIN = 50; // brightness of the white area, 0-255 (limits of the API)
 const TARGET_MAX = 240;
+const WHITE_MIN = 0.5; // R/G and B/G of white (limits of the API)
+const WHITE_MAX = 1.5;
 const NEAR = 4; // shown green: as near as the backend accepts
 const EXPOSURE_SLIDER_MAX_US = 1_000_000; // the slider stops at 1 s; longer values can be typed
 
@@ -112,31 +123,77 @@ function NumberControl({
  * below each of them scroll. */
 export function CameraControlsCard({ cameraIds, fit = false }: { cameraIds: string[]; fit?: boolean }) {
   const { t } = useTranslation();
-  const [typed, setTyped] = useState<number | null>(null); // null = the value kept for this PC
+  const [typed, setTyped] = useState<Partial<Targets>>({}); // over the values kept for this PC
   const first = cameraIds[0] ?? "cam1";
   const q = useQuery({ queryKey: ["camera-controls", first], queryFn: () => api.cameraControls(first) });
-  const target = typed ?? q.data?.target ?? null;
+  const targets: Targets = {
+    level: q.data?.target ?? null,
+    by: q.data?.match_by ?? "gain",
+    rg: q.data?.white.r_g ?? null,
+    bg: q.data?.white.b_g ?? null,
+    ...typed,
+  };
+  const number = (v: number | string) => (typeof v === "number" ? v : null);
   return (
     <Card withBorder style={fit ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } : undefined}>
       <Stack gap="sm" style={fit ? { flex: 1, minHeight: 0 } : undefined}>
-        <Group justify="space-between" align="flex-end" wrap="nowrap">
-          <div>
+        <Group justify="space-between" align="flex-end" gap="md">
+          <div style={{ flex: "1 1 420px", minWidth: 0 }}>
             <Title order={4}>{t("settings.imageTitle")}</Title>
             <Text size="sm" c="dimmed">
               {t("settings.imageHelp")}
             </Text>
           </div>
-          <NumberInput
-            label={t("settings.gainTarget")}
-            w={320}
-            style={{ flexShrink: 0 }}
-            min={TARGET_MIN}
-            max={TARGET_MAX}
-            clampBehavior="blur"
-            allowDecimal={false}
-            value={target ?? ""}
-            onChange={(v) => setTyped(typeof v === "number" ? v : null)}
-          />
+          <Group gap="md" align="flex-end">
+            <Stack gap={2}>
+              <Text size="sm" fw={500}>
+                {t("settings.whiteTarget")}
+              </Text>
+              <Group gap="xs" wrap="nowrap">
+                {(["rg", "bg"] as const).map((k) => (
+                  <NumberInput
+                    key={k}
+                    aria-label={`${t("settings.whiteTarget")} ${k === "rg" ? "R/G" : "B/G"}`}
+                    leftSection={<Text size="xs">{k === "rg" ? "R/G" : "B/G"}</Text>}
+                    leftSectionWidth={44}
+                    w={130}
+                    min={WHITE_MIN}
+                    max={WHITE_MAX}
+                    step={0.01}
+                    decimalScale={2}
+                    fixedDecimalScale
+                    clampBehavior="blur"
+                    value={targets[k] ?? ""}
+                    onChange={(v) => setTyped((o) => ({ ...o, [k]: number(v) }))}
+                  />
+                ))}
+              </Group>
+            </Stack>
+            <NumberInput
+              label={t("settings.gainTarget")}
+              w={190}
+              min={TARGET_MIN}
+              max={TARGET_MAX}
+              clampBehavior="blur"
+              allowDecimal={false}
+              value={targets.level ?? ""}
+              onChange={(v) => setTyped((o) => ({ ...o, level: number(v) }))}
+            />
+            <Stack gap={2}>
+              <Text size="sm" fw={500}>
+                {t("settings.matchBy")}
+              </Text>
+              <SegmentedControl
+                aria-label={t("settings.matchBy")}
+                value={targets.by}
+                onChange={(v) => setTyped((o) => ({ ...o, by: v as Targets["by"] }))}
+                data={[
+                  { value: "gain", label: t("settings.ctl.gain_db") },
+                  { value: "exposure", label: t("settings.ctl.exposure_us") },
+                ]}
+              />
+            </Stack>
+          </Group>
         </Group>
         <div
           style={{
@@ -154,7 +211,7 @@ export function CameraControlsCard({ cameraIds, fit = false }: { cameraIds: stri
           }}
         >
           {cameraIds.map((id) => (
-            <CameraPanel key={id} camera={id} target={target} fit={fit} />
+            <CameraPanel key={id} camera={id} targets={targets} fit={fit} />
           ))}
         </div>
       </Stack>
@@ -162,7 +219,8 @@ export function CameraControlsCard({ cameraIds, fit = false }: { cameraIds: stri
   );
 }
 
-function CameraPanel({ camera, target, fit }: { camera: string; target: number | null; fit: boolean }) {
+function CameraPanel({ camera, targets, fit }: { camera: string; targets: Targets; fit: boolean }) {
+  const target = targets.level;
   const { t } = useTranslation();
   const qc = useQueryClient();
   const key = ["camera-controls", camera];
@@ -219,7 +277,7 @@ function CameraPanel({ camera, target, fit }: { camera: string; target: number |
     apply.mutate({ values: snapshot, save: false }, { onSuccess: () => setLocal({}) });
   };
 
-  // a box over something white on the live view: its colour and brightness, white balance and gain from it
+  // a box over something white on the live view: its colour and brightness, and the camera matched to the targets
   const [picking, setPicking] = useState(false);
   const [area, setArea] = useState<AreaBox | null>(null);
   const matched = (data: CameraControlsInfo) => {
@@ -229,14 +287,14 @@ function CameraPanel({ camera, target, fit }: { camera: string; target: number |
     void level.refetch();
   };
   const wb = useMutation({
-    mutationFn: (box: AreaBox) => api.whiteBalanceArea(camera, box),
+    mutationFn: ({ box, rg, bg }: { box: AreaBox; rg: number; bg: number }) => api.whiteBalanceArea(camera, box, { r_g: rg, b_g: bg }),
     onSuccess: (data) => matched(data.controls),
   });
-  const gain = useMutation({
-    mutationFn: ({ box, to }: { box: AreaBox; to: number }) => api.matchGainArea(camera, box, to),
+  const bright = useMutation({
+    mutationFn: ({ box, to }: { box: AreaBox; to: number }) => api.matchBrightnessArea(camera, box, to, targets.by),
     onSuccess: (data) => matched(data.controls),
   });
-  const matching = wb.isPending || gain.isPending;
+  const matching = wb.isPending || bright.isPending;
   const level = useQuery({
     queryKey: ["camera-area", camera, area],
     queryFn: () => api.cameraArea(camera, area as AreaBox),
@@ -247,7 +305,7 @@ function CameraPanel({ camera, target, fit }: { camera: string; target: number |
   });
   const forget = () => {
     wb.reset();
-    gain.reset();
+    bright.reset();
   };
   const choose = (box: AreaBox) => {
     forget();
@@ -266,9 +324,12 @@ function CameraPanel({ camera, target, fit }: { camera: string; target: number |
       : undefined;
   const byName = Object.fromEntries(controls.map((c) => [c.name, c]));
   const hasWb = !!byName.wb_red?.available;
-  const hasGain = !!byName.gain_db?.available;
+  const canMatch = !!byName[targets.by === "gain" ? "gain_db" : "exposure_us"]?.available;
+  const { rg, bg } = targets;
+  const whiteOk = [rg, bg].every((v) => v != null && v >= WHITE_MIN && v <= WHITE_MAX);
 
   const dirty = Object.keys(local).length > 0;
+  const size = (v: number) => (bright.data?.by === "exposure" ? `${v.toFixed(0)} µs` : `${v.toFixed(1)} dB`);
   const savedKeys = Object.keys(q.data?.saved ?? {});
   const targetOk = target != null && target >= TARGET_MIN && target <= TARGET_MAX;
   const now = area ? level.data : undefined;
@@ -327,25 +388,25 @@ function CameraPanel({ camera, target, fit }: { camera: string; target: number |
               <Button
                 size="xs"
                 leftSection={<IconColorPicker size={16} />}
-                disabled={!area || picking || dirty || gain.isPending}
+                disabled={!area || picking || dirty || !whiteOk || bright.isPending}
                 loading={wb.isPending}
                 onClick={() => {
                   forget();
-                  if (area) wb.mutate(area);
+                  if (area && rg != null && bg != null) wb.mutate({ box: area, rg, bg });
                 }}
               >
                 {t("settings.wbAreaApply")}
               </Button>
             )}
-            {hasGain && (
+            {canMatch && (
               <Button
                 size="xs"
                 leftSection={<IconBrightnessUp size={16} />}
                 disabled={!area || picking || dirty || !targetOk || wb.isPending}
-                loading={gain.isPending}
+                loading={bright.isPending}
                 onClick={() => {
                   forget();
-                  if (area && target != null) gain.mutate({ box: area, to: target });
+                  if (area && target != null) bright.mutate({ box: area, to: target });
                 }}
               >
                 {t("settings.gainApply", { target: target ?? "" })}
@@ -358,6 +419,7 @@ function CameraPanel({ camera, target, fit }: { camera: string; target: number |
                 {t("settings.areaLevel", { level: now.level.toFixed(0) })}
               </Text>
               <Text size="sm">{`R ${now.r.toFixed(0)} · G ${now.g.toFixed(0)} · B ${now.b.toFixed(0)}`}</Text>
+              {now.g > 1 && <Text size="sm">{`R/G ${(now.r / now.g).toFixed(2)} · B/G ${(now.b / now.g).toFixed(2)}`}</Text>}
               {now.clipped > 0.02 && (
                 <Text size="sm" c="orange">
                   {t("settings.areaClipped", { percent: (now.clipped * 100).toFixed(0) })}
@@ -389,27 +451,37 @@ function CameraPanel({ camera, target, fit }: { camera: string; target: number |
           )}
           {level.error && area && <Alert color="red" py="xs">{problem(level.error)}</Alert>}
           {wb.data && (
-            <Alert color={wb.data.neutral ? "green" : "orange"} py="xs">
-              {t(wb.data.neutral ? "settings.wbAreaDone" : "settings.wbAreaNear", {
+            <Alert color={wb.data.reached ? "green" : "orange"} py="xs">
+              {t(wb.data.reached ? "settings.wbAreaDone" : "settings.wbAreaNear", {
                 rgBefore: wb.data.before.r_g.toFixed(2),
                 bgBefore: wb.data.before.b_g.toFixed(2),
                 rg: wb.data.after.r_g.toFixed(2),
                 bg: wb.data.after.b_g.toFixed(2),
+                rgTarget: wb.data.target.r_g.toFixed(2),
+                bgTarget: wb.data.target.b_g.toFixed(2),
               })}
             </Alert>
           )}
-          {gain.data && (
-            <Alert color={gain.data.reached ? "green" : "orange"} py="xs">
-              {t(gain.data.reached ? "settings.gainDone" : `settings.gainNot.${gain.data.limit ?? "unstable"}`, {
-                before: gain.data.before.level.toFixed(0),
-                after: gain.data.after.level.toFixed(0),
-                target: gain.data.target,
-                dbBefore: gain.data.gain_before.toFixed(1),
-                db: gain.data.gain_db.toFixed(1),
-              })}
+          {bright.data && (
+            <Alert color={bright.data.reached ? "green" : "orange"} py="xs">
+              {t(
+                bright.data.reached
+                  ? "settings.gainDone"
+                  : bright.data.limit
+                    ? `settings.gainNot.${bright.data.by}_${bright.data.limit}`
+                    : "settings.gainNot.unstable",
+                {
+                  before: bright.data.before.level.toFixed(0),
+                  after: bright.data.after.level.toFixed(0),
+                  target: bright.data.target,
+                  what: t(bright.data.by === "gain" ? "settings.ctl.gain_db" : "settings.ctl.exposure_us"),
+                  from: size(bright.data.value_before),
+                  to: size(bright.data.value),
+                },
+              )}
             </Alert>
           )}
-          {(wb.error || gain.error) && <Alert color="red" py="xs">{problem(wb.error ?? gain.error)}</Alert>}
+          {(wb.error || bright.error) && <Alert color="red" py="xs">{problem(wb.error ?? bright.error)}</Alert>}
 
           {q.data && !q.data.error && controls.length === 0 && (
             <Alert color="gray">{t("settings.imageNone", { driver: q.data.driver })}</Alert>

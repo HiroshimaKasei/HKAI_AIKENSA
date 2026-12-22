@@ -128,11 +128,16 @@ class CameraControlsFile(_Strict):
 
 
 class BrightnessFile(_Strict):
-    """Brightness (0-255) the white area gets with 設定 → 画質 → 明るさを合わせる: one value for every
-    camera of the PC (data/settings/<station>/brightness.yaml). The same default on every PC, so machines
-    match too."""
+    """What the white area gets with 設定 → 画質 (① white balance, ② brightness): the same for every camera of
+    the PC (data/settings/<station>/brightness.yaml). The same defaults on every PC, so machines match too."""
 
-    target: int = Field(200, ge=50, le=240)
+    target: int = Field(200, ge=50, le=240, description="Brightness, 0-255")
+    by: Literal["gain", "exposure"] = Field("gain", description="What is changed to reach the brightness")
+    exposure_max_us: float = Field(
+        100_000, ge=1000, le=1_000_000, description="Longest exposure time the matching may choose"
+    )
+    white_rg: float = Field(1.0, ge=0.5, le=1.5, description="Red / green of white (1 = neutral)")
+    white_bg: float = Field(1.0, ge=0.5, le=1.5, description="Blue / green of white (1 = neutral)")
     updated_at: datetime | None = None
 
 

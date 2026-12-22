@@ -174,11 +174,19 @@ The live views of cam1 and cam2 are side by side, so you can compare their colou
 
 1. Put the same white thing (white paper, a grey card) in front of each camera.
 2. Press **Choose an area** and drag a box over the white part on the live view. Its **brightness** (0–255) and R, G, B are shown.
-3. **① Match white balance and save**: sets red and blue (green stays) so that the area comes out white / grey. Auto white balance goes off. In the result, R/G and B/G of 1.00 mean no colour cast.
-4. **② Match brightness to 200 and save**: changes the gain until the area has the target brightness. Auto exposure and auto gain go off; the exposure time stays at its present value.
+3. **① Match white balance and save**: sets red and blue (green stays) so that the area gets the **target colour of white**. Auto white balance goes off. R/G and B/G of 1.00 mean no colour cast.
+4. **② Match brightness to 200 and save**: changes the **gain** or the **exposure time**, as chosen under **Match brightness with**, until the area has the target brightness. Auto exposure and auto gain go off; the other one of the two stays at its present value.
 5. Do the same for the other camera.
 
-The target is **Brightness of the white part** at the top right (50–240, the same for every camera of this PC). Use the same value on other PCs and the machines match too. If the gain alone cannot reach the target, the camera goes back to its old values and nothing is saved: change the exposure time or the lighting and match again. For the white balance, overexposed or very dark parts cannot be used.
+The targets at the top right are the same for every camera of this PC. They are kept when a camera is matched. Use the same values on other PCs and the machines match too.
+
+| Target | What |
+|---|---|
+| **① Target colour of white** (R/G, B/G, 0.50–1.50) | Normally 1.00 / 1.00 (no colour cast). Above 1: more red (blue). To copy the colour of another camera, enter the R/G and B/G shown for its area |
+| **② Target brightness** (50–240) | Brightness of the white part |
+| **Match brightness with** | **Gain**: the exposure stays the same, but more gain means more noise. **Exposure time**: no more noise, but moving parts blur when it is long (100 ms at most) |
+
+If the target cannot be reached, the camera goes back to its old values and nothing is saved: use the other way or change the lighting, and match again. For the white balance, overexposed or very dark parts cannot be used.
 
 ### PLC input {#plc}
 

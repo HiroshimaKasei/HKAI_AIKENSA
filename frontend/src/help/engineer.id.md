@@ -174,11 +174,19 @@ Tampilan langsung cam1 dan cam2 berdampingan, sehingga warna dan kecerahannya da
 
 1. Letakkan benda putih yang sama (kertas putih, kartu abu-abu) di depan setiap kamera.
 2. Tekan **Pilih area** dan seret kotak di atas bagian putih pada tampilan langsung. **Kecerahan** (0–255) serta R, G, B bagian itu ditampilkan.
-3. **① Samakan white balance dan simpan**: mengatur merah dan biru (hijau tetap) agar area itu tampak putih / abu-abu. White balance otomatis dimatikan. Pada hasilnya, R/G dan B/G 1.00 berarti tanpa warna dominan.
-4. **② Samakan kecerahan ke 200 dan simpan**: mengubah gain sampai area itu mencapai kecerahan target. Auto exposure dan auto gain dimatikan; waktu exposure tetap pada nilai saat ini.
+3. **① Samakan white balance dan simpan**: mengatur merah dan biru (hijau tetap) agar area itu mencapai **target warna putih**. White balance otomatis dimatikan. R/G dan B/G 1.00 berarti tanpa warna dominan.
+4. **② Samakan kecerahan ke 200 dan simpan**: mengubah **gain** atau **waktu eksposur**, sesuai pilihan **Samakan kecerahan dengan**, sampai area itu mencapai kecerahan target. Auto exposure dan auto gain dimatikan; yang tidak dipilih tetap pada nilai saat ini.
 5. Lakukan hal yang sama pada kamera lainnya.
 
-Target diatur di **Kecerahan bagian putih** di kanan atas (50–240, sama untuk semua kamera PC ini). Pakai nilai yang sama di PC lain agar antar mesin juga sama. Bila gain saja tidak mencapai target, kamera kembali ke nilai lamanya dan tidak ada yang disimpan: ubah waktu exposure atau pencahayaan, lalu samakan lagi. Untuk white balance, bagian yang terlalu terang atau terlalu gelap tidak dapat dipakai.
+Target di kanan atas sama untuk semua kamera PC ini dan dicatat saat kamera disamakan. Pakai nilai yang sama di PC lain agar antar mesin juga sama.
+
+| Target | Isi |
+|---|---|
+| **① Target warna putih** (R/G, B/G, 0.50–1.50) | Biasanya 1.00 / 1.00 (tanpa warna dominan). Di atas 1: lebih merah (biru). Untuk meniru warna kamera lain, masukkan R/G dan B/G yang tampil pada areanya |
+| **② Target kecerahan** (50–240) | Kecerahan bagian putih |
+| **Samakan kecerahan dengan** | **Gain**: waktu eksposur tetap, tetapi gain tinggi menambah noise. **Waktu eksposur**: noise tidak bertambah, tetapi benda bergerak menjadi kabur bila terlalu lama (maksimal 100 ms) |
+
+Bila target tidak tercapai, kamera kembali ke nilai lamanya dan tidak ada yang disimpan: pakai cara yang lain atau ubah pencahayaan, lalu samakan lagi. Untuk white balance, bagian yang terlalu terang atau terlalu gelap tidak dapat dipakai.
 
 ### Input PLC {#plc}
 

@@ -1558,7 +1558,8 @@ export interface paths {
         /**
          * White Balance Area
          * @description White balance from an area of the live view (something white or grey): the camera's red / blue ratios
-         *     make it neutral, auto white balance off; ``save`` keeps them for this station (locked).
+         *     give it the wanted colour (neutral by default), auto white balance off; ``save`` keeps them for this
+         *     station (locked).
          */
         post: operations["white_balance_area_api_settings_cameras__camera_id__white_balance_post"];
         delete?: never;
@@ -1587,7 +1588,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/settings/cameras/{camera_id}/gain-match": {
+    "/api/settings/cameras/{camera_id}/brightness-match": {
         parameters: {
             query?: never;
             header?: never;
@@ -1597,11 +1598,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Match Gain Area
-         * @description Change the camera's gain until a white area of the live view has the brightness ``target``; auto
-         *     exposure and auto gain go off and the values are saved for this camera.
+         * Match Brightness Area
+         * @description Change the camera's gain or exposure time until a white area of the live view has the brightness
+         *     ``target``; auto exposure and auto gain go off and the values are saved for this camera.
          */
-        post: operations["match_gain_area_api_settings_cameras__camera_id__gain_match_post"];
+        post: operations["match_brightness_area_api_settings_cameras__camera_id__brightness_match_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4343,6 +4344,65 @@ export interface components {
              */
             min_corners: number;
         };
+        /** BrightnessMatchIn */
+        BrightnessMatchIn: {
+            /**
+             * Rect
+             * @description x, y, width, height of the area as parts of the frame (0..1)
+             */
+            rect: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /**
+             * Target
+             * @description Brightness the area gets (0-255); kept for this PC
+             */
+            target: number;
+            /**
+             * By
+             * @description What is changed; kept for this PC
+             * @default gain
+             * @enum {string}
+             */
+            by: "gain" | "exposure";
+        };
+        /** BrightnessMatchOut */
+        BrightnessMatchOut: {
+            before: components["schemas"]["AreaLevelOut"];
+            after: components["schemas"]["AreaLevelOut"];
+            /** Target */
+            target: number;
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "gain" | "exposure";
+            /**
+             * Value Before
+             * @description Gain (dB) or exposure time (µs), see `by`
+             */
+            value_before: number;
+            /** Value */
+            value: number;
+            /** Rounds */
+            rounds: number;
+            /**
+             * Reached
+             * @description False: the camera went back to its values, nothing saved
+             */
+            reached: boolean;
+            /**
+             * Limit
+             * @description End of the range where it stopped
+             */
+            limit: ("min" | "max") | null;
+            /** Saved */
+            saved: boolean;
+            controls: components["schemas"]["CameraControlsOut"];
+        };
         /**
          * CalibrationLayoutOut
          * @description Placement guide for the template board across the merge cameras.
@@ -4518,9 +4578,17 @@ export interface components {
             };
             /**
              * Target
-             * @description Brightness (0-255) of this PC for matching the gain, all cameras
+             * @description Brightness (0-255) white gets on this PC, all cameras
              */
             target: number;
+            /**
+             * Match By
+             * @description What is changed to reach the brightness
+             * @enum {string}
+             */
+            match_by: "gain" | "exposure";
+            /** @description Colour white gets on this PC, all cameras */
+            white: components["schemas"]["WbRatiosOut"];
             /** Error */
             error?: string | null;
             /**
@@ -6004,50 +6072,6 @@ export interface components {
         FilesIn: {
             /** File Ids */
             file_ids: string[];
-        };
-        /** GainMatchIn */
-        GainMatchIn: {
-            /**
-             * Rect
-             * @description x, y, width, height of the area as parts of the frame (0..1)
-             */
-            rect: [
-                number,
-                number,
-                number,
-                number
-            ];
-            /**
-             * Target
-             * @description Brightness the area gets (0-255); kept for this PC
-             */
-            target: number;
-        };
-        /** GainMatchOut */
-        GainMatchOut: {
-            before: components["schemas"]["AreaLevelOut"];
-            after: components["schemas"]["AreaLevelOut"];
-            /** Target */
-            target: number;
-            /** Gain Before */
-            gain_before: number;
-            /** Gain Db */
-            gain_db: number;
-            /** Rounds */
-            rounds: number;
-            /**
-             * Reached
-             * @description False: the camera went back to its values, nothing saved
-             */
-            reached: boolean;
-            /**
-             * Limit
-             * @description End of the gain range where it stopped
-             */
-            limit: ("min" | "max") | null;
-            /** Saved */
-            saved: boolean;
-            controls: components["schemas"]["CameraControlsOut"];
         };
         /**
          * GeometryCopyIn
@@ -10680,12 +10704,12 @@ export interface components {
         WbRatiosOut: {
             /**
              * R G
-             * @description Red / green of the area (1 = neutral)
+             * @description Red / green (1 = neutral)
              */
             r_g: number;
             /**
              * B G
-             * @description Blue / green of the area (1 = neutral)
+             * @description Blue / green (1 = neutral)
              */
             b_g: number;
         };
@@ -10707,11 +10731,14 @@ export interface components {
              * @default true
              */
             save: boolean;
+            /** @description Colour the area gets; null = the kept one */
+            white?: components["schemas"]["WhiteTargetIn"] | null;
         };
         /** WhiteBalanceOut */
         WhiteBalanceOut: {
             before: components["schemas"]["WbRatiosOut"];
             after: components["schemas"]["WbRatiosOut"];
+            target: components["schemas"]["WbRatiosOut"];
             /**
              * Values
              * @description wb_red / wb_green / wb_blue set on the camera
@@ -10722,10 +10749,10 @@ export interface components {
             /** Rounds */
             rounds: number;
             /**
-             * Neutral
-             * @description The area came out neutral (within 3 %)
+             * Reached
+             * @description The area has the wanted colour (within 3 %)
              */
-            neutral: boolean;
+            reached: boolean;
             /**
              * Pixels
              * @description Pixels of the area that were measured
@@ -10734,6 +10761,21 @@ export interface components {
             /** Saved */
             saved: boolean;
             controls: components["schemas"]["CameraControlsOut"];
+        };
+        /** WhiteTargetIn */
+        WhiteTargetIn: {
+            /**
+             * R G
+             * @description Red / green white gets (1 = neutral)
+             * @default 1
+             */
+            r_g: number;
+            /**
+             * B G
+             * @description Blue / green white gets (1 = neutral)
+             * @default 1
+             */
+            b_g: number;
         };
         /** WindowCheckEnableIn */
         WindowCheckEnableIn: {
@@ -13795,7 +13837,7 @@ export interface operations {
             };
         };
     };
-    match_gain_area_api_settings_cameras__camera_id__gain_match_post: {
+    match_brightness_area_api_settings_cameras__camera_id__brightness_match_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -13806,7 +13848,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GainMatchIn"];
+                "application/json": components["schemas"]["BrightnessMatchIn"];
             };
         };
         responses: {
@@ -13816,7 +13858,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GainMatchOut"];
+                    "application/json": components["schemas"]["BrightnessMatchOut"];
                 };
             };
             /** @description Validation Error */

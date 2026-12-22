@@ -1356,12 +1356,19 @@ class CameraControlOut(BaseModel):
     error: str | None = None
 
 
+class WbRatiosOut(BaseModel):
+    r_g: float = Field(description="Red / green (1 = neutral)")
+    b_g: float = Field(description="Blue / green (1 = neutral)")
+
+
 class CameraControlsOut(BaseModel):
     camera_id: str
     driver: str
     controls: list[CameraControlOut]
     saved: dict[str, float | bool]  # values stored for this camera (re-applied at every start)
-    target: int = Field(description="Brightness (0-255) of this PC for matching the gain, all cameras")
+    target: int = Field(description="Brightness (0-255) white gets on this PC, all cameras")
+    match_by: Literal["gain", "exposure"] = Field(description="What is changed to reach the brightness")
+    white: WbRatiosOut = Field(description="Colour white gets on this PC, all cameras")
     error: str | None = None  # camera not running / does not answer
     failed: list[str] = []  # controls the camera refused in the last change
 
@@ -1371,24 +1378,26 @@ class CameraControlsIn(BaseModel):
     save: bool = False  # False = try it live only; True = also store it for this station
 
 
+class WhiteTargetIn(BaseModel):
+    r_g: float = Field(1.0, ge=0.5, le=1.5, description="Red / green white gets (1 = neutral)")
+    b_g: float = Field(1.0, ge=0.5, le=1.5, description="Blue / green white gets (1 = neutral)")
+
+
 class WhiteBalanceIn(BaseModel):
     rect: tuple[float, float, float, float] = Field(
         description="x, y, width, height of the area as parts of the frame (0..1)"
     )
     save: bool = Field(True, description="Keep the values for this station (auto white balance off)")
-
-
-class WbRatiosOut(BaseModel):
-    r_g: float = Field(description="Red / green of the area (1 = neutral)")
-    b_g: float = Field(description="Blue / green of the area (1 = neutral)")
+    white: WhiteTargetIn | None = Field(None, description="Colour the area gets; null = the kept one")
 
 
 class WhiteBalanceOut(BaseModel):
     before: WbRatiosOut
     after: WbRatiosOut
+    target: WbRatiosOut
     values: dict[str, float] = Field(description="wb_red / wb_green / wb_blue set on the camera")
     rounds: int
-    neutral: bool = Field(description="The area came out neutral (within 3 %)")
+    reached: bool = Field(description="The area has the wanted colour (within 3 %)")
     pixels: int = Field(description="Pixels of the area that were measured")
     saved: bool
     controls: CameraControlsOut
@@ -1403,22 +1412,24 @@ class AreaLevelOut(BaseModel):
     pixels: int
 
 
-class GainMatchIn(BaseModel):
+class BrightnessMatchIn(BaseModel):
     rect: tuple[float, float, float, float] = Field(
         description="x, y, width, height of the area as parts of the frame (0..1)"
     )
     target: int = Field(ge=50, le=240, description="Brightness the area gets (0-255); kept for this PC")
+    by: Literal["gain", "exposure"] = Field("gain", description="What is changed; kept for this PC")
 
 
-class GainMatchOut(BaseModel):
+class BrightnessMatchOut(BaseModel):
     before: AreaLevelOut
     after: AreaLevelOut
     target: int
-    gain_before: float
-    gain_db: float
+    by: Literal["gain", "exposure"]
+    value_before: float = Field(description="Gain (dB) or exposure time (µs), see `by`")
+    value: float
     rounds: int
     reached: bool = Field(description="False: the camera went back to its values, nothing saved")
-    limit: Literal["min", "max"] | None = Field(description="End of the gain range where it stopped")
+    limit: Literal["min", "max"] | None = Field(description="End of the range where it stopped")
     saved: bool
     controls: CameraControlsOut
 

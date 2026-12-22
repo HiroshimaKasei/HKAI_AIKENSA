@@ -78,7 +78,7 @@ from aikensa.runtime.local_settings import (
 from aikensa.runtime.pc_station import base_station
 from aikensa.runtime.production import ProductionController
 from aikensa.runtime.sam_models import SamModels
-from aikensa.vision.gain_match import area_level, match_gain
+from aikensa.vision.gain_match import area_level, exposure_db, exposure_us, match_brightness
 from aikensa.vision.white_balance import AreaError, Rect, balance
 
 log = logging.getLogger(__name__)
@@ -267,6 +267,7 @@ class StationRuntime:
         saved = cfg.controls if isinstance(cfg, IC4CameraConfig) else CameraControls()
         live: list[dict[str, Any]] = []
         error = None
+        targets = load_brightness(self.paths, self.config.id)
         try:
             live = stream.call(lambda d: d.controls())
         except Exception as exc:  # not running / camera error: the page shows why
@@ -276,7 +277,9 @@ class StationRuntime:
             "driver": cfg.driver,
             "controls": live,
             "saved": saved.model_dump(exclude_none=True),
-            "target": load_brightness(self.paths, self.config.id).target,
+            "target": targets.target,
+            "match_by": targets.by,
+            "white": {"r_g": targets.white_rg, "b_g": targets.white_bg},
             "error": error,
         }
 
@@ -337,17 +340,29 @@ class StationRuntime:
             raise AreaError("no_frame", f"camera {camera_id} gives no picture")
         return dict(area_level(f.image, rect).as_dict())
 
-    def match_gain_area(self, camera_id: str, rect: Rect, target: int) -> dict[str, Any]:
-        """Change the gain until the area ``rect`` has the brightness ``target`` (0-255), auto exposure and
-        auto gain off, and save it for this camera. When the camera cannot get there, it goes back to the
-        values it had and nothing is saved but the target."""
+    def _keep_targets(self, **changes: Any) -> BrightnessFile:
+        """Targets of the matching used now: kept for this PC, all cameras."""
+        with self._controls_lock:
+            old = load_brightness(self.paths, self.config.id)
+            new = BrightnessFile.model_validate({**old.model_dump(), **changes})
+            if new != old:
+                save_brightness(self.paths, self.config.id, new)
+            return new
+
+    def match_brightness_area(
+        self, camera_id: str, rect: Rect, target: int, by: Literal["gain", "exposure"] = "gain"
+    ) -> dict[str, Any]:
+        """Change the gain or the exposure time (``by``) until the area ``rect`` has the brightness ``target``
+        (0-255), auto exposure and auto gain off, and save it for this camera. When the camera cannot get
+        there, it goes back to the values it had and nothing is saved but the target."""
         stream = self.camera(camera_id)
         cfg = self.config.camera(camera_id)
+        name = "gain_db" if by == "gain" else "exposure_us"
         if not isinstance(cfg, IC4CameraConfig):
-            raise AreaError("no_gain", f"camera '{camera_id}' ({cfg.driver}) has no gain")
+            raise AreaError(f"no_{by}", f"camera '{camera_id}' ({cfg.driver}) has no {by}")
         live = {c["name"]: c for c in stream.call(lambda d: d.controls()) if c.get("available")}
-        if "gain_db" not in live:
-            raise AreaError("no_gain", f"camera '{camera_id}' has no adjustable gain")
+        if name not in live:
+            raise AreaError(f"no_{by}", f"camera '{camera_id}' has no adjustable {by}")
         had = CameraControls(
             **{
                 n: live[n]["value"]
@@ -356,21 +371,24 @@ class StationRuntime:
             }
         )
         manual = had.model_copy(update={n: False for n in ("exposure_auto", "gain_auto") if n in live})
-        with self._controls_lock:
-            if load_brightness(self.paths, self.config.id).target != target:
-                save_brightness(self.paths, self.config.id, BrightnessFile(target=target))
+        targets = self._keep_targets(target=target, by=by)
         send, frame = self._try_controls(stream)
-        gain = live["gain_db"]
+        value, lo, hi = (float(live[name][k]) for k in ("value", "min", "max"))
+        to_db: Callable[[float], float] = float
+        from_db: Callable[[float], float] = float
+        if by == "exposure":
+            to_db, from_db = exposure_db, exposure_us
+            hi = max(min(hi, targets.exposure_max_us), value)  # the camera itself allows a minute
 
         def back() -> None:
             stream.call(lambda d: d.apply_controls(had))
 
         try:
-            out = match_gain(
+            out = match_brightness(
                 frame,
-                lambda db: send(manual.model_copy(update={"gain_db": db})),
-                float(gain["value"]),
-                (float(gain["min"]), float(gain["max"])),
+                lambda db: send(manual.model_copy(update={name: from_db(db)})),
+                to_db(value),
+                (to_db(lo), to_db(hi)),
                 rect,
                 target,
             )
@@ -378,17 +396,20 @@ class StationRuntime:
             with contextlib.suppress(Exception):  # the first error is the one to show
                 back()
             raise
+        found = from_db(float(out.pop("db")))  # type: ignore[arg-type]
         if out["reached"]:
-            keep = manual.model_copy(update={"gain_db": out["gain_db"]})
-            self.set_camera_controls(camera_id, keep, save=True)
+            self.set_camera_controls(camera_id, manual.model_copy(update={name: found}), save=True)
         else:
             back()
-        log.info("camera %s gain matched to %d on an area: %s", camera_id, target, out)
-        return {**out, "saved": bool(out["reached"])}
+        log.info("camera %s: %d by %s (%g -> %g): %s", camera_id, target, by, value, found, out)
+        return {**out, "by": by, "value_before": value, "value": found, "saved": bool(out["reached"])}
 
-    def white_balance_area(self, camera_id: str, rect: Rect, save: bool = True) -> dict[str, Any]:
-        """Make the area ``rect`` (parts of the frame) neutral with the camera's balance ratios, auto white
-        balance off; ``save`` keeps the values for this station (locked: applied at every start)."""
+    def white_balance_area(
+        self, camera_id: str, rect: Rect, save: bool = True, white: tuple[float, float] | None = None
+    ) -> dict[str, Any]:
+        """Give the area ``rect`` (parts of the frame) the colour ``white`` (R / G, B / G; 1, 1 = neutral;
+        None = the one kept for this PC) with the camera's balance ratios, auto white balance off; ``save``
+        keeps the values for this station (locked: applied at every start)."""
         stream = self.camera(camera_id)
         cfg = self.config.camera(camera_id)
         if not isinstance(cfg, IC4CameraConfig):
@@ -411,7 +432,12 @@ class StationRuntime:
                 ctl = ctl.model_copy(update={"wb_green": v[1]})
             send(ctl)
 
-        out = balance(frame, apply, current, limits, rect)
+        if white is None:
+            kept = load_brightness(self.paths, self.config.id)
+            white = (kept.white_rg, kept.white_bg)
+        elif save:
+            self._keep_targets(white_rg=white[0], white_bg=white[1])
+        out = balance(frame, apply, current, limits, rect, white)
         values: dict[str, float] = out["values"]  # type: ignore[assignment]
         if save:
             keep = CameraControls(wb_auto=False, wb_red=values["wb_red"], wb_blue=values["wb_blue"])

@@ -80,7 +80,8 @@ export type CameraControl = Schemas["CameraControlOut"];
 export type CameraControlsIn = Schemas["CameraControlsIn"];
 export type WhiteBalanceResult = Schemas["WhiteBalanceOut"];
 export type AreaLevel = Schemas["AreaLevelOut"];
-export type GainMatchResult = Schemas["GainMatchOut"];
+export type BrightnessMatchResult = Schemas["BrightnessMatchOut"];
+export type WhiteTarget = Schemas["WbRatiosOut"];
 export type DailyGate = Schemas["DailyGateOut"];
 export type AssignIn = Schemas["AssignIn"];
 export type AssignOut = Schemas["AssignOut"];
@@ -493,17 +494,17 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-  whiteBalanceArea: (cameraId: string, rect: [number, number, number, number]) =>
+  whiteBalanceArea: (cameraId: string, rect: [number, number, number, number], white: WhiteTarget) =>
     request<WhiteBalanceResult>(`/api/settings/cameras/${enc(cameraId)}/white-balance`, {
       method: "POST",
-      body: JSON.stringify({ rect, save: true }),
+      body: JSON.stringify({ rect, white, save: true }),
     }),
   cameraArea: (cameraId: string, [x, y, w, h]: [number, number, number, number]) =>
     request<AreaLevel>(`/api/settings/cameras/${enc(cameraId)}/area?x=${x}&y=${y}&w=${w}&h=${h}`),
-  matchGainArea: (cameraId: string, rect: [number, number, number, number], target: number) =>
-    request<GainMatchResult>(`/api/settings/cameras/${enc(cameraId)}/gain-match`, {
+  matchBrightnessArea: (cameraId: string, rect: [number, number, number, number], target: number, by: "gain" | "exposure") =>
+    request<BrightnessMatchResult>(`/api/settings/cameras/${enc(cameraId)}/brightness-match`, {
       method: "POST",
-      body: JSON.stringify({ rect, target }),
+      body: JSON.stringify({ rect, target, by }),
     }),
   dailyGate: () => request<DailyGate>("/api/daily-check/status"),
   setDailyRule: (required: boolean, hours: number) =>
