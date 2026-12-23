@@ -19,6 +19,7 @@ class CameraProblemOut(BaseModel):
     camera_id: str | None = Field(description="None = every IC4 camera (driver / SDK missing)")
     kind: Literal["driver", "none_connected", "not_found", "not_chosen", "unsupported", "lost", "error"]
     detail: str
+    view_only: bool = Field(False, description="AGC tape camera: only looked at, inspections go on")
 
 
 class CameraStatusOut(BaseModel):

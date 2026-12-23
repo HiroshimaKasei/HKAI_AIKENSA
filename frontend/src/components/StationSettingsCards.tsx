@@ -28,6 +28,7 @@ import {
   type MetricsSettings,
   type MySqlSettings,
 } from "@/api/client";
+import { useAgc } from "@/hooks/useAgc";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -490,6 +491,7 @@ type EnabledChoice = "station" | "on" | "off";
 
 export function MySqlSettingsCard() {
   const { t } = useTranslation();
+  const agc = useAgc();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["mysqlSettings"], queryFn: api.mysqlSettings, refetchInterval: 5000 });
   const [host, setHost] = useState("");
@@ -616,6 +618,7 @@ export function MySqlSettingsCard() {
             autoComplete="new-password"
           />
           <NumberInput
+            display={agc ? "none" : undefined} // the AGC table has no machine number
             label={t("settings.mysqlMachine")}
             description={t("settings.mysqlMachineHelp")}
             value={machine}
@@ -660,7 +663,7 @@ export function MySqlSettingsCard() {
                   ? t("settings.mysqlTestOk", { server: r.server, table: `${d.database}.${d.table}`, rows: r.row_count })
                   : t("settings.mysqlTestFail", { error: r.error })}
               </Text>
-              {r.table_exists && (
+              {r.table_exists && !agc && (
                 <Text size="sm">
                   {r.missing_added_columns.length
                     ? t("settings.mysqlNoMachineColumn")

@@ -279,7 +279,7 @@ export function AgcSettingsCards() {
                       : "orange"
                 }
               >
-                MySQL: {d.mysql.state}
+                MySQL: {t(`prod.mysql.${d.mysql.state}`)}
               </Badge>
               <Badge color={d.mysql.pending ? "orange" : "gray"}>
                 {t("agc.setPending", { n: d.mysql.pending })}

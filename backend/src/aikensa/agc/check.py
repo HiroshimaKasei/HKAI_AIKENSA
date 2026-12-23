@@ -264,7 +264,8 @@ def check_strip(
         for (x, tw), pr in zip(windows, probs, strict=True):
             i = int(np.argmax(pr.probs)) if pr.probs else None
             conf = float(pr.probs[i]) if i is not None else None
-            center.append(TileResult((x0 + x + ox, oy, tw, h), i, conf, i == c.ok_class))
+            ok = i is not None and c.ok_class in (i, pr.names[i])  # a name; an older part file has the id
+            center.append(TileResult((x0 + x + ox, oy, tw, h), i, conf, ok))
 
     lr_ok = left.ok and right.ok
     center_ok = True if center is None else (bool(center) and all(t.ok for t in center))

@@ -9,20 +9,30 @@
 </div>
 
 > **Branch `agc`: the AGC machine.** For the AGC window-seal inspection machine (tray of 5 parts, PLC over Modbus TCP).
-> Screens, menus and settings are those of main; the inspection cycle is the AGC one (`docs/AGC_PLAN.md`).
+> Screens, menus and settings look like those of main; the inspection cycle and its screens are the AGC's (`docs/AGC_PLAN.md`).
 > **Always commit, merge and push to the branch `agc`, never to `main`.**
 
-Software that inspects the clips of weatherstrip / seal parts with two cameras and AI. It checks that every clip is there,
-the clip pitch, half-inserted and flipped clips, side markings and other markings, and judges OK / NG. Everything about a
-part is configuration, so new parts are added on the screen.
+Software that inspects AGC window seals, one tray of 5 at a time, with one camera and AI. The PLC sends the part, lot and
+serial number and starts the check. For each position AIKENSA looks whether a part is there and where the end of the seal /
+tape is, and answers the PLC: no part / OK / NG. It replaces the earlier AGC program (`AIKENSA_AGC`).
 
-It replaces the earlier AIKENSA programs of 7号機 and 2号機・3号機 with one program.
+![Inspection screen of the AGC machine (simulated)](frontend/public/manual/agc/en/w-inspection.jpg)
 
+| PLC instruction | What AIKENSA does |
+|---|---|
+| 1 set check | checks the end of the seal and answers for each position |
+| 2 tape check | checks the end of the tape; this result is counted for the lot and sent to MySQL |
+| 3 re-inspection | exactly the tape check (not counted) |
+| 5 shut down | shuts the PC down, only when switched on in Settings → AGC (off at first) |
+
+- **The PLC always gets an answer**: when an inspection cannot be done, or no part file fits, every position is NG.
+- **The PLC chooses the part.** There is no part choice on the screen and no daily check.
 - **Screens for inspection and settings** (web UI): for workers and engineers, in Japanese, English and Indonesian
-- **Service** (Python): cameras, PLC inputs and outputs, AI inference, results (on this PC, MySQL)
-- **AI assistant Ai-chan**: answers how to use AIKENSA and why a part was NG, typed or spoken; takes orders if you allow it
-  (off at first)
-- **MCP server**: the way in for AI agents (off at first)
+- **Service** (Python): cameras, Modbus TCP server, AI inference, results (on this PC, MySQL)
+- **Lock**: a password can protect the settings and part screens; the line goes on while they are locked
+
+Manuals (PDF): [for workers](frontend/public/manual/agc/aikensa-agc-manual-worker-en.pdf) /
+[for engineers](frontend/public/manual/agc/aikensa-agc-manual-engineer-en.pdf). The same text is on the screen under **Manual**, top right.
 
 > Current state and next steps: [docs/STATUS.md](docs/STATUS.md)
 
@@ -70,7 +80,7 @@ An AGC machine PC gets the branch **`agc`**; the automatic update follows that b
    ```
 
 7. Start it with the icon. On the first start this PC becomes an **AGC machine**. Follow the **Setup** page:
-   name of this PC → cameras (inspection camera) → PLC → AGC parts and AI models → MySQL.
+   name of this PC → cameras (inspection camera) → PLC → AGC parts and AI models → MySQL → lock (password).
    - **Settings → AGC**: the PLC listen address (old AGC: 192.168.3.11) and port 502.
    - **Settings → MySQL**: login and connection test; when the table is missing, **Settings → AGC → Prepare the table**.
    - **Camera colours**: look at the same tray in the old AGC and on the **Inspection** screen. If the old AGC shows red
@@ -121,7 +131,8 @@ screens when needed.
 
 This starts an AGC machine with simulated cameras and PLC (Modbus on 127.0.0.1:15020). Open http://127.0.0.1:8000 in the
 browser; on **I/O (PLC)** the **virtual PLC** writes part number, lot and instruction, and the tray is inspected.
-Import the parts and models once first (`aikensa agc import-legacy <old AGC folder> -s agcdev --apply`). `-Station dev` is the two-camera station of main.
+A demo with drawn trays is `scripts\agc_manual_scene.py` (the manual's pictures are made with it).
+Import the parts and models once first (`backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <old AGC folder> -s agcdev --apply`). `-Station dev` is the two-camera station of main.
 
 ## Development
 
@@ -139,6 +150,8 @@ The first starts with hot reload, the second runs all tests and checks.
 |---|---|
 | [AGENTS.md](AGENTS.md) | guide for developers and AI agents |
 | [docs/STATUS.md](docs/STATUS.md) | current state and next steps |
+| [docs/AGC_PLAN.md](docs/AGC_PLAN.md) | plan of the AGC machine, decisions, checks on the machine |
+| [docs/AGC_LEGACY_NOTES.md](docs/AGC_LEGACY_NOTES.md) | how the earlier AGC program works |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | decisions and reasons |
 | [docs/WORKFLOW_DESIGN.md](docs/WORKFLOW_DESIGN.md) | adding and setting up parts |
 | [docs/ASSISTANT_PLAN.md](docs/ASSISTANT_PLAN.md) | AI assistant and MCP server |

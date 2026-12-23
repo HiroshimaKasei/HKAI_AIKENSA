@@ -22,7 +22,7 @@ from aikensa.agc.check import (
     end_tiles,
     sliding_windows,
 )
-from aikensa.agc.class_names import name_classes, unknown_classes
+from aikensa.agc.class_names import by_id, name_classes, unknown_classes
 from aikensa.agc.controller import AgcController, AgcHooks
 from aikensa.agc.legacy import legacy_models, legacy_parts
 from aikensa.agc.modbus import ModbusServer, RegisterBank
@@ -254,6 +254,12 @@ class FakeRegistry:
     def __init__(self, new: dict[str, dict[int, str]], old: dict[str, dict[int, str]] | None = None) -> None:
         self.new, self.old, self.since = new, old, datetime.now()
 
+    def alias_detail(self, alias: str) -> dict[str, Any]:
+        if alias not in self.new:
+            raise KeyError(alias)
+        first = {"since": (self.since - timedelta(days=1)).isoformat()} if self.old is not None else None
+        return {"since": self.since.isoformat(), "history": [first] if first else []}
+
     def linked_at(self, alias: str, when: datetime, imported: timedelta) -> str:
         return f"old {alias}" if self.old is not None and when < self.since else f"new {alias}"
 
@@ -301,9 +307,48 @@ def test_part_files_with_class_ids_get_the_names(parts: list[AgcPart], tmp_path:
     assert unknown_classes(p, "tape_left", {0: "WS", 1: "HOLE"}) == ["MARKER"]
     assert unknown_classes(p, "tape_right", {0: "x"}) == []  # that check is off
 
-    save_part(folder / f"{part.id}.yaml", part)
+    f = folder / f"{part.id}.yaml"
+    save_part(f, part)
     assert name_classes(folder, FakeRegistry({})) == []  # the models are not here: the ids stay
-    assert load_part(folder / f"{part.id}.yaml") == part
+    assert load_part(f) == part
+    # the first model came long after the file: its order of the classes is not the one the ids mean
+    os.utime(f, (time.time() - 86400, time.time() - 86400))
+    assert name_classes(folder, FakeRegistry(new)) == [] and load_part(f) == part
+    assert by_id(part) == ["exist", "set_left", "tape_left"]  # the checks that run: refused by the machine
+    assert by_id(p) == []
+
+
+def test_centre_and_marker_classes_do_not_go_by_id_either(j30lh: AgcPart) -> None:
+    strip = np.zeros((109, 1701, 3), np.uint8)
+    part = j30lh.model_copy(deep=True)
+    assert part.tape.center is not None
+    part.models["tape_center"].task = "classify"
+    part.tape.center.enabled, part.tape.center.ok_class = True, "OK"
+    ends = [pose(0, 100), pose(1, 120)]
+    for names, top, good in ((["OK", "NG"], 1, False), (["NG", "OK"], 1, True), (["NG", "OK"], 0, False)):
+        p = [0.1, 0.1]
+        p[top] = 0.9
+        be = FakeBackend(
+            poses={"tape_left": ends},
+            classes={"tape_center": lambda imgs, names=names, p=p, **_kw: [ClassProbs(names, p)] * len(imgs)},
+        )
+        assert check_strip(strip, part.tape, handles(part), be).ok is good
+    assert unknown_classes(part, "tape_center", {0: "NG", 1: "good"}) == ["OK"]
+
+    # a marker model trained again with m_10: class id 2 is m_10 now, m_2 is still marker 2
+    part.tray.check, part.tray.expected_ids = True, (2, 2)
+    names = ["m_0", "m_1", "m_10", "m_2"]
+    be = FakeBackend(
+        poses={"set_left": ends},
+        classes={
+            "exist": probs(0),
+            "tray": lambda imgs, **_kw: [ClassProbs(names, [0.0, 0.0, 0.1, 0.9])] * len(imgs),
+        },
+    )
+    frame = np.full((2048, 3072, 3), 90, np.uint8)
+    part.tape.center.enabled = False
+    tray = inspect_tray(frame, part, "set", 1, handles(part), be)
+    assert tray.markers == (2, 2) and tray.pallet_error == 0
 
 
 # -- a tray -------------------------------------------------------------------------------------------
@@ -552,6 +597,7 @@ def test_iv4_lot_takes_the_sensor_words_and_is_not_counted(cycle: dict[str, Any]
     assert cycle["state"]["grabs"] == 0
     assert store.counters(6, ctl.lot_serial.lot).lot_counts.ok == 0
     assert store.recent_runs()[0]["source"] == "iv4"
+    assert ctl.statuses == ["tape_ok", "tape_ok", "tape_ok", "tape_ng", "tape_ok"]  # shown on the screen
 
 
 def test_reinspection_is_not_counted(cycle: dict[str, Any]) -> None:
@@ -637,6 +683,49 @@ def test_no_part_file_answers_all_ng_after_the_wait(cycle: dict[str, Any]) -> No
     assert ev.types().count("agc.error") == 1  # answered once
 
 
+def test_a_bad_part_file_only_stops_its_own_part(cycle: dict[str, Any], tmp_path: Path) -> None:
+    """A copy made in the folder, a file that is not a part, two files with one PLC number: the other parts
+    go on, and the PLC always gets an answer."""
+    ctl, bank, store = cycle["ctl"], cycle["bank"], cycle["store"]
+    folder = tmp_path / "parts"
+    ctl.no_part_wait_s = 0
+    copy = folder / "AGC_J30LH - copy.yaml"
+    copy.write_bytes((folder / "AGC_J30LH.yaml").read_bytes())
+    (folder / "broken.yaml").write_text("id: [", encoding="utf-8")
+    assert set(ctl.parts.problems()) == {copy.name, "broken.yaml"}
+
+    def tray(number: int) -> str:
+        plc(bank, instruction=0)
+        ctl.step()
+        plc(bank, part_number=number, instruction=1)
+        ctl.step()
+        ctl.step()  # no part: looked at once more after the wait
+        assert bank.read(W.state) == [1]
+        return str(store.recent_runs(1)[0]["source"])
+
+    assert tray(4) == tray(1) == "aikensa"  # inspected: the file named after the part counts
+    other = load_part(folder / "AGC_J30RH.yaml").model_copy(update={"plc_code": 4})
+    save_part(folder / "AGC_J30RH.yaml", other)  # now two parts say PLC number 4
+    assert tray(4) == "error" and bank.read(W.set_ng) == [0b11111]
+    assert tray(1) == "aikensa"
+    error = store.recent_runs(2)[1]["detail"]["error"]
+    assert "PLC part number 4 (not used: " in error and "AGC_J30RH.yaml has the PLC part number 4" in error
+    assert ctl.status()["counters"] is not None
+
+
+def test_a_screen_trial_without_a_lot_is_not_counted(cycle: dict[str, Any]) -> None:
+    ctl, bank, store = cycle["ctl"], cycle["bank"], cycle["store"]
+    plc(bank, part_number=4)
+    ctl.step()
+    ctl.request("tape")
+    ctl.step()
+    assert ctl.statuses == ["tape_ok"] * 5 and store.pending(10) == []  # shown, belongs to no tray
+    put_lot(bank, "AB", 1, 2)
+    ctl.request("tape")
+    ctl.step()
+    assert len(store.pending(10)) == 1
+
+
 def test_shutdown_only_when_allowed(cycle: dict[str, Any]) -> None:
     ctl, bank = cycle["ctl"], cycle["bank"]
     plc(bank, part_number=1, instruction=5)
@@ -716,6 +805,38 @@ class _Conn:
 
     def close(self) -> None:
         pass
+
+
+def test_mysql_login_is_tried_before_the_first_tray(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from aikensa.agc.mysql import AgcMySql
+    from aikensa.results.mysql_writer import MySqlCredentials
+
+    creds = MySqlCredentials(host="db", port=3306, user="u", password="wrong")
+    m = AgcMySql(AgcStore(tmp_path / "r.db"), True, creds, "aikensa_agc", "inspection_results", 0.02)
+    tried: list[str] = []
+    refuse = True
+
+    def connect(c: Any = None, database: str | None = None) -> _Conn:
+        tried.append("x")
+        if refuse:
+            raise RuntimeError("access denied")
+        return _Conn([], [])
+
+    monkeypatch.setattr(m, "_connect", connect)
+    m.start()
+    end = time.monotonic() + 5
+    while m.state != "error" and time.monotonic() < end:
+        time.sleep(0.01)
+    assert m.state == "error" and "access denied" in str(m.last_error)  # nothing waits to be sent
+    refuse = False
+    m.reconfigure(True, creds, "aikensa_agc", "inspection_results")
+    end = time.monotonic() + 5
+    while m.state != "ok" and time.monotonic() < end:
+        time.sleep(0.01)
+    n = len(tried)
+    time.sleep(0.1)
+    m.stop()
+    assert m.state == "ok" and len(tried) == n  # once is enough
 
 
 def test_mysql_prepare_makes_the_legacy_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

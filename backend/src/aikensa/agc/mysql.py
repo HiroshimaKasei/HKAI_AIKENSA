@@ -88,8 +88,10 @@ class AgcMySql:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._conn: Any = None
+        self._reached = False  # with this login and address
 
     def start(self) -> None:
+        self._reached = False
         if not self.enabled:
             self.state = "disabled"
             return
@@ -201,9 +203,13 @@ class AgcMySql:
     def send_pending(self) -> int:
         rows = self.store.pending(self.batch)
         if not rows:
+            if not self._reached:  # a wrong login shows now, not after the first tray
+                self._connect().close()
+                self._reached = True
             return 0
         if self._conn is None:
             self._conn = self._connect()
+        self._reached = True
         cur = self._conn.cursor()
         sent: list[int] = []
         try:

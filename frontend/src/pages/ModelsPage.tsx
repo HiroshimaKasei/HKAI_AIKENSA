@@ -495,7 +495,8 @@ export function ModelsPage() {
       {tab !== "publish" && !agc && <ModelUpdateBar />}
       {agc && (
         <Text size="sm" c="dimmed">
-          {t("agc.modelsHelp")} <Code>aikensa models add &lt;file.pt&gt; --alias AGCJ59JRH/tape_left@current</Code>
+          {t("agc.modelsHelp")} {/* `aikensa` alone is not on the PATH */}
+          <Code>{"backend\\.venv\\Scripts\\python.exe -m aikensa models add <file.pt> --alias AGCJ59JRH/tape_left@current"}</Code>
         </Text>
       )}
       <Tabs value={tab} onChange={setTab} keepMounted={false}>

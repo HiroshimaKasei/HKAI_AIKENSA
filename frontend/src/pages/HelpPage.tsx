@@ -109,7 +109,7 @@ export function HelpPage() {
         </Group>
       </Group>
       <Text c="dimmed" size="sm">
-        {t(doc === "worker" ? "help.workerHelp" : "help.engineerHelp")}
+        {t(doc === "engineer" ? "help.engineerHelp" : agc ? "help.workerHelpAgc" : "help.workerHelp")}
       </Text>
 
       <Group align="flex-start" wrap="nowrap" gap="xl">

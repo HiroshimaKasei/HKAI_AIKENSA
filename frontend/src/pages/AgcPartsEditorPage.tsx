@@ -53,11 +53,13 @@ type Part = {
   set: Phase;
   tape: Phase;
   reinspection: { persist_counts: boolean };  // re-inspection = the tape checks exactly
+  models: Record<string, { task: string }>;
   [k: string]: unknown;
 };
 type ShapeId = { kind: "pos"; i: number } | { kind: "marker"; side: "left" | "right" };
 type CheckPhase = "set" | "tape"; // re-inspection has no checks of its own: it runs the tape checks
 const PHASES: CheckPhase[] = ["set", "tape"];
+const centerFits = (p: Part, ph: CheckPhase) => p.models[p[ph].center?.model ?? ""]?.task === "classify";
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -262,7 +264,9 @@ export function AgcPartsEditorPage() {
                   {draft[phase].center && (
                     <Switch
                       label={t("agc.edCenter")}
-                      description={t("agc.edCenterHelp")}
+                      // the models of the old AGC are detectors: this check needs a classifier
+                      description={t(centerFits(draft, phase) ? "agc.edCenterHelp" : "agc.edCenterNoModel")}
+                      disabled={!centerFits(draft, phase) && !draft[phase].center!.enabled}
                       checked={draft[phase].center!.enabled}
                       onChange={(e) => {
                         const on = e.currentTarget.checked;

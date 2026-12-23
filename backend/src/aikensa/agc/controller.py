@@ -48,6 +48,7 @@ from aikensa.agc.registers import (
     RegisterMap,
     decode,
     position_word,
+    word_positions,
 )
 from aikensa.agc.store import AgcStore
 from aikensa.agc.tray import TrayResult, inspect_tray, position_strips, tray_marker_images
@@ -198,7 +199,11 @@ class AgcController:
             self.words = w
         if changed:
             self._publish("agc.lot", lot=self.lot_serial.lot, serial=self.lot_serial.serial)
-        self._select_part(w.part_number)
+        try:
+            self._select_part(w.part_number)
+        except Exception:  # whatever it is, the PLC must not wait: no part = every position NG
+            log.exception("the AGC part files could not be read")
+            self.part = None
 
         with self._lock:
             ui, self._ui_request = self._ui_request, None
@@ -238,6 +243,8 @@ class AgcController:
             self._waiting = None
             self.last_handled = code
             msg = f"no AGC part file has PLC part number {w.part_number}"
+            if bad := self.parts.problems():
+                msg += " (not used: " + "; ".join(f"{f} {why}" for f, why in bad.items()) + ")"
             self._fail(None, phase, code, w, "plc", True, msg, datetime.now(), time.monotonic())
             return
         self._waiting = None
@@ -331,7 +338,9 @@ class AgcController:
                     self._write(wr.pallet_error, tray.pallet_error if tray is not None else 0)
                 self._write(wr.state, 2)
 
-        counted = bool(tray is not None and part.counts(phase) and lot and serial)
+        # a trial from the screen before the PLC sent a lot and a serial belongs to no tray
+        theirs = source == "plc" or self.lot_serial.known
+        counted = bool(tray is not None and part.counts(phase) and lot and serial and theirs)
         if counted:
             assert tray is not None and lot is not None and serial is not None
             self.store.put_counts(
@@ -379,6 +388,10 @@ class AgcController:
                 self.statuses = [
                     "absent" if p.state == "absent" else f"{kind}_{p.state}" for p in tray.positions
                 ]
+            else:  # an IV4 lot: what the sensor says of each position
+                n = len(part.positions)
+                pairs = zip(word_positions(w.iv4_ok, n), word_positions(w.iv4_ng, n), strict=True)
+                self.statuses = ["tape_ng" if ng else "tape_ok" if ok else None for ok, ng in pairs]
             self.last[phase] = view
         self.busy = None
         if tray is not None:

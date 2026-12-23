@@ -4,11 +4,13 @@
 
 It copies the AGC parts and the AI models of ``--from`` (never its results), makes a simulated AGC station
 of its own and draws one tray picture per check (set / tape). The drawings only look like the parts: the AI
-really checks them, and nothing here is a production picture. Start a server on it with
-AIKENSA_DATA_DIR=<folder> and no --station, then let the virtual PLC send the trays (--stay: it stays connected
-until Ctrl+C, so the pictures show a connected PLC):
+really checks them, and nothing here is a production picture. Then a server on it (the camera has the picture
+settings of a real one, so 設定 → 画質 can be shown; they change nothing), and the virtual PLC that sends the
+trays (--stay: it stays connected until Ctrl+C, so the pictures show a connected PLC):
 
-    backend/.venv/Scripts/python.exe scripts/agc_manual_scene.py <data folder> --run http://127.0.0.1:8021 --stay
+    backend/.venv/Scripts/python.exe scripts/agc_manual_scene.py <folder> --serve 8021
+
+    backend/.venv/Scripts/python.exe scripts/agc_manual_scene.py <folder> --run http://127.0.0.1:8021 --stay
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import socket
 import sys
 import time
 import urllib.request
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -35,11 +38,12 @@ PART = "AGC_J59JRH"
 # one row per tray: how far the seal (set) and the tape of each position are off, None = no part there.
 # The models say OK for a set of 4 to 14 and a tape of 26 to 44.
 TRAYS: list[tuple[list[int | None], list[int | None]]] = [
-    ([5, 8, 11, 7, 9], [30, 34, 38, 28, 41]),
+    ([6, 8, 11, 7, 9], [30, 34, 38, 28, 41]),
     ([9, 6, 26, 12, 8], [36, 31, 33, 40, 29]),
-    ([7, 10, 5, 9, 12], [33, 39, 30, 35, 27]),
+    ([7, 10, 8, 9, 12], [33, 39, 30, 35, 27]),
     ([11, 7, 9, 6, None], [28, 36, 80, 32, None]),
 ]
+TRAY_S = 20.0  # a tray every 20 s
 W, H = 3072, 2048
 SW, SH = 1701, 109  # a position as the checks see it
 
@@ -155,6 +159,53 @@ def show(data: Path, scene: str) -> None:
     raise SystemExit("the camera picture cannot be replaced")
 
 
+def earlier_trays(data: Path) -> None:
+    """Trays of this shift before the ones the virtual PLC sends (numbers only, no pictures), so the dashboard
+    looks like a working day. Only ever for the scratch folder of the pictures."""
+    from aikensa.agc.parts import load_part
+    from aikensa.agc.store import AgcStore
+
+    rng = np.random.default_rng(7)
+    store = AgcStore(data / "db" / "aikensa.sqlite3")
+    now = datetime.now()
+    t = max(now.replace(hour=0, minute=1, second=0), now - timedelta(hours=6))
+    serial = 140000
+    for name, lot, until in (
+        ("AGC_J59JLH", "ISSKG,0000033936", now - timedelta(hours=3, minutes=20)),
+        (PART, "ISSKG,0000033937", now - timedelta(minutes=2)),
+    ):
+        part = load_part(data / "agc" / "parts" / f"{name}.yaml")
+        while t < until:
+            serial += 1
+            for phase, code, wait in (("set", 1, 24.0), ("tape", 2, 20.0)):
+                t += timedelta(seconds=wait + float(rng.normal(0, 2)))
+                positions = []
+                for i in range(1, 6):
+                    side = str(rng.choice(["ok", "ng", "missing"], p=[0.982, 0.013, 0.005]))
+                    check = {"left": {"state": side, "dx": None}, "right": {"state": "off", "dx": None}}
+                    state = "ok" if side == "ok" else "ng"
+                    positions.append({"index": i, "state": state, "presence": None, "check": check})
+                ng = sum(p["state"] == "ng" for p in positions)
+                if phase == "tape":
+                    store.put_counts(
+                        part.result_part, lot, f"{serial:010d}", 5 - ng, ng, "1234", t, mysql=False
+                    )
+                store.add_run(
+                    {
+                        "ts": t.isoformat(timespec="milliseconds"), "station": "agc", "part_id": part.id,
+                        "partName": part.result_part, "phase": phase, "instruction": code, "trigger": "plc",
+                        "lotNumber": lot, "serialNumber": f"{serial:010d}", "inspector": "1234",
+                        "ok": 5 - ng, "ng": ng, "absent": 0, "pallet_error": 0, "source": "aikensa",
+                        "duration_ms": round(float(rng.normal(330, 30)), 1),
+                        "detail": {"positions": positions, "images": {}}, "image_dir": None,
+                    }
+                )  # fmt: skip
+            if serial % 150 == 0:
+                t += timedelta(minutes=12)  # a break
+        t = until + timedelta(minutes=14)  # another lot is prepared
+    store.close()
+
+
 def run(data: Path, base: str) -> None:
     """The virtual PLC sends every tray: set check, then tape check."""
 
@@ -176,8 +227,10 @@ def run(data: Path, base: str) -> None:
     call(plc, {"instruction": 0, "part_number": 1, "lot": "ISSKG,0000033937"})
     call("/api/production/operator", {"inspector_id": "1234"}, "PUT")
     time.sleep(3)
+    start = newest()  # trays before this run: the serial numbers go on
     for i in range(1, len(TRAYS) + 1):
-        call(plc, {"serial": f"{141064 + i:010d}"})
+        began = time.monotonic()
+        call(plc, {"serial": f"{141064 + start + i:010d}"})
         for phase, instruction in (("set", 1), ("tape", 2)):
             show(data, f"{i}-{phase}")
             time.sleep(1.5)  # the camera has the new picture
@@ -190,9 +243,48 @@ def run(data: Path, base: str) -> None:
                 time.sleep(0.3)
             r = call("/api/agc/results?limit=1")[0]
             print(f"tray {i} {phase}: OK {r.get('ok')} / NG {r.get('ng')}")
-            if (i, phase) != (len(TRAYS), "tape"):
-                call(plc, {"instruction": 0})
-                time.sleep(0.5)
+            if (i, phase) == (len(TRAYS), "tape"):
+                return  # the last result stays on the screen
+            call(plc, {"instruction": 0})
+            time.sleep(0.5)
+        time.sleep(max(0.0, TRAY_S - (time.monotonic() - began)))
+
+
+def serve(data: Path, port: int) -> None:
+    import os
+
+    from aikensa.hardware.cameras import sim
+
+    values: dict[str, Any] = {  # as the station template sets them (the legacy AGC's)
+        "exposure_auto": False, "exposure_us": 25000.0, "gain_auto": False, "gain_db": 20.0, "wb_auto": False,
+        "wb_red": 1.6, "wb_green": 1.0, "wb_blue": 1.9, "saturation": 150.0,
+    }  # fmt: skip
+    ranges = {"exposure_us": (20, 100000, "us"), "gain_db": (0, 48, "dB"), "saturation": (0, 200, "%")}
+
+    class Camera(sim.FileCamera):
+        def controls(self) -> list[dict[str, Any]]:
+            if self.camera_id != "cam1":  # the USB tape camera has none
+                return []
+            out = []
+            for name, v in values.items():
+                item = {"name": name, "available": True, "locked": False, "value": v}
+                if isinstance(v, bool):
+                    out.append({**item, "kind": "bool", "unit": ""})
+                else:
+                    lo, hi, unit = ranges.get(name, (0, 4, ""))
+                    out.append({**item, "kind": "number", "unit": unit, "min": lo, "max": hi,
+                                "integer": False, "step": None})  # fmt: skip
+            return out
+
+        def apply_controls(self, new: Any) -> list[str]:
+            values.update({k: v for k, v in new.model_dump().items() if k in values and v is not None})
+            return []
+
+    sim.FileCamera = Camera  # type: ignore[misc]
+    os.environ |= {"AIKENSA_DATA_DIR": str(data.resolve()), "AIKENSA_SINGLE_INSTANCE": "0"}
+    from aikensa.cli import app
+
+    app(["serve", "--port", str(port)])
 
 
 def main() -> None:
@@ -202,7 +294,11 @@ def main() -> None:
     p.add_argument("--run", metavar="URL", help="send the trays to the simulated server on this folder")
     p.add_argument("--stay", action="store_true", help="with --run: stay connected as the PLC afterwards")
     p.add_argument("--stay-only", action="store_true", help="with --run: only connect, send no trays")
+    p.add_argument("--serve", metavar="PORT", type=int, help="run a simulated AGC station on this folder")
     a = p.parse_args()
+    if a.serve:
+        serve(a.out, a.serve)
+        return
     if a.run:
         plc = STATION["agc"]
         with socket.create_connection((plc["plc_host"], plc["plc_port"]), timeout=10):  # "PLC connected"
@@ -214,9 +310,15 @@ def main() -> None:
     if a.out.exists():
         raise SystemExit(f"{a.out} exists: give a new folder")
     shutil.copytree(a.src / "agc" / "parts", a.out / "agc" / "parts")
-    (a.out / "models").mkdir(parents=True)
-    shutil.copy2(a.src / "models" / "registry.yaml", a.out / "models")
-    shutil.copytree(a.src / "models" / "store", a.out / "models" / "store")
+    reg = yaml.safe_load((a.src / "models" / "registry.yaml").read_text(encoding="utf-8"))
+    reg["aliases"] = {k: v for k, v in reg["aliases"].items() if k.startswith("AGC")}
+    used = {v["sha256"] for v in reg["aliases"].values()}
+    reg["models"] = {k: v for k, v in reg["models"].items() if k in used}
+    for m in reg["models"].values():
+        dest = a.out / "models" / m["file"]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(a.src / "models" / m["file"], dest)
+    (a.out / "models" / "registry.yaml").write_text(yaml.safe_dump(reg, allow_unicode=True), encoding="utf-8")
     part = yaml.safe_load((a.out / "agc" / "parts" / f"{PART}.yaml").read_text(encoding="utf-8"))
     pictures = {"tape/tape.png": tape_view()}
     for i, (sets, tapes) in enumerate(TRAYS, start=1):
@@ -230,7 +332,8 @@ def main() -> None:
     (a.out / "station").mkdir()
     text = yaml.safe_dump(STATION, allow_unicode=True, sort_keys=False)
     (a.out / "station" / "station.yaml").write_text(text, encoding="utf-8")
-    print(f"{a.out}: tray pictures, parts, models and a simulated AGC station")
+    earlier_trays(a.out)
+    print(f"{a.out}: tray pictures, parts, models, a simulated AGC station and the shift's earlier trays")
 
 
 if __name__ == "__main__":

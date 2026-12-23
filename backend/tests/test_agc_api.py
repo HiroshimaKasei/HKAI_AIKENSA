@@ -3,6 +3,7 @@ and the cycle, the routes of the 検査 screen, 設定 → AGC, the I/O page's r
 
 from __future__ import annotations
 
+import json
 import shutil
 import socket
 import time
@@ -84,7 +85,11 @@ def _home(tmp_path: Path, virtual: bool = True) -> Path:
         save_part(tmp_path / "data" / "agc" / "parts" / f"{p.id}.yaml", p)
         for ref in p.models.values():
             dummy.write_bytes(ref.alias.encode())  # one file per alias (the registry keys by SHA-256)
-            reg.add(dummy, ref.alias)
+            sha = reg.add(dummy, ref.alias).sha256
+            names = {"exist": ["ari", "nashi"], "tray": [f"m_{i}" for i in range(8)]}
+            info = {"task": ref.task, "names": dict(enumerate(names.get(ref.alias[4:-8], ["0", "1"])))}
+            (tmp_path / "data" / "models" / "info").mkdir(exist_ok=True)
+            (tmp_path / "data" / "models" / "info" / f"{sha}.json").write_text(json.dumps(info))
     return tmp_path
 
 
@@ -347,7 +352,47 @@ def test_setup_checklist_of_an_agc_station(agc: tuple[TestClient, Any]) -> None:
     assert list(steps) == ["pc", "install", "cameras", "plc", "agc_parts", "agc_mysql", "lock"]
     assert steps["plc"]["items"][0]["status"] == "ok"  # listening
     assert steps["plc"]["items"][1]["status"] == "warn"  # no PLC connected in the test
-    assert {i["label"] for i in steps["agc_parts"]["items"]} >= {"AGC_J30RH", "AGC_J30LH"}
+    parts = {i["label"]: i for i in steps["agc_parts"]["items"]}
+    assert set(parts) == {"AGC_J30RH", "AGC_J30LH", "AGC_J59JRH", "AGC_J59JLH"}
+    assert all(i["status"] == "ok" for i in parts.values())
+
+
+def test_a_model_that_does_not_fit_is_shown_and_refused(agc: tuple[TestClient, Any], tmp_path: Path) -> None:
+    """Not a checkpoint / a detector in a keypoint slot / a copy of a part file: セットアップ says so."""
+    client, rt = agc
+    part = rt.agc.parts.get("AGC_J30LH")
+    reg = rt.inspector.registry
+
+    def link(content: bytes, info: dict[str, Any] | None) -> dict[str, Any]:
+        f = tmp_path / "new.pt"
+        f.write_bytes(content)
+        sha = reg.add(f, part.models["tape_left"].alias).sha256
+        if info:
+            (tmp_path / "data" / "models" / "info" / f"{sha}.json").write_text(json.dumps(info))
+        steps = {s["key"]: s for s in client.get("/api/setup").json()["steps"]}
+        return next(i for i in steps["agc_parts"]["items"] if i["label"] == part.id)
+
+    assert link(b"damaged", None)["broken"] == ["tape_left"]
+    it = link(b"detector", {"task": "detect", "names": {0: "0", 1: "1"}})
+    assert (it["status"], it["broken"], it["missing"]) == ("todo", ["tape_left"], [])
+    with pytest.raises(ValueError, match="is a detect model, not pose"):
+        rt.agc._models(part)
+    link(b"good", {"task": "pose", "names": {0: "1", 1: "0"}})  # the order does not matter
+    assert rt.agc._models(part)
+    unnamed = part.model_copy(deep=True)
+    unnamed.tape.left.classes = None
+    with pytest.raises(ValueError, match="does not name the classes of: tape_left"):
+        rt.agc._models(unnamed)
+
+    f = rt.agc.parts.folder / "AGC_J30LH.yaml"
+    (f.parent / "AGC_J30LH - copy.yaml").write_bytes(f.read_bytes())
+    items = {i["label"] for s in client.get("/api/setup").json()["steps"] for i in s["items"]}
+    assert "AGC_J30LH - copy.yaml" in items and rt.agc._part_file("AGC_J30LH") == f
+
+    body = client.get("/api/agc/parts/AGC_J30LH").json()
+    body["tape"]["center"]["enabled"] = True  # its model is a detector
+    r = client.put("/api/agc/parts/AGC_J30LH", json=body)
+    assert r.status_code == 422 and "classifier" in r.text
 
 
 def test_dashboard_counts_the_trays(agc: tuple[TestClient, Any]) -> None:
@@ -377,6 +422,46 @@ def test_nothing_of_the_daily_check_on_the_agc_line(agc: tuple[TestClient, Any])
     assert list(rt.paths.builtin_parts_dir.rglob("GAUGE_100MM.yaml"))
     assert rt.inspector.library.infos() == [] and rt.sam.missing() == []
     assert client.get("/api/acquisition").json()["settings"]["source"] == "cameras"  # no merged canvas
+
+
+def test_a_missing_tape_camera_does_not_stop_inspections(agc: tuple[TestClient, Any]) -> None:
+    """cam2 is only looked at: the screens say so instead of "no inspection"."""
+    _, rt = agc
+    rt.cameras["cam1"].stop()
+    rt.cameras["cam2"].stop()
+    for cid in ("cam1", "cam2"):
+        rt.cameras[cid].status.state, rt.cameras[cid].status.last_error = "error", "unplugged"
+    got = {p["camera_id"]: p["view_only"] for p in rt.status()["camera_problems"]}
+    assert got == {"cam1": False, "cam2": True}
+
+
+def test_no_quit_and_no_restart_during_a_tray(
+    agc: tuple[TestClient, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aikensa.core import lifecycle
+
+    client, rt = agc
+    asked: list[str] = []
+    monkeypatch.setattr(lifecycle, "can_quit", lambda: True)
+    monkeypatch.setattr(lifecycle, "request_quit", lambda: asked.append("quit"))
+    station_pc = TestClient(client.app, client=("127.0.0.1", 50000))
+    rt.agc.controller.busy = "set"
+    assert station_pc.post("/api/system/quit").status_code == 409 and asked == []
+    rt.agc.controller.busy = None
+    assert station_pc.post("/api/system/quit").status_code == 200 and asked == ["quit"]
+
+
+def test_the_cycle_stops_before_the_cameras(
+    agc: tuple[TestClient, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tray that is being inspected when AIKENSA ends still gets its picture and its answer."""
+    _, rt = agc
+    order: list[str] = []
+    for name, thing in (("agc", rt.agc), ("cam1", rt.cameras["cam1"])):
+        real = thing.stop
+        monkeypatch.setattr(thing, "stop", lambda real=real, name=name: (order.append(name), real())[1])
+    rt.stop()
+    assert order == ["agc", "cam1"]
 
 
 def test_locked_engineering_leaves_the_line_running(agc: tuple[TestClient, Any]) -> None:

@@ -202,7 +202,8 @@ export function AppLayout() {
   useEngineeringActivity();
   const [chatWanted, setChatWanted] = useState(false);
   const chat = chatWanted && !!assistant?.enabled;
-  const forLine = (items: NavItem[]) => (status?.agc ? items.filter((i) => !NOT_ON_AGC.includes(i.to)) : items);
+  // not known yet (the page was just loaded): without them, so they never flash up on an AGC machine
+  const forLine = (items: NavItem[]) => (status && !status.agc ? items : items.filter((i) => !NOT_ON_AGC.includes(i.to)));
 
   return (
     <AppShell

@@ -637,7 +637,7 @@ def test_warm_up_on_select_and_start(prod_home: Path) -> None:
         rt = app.state.aikensa.runtime
         assert warmed(rt) == []
         client.put("/api/production/part", json={"recipe_id": "TP1"})
-        wait_for(lambda: len(warmed(rt)) == 1)
+        wait_for(lambda: len(warmed(rt)) == 1, 30)  # the first warm-up loads the libraries: slow on a busy PC
         assert warmed(rt)[0].data["part"] == "TP1"
         assert rt.results.counters("TP1").today.ok == 0  # nothing stored, no counter changed
     app2 = create_app(Settings(station="prod", home=prod_home), configure_logging=False)

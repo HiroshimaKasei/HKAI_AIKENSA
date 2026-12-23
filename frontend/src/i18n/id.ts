@@ -7,11 +7,13 @@ const id: Translation = {
     title: "Software Inspeksi",
     backend: "Server",
     cameraWarning: "Masalah kamera — inspeksi tidak dapat dilakukan",
+    cameraWarningView: "Masalah kamera tape — tray tetap diperiksa",
   },
   camProblem: {
     openSettings: "Buka Pengaturan → Kamera",
     footer:
       "Tidak ada inspeksi sampai kamera kembali. Pesan ini hilang sendiri setelah masalah teratasi.",
+    footerView: "Kamera tape hanya untuk dilihat. Pesan ini hilang sendiri setelah masalah teratasi.",
     driver: {
       title: "Driver kamera belum terpasang",
       steps:
@@ -19,6 +21,8 @@ const id: Translation = {
     },
     none_connected: {
       title: "Tidak ada kamera yang terdeteksi",
+      stepsAgc:
+        "Pastikan kabel USB3 kamera inspeksi terpasang kuat di kamera dan di PC (port USB3 biru).\nPastikan LED di belakang kamera menyala. Jika mati, periksa kabel, hub USB, dan daya.\nCabut lalu pasang kembali kabel dan tunggu sekitar 10 detik (terhubung kembali sendiri).\nJika masih tidak terdeteksi, pastikan tidak ada software kamera lain (IC Capture …) yang berjalan, lalu mulai ulang PC.",
       steps:
         "Pastikan kabel USB3 kedua kamera terpasang kuat di kamera dan di PC (port USB3 biru).\nPastikan LED di belakang setiap kamera menyala. Jika mati, periksa kabel, hub USB, dan daya.\nCabut lalu pasang kembali kabel dan tunggu sekitar 10 detik (terhubung kembali sendiri).\nJika masih tidak terdeteksi, pastikan tidak ada software kamera lain (IC Capture …) yang berjalan, lalu mulai ulang PC.",
     },
@@ -29,6 +33,8 @@ const id: Translation = {
     },
     not_chosen: {
       title: "Belum ada kamera yang ditetapkan ke {{cam}}",
+      stepsAgc:
+        "Di Pengaturan → Kamera, pilih kamera yang terhubung (nomor seri) untuk {{cam}} lalu simpan.\nPastikan pada gambar kamera bahwa tray terlihat.",
       steps:
         "Di Pengaturan → Kamera, pilih kamera yang terhubung (nomor seri) untuk {{cam}} lalu simpan.\nPeriksa kiri / kanan pada gambar kamera.",
     },
@@ -96,6 +102,7 @@ const id: Translation = {
   thisPc: {
     title: "PC ini",
     help: "Nama stasiun, nomor mesin, dan jenis mesin PC ini. Nama ditampilkan di header dan pada ekspor. Detail kamera dan PLC ada di tab lain.",
+    helpAgc: "Nama stasiun dan jenis mesin PC ini. Nama ditampilkan di header dan pada ekspor. Detail kamera dan PLC ada di tab lain.",
     name: "Nama stasiun",
     nameHelp: "Nama bebas (mis. Line 2, Line 3 JC2D); dapat diubah kapan saja",
     namePlaceholder: "mis. Line 2",
@@ -190,6 +197,7 @@ const id: Translation = {
     worker: "Untuk operator",
     engineer: "Untuk engineer",
     workerHelp: "Pekerjaan harian: memulai, pemeriksaan harian, memilih part, inspeksi, membaca hasil, saat terjadi masalah.",
+    workerHelpAgc: "Pekerjaan harian: memulai, inspeksi, membaca hasil, saat terjadi masalah.",
     engineerHelp: "Instalasi dan pengaturan: PC, kamera, kalibrasi, PLC, part & resep, model, pengumpulan data, perawatan.",
     contents: "Daftar isi",
     pdf: "PDF",
@@ -719,6 +727,8 @@ const id: Translation = {
     copyClose: "Tutup",
     cameraRoles: "Peran kamera (cam1 = kiri / cam2 = kanan)",
     cameraRolesAgc: "Penetapan kamera (cam1 = kamera inspeksi / cam2 = kamera tape)",
+    cameraRolesHelpAgc:
+      "Pilih berdasarkan nomor seri kamera fisik mana yang menjadi kamera inspeksi. Pastikan di tampilan langsung bahwa tray terlihat. Hanya disimpan di PC ini; menyimpan akan me-restart kamera yang berubah.",
     cameraRolesHelp:
       "Pilih berdasarkan nomor seri kamera fisik mana yang menjadi cam1 / cam2. Cek kiri / kanan di tampilan langsung. Hanya disimpan di PC ini; menyimpan akan me-restart kamera yang berubah.",
     device: "Kamera (nomor seri)",
@@ -1063,7 +1073,9 @@ const id: Translation = {
     },
     stepHelp: {
       lock: "Pengaturan → Kunci: dengan kata sandi, hanya orang yang mengetahuinya yang bisa membuka halaman engineering (penyiapan, pengaturan, dan lainnya). Inspeksi dan pemeriksaan harian tetap berjalan seperti biasa.",
+      lockAgc: "Pengaturan → Kunci: dengan kata sandi, hanya orang yang mengetahuinya yang bisa membuka halaman engineering (penyiapan, pengaturan, dan lainnya). Inspeksi dari PLC dan halaman di bagian Produksi tetap berjalan seperti biasa.",
       pc: "Nama stasiun (header, ekspor), nomor mesin (MySQL), dan jenis mesin. Selesai setelah diberi nama.",
+      pcAgc: "Nama stasiun (header, ekspor) dan jenis mesin. Selesai setelah diberi nama.",
       install:
         "AIKENSA berjalan. Tanpa GPU, inspeksi berjalan di CPU, hanya lambat (scripts\\setup.ps1, aikensa ml check).",
       cameras: "Pengaturan → Kamera: kamera mana yang kamera 1 / kamera 2, rotasi 180°, frame rate. Selesai jika keduanya berjalan.",
@@ -1074,7 +1086,7 @@ const id: Translation = {
       camerasAgc: "Pengaturan → Kamera: pilih kamera inspeksi (cam1, IC4). Selesai jika berjalan (kamera tape hanya tampilan: inspeksi tetap jalan tanpanya). AGC tidak memakai kalibrasi lensa / homografi.",
       plc: "Pengaturan → AGC: alamat dengar dan port (502). Selesai jika mendengarkan; PLC menjadi selesai saat PLC terhubung. Jika tidak pernah terhubung, jalankan scripts\\agc-firewall.ps1 sekali di PowerShell administrator.",
       agc_parts: "Sekali, dari folder AGC lama: backend\\.venv\\Scripts\\python.exe -m aikensa agc import-legacy <folder AGC lama> --apply (file part dan 22 model AI; --results juga penghitung). Lalu periksa posisi di Part & resep.",
-      agc_mysql: "Pengaturan → MySQL: login dan tes koneksi. Jika tabel belum ada: Pengaturan → AGC → Siapkan tabel. PC tanpa MySQL boleh tetap \"periksa\".",
+      agc_mysql: "Pengaturan → MySQL: login dan tes koneksi. Jika tabel belum ada: Pengaturan → AGC → Siapkan tabel. Di PC tanpa MySQL, matikan (OFF) di Pengaturan → MySQL (boleh tetap \"periksa\").",
     },
     st: { ok: "Selesai", warn: "Periksa", todo: "Belum" },
     partCounts: "{{enabled}} part di stasiun ini · {{ready}} dengan model AI siap · {{crop}} dengan nilai crop lama tersisa di PC ini",
@@ -1971,7 +1983,7 @@ const id: Translation = {
     clash: "Bit yang sama dipakai dua kali",
   },
   agc: {
-    modelsHelp: "Model AI yang dipakai part AGC. Untuk menggantinya, tautkan file baru ke slotnya (alias) di PowerShell pada PC ini:",
+    modelsHelp: "Model AI yang dipakai part AGC. Untuk menggantinya, buka PowerShell di folder AIKENSA pada PC ini lalu tautkan file baru ke slotnya (alias):",
     part: "Part",
     noPart: "Menunggu part dari PLC",
     lot: "Lot",
@@ -1988,7 +2000,7 @@ const id: Translation = {
     plcConnected: "terhubung",
     plcWaiting: "menunggu",
     plcDown: "server berhenti",
-    noParts: "Tidak ada file part AGC. Impor dari folder AGC lama dengan aikensa agc import-legacy.",
+    noParts: "Tidak ada file part AGC. Impor satu kali dari folder AGC lama (PowerShell di folder AIKENSA): backend\\.venv\\Scripts\\python.exe -m aikensa agc import-legacy <folder AGC lama> --apply",
     error: "Tidak dapat memeriksa: {{message}}",
     showResult: "Hasil {{phase}}",
     showLive: "Live (gambar sekarang)",
@@ -2013,9 +2025,10 @@ const id: Translation = {
     todayTotal: "Total hari ini",
     adjust: "Koreksi hitungan",
     reset: "Reset hitungan lot",
+    resetConfirm: "Reset jumlah lot ke 0? (Jumlah hari ini tetap.)",
     inspectSet: "Periksa",
     inspectTape: "Cek tape",
-    inspectHint: "Pemeriksaan dari layar hanya disimpan dan ditampilkan; tidak dikirim ke PLC.",
+    inspectHint: "Pemeriksaan dari layar tidak dikirim ke PLC. Cek tape dihitung dan dikirim ke MySQL.",
     tapeCamera: "Kamera tape",
     setNone: "tidak ada",
     setSave: "Simpan",
@@ -2119,6 +2132,7 @@ const id: Translation = {
     edModel: "Model: {{model}}",
     edCenter: "Pemeriksaan tengah",
     edCenterHelp: "Memeriksa ubin tengah (off di AGC lama).",
+    edCenterNoModel: "Tidak bisa: model tengah part ini bukan model klasifikasi (di AGC lama juga off).",
     edConf: "Ambang deteksi",
     edConfHelp: "Lebih rendah menemukan lebih banyak (AGC lama: 0,2).",
     edIv4: "Lot IV4 memakai hasil sensor IV4",
@@ -2149,7 +2163,9 @@ const id: Translation = {
     edReCounts: "Inspeksi ulang juga dihitung untuk lot",
     edReCountsHelp: "AGC lama: tidak dihitung (off).",
     errorBadge: "Error inspeksi → semua NG ke PLC",
+    errorBadgeUi: "Error inspeksi (dari layar, tidak dikirim ke PLC)",
     resError: "Inspeksi gagal. PLC menerima NG untuk semua posisi. Tidak dihitung, tidak dikirim ke MySQL.",
+    resErrorUi: "Pemeriksaan dari layar gagal. Tidak ada yang dikirim ke PLC. Tidak dihitung, tidak dikirim ke MySQL.",
     source_error: "error",
     setPrepare: "Siapkan tabel",
     setPrepareHelp: "Membuat database, tabel, kolom dan indeks seperti AGC lama (hanya yang belum ada; data yang ada tidak diubah). Login MySQL perlu hak CREATE / ALTER.",
@@ -2236,6 +2252,8 @@ const id: Translation = {
     title: "Pengumpulan data",
     explain:
       "Hanya menyimpan gambar, tanpa inspeksi (tanpa keputusan, penghitung, atau MySQL). Gunakan untuk mengumpulkan gambar pelatihan untuk part atau model baru. Pilih apa yang disimpan dan di mana, lalu tekan Ambil (atau tombol inspeksi).",
+    explainAgc:
+      "Hanya menyimpan gambar, tanpa inspeksi (tanpa keputusan, penghitung, atau MySQL). Gunakan untuk mengumpulkan gambar pelatihan untuk part atau model baru. Pilih kamera dan tempat menyimpan, lalu tekan Ambil.",
     saved: "Disimpan: {{files}} ({{total}} gambar di folder)",
     recent: "Gambar terbaru",
     inFolder: "Folder ini: {{n}} gambar",
@@ -2445,12 +2463,14 @@ const id: Translation = {
     lock: "Kunci",
     lockHint: "Keluar dari mode engineering dan kunci",
     forgot: "Jika tidak tahu kata sandinya, hubungi penanggung jawab mesin (bisa direset). Inspeksi dan pemeriksaan harian tetap bisa dipakai.",
+    forgotAgc: "Jika tidak tahu kata sandinya, hubungi penanggung jawab mesin (bisa direset). Inspeksi tetap berjalan.",
     damaged:
       "File kata sandi tidak bisa dibaca, jadi engineering tetap terkunci. Klik dua kali bat\\reset-password.bat di folder AIKENSA pada PC ini untuk membukanya (lalu tetapkan lagi kata sandinya).",
     title: "Kata sandi engineering",
     isSet: "Kata sandi ada",
     isOpen: "Tanpa kata sandi: terbuka untuk semua",
     help: "Dengan kata sandi, yang terkunci: penyiapan, part, model, deteksi, pengumpulan data, kalibrasi, I/O, pengaturan, sistem, serta penyesuaian di halaman inspeksi dan pemeriksaan harian. Hanya browser yang sudah dibuka kuncinya yang bisa memakainya. Setelah AIKENSA dimulai ulang, semuanya terkunci.",
+    helpAgc: "Dengan kata sandi, yang terkunci: penyiapan, part, model, pengumpulan data, I/O, pengaturan, dan sistem. Inspeksi dari PLC dan halaman di bagian Produksi tetap berjalan seperti biasa. Hanya browser yang sudah dibuka kuncinya yang bisa memakai halaman yang terkunci. Setelah AIKENSA dimulai ulang, semuanya terkunci.",
     onlyHere: "Kata sandi pertama hanya bisa ditetapkan di layar PC stasiun ini.",
     current: "Kata sandi sekarang",
     new: "Kata sandi baru",

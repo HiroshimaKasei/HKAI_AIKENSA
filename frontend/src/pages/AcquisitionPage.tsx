@@ -197,13 +197,13 @@ export function AcquisitionPage() {
       <Group justify="space-between">
         <Title order={2}>{t("acq.title")}</Title>
         {/* not the images captured here: the ones the inspections saved */}
-        <Button variant="default" leftSection={<IconFileExport size={18} />} onClick={() => setExporting(true)}>
+        <Button variant="default" display={agc ? "none" : undefined} leftSection={<IconFileExport size={18} />} onClick={() => setExporting(true)}>
           {t("imageExport.openAcquisition")}
         </Button>
       </Group>
       <ImageExportModal opened={exporting} onClose={() => setExporting(false)} />
       <Alert icon={<IconInfoCircle />} color="blue" variant="light" py={fit ? 6 : undefined}>
-        {t("acq.explain")}
+        {t(agc ? "acq.explainAgc" : "acq.explain")}
       </Alert>
       {notice && (
         <Alert

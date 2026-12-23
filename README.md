@@ -9,18 +9,30 @@
 </div>
 
 > **ブランチ `agc`: AGC 検査機用。** AGC ウインドウシール(トレイ 5 本、PLC と Modbus TCP)の検査機向けのブランチです。
-> 画面・メニュー・設定は main と同じで、検査の流れだけ AGC 用です(`docs/AGC_PLAN.md`)。
+> 画面・メニュー・設定の形は main と同じで、検査の流れと検査の画面は AGC 用です(`docs/AGC_PLAN.md`)。
 > **コミット・マージ・プッシュは必ずブランチ `agc` に行います。main には行いません。**
 
-ウェザーストリップ / シール部品のクリップを、2 台のカメラと AI で検査するソフトウェアです。クリップの有無とピッチ、
-半入れ、向き、型部やマーキングを確認し、OK / NG を判定します。品番ごとの設定で動くので、新しい品番は画面から追加できます。
+AGC ウインドウシールを、トレイ (5 本) ごとに 1 台のカメラと AI で検査するソフトウェアです。PLC が品番・ロット・
+シリアルを送り、検査を指示します。AIKENSA は位置ごとに部品の有無と、シール / テープの端の位置を調べて、
+なし / OK / NG を PLC に返します。以前の AGC 用プログラム (`AIKENSA_AGC`) を置き換えます。
 
-以前の 7号機 と 2号機・3号機 の AIKENSA プログラムを、1 つにまとめたものです。
+![AGC 検査機の検査画面 (シミュレーション)](frontend/public/manual/agc/ja/w-inspection.jpg)
 
+| PLC の指示 | AIKENSA がすること |
+|---|---|
+| 1 セット検査 | シールの端の位置を検査し、位置ごとの結果を返します |
+| 2 テープ検査 | テープの端の位置を検査します。この結果をロットのカウントに入れ、MySQL に送ります |
+| 3 再検査 | テープ検査と全く同じ検査です (カウントには入れません) |
+| 5 PC 終了 | 設定 → AGC で ON にしたときだけ PC を終了します (最初はオフ) |
+
+- **PLC には必ず答えを返します**: 検査できなかったとき、品番ファイルがないときは全位置 NG です。
+- **品番は PLC が選びます**。画面で選ぶ操作と、日常点検はありません。
 - **検査と設定の画面** (Web UI): 作業者用とエンジニア用。日本語・英語・インドネシア語
-- **本体** (Python): カメラ、PLC の入出力、AI の判定、結果の保存 (この PC、MySQL)
-- **AI アシスタント「あい-ちゃん」**: 使い方や NG の理由を、文字や声で答えます。許可すると操作も頼めます (最初はオフ)
-- **MCP サーバー**: AI エージェントから使うための入口 (最初はオフ)
+- **本体** (Python): カメラ、Modbus TCP サーバー、AI の判定、結果の保存 (この PC、MySQL)
+- **ロック**: 設定や品番の画面はパスワードで守れます。ロック中も検査は続きます
+
+説明書 (PDF): [作業者向け](frontend/public/manual/agc/aikensa-agc-manual-worker-ja.pdf) /
+[エンジニア向け](frontend/public/manual/agc/aikensa-agc-manual-engineer-ja.pdf)。同じ内容を画面の右上の **説明書** でも読めます。
 
 > 今の状態と次の作業: [docs/STATUS.md](docs/STATUS.md)
 
@@ -67,7 +79,7 @@ AGC 検査機の PC では、ブランチ **`agc`** を入れます。自動更�
    ```
 
 7. アイコンで起動します。最初の起動で、この PC は **AGC 検査機** になります。**セットアップ** の画面の順番に進めます:
-   この PC の名前 → カメラ (検査カメラ) → PLC → AGC の品番と AI モデル → MySQL。
+   この PC の名前 → カメラ (検査カメラ) → PLC → AGC の品番と AI モデル → MySQL → ロック (パスワード)。
    - **設定 → AGC**: PLC の待ち受けアドレス (旧 AGC は 192.168.3.11) とポート 502。
    - **設定 → MySQL**: ログインと接続テスト。テーブルがないときは **設定 → AGC → テーブルを準備**。
    - **カメラの色**: 同じトレイを旧 AGC と **検査** の画面で見比べます。旧 AGC の色の赤と青が入れ替わっていたら、
@@ -114,7 +126,7 @@ AGC 検査機の PC では、ブランチ **`agc`** を入れます。自動更�
 ```
 
 AGC 検査機を、カメラと PLC をまねる設定で起動します (Modbus は 127.0.0.1:15020)。ブラウザーで http://127.0.0.1:8000 を開き、
-**I/O (PLC)** の **仮想 PLC** で品番・ロット・指示を書くと、トレイの検査が動きます。最初に一度、旧 AGC から品番とモデルを取り込みます (`aikensa agc import-legacy <旧 AGC のフォルダー> -s agcdev --apply`)。`-Station dev` は main と同じ 2 カメラの号機です。
+**I/O (PLC)** の **仮想 PLC** で品番・ロット・指示を書くと、トレイの検査が動きます。トレイの絵を使うデモは `scripts\agc_manual_scene.py` です (説明書の画像もこれで作ります)。最初に一度、旧 AGC から品番とモデルを取り込みます (`backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <旧 AGC のフォルダー> -s agcdev --apply`)。`-Station dev` は main と同じ 2 カメラの号機です。
 
 ## 開発
 
@@ -132,6 +144,8 @@ AGC 検査機を、カメラと PLC をまねる設定で起動します (Modbus
 |---|---|
 | [AGENTS.md](AGENTS.md) | 開発者と AI エージェントのためのガイド |
 | [docs/STATUS.md](docs/STATUS.md) | 今の状態と次の作業 |
+| [docs/AGC_PLAN.md](docs/AGC_PLAN.md) | AGC 検査機の計画、決めたこと、機械での確認の手順 |
+| [docs/AGC_LEGACY_NOTES.md](docs/AGC_LEGACY_NOTES.md) | 以前の AGC 用プログラムの動き |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 決めたことと理由 |
 | [docs/WORKFLOW_DESIGN.md](docs/WORKFLOW_DESIGN.md) | 品番の追加と設定の流れ |
 | [docs/ASSISTANT_PLAN.md](docs/ASSISTANT_PLAN.md) | AI アシスタントと MCP サーバー |

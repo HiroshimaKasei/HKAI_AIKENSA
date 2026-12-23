@@ -64,13 +64,16 @@ const theme = createTheme({
   },
 });
 
-/** The AGC machine (branch agc) has its own 検査, 品番選択, 日常点検, 検査結果, I/O and part pages: the PLC drives a
- * tray of 5 parts. Every other station gets the usual page. */
+/** The AGC machine (branch agc) has its own 検査, 品番選択, 検査結果, I/O and part pages: the PLC drives a tray of 5
+ * parts. Every other station gets the usual page. */
 function ForStation({ agc, other }: { agc: React.ReactElement; other: React.ReactElement }) {
   const { data } = useStatus();
   if (!data) return null;
   return data.agc ? agc : other;
 }
+
+/** A page for both that shows other things on the AGC machine: not before it is known which one this is. */
+const known = (page: React.ReactElement) => <ForStation agc={page} other={page} />;
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -90,7 +93,7 @@ createRoot(document.getElementById("root")!).render(
               <Routes>
                 <Route path="/manual-print" element={<ManualPrintPage />} />
                 <Route element={<AppLayout />}>
-                  <Route path="/help" element={<HelpPage />} />
+                  <Route path="/help" element={known(<HelpPage />)} />
                   <Route index element={<DashboardPage />} />
                   <Route path="/parts" element={<ForStation agc={<AgcPartSelectPage />} other={<PartSelectPage />} />} />
                   <Route path="/inspection" element={<ForStation agc={<AgcInspectionPage />} other={<InspectionPage />} />} />
@@ -101,7 +104,7 @@ createRoot(document.getElementById("root")!).render(
                     <Route path="/engineering" element={<Navigate to="/engineering/setup" replace />} />
                     <Route
                       path="/engineering/acquisition"
-                      element={<AcquisitionPage />}
+                      element={known(<AcquisitionPage />)}
                     />
                     <Route
                       path="/cameras"
@@ -109,16 +112,16 @@ createRoot(document.getElementById("root")!).render(
                     />
                     <Route
                       path="/engineering/calibration"
-                      element={<CalibrationPage />}
+                      element={<ForStation agc={<Navigate to="/engineering/setup" replace />} other={<CalibrationPage />} />}
                     />
                     <Route path="/io" element={<ForStation agc={<AgcIoPage />} other={<IoPage />} />} />
                     <Route path="/system" element={<SystemPage />} />
-                    <Route path="/settings" element={<SettingsPage />} />
-                    <Route path="/engineering/models" element={<ModelsPage />} />
+                    <Route path="/settings" element={known(<SettingsPage />)} />
+                    <Route path="/engineering/models" element={known(<ModelsPage />)} />
                     <Route path="/engineering/crop" element={<Navigate to="/engineering/parts?ptab=area" replace />} />
                     <Route
                       path="/engineering/detection"
-                      element={<DetectionPage />}
+                      element={<ForStation agc={<Navigate to="/engineering/setup" replace />} other={<DetectionPage />} />}
                     />
                     <Route path="/engineering/setup" element={<SetupPage />} />
                     <Route

@@ -112,7 +112,13 @@ async function launch() {
       /* closed */
     }
     proc.kill();
-    setTimeout(() => rmSync(profile, { recursive: true, force: true }), 1500);
+    setTimeout(() => {
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+      } catch {
+        /* the browser still holds a file: Windows cleans its temp folder */
+      }
+    }, 1500);
   };
   await send("Page.enable");
   await send("Runtime.enable");

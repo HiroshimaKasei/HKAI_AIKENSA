@@ -1,5 +1,5 @@
 // The tray of an AGC machine (branch agc): its positions (live picture before an inspection, result picture
-// after) with what each gave, and the two tray marker crops. Used by 検査 and 日常点検.
+// after) with what each gave, and the two tray marker crops. Used by 検査 (rows and badges also elsewhere).
 import { Alert, Badge, Box, Card, Group, Image, Stack, Text, Tooltip } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import { agcMarkerUrl, agcStripUrl, type AgcPhase, type AgcStatus } from "@/api/client";
@@ -128,7 +128,7 @@ export function AgcTrayCard({ s, tick }: { s: AgcStatus; tick: number }) {
   const phase = currentPhase(s);
   const view = phase ? s.last[phase] : null;
   const result = view?.result as
-    | { positions?: AgcPosition[]; markers?: (number | null)[]; error?: string }
+    | { positions?: AgcPosition[]; markers?: (number | null)[]; error?: string; iv4?: boolean }
     | undefined;
   const positions = result?.positions ?? [];
   const n = s.part?.positions ?? 5;
@@ -144,8 +144,13 @@ export function AgcTrayCard({ s, tick }: { s: AgcStatus; tick: number }) {
         )}
       </Group>
       <Stack gap="sm">
+        {result?.iv4 && (
+          <Alert color="blue" py={6}>
+            {t("agc.resIv4")}
+          </Alert>
+        )}
         {result?.error && (
-          <Alert color="red" py={6} title={t("agc.errorBadge")}>
+          <Alert color="red" py={6} title={t(view?.source === "ui" ? "agc.errorBadgeUi" : "agc.errorBadge")}>
             {result.error}
           </Alert>
         )}
@@ -155,7 +160,8 @@ export function AgcTrayCard({ s, tick }: { s: AgcStatus; tick: number }) {
             index={i + 1}
             st={s.statuses[i] ?? null}
             pos={positions[i]}
-            src={s.part ? (phase ? agcStripUrl(i + 1, phase, v) : agcStripUrl(i + 1, "live", tick)) : null}
+            // a result without pictures: a failed inspection, a lot the IV4 sensor checked
+            src={!s.part || (phase && !view?.jpegs) ? null : phase ? agcStripUrl(i + 1, phase, v) : agcStripUrl(i + 1, "live", tick)}
           />
         ))}
         {s.part && (

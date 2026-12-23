@@ -49,11 +49,11 @@ class SideCheck(_Strict):
 
 
 class CenterCheck(_Strict):
-    """Classifier on tiles between the two end tiles: every tile must be ``ok_class``."""
+    """Classifier on tiles between the two end tiles: all must be ``ok_class`` (name; older files: id)."""
 
     enabled: bool = True
     model: str
-    ok_class: int = 0
+    ok_class: int | str = 0
     tile_width: int = Field(128, ge=1)
     overlap_pct: float = Field(0.0, ge=0, lt=100)
     pad: Pad = (0, 0, 0, 0)
@@ -98,7 +98,7 @@ class TrayMarkers(_Strict):
     left: Quad
     right: Quad
     size: tuple[int, int] = (512, 512)
-    expected_ids: tuple[int, int]
+    expected_ids: tuple[int, int]  # the numbers of the markers: class "m_2" = 2
     mismatch_error: dict[int, int] = Field(
         default_factory=dict, description="instruction -> pallet error value when the markers do not match"
     )
@@ -179,7 +179,10 @@ def save_part(path: Path, part: AgcPart) -> None:
 
 
 class AgcParts:
-    """The part files of this PC (``data/agc/parts``), looked up by id or by the PLC's part number."""
+    """The part files of this PC (``data/agc/parts``), looked up by id or by the PLC's part number.
+
+    A file that cannot be used (:meth:`problems`) takes only itself out: the other parts go on, and for this
+    one the PLC gets "every position NG" with the reason."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -188,20 +191,43 @@ class AgcParts:
     def files(self) -> list[Path]:
         return sorted(self.folder.glob("*.yaml")) if self.folder.is_dir() else []
 
-    def all(self) -> list[AgcPart]:
-        out = []
-        for f in self.files():
+    def _load(self, f: Path) -> AgcPart:
+        hit = self._cache.get(f)
+        try:
             mtime = f.stat().st_mtime_ns
-            hit = self._cache.get(f)
             if hit is None or hit[0] != mtime:
-                hit = (mtime, load_part(f))
-                self._cache[f] = hit
-            out.append(hit[1])
-        ids = [p.id for p in out]
-        codes = [p.plc_code for p in out]
-        if len(set(ids)) != len(ids) or len(set(codes)) != len(codes):
-            raise ValueError("two AGC part files have the same id or PLC part number")
-        return out
+                hit = self._cache[f] = (mtime, load_part(f))
+        except OSError:  # another program holds the file for a moment: what was read last
+            if hit is None or not f.exists():
+                raise
+        return hit[1]
+
+    def read(self) -> tuple[list[AgcPart], dict[str, str]]:
+        """The parts that can be used, and for every other file why not (file name -> reason)."""
+        found: dict[Path, AgcPart] = {}
+        bad: dict[str, str] = {}
+        for f in self.files():
+            try:
+                found[f] = self._load(f)
+            except Exception as exc:
+                bad[f.name] = f"cannot be read: {' '.join(str(exc).split())[:300]}"
+        # a copy made in the folder has the id of the first: the file named after the part is the part
+        for f, p in list(found.items()):
+            twins = [g for g, q in found.items() if q.id == p.id and g != f]
+            if twins and f.stem != p.id:
+                bad[f.name] = f"has the id {p.id} of {twins[0].name}"
+        found = {f: p for f, p in found.items() if f.name not in bad}
+        for f, p in found.items():  # which of them the PLC means cannot be told: neither
+            twins = [g for g, q in found.items() if q.plc_code == p.plc_code and g != f]
+            if twins:
+                bad[f.name] = f"has the PLC part number {p.plc_code} of {twins[0].name}"
+        return [p for f, p in found.items() if f.name not in bad], bad
+
+    def all(self) -> list[AgcPart]:
+        return self.read()[0]
+
+    def problems(self) -> dict[str, str]:
+        return self.read()[1]
 
     def get(self, part_id: str) -> AgcPart:
         for p in self.all():

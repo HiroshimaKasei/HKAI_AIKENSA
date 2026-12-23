@@ -5,11 +5,13 @@ const en: Translation = {
     title: "Inspection Software",
     backend: "Server",
     cameraWarning: "Camera problem — inspection is not possible",
+    cameraWarningView: "Tape camera problem — trays are still inspected",
   },
   camProblem: {
     openSettings: "Open Settings → Cameras",
     footer:
       "No inspection until the camera is back. This message disappears by itself once it is fixed.",
+    footerView: "The tape camera is only for looking. This message disappears by itself once it is fixed.",
     driver: {
       title: "The camera driver is not installed",
       steps:
@@ -17,6 +19,8 @@ const en: Translation = {
     },
     none_connected: {
       title: "No camera is detected",
+      stepsAgc:
+        "Check that the USB3 cable of the inspection camera is firmly plugged in at the camera and at the PC (blue USB3 port).\nCheck that the LED on the back of the camera is on. If it is off, check the cable, USB hub and power.\nUnplug and replug the cable and wait about 10 seconds (it reconnects by itself).\nIf still not detected, make sure no other camera software (IC Capture …) is running, then restart the PC.",
       steps:
         "Check that the USB3 cables of both cameras are firmly plugged in at the camera and at the PC (blue USB3 port).\nCheck that the LED on the back of each camera is on. If it is off, check the cable, USB hub and power.\nUnplug and replug the cable and wait about 10 seconds (it reconnects by itself).\nIf still not detected, make sure no other camera software (IC Capture …) is running, then restart the PC.",
     },
@@ -27,6 +31,8 @@ const en: Translation = {
     },
     not_chosen: {
       title: "No camera is assigned to {{cam}}",
+      stepsAgc:
+        "In Settings → Cameras, choose the connected camera (serial number) for {{cam}} and save.\nCheck on the camera image that it sees the tray.",
       steps:
         "In Settings → Cameras, choose the connected camera (serial number) for {{cam}} and save.\nCheck left / right on the camera images.",
     },
@@ -94,6 +100,7 @@ const en: Translation = {
   thisPc: {
     title: "This PC",
     help: "This PC's station name, machine number and kind of machine. The name is shown in the header and on exports. Camera and PLC details are on the other tabs.",
+    helpAgc: "This PC's station name and kind of machine. The name is shown in the header and on exports. Camera and PLC details are on the other tabs.",
     name: "Station name",
     nameHelp: "Any name (e.g. Line 2, Line 3 JC2D); can be changed at any time",
     namePlaceholder: "e.g. Line 2",
@@ -188,6 +195,7 @@ const en: Translation = {
     worker: "For workers",
     engineer: "For engineers",
     workerHelp: "Daily work: start-up, daily check, part selection, inspection, reading results, when something goes wrong.",
+    workerHelpAgc: "Daily work: start-up, inspection, reading results, when something goes wrong.",
     engineerHelp: "Installation and settings: the PC, cameras, calibration, PLC, parts & recipes, models, data acquisition, maintenance.",
     contents: "Contents",
     pdf: "PDF",
@@ -717,6 +725,8 @@ const en: Translation = {
     copyClose: "Close",
     cameraRoles: "Camera roles (cam1 = left / cam2 = right)",
     cameraRolesAgc: "Camera assignment (cam1 = inspection camera / cam2 = tape camera)",
+    cameraRolesHelpAgc:
+      "Choose by serial number which physical camera is the inspection camera. Check in the live view that it sees the tray. Saved on this PC only; saving restarts the cameras that changed.",
     cameraRolesHelp:
       "Choose by serial number which physical camera is cam1 / cam2. Check left / right in the live view. Saved on this PC only; saving restarts the cameras that changed.",
     device: "Camera (serial number)",
@@ -1061,7 +1071,9 @@ const en: Translation = {
     },
     stepHelp: {
       lock: "Settings → Lock: with a password, only people who know it can open the engineering pages (setup, settings and so on). Inspection and the daily check work as before.",
+      lockAgc: "Settings → Lock: with a password, only people who know it can open the engineering pages (setup, settings and so on). The PLC's inspections and the pages under Production work as before.",
       pc: "Station name (header, exports), machine number (MySQL) and kind of machine. Done once it has a name.",
+      pcAgc: "Station name (header, exports) and kind of machine. Done once it has a name.",
       install:
         "AIKENSA is running. Without a GPU the inspection runs on the CPU, only slowly (scripts\\setup.ps1, aikensa ml check).",
       cameras: "Settings → Cameras: which camera is camera 1 / camera 2, 180° rotation, frame rate. Done when both run.",
@@ -1072,7 +1084,7 @@ const en: Translation = {
       camerasAgc: "Settings → Cameras: choose the inspection camera (cam1, IC4). Done when it runs (the tape camera is view only: inspection works without it). The AGC uses no lens / homography calibration.",
       plc: "Settings → AGC: listen address and port (502). Done when listening; PLC turns done when the PLC connects. If it never connects, run scripts\\agc-firewall.ps1 once in an administrator PowerShell.",
       agc_parts: "Once, from the old AGC folder: backend\\.venv\\Scripts\\python.exe -m aikensa agc import-legacy <old AGC folder> --apply (part files and the 22 AI models; --results also the counters). Then check the positions on Parts & recipes.",
-      agc_mysql: "Settings → MySQL: login and connection test. When the table is missing: Settings → AGC → Prepare the table. A PC without MySQL may stay at \"check\".",
+      agc_mysql: "Settings → MySQL: login and connection test. When the table is missing: Settings → AGC → Prepare the table. On a PC without MySQL switch it OFF in Settings → MySQL (it may stay at \"check\").",
     },
     st: { ok: "Done", warn: "Check", todo: "To do" },
     partCounts: "{{enabled}} parts on this station · {{ready}} with AI models ready · {{crop}} with old crop values left on this PC",
@@ -1969,7 +1981,7 @@ const en: Translation = {
     clash: "The same bit is used twice",
   },
   agc: {
-    modelsHelp: "The AI models the AGC parts use. To replace one, link the new file to its slot (alias) in PowerShell on this PC:",
+    modelsHelp: "The AI models the AGC parts use. To replace one, open PowerShell in the AIKENSA folder of this PC and link the new file to its slot (alias):",
     part: "Part",
     noPart: "Waiting for the PLC's part",
     lot: "Lot",
@@ -1986,7 +1998,7 @@ const en: Translation = {
     plcConnected: "connected",
     plcWaiting: "waiting",
     plcDown: "server stopped",
-    noParts: "No AGC part files. Import them from the old AGC folder with aikensa agc import-legacy.",
+    noParts: "No AGC part files. Import them once from the old AGC folder (PowerShell in the AIKENSA folder): backend\\.venv\\Scripts\\python.exe -m aikensa agc import-legacy <old AGC folder> --apply",
     error: "Could not inspect: {{message}}",
     showResult: "Result of the {{phase}}",
     showLive: "Live (current picture)",
@@ -2011,9 +2023,10 @@ const en: Translation = {
     todayTotal: "Today total",
     adjust: "Correct the counts",
     reset: "Reset the lot counts",
+    resetConfirm: "Reset the lot counts to 0? (Today's counts are kept.)",
     inspectSet: "Inspect",
     inspectTape: "Tape check",
-    inspectHint: "An inspection from the screen is stored and shown only; nothing is sent to the PLC.",
+    inspectHint: "An inspection from the screen is not sent to the PLC. The tape check counts and goes to MySQL.",
     tapeCamera: "Tape camera",
     setNone: "none",
     setSave: "Save",
@@ -2117,6 +2130,7 @@ const en: Translation = {
     edModel: "Model: {{model}}",
     edCenter: "Centre check",
     edCenterHelp: "Checks the centre tiles (off on the old AGC).",
+    edCenterNoModel: "Not possible: this part's centre model is not a classifier (off on the old AGC too).",
     edConf: "Detection threshold",
     edConfHelp: "Lower finds more (old AGC: 0.2).",
     edIv4: "IV4 lots take the IV4 sensor's result",
@@ -2147,7 +2161,9 @@ const en: Translation = {
     edReCounts: "Re-inspection counts for the lot too",
     edReCountsHelp: "Old AGC: not counted (off).",
     errorBadge: "Inspection error → all NG to the PLC",
+    errorBadgeUi: "Inspection error (from the screen, nothing sent to the PLC)",
     resError: "The inspection failed. The PLC got every position NG. Not counted, not sent to MySQL.",
+    resErrorUi: "The inspection from the screen failed. Nothing was sent to the PLC. Not counted, not sent to MySQL.",
     source_error: "error",
     setPrepare: "Prepare the table",
     setPrepareHelp: "Makes the database, table, columns and indexes of the old AGC (only what is missing; existing data is not changed). The MySQL login needs CREATE / ALTER rights.",
@@ -2234,6 +2250,8 @@ const en: Translation = {
     title: "Data acquisition",
     explain:
       "Saves images only, without inspecting (no verdict, no counters, no MySQL). Use it to collect training images for a new part or model. Choose what to save and where, then press Capture (or the inspect button).",
+    explainAgc:
+      "Saves images only, without inspecting (no verdict, no counters, no MySQL). Use it to collect training images for a new part or model. Choose the cameras and where to save, then press Capture.",
     saved: "Saved: {{files}} ({{total}} images in the folder)",
     recent: "Recent images",
     inFolder: "This folder: {{n}} images",
@@ -2443,12 +2461,14 @@ const en: Translation = {
     lock: "Lock",
     lockHint: "Leave engineering mode and lock it",
     forgot: "If you do not know the password, ask the person in charge of the machine (it can be reset). Inspection and the daily check work without it.",
+    forgotAgc: "If you do not know the password, ask the person in charge of the machine (it can be reset). The inspection runs without it.",
     damaged:
       "The password file cannot be read, so engineering stays locked. Double-click bat\\reset-password.bat in the AIKENSA folder of this PC to open it (then set the password again).",
     title: "Engineering password",
     isSet: "Password set",
     isOpen: "No password: open for everybody",
     help: "With a password, these are locked: setup, parts, models, detection, acquisition, calibration, I/O, settings, system, and the adjustments on the inspection and daily check pages. Only the browser that was unlocked can use them. After a restart of AIKENSA everything is locked.",
+    helpAgc: "With a password, these are locked: setup, parts, models, data acquisition, I/O, settings and system. The PLC's inspections and the pages under Production work as before. Only the browser that was unlocked can use the locked pages. After a restart of AIKENSA everything is locked.",
     onlyHere: "The first password can only be set on the screen of this station PC.",
     current: "Current password",
     new: "New password",

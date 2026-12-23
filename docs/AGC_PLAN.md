@@ -43,7 +43,7 @@ with the 22 real models: PLC words through the virtual PLC, a real Modbus client
   and drive the AGC sender (its 接続テスト checks the AGC table);
 - 検査 on an AGC station = the AGC screen (5 positions live / result, status per position, lot / serial, PLC
   instruction and connection, lot / today counts, 時間当たり, 本日合計, +/−, リセット, 社員番号, 検査 / テープ検査,
-  manual part for 日常点検, tape camera). Manual sections worker#inspection-agc and engineer#agc (ja / en / id);
+  manual part for 日常点検, tape camera). Manual sections for workers and engineers (ja / en / id; since 2026-12-23 see C2);
 - a part change loads and runs the part's models once in the background (the first tray is not slowed down by model
   loading: ~20 s cold when the tray comes right after the part).
 
@@ -70,10 +70,44 @@ What was planned for B (kept for reference):
 - 品番・レシピ管理: the AGC part editor (positions and tray markers dragged on a fresh camera picture, checks per
   phase, names, PLC number, marker check; テスト on a fresh frame without saving; save with a backup in
   data/agc/part_history/<id>/, 履歴 → back to a version); the selected part follows a saved file at the next tray;
-- manual sections worker#inspection-agc, engineer#io-agc, engineer#parts-agc (ja / en / id).
+- manual sections for the inspection, the I/O and the part pages (ja / en / id; since 2026-12-23 see C2).
+
+**C2. Kept level with main** (2026-12-23; `main` 8e24306 merged into `agc`)
+- engineering password (設定 → ロック): the PLC cycle does not go through the API and goes on while locked; 検査,
+  検査結果, the counters and the status are on the worker list (`api/lock_gate.py`), the AGC / DIO settings, part files,
+  registers and the virtual PLC are not (`test_locked_engineering_leaves_the_line_running`);
+- **classes by name** (main did it for clips): a part file names the two classes of each keypoint model, Δx = x(second) -
+  x(first), and the class "no part". Needed: the legacy J59J tape-right models have (MARKER, WS), all others (WS,
+  MARKER). Files with ids are rewritten once, with the names of the models linked when they were written
+  (`agc/class_names.py`, the file with ids is kept). A model without a named class or of another kind is refused:
+  every position NG, the reason on the screen and in セットアップ. The same when the names cannot be told (the model
+  linked at that time is gone): never guessed. Tray markers go by the number in their class name (`m_2`);
+- **one bad file in `data/agc/parts` stops only its own part** (before: the PLC got no answer for any part): a file
+  that is no part, a copy with the id of another, two files with one PLC number. The PLC gets every position NG for it,
+  the reason is on the screen, in the results and in セットアップ (`AgcParts.read`);
+- `agc import-legacy --apply` a second time keeps the models that are linked by now (`--overwrite` replaces them);
+- the dashboard counts the AGC's trays (before: always 0): one position = one inspection, tape checks only, the last
+  check of a serial; NG reasons per end; PLC, lot and serial instead of the 2-camera line's part bar;
+- not on an AGC station any more: 日常点検 on the dashboard, the 100 mm gauge and its SAM 2 download, 検出ビューア,
+  キャリブレーション, 設定 → 検査画面 / 画像の共有 / モデル更新 / SAM 2 / アシスタント / エージェント, モデル管理 except the
+  list of models. They read the 2-camera line's part files and inspections;
+- a problem of the tape camera alone says so (orange, "trays are still inspected"); 終了 and another kind of machine are
+  refused while a tray is inspected, and at the end the running tray is finished before the cameras stop; an
+  inspection from the screen that fails no longer says that the PLC got NG, and counts only when the PLC has sent a lot
+  and a serial; an IV4 lot shows the sensor's result per position; the lot counts are reset after a question;
+- the MySQL login is tried at the start and after a change, also when no row waits (before: "connected" without ever
+  having connected; a wrong login showed only after the first tray);
+- the manual: the AGC machine has its own worker manual (`help/worker.agc.<lang>.md`), its parts of the engineer manual
+  (`<!-- agc -->` … `<!-- end -->`), its own pictures and PDFs (`frontend/public/manual/agc/`), made from drawn trays
+  that the real models check (`scripts/agc_manual_scene.py`, `scripts/manual-shots-agc.mjs`); the PDFs have white
+  page margins (`help/manual.css`; those of the 2-camera line are still main's, with dark margins).
+
+**Open, each a piece of work of its own:** replacing an AGC model on the screen (now: `aikensa models add <file.pt> --alias
+AGCJ59JRH/tape_left@current`), released models and part files for AGC machines, sharing AGC pictures for training,
+あい-ちゃん / agent commands that know trays.
 
 **D. On the machine** (prepared 2026-12-21; not run on real hardware yet). Checklist for the client PC:
-0. Install (README.md / engineer manual #setup-agc): close the legacy app and its autostart first (same camera and
+0. Install (README.md / engineer manual #setup): close the legacy app and its autostart first (same camera and
    port 502), `git clone -b agc …`, `bat\setup.bat`, the shortcut. The first start makes an AGC station (the
    `agc` template says `default: true`). Import once: `aikensa agc import-legacy <legacy folder>` (dry run), then
    `--apply` (`--results` keeps the counters). セットアップ on an AGC station: この PC → install → cameras → PLC →
@@ -83,7 +117,9 @@ What was planned for B (kept for reference):
    for BGR8 first and, if the camera only gave Bayer, converted with `COLOR_BayerRG2BGR`, which swaps red / blue
    (the 7号機 bug). AIKENSA lets the IC4 SDK convert (always right). Compare a 検査 live picture with the legacy
    app's picture of the same tray (the coloured tape): if the legacy one has red / blue swapped, the models were
-   trained on swapped pictures and need `swap_rb: true` in the model registry (never in code).
+   trained on swapped pictures and need `swap_rb: true` at the model in the part file (`models:`, never in code). The training
+   pictures in the legacy folder (`models/models/tape/*/val_batch0_labels.jpg`) show the tape brown-red: if the
+   real tape is that colour, the models were trained on right colours.
 2. PLC: run `scripts\agc-firewall.ps1` as administrator once (Windows blocks inbound TCP 502); 設定 → AGC address
    (legacy 192.168.3.11) / port 502; the badge says when the PLC is connected; I/O page shows its words.
 3. MySQL: 設定 → MySQL login (needs CREATE / ALTER only for the next step), 接続テスト; 設定 → AGC →

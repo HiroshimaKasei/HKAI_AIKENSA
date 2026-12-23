@@ -12,6 +12,7 @@ Legacy parity (AIKENSA_AGC ``thread/inspection_thread.py``):
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -118,6 +119,13 @@ def _top1(
     return i, pr.names[i], float(pr.probs[i])
 
 
+def _marker(top: tuple[int, str, float]) -> int:
+    """The number of a tray marker: the one its class is named after ("m_2" = 2), whatever class id a newly
+    trained model gives it; without a number in the name the class id."""
+    number = re.search(r"\d+$", top[1])
+    return int(number[0]) if number else top[0]
+
+
 def check_markers(
     frame: np.ndarray,
     part: AgcPart,
@@ -125,14 +133,14 @@ def check_markers(
     models: dict[str, ModelHandle],
     backend: InferenceBackend,
 ) -> tuple[int, tuple[int | None, int | None]]:
-    """(pallet error, (left id, right id)). Without ``tray.check`` the markers are not read: error 0."""
+    """(pallet error, (left, right number)). Without ``tray.check`` the markers are not read: error 0."""
     t = part.tray
     if not t.check:
         return 0, (None, None)
     left, right = tray_marker_images(frame, part)
     handle = models[t.model]
-    lid, _, _ = _top1(backend, handle, left, None)
-    rid, _, _ = _top1(backend, handle, right, None)
+    lid = _marker(_top1(backend, handle, left, None))
+    rid = _marker(_top1(backend, handle, right, None))
     if (lid, rid) == tuple(t.expected_ids):
         return 0, (lid, rid)
     return int(t.mismatch_error.get(instruction, 1)), (lid, rid)

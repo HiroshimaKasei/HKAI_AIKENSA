@@ -51,7 +51,7 @@ export function eventLine(
       const r = d.result as { ok?: number; ng?: number } | undefined;
       const ng = r?.ng ?? 0;
       const phase = t(`agc.phase_${s("phase")}`);
-      return { text: t("agc.evResult", { part: part(s("part")), phase, ok: r?.ok ?? 0, ng }), color: ng ? "red" : "green" };
+      return { text: t("agc.evResult", { part: part(s("part")), phase, ok: r?.ok ?? 0, ng }).trim(), color: ng ? "red" : "green" };
     }
     case "agc.part":
       return d.part ? { text: t("agc.evPart", { part: part(s("part")) }) } : null;

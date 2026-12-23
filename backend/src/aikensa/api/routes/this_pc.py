@@ -117,7 +117,7 @@ def set_this_pc_template(body: ThisPcTemplateIn, state: AppState = Depends(get_s
     rt = state.runtime
     if pcs.source(rt.paths, rt.config.id) != "pc":
         raise HTTPException(409, "a development station (config/stations) is not changed here")
-    if rt.production.state == "busy":
+    if rt.inspecting:
         raise HTTPException(409, "an inspection is running: try again in a moment")
     try:
         pcs.set_template(rt.paths, body.template)

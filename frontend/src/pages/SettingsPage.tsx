@@ -117,7 +117,7 @@ function CameraRoles({ data, fit = false }: { data: CameraSettings; fit?: boolea
           {dirty && <Badge color="orange">{t("calib.adjUnsaved")}</Badge>}
         </Group>
         <Text size="sm" c="dimmed">
-          {t("settings.cameraRolesHelp")}
+          {t(agc ? "settings.cameraRolesHelpAgc" : "settings.cameraRolesHelp")}
         </Text>
         <SimpleGrid cols={{ base: 1, md: Math.max(1, Math.min(data.cameras.length, 3)) }}>
           {data.cameras.map((c) => {
@@ -269,6 +269,7 @@ function CameraRoles({ data, fit = false }: { data: CameraSettings; fit?: boolea
           </Alert>
         )}
         <Checkbox
+          display={agc ? "none" : undefined} // no calibration on the AGC machine
           checked={move}
           onChange={(e) => setMove(e.currentTarget.checked)}
           label={t("settings.moveCalibration")}
@@ -283,7 +284,7 @@ function CameraRoles({ data, fit = false }: { data: CameraSettings; fit?: boolea
           >
             {t("settings.saveRoles")}
           </Button>
-          {assignable.length === 2 && (
+          {assignable.length === 2 && !agc && (
             <Button variant="default" leftSection={<IconArrowsExchange size={16} />} onClick={swap}>
               {t("settings.swap", {
                 a: assignable[0]?.id,
@@ -380,6 +381,11 @@ export function DevicesCard({ data }: { data: CameraSettings }) {
   );
 }
 
+/** Tabs of the 2-camera line: the button, the 検査 page's result time and 日常点検 rule, SAM 2 for 日常点検, and what
+ * only knows its parts and inspections (sharing pictures, released models, あい-ちゃん, commands for agents). */
+const NOT_ON_AGC = ["plc", "display", "share", "updates", "sam", "assistant", "agents"];
+const ONLY_AGC = ["agc", "dio"];
+
 export function SettingsPage() {
   const { t } = useTranslation();
   const { data: status } = useStatus();
@@ -390,7 +396,8 @@ export function SettingsPage() {
     queryFn: api.cameraSettings,
     refetchInterval: 5000,
   });
-  const [tab, setTab] = useState<string | null>(params.get("tab") ?? "pc");
+  const [wanted, setTab] = useState<string | null>(params.get("tab") ?? "pc");
+  const tab = wanted && (agc ? NOT_ON_AGC : ONLY_AGC).includes(wanted) ? "pc" : wanted; // an old link
   useEffect(() => {
     if (params.get("tab")) setTab(params.get("tab")); // a link to another tab while this page is open
   }, [params]);
@@ -424,8 +431,6 @@ export function SettingsPage() {
           ) : (
             <Tabs.Tab value="plc">{t("settings.tabPlc")}</Tabs.Tab>
           )}
-          {/* not on the AGC line: the 検査 page's result time, SAM 2 for 日常点検, and sharing pictures / released
-              models, which go by the 2-camera line's inspections and part files */}
           {!agc && <Tabs.Tab value="display">{t("settings.tabDisplay")}</Tabs.Tab>}
           <Tabs.Tab value="metrics">{t("settings.tabMetrics")}</Tabs.Tab>
           <Tabs.Tab value="storage">{t("settings.tabStorage")}</Tabs.Tab>
@@ -433,8 +438,8 @@ export function SettingsPage() {
           <Tabs.Tab value="mysql">{t("settings.tabMysql")}</Tabs.Tab>
           {!agc && <Tabs.Tab value="updates">{t("settings.tabUpdates")}</Tabs.Tab>}
           {!agc && <Tabs.Tab value="sam">{t("settings.tabSam")}</Tabs.Tab>}
-          <Tabs.Tab value="assistant">{t("settings.tabAssistant")}</Tabs.Tab>
-          <Tabs.Tab value="agents">{t("settings.tabAgents")}</Tabs.Tab>
+          {!agc && <Tabs.Tab value="assistant">{t("settings.tabAssistant")}</Tabs.Tab>}
+          {!agc && <Tabs.Tab value="agents">{t("settings.tabAgents")}</Tabs.Tab>}
           <Tabs.Tab value="lock">{t("settings.tabLock")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="pc" style={panel}>
@@ -442,7 +447,7 @@ export function SettingsPage() {
             <Stack gap="xs">
               <Title order={4}>{t("thisPc.title")}</Title>
               <Text size="sm" c="dimmed">
-                {t("thisPc.help")}
+                {t(agc ? "thisPc.helpAgc" : "thisPc.help")}
               </Text>
               <ThisPcForm />
             </Stack>

@@ -955,13 +955,15 @@ def mcp_call(
 def agc_import_legacy(
     folder: Annotated[Path, typer.Argument(help="The legacy AGC app's folder, e.g. ..\\AIKENSA_AGC")],
     apply: Annotated[bool, typer.Option(help="Write the part files and copy the checkpoints")] = False,
-    overwrite: Annotated[bool, typer.Option(help="Replace AGC part files that exist already")] = False,
+    overwrite: Annotated[
+        bool, typer.Option(help="Replace part files / models that are here already")
+    ] = False,
     results: Annotated[bool, typer.Option(help="Also copy the legacy results DB (counters go on)")] = False,
     station: StationOpt = None,
 ) -> None:
     """AGC part files (data/agc/parts), their checkpoints (model registry) and optionally the results DB from
     the legacy AGC app. Dry run unless --apply. The legacy folder is only read; its mysql/id.yaml never."""
-    from aikensa.agc.class_names import name_classes
+    from aikensa.agc.class_names import name_classes, named
     from aikensa.agc.legacy import LEGACY_DB, legacy_models, legacy_parts
     from aikensa.agc.parts import save_part
     from aikensa.agc.store import AgcStore
@@ -976,22 +978,32 @@ def agc_import_legacy(
         state = "exists" if dest.is_file() else "new"
         typer.echo(f"PART   {p.id:14s} PLC {p.plc_code}  results {p.result_part}  {p.name.ja}  ({state})")
         typer.echo(f"       off as in the legacy: {p.legacy.get('bypassed_in_legacy')}")
-        if apply and (overwrite or not dest.is_file()):
-            save_part(dest, p)
     models = legacy_models(folder, parts)
     used = {r.alias for p in parts for r in p.models.values()}
     missing = sorted(used - {a for _f, a in models})
     reg = ModelRegistry(paths.models_dir) if apply else None
+    if reg is not None:
+        name_classes(paths.agc_parts_dir, reg)  # files with class ids: of the models linked until now
+    old_app: dict[str, str] = {}  # alias -> the legacy app's own checkpoint
     for f, alias in models:
         if reg is not None:
-            e = reg.add(f, alias, source=f"AIKENSA_AGC/{f.relative_to(folder).as_posix()}")
-            typer.echo(f"MODEL  {alias:32s} {e.sha256[:12]}")
+            e = reg.add(f, source=f"AIKENSA_AGC/{f.relative_to(folder).as_posix()}")
+            old_app[alias] = e.sha256
+            now = reg.aliases().get(alias)
+            if now is None or overwrite:
+                reg.set_alias(alias, e.sha256)
+            kept = "" if now in (None, e.sha256) or overwrite else f"  (kept: {str(now)[:12]} is linked)"
+            typer.echo(f"MODEL  {alias:32s} {e.sha256[:12]}{kept}")
         else:
             typer.echo(f"MODEL  {alias:32s} {f.relative_to(folder).as_posix()}")
     for alias in missing:
         typer.echo(f"MISSING {alias}", err=True)
-    if reg is not None:
-        name_classes(paths.agc_parts_dir, reg)  # the legacy checks go by class id
+    for p in parts if reg is not None else []:
+        assert reg is not None
+        dest = paths.agc_parts_dir / f"{p.id}.yaml"
+        if overwrite or not dest.is_file():
+            # the legacy checks go by class id: the names in the legacy app's own checkpoints
+            save_part(dest, named(p, lambda alias: reg.info(old_app[alias])["names"]))
     if results:
         db = folder / LEGACY_DB
         if not db.is_file():

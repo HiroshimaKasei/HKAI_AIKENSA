@@ -6,26 +6,36 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
 import type { components } from "@/api/schema";
+import { useAgc } from "@/hooks/useAgc";
 
 type Problem = components["schemas"]["CameraProblemOut"];
 type Kind = Problem["kind"];
 
 export function CameraProblems({ problems }: { problems: Problem[] }) {
   const { t } = useTranslation();
+  const agc = useAgc();
   if (problems.length === 0) return null;
+  const viewOnly = problems.every((p) => p.view_only); // the AGC's tape camera: trays are inspected without it
   // one block per kind: "no camera connected" for cam1 and cam2 is one message
   const groups = new Map<Kind, Problem[]>();
   for (const p of problems) groups.set(p.kind, [...(groups.get(p.kind) ?? []), p]);
 
   return (
-    <Alert color="red" variant="filled" mb="md" icon={<IconAlertTriangle size={24} />} title={t("app.cameraWarning")}>
+    <Alert
+      color={viewOnly ? "orange.8" : "red"}
+      variant="filled"
+      mb="md"
+      icon={<IconAlertTriangle size={24} />}
+      title={t(viewOnly ? "app.cameraWarningView" : "app.cameraWarning")}
+    >
       <Stack gap="md">
         {[...groups.entries()].map(([kind, ps]) => {
           const cams = ps
             .map((p) => p.camera_id)
             .filter(Boolean)
             .join(", ");
-          const steps = t(`camProblem.${kind}.steps`, { cam: cams }).split("\n");
+          const own = agc && (kind === "none_connected" || kind === "not_chosen"); // one camera, no left / right
+          const steps = t(`camProblem.${kind}.${own ? "stepsAgc" : "steps"}`, { cam: cams }).split("\n");
           return (
             <Stack key={kind} gap={4}>
               <Text fw={700} size="lg">
@@ -51,12 +61,12 @@ export function CameraProblems({ problems }: { problems: Problem[] }) {
             to="/settings"
             size="xs"
             variant="white"
-            color="red"
+            color={viewOnly ? "orange" : "red"}
             leftSection={<IconSettings size={14} />}
           >
             {t("camProblem.openSettings")}
           </Button>
-          <Text size="xs">{t("camProblem.footer")}</Text>
+          <Text size="xs">{t(viewOnly ? "camProblem.footerView" : "camProblem.footer")}</Text>
         </Group>
       </Stack>
     </Alert>

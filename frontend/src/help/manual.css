@@ -191,6 +191,12 @@
 }
 
 /* print / PDF: a white A4 page */
+/* the page margins of the PDF follow the color scheme and this background: white, not the dark theme */
+html:has(.manual-print),
+html:has(.manual-print) body {
+  background: #fff !important;
+  color-scheme: light !important;
+}
 .manual-print {
   background: #fff;
   color: #1a1b1e;

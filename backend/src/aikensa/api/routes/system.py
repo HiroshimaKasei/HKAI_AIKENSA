@@ -100,7 +100,7 @@ def quit_app(request: Request, state: AppState = Depends(get_state)) -> QuitInfo
         raise HTTPException(403, "AIKENSA can only be quit on the station PC itself.")
     if info.reason == "dev":
         raise HTTPException(501, "Quit is not available when the server runs with --reload.")
-    if state.runtime.production.state == "busy":
+    if state.runtime.inspecting:
         raise HTTPException(409, "An inspection is running; quit when it has finished.")
     lifecycle.request_quit()
     log.info("quit requested from the UI (%s)", request.client.host if request.client else "?")

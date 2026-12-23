@@ -605,6 +605,18 @@ def test_manual_search() -> None:
     assert m.ids("ja") == m.ids("en") == m.ids("id")
 
 
+def test_manual_of_the_agc_machine() -> None:
+    """Branch agc: its own worker manual and its own parts of the engineer manual (nothing of 日常点検)."""
+    folder = REPO_ROOT / "frontend" / "src" / "help"
+    agc, line = Manual(folder, agc=True), Manual(folder)
+    assert agc.ids("ja") == agc.ids("en") == agc.ids("id")
+    own, other = set(agc.ids("ja")), set(line.ids("ja"))
+    assert {"worker#inspection", "engineer#agc", "engineer#dio", "engineer#parts", "engineer#io"} <= own
+    assert {"worker#daily-check", "engineer#calibration", "engineer#sam"} <= other - own
+    text = "".join(s.text for lang in ("ja", "en", "id") for s in agc._load(lang)[0])
+    assert "<!--" not in text and "<!--" not in "".join(s.text for s in line._load("ja")[0])
+
+
 def result(i: int, values: list[float], status: str) -> dict[str, Any]:
     spec = [20.0, 30.0]
     meas = {

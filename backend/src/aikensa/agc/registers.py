@@ -206,6 +206,7 @@ class LotSerial:
     def __init__(self) -> None:
         self.lot: str | None = None
         self.serial: str | None = None
+        self._sent = [False, False]  # did the PLC ever send a lot / a serial
 
     def update(self, w: PlcWords) -> bool:
         """Take the PLC's words; True when lot or serial changed."""
@@ -214,7 +215,13 @@ class LotSerial:
             self.lot = w.lot
         if not w.serial_empty or self.serial is None:
             self.serial = w.serial
+        self._sent = [self._sent[0] or not w.lot_empty, self._sent[1] or not w.serial_empty]
         return (self.lot, self.serial) != before
+
+    @property
+    def known(self) -> bool:
+        """Both come from the PLC (before that the screens show zeros, as the legacy did)."""
+        return all(self._sent)
 
 
 # -- encoding -----------------------------------------------------------------------------------------

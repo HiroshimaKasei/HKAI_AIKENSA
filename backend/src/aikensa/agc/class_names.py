@@ -4,52 +4,101 @@ A class id is only the position of a name in the list a model was trained with, 
 legacy J59J tape-right models have (MARKER, WS), all others (WS, MARKER). Δx = x(second) - x(first), so a
 retrained model with its classes in another order would turn the sign around. ``name_classes`` writes the
 names into the part files that still use ids (first = 0, second = 1, the legacy rule), once: at the start,
-after ``aikensa agc import-legacy``, before ``aikensa models add`` links a model, and when an older version
-of a file comes back. The file with ids goes to ``part_history/<id>/class-ids/``. The same idea as
-``engine/class_names.py`` for the part files of the 2-camera line.
+before ``aikensa models add`` / ``agc import-legacy`` link a model, and when an older version of a file comes
+back. The file with ids goes to ``part_history/<id>/class-ids/``. The same idea as ``engine/class_names.py``
+for the part files of the 2-camera line.
+
+Names that cannot be told are never guessed: ``by_id`` lists what still goes by id, and such a part is
+refused (every position NG with the reason) until the file names its classes. The tray markers need no names:
+the number of a marker is in its class name (``m_2``, agc/tray.py).
 """
 
 from __future__ import annotations
 
 import logging
 import shutil
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from aikensa.agc.parts import CHECK_PHASES, AgcPart, SideCheck, load_part, save_part
+from aikensa.agc.parts import CHECK_PHASES, AgcPart, CenterCheck, SideCheck, load_part, save_part
 
 log = logging.getLogger(__name__)
-IMPORT = timedelta(hours=1)  # import-legacy writes the part files first, then links the models
+IMPORT = timedelta(hours=1)  # an older import-legacy wrote the part files first, then linked the models
+Names = Callable[[str], dict[int, str]]  # model alias -> class id -> name
 
 
-def _sides(part: AgcPart) -> list[tuple[str, SideCheck]]:
-    return [(f"{ph}.{s}", getattr(part.phase(ph), s)) for ph in CHECK_PHASES for s in ("left", "right")]
+def _sides(part: AgcPart) -> list[SideCheck]:
+    return [getattr(part.phase(ph), s) for ph in CHECK_PHASES for s in ("left", "right")]
+
+
+def _centers(part: AgcPart) -> list[CenterCheck]:
+    """The centre checks with a classifier (the imported detectors cannot do this check)."""
+    found = [part.phase(ph).center for ph in CHECK_PHASES]
+    return [c for c in found if c is not None and part.models[c.model].task == "classify"]
 
 
 def uses_ids(part: AgcPart) -> bool:
-    return isinstance(part.absent_class, int) or any(c.classes is None for _, c in _sides(part))
+    return (
+        isinstance(part.absent_class, int)
+        or any(c.classes is None for c in _sides(part))
+        or any(isinstance(c.ok_class, int) for c in _centers(part))
+    )
 
 
-def named(part: AgcPart, registry: Any, when: datetime) -> AgcPart:
-    """The part with class names for its ids: of the models that were linked at ``when``. What cannot be told
-    (a model that is not here, or without these ids) keeps its ids."""
+def by_id(part: AgcPart) -> list[str]:
+    """The models whose classes a running check still knows only by id."""
+    out = [c.model for c in _sides(part) if c.enabled and c.classes is None]
+    out += [c.model for c in _centers(part) if c.enabled and isinstance(c.ok_class, int)]
+    if isinstance(part.absent_class, int):
+        out.append(part.presence_model)
+    return sorted(set(out))
+
+
+def linked_names(registry: Any, when: datetime) -> Names:
+    """The classes of the models that were linked at ``when``."""
+
+    def names(alias: str) -> dict[int, str]:
+        first = min((d for d in _since(registry, alias) if d), default=None)
+        if first is not None and first > when + IMPORT:
+            raise LookupError("no model was linked when the part file was written")
+        info = registry.info(registry.linked_at(alias, when, IMPORT))
+        return {int(k): str(n) for k, n in info["names"].items()}
+
+    return names
+
+
+def _since(registry: Any, alias: str) -> list[datetime | None]:
+    d = registry.alias_detail(alias)
+    dates = [x.get("since") for x in (d, *d["history"])]
+    return [datetime.fromisoformat(x) if x else None for x in dates] if all(dates) else [None]
+
+
+def named(part: AgcPart, names_of: Names) -> AgcPart:
+    """The part with class names for its ids. What cannot be told (a model that is not here or cannot be
+    read, or without these ids) keeps its ids."""
+    known: dict[str, dict[int, str]] = {}
 
     def names(model: str) -> dict[int, str]:
-        ref = part.models[model]
-        try:
-            info = registry.info(registry.linked_at(ref.alias, when, IMPORT))
-            return {int(k): str(n) for k, n in info["names"].items()}
-        except Exception as exc:
-            log.warning("%s: the classes of %s are not known: %s", part.id, ref.alias or ref.file, exc)
-            return {}
+        if model not in known:
+            alias = str(part.models[model].alias or part.models[model].file)
+            try:
+                known[model] = names_of(alias)
+            except Exception as exc:
+                log.warning("%s: the classes of %s are not known: %s", part.id, alias, exc)
+                known[model] = {}
+        return known[model]
 
     out = part.model_copy(deep=True)
-    for _, c in _sides(out):
+    for c in _sides(out):
         if c.classes is None and {0, 1} <= set(have := names(c.model)) and have[0] != have[1]:
             c.classes = (have[0], have[1])
-    if isinstance(out.absent_class, int) and out.absent_class in (have := names(out.presence_model)):
-        out.absent_class = have[out.absent_class]
+    for m in _centers(out):
+        if isinstance(m.ok_class, int):
+            m.ok_class = names(m.model).get(m.ok_class, m.ok_class)
+    if isinstance(out.absent_class, int):
+        out.absent_class = names(out.presence_model).get(out.absent_class, out.absent_class)
     return out
 
 
@@ -61,7 +110,7 @@ def name_classes(folder: Path, registry: Any) -> list[str]:
             part = load_part(f)
             if not uses_ids(part):
                 continue
-            new = named(part, registry, datetime.fromtimestamp(f.stat().st_mtime))
+            new = named(part, linked_names(registry, datetime.fromtimestamp(f.stat().st_mtime)))
             if new == part:
                 continue
             keep = folder.parent / "part_history" / part.id / "class-ids"
@@ -79,9 +128,12 @@ def name_classes(folder: Path, registry: Any) -> list[str]:
 def unknown_classes(part: AgcPart, model: str, names: dict[int, str]) -> list[str]:
     """The class names a part's checks need from ``model`` and it does not have."""
     want: list[str] = []
-    for _, c in _sides(part):
+    for c in _sides(part):
         if c.enabled and c.model == model and c.classes is not None:
             want += c.classes
+    want += [
+        m.ok_class for m in _centers(part) if m.enabled and m.model == model and isinstance(m.ok_class, str)
+    ]
     if part.presence_model == model and isinstance(part.absent_class, str):
         want.append(part.absent_class)
     return sorted(set(want) - set(names.values()))

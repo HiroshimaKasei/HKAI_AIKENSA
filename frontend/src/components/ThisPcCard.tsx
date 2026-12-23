@@ -17,6 +17,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type ThisPc } from "@/api/client";
+import { useAgc } from "@/hooks/useAgc";
 import { uiLang } from "@/partLabel";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -31,6 +32,7 @@ export function useThisPc() {
 
 export function ThisPcForm({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
+  const agc = useAgc();
   const qc = useQueryClient();
   const q = useThisPc();
   const [name, setName] = useState("");
@@ -147,6 +149,7 @@ export function ThisPcForm({ compact = false }: { compact?: boolean }) {
           }
         />
         <NumberInput
+          display={agc ? "none" : undefined} // only the 2-camera line's MySQL table has it
           label={t("thisPc.machineNo")}
           description={compact ? undefined : t("thisPc.machineNoHelp")}
           value={no}

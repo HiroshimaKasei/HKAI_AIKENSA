@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   Group,
+  Modal,
   SimpleGrid,
   Stack,
   Text,
@@ -47,6 +48,7 @@ export function AgcInspectionPage() {
   const prod = useProduction();
   const [tick, setTick] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
   useEffect(() => {
     const id = window.setInterval(() => setTick((n) => n + 1), 700);
     return () => window.clearInterval(id);
@@ -156,9 +158,9 @@ export function AgcInspectionPage() {
       >
         <AgcTrayCard s={s} tick={tick} />
 
-        {/* counters, operator, buttons, tape camera */}
+        {/* counters, operator, buttons, tape camera: every card keeps its height, the column scrolls */}
         <Stack gap="sm" style={{ minHeight: 0, overflowY: "auto" }}>
-          <SimpleGrid cols={2} spacing="sm">
+          <SimpleGrid cols={2} spacing="sm" style={{ flex: "none" }}>
             <Card withBorder padding="xs">
               <Text size="sm" c="dimmed">
                 {t("agc.lotCounts")}
@@ -202,7 +204,7 @@ export function AgcInspectionPage() {
               </Text>
             </Card>
           </SimpleGrid>
-          <Card withBorder padding="xs">
+          <Card withBorder padding="xs" style={{ flex: "none" }}>
             <Stack gap={6}>
               <Text size="sm" c="dimmed">
                 {t("agc.adjust")}
@@ -235,14 +237,35 @@ export function AgcInspectionPage() {
                 color="orange"
                 variant="light"
                 disabled={!c}
-                onClick={() => reset.mutate()}
+                onClick={() => setConfirmReset(true)}
               >
                 {t("agc.reset")}
               </Button>
             </Stack>
           </Card>
-          {prod.data && <OperatorInputs prod={prod.data} noPpms />}
-          <Card withBorder padding="xs">
+          <Modal opened={confirmReset} onClose={() => setConfirmReset(false)} title={t("agc.reset")} centered>
+            <Text mb="md">{t("agc.resetConfirm")}</Text>
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => setConfirmReset(false)}>
+                {t("prod.cancel")}
+              </Button>
+              <Button
+                color="orange"
+                onClick={() => {
+                  reset.mutate();
+                  setConfirmReset(false);
+                }}
+              >
+                {t("agc.reset")}
+              </Button>
+            </Group>
+          </Modal>
+          {prod.data && (
+            <Box style={{ flex: "none" }}>
+              <OperatorInputs prod={prod.data} noPpms />
+            </Box>
+          )}
+          <Card withBorder padding="xs" style={{ flex: "none" }}>
             <Stack gap={6}>
               <Group grow>
                 <Button
@@ -269,7 +292,7 @@ export function AgcInspectionPage() {
             </Stack>
           </Card>
           {s.tape_camera && (
-            <Card withBorder padding="xs">
+            <Card withBorder padding="xs" style={{ flex: "none" }}>
               <Text size="sm" c="dimmed" mb={4}>
                 {t("agc.tapeCamera")}
               </Text>

@@ -1,10 +1,17 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-22** (branch `agc`). Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-23** (branch `agc`). Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
 
+- **2026-12-23, branch `agc` level with `main` (8e24306)**: engineering password, brightness / white matching, clip classes by
+  name. Adapted to the AGC (docs/AGC_PLAN.md C2): the line goes on while engineering is locked; AGC part files name their model
+  classes (rewritten at the first start, the old file kept in `data/agc/part_history/<id>/class-ids/`); the dashboard counts trays
+  (it always showed 0); 日常点検 and everything else of the 2-camera line is gone from an AGC station; its own manual with pictures
+  and PDFs in ja / en / id. A review of the AGC code found and fixed: one bad part file left the PLC without an answer for every
+  part; a missing tape camera said "no inspection"; quitting was possible during a tray (all in AGC_PLAN.md C2). Tried on a simulated AGC station with drawn trays and the real models. **Not tried: the real camera,
+  PLC and MySQL (phase D on the client PC).**
 - **2026-12-21, branch `agc` started (AGC machine)**: worktree `..\AIKENSA_AGC_COMPLETE`, plan in docs/AGC_PLAN.md, the
   legacy app in docs/AGC_LEGACY_NOTES.md. Phase A done: `backend/src/aikensa/agc/` (PLC registers, Modbus TCP server,
   the JXX_KENSA check on the platform's backend, trays, results with the legacy table's rules, the cycle controller) +
@@ -22,7 +29,7 @@ Last updated **2026-12-22** (branch `agc`). Read this first when you pick the wo
   exactly the tape checks, 社員番号 → kensainName, real-hardware preparation (legacy camera values in the template,
   `scripts/agc-firewall.ps1`, 設定 → AGC → テーブルを準備). Installation: `git clone -b agc` (branch on GitHub),
   a new PC becomes an AGC station by itself (template `default: true`), its own セットアップ steps (PLC, AGC parts,
-  MySQL), README / manual #setup-agc describe the client-PC install.
+  MySQL), README / engineer manual #setup describe the client-PC install.
   **Not done yet: phase D on the client PC (checklist in docs/AGC_PLAN.md, incl. the camera colour-order check);
   decision 3 (checks the legacy ran bypassed) is still open.** Not tried: real AGC images (the legacy folder has none), the PLC, the camera,
   the AGC MySQL table. pyproject: `pymodbus` (base) and `albumentations` (ml: several AGC checkpoints need it to load).

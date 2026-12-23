@@ -24,6 +24,7 @@ import { useTranslation } from "react-i18next";
 import { Outlet } from "react-router-dom";
 
 import { api, ApiError, type Engineering } from "@/api/client";
+import { useAgc } from "@/hooks/useAgc";
 import { useEngineering, useLockNow, useSetEngineering } from "@/hooks/useEngineering";
 
 const KNOWN = ["lock_wrong", "lock_wait", "lock_short", "lock_damaged"];
@@ -48,6 +49,7 @@ export function EngineeringGate() {
 
 function UnlockScreen({ data }: { data: Engineering }) {
   const { t } = useTranslation();
+  const agc = useAgc();
   const set = useSetEngineering();
   const [password, setPassword] = useState("");
   const unlock = useMutation({
@@ -97,7 +99,7 @@ function UnlockScreen({ data }: { data: Engineering }) {
                   {t("lock.unlock")}
                 </Button>
                 <Text size="sm" c="dimmed">
-                  {t("lock.forgot")}
+                  {t(agc ? "lock.forgotAgc" : "lock.forgot")}
                 </Text>
               </>
             )}
@@ -157,6 +159,7 @@ export function LockSettingsCard() {
 
 function PasswordCard({ data }: { data: Engineering }) {
   const { t } = useTranslation();
+  const agc = useAgc();
   const set = useSetEngineering();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -195,7 +198,7 @@ function PasswordCard({ data }: { data: Engineering }) {
             </Badge>
           </Group>
           <Text size="sm" c="dimmed">
-            {t("lock.help")}
+            {t(agc ? "lock.helpAgc" : "lock.help")}
           </Text>
           {!has && !data.here ? (
             <Alert color="blue">{t("lock.onlyHere")}</Alert>

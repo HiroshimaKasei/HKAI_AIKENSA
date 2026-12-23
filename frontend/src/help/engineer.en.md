@@ -2,6 +2,7 @@
 
 ## Introduction {#intro}
 
+<!-- line -->
 This manual is for the engineers who install, set up and maintain AIKENSA: the PC, cameras, calibration, PLC, parts (recipes), AI models, data collection and maintenance. For the workers' screens (daily check, select part, inspection, results) see "For workers".
 
 ### How it works
@@ -42,8 +43,64 @@ Settings live in two places: the part file and this PC. Always be aware which on
 | Settings | This PC's settings (cameras, image, PLC, MySQL and more) |
 | System | Version, folders, station file |
 
-> [!WARNING] There is no screen lock yet
-> At the moment the engineering screens have no PIN or lock. Tell the workers not to use them.
+<!-- end -->
+<!-- agc -->
+This manual is for the engineers who install, set up and maintain AIKENSA on the AGC inspection machine: the PC, cameras, PLC (Modbus TCP), parts, AI models, data collection and maintenance. For the workers' screens (inspection, select part, results) see "For workers".
+
+### How it works
+
+1. The PLC connects to AIKENSA over Modbus TCP (AIKENSA is the server, the PLC the client) and writes the part number, lot, serial and an **instruction**.
+2. When an instruction to inspect arrives, AIKENSA takes one new picture from the inspection camera (cam1, DFK 33UX178, 3072×2048). It does no lens correction and merges no pictures.
+3. The 5 **positions** of the **part file** with the PLC's part number are cut from the camera picture.
+4. The AI looks at each position to see if there is a part. A position without a part is "none": neither OK nor NG.
+5. Where there is a part, its left end and right end are checked. The AI finds the point of the end and the point of the mark. When the sideways difference between them, **Δx** (px), is inside the range set for the part, the end is OK. When it is outside the range, or a point is not found, it is NG. An end that is switched off is not checked.
+6. None / OK / NG of each position is written to the PLC's registers, and the "state" last of all ([I/O (PLC)](#io)).
+7. The result is stored in this PC's database and image folder. The OK / NG of the tape check are counted and also sent to MySQL (the central server).
+
+| PLC instruction | What AIKENSA does |
+|---|---|
+| 0 (idle) | Sets the results it wrote for the PLC back to 0 |
+| 1 (set check) | Checks the position of the ends of the parts. Not counted |
+| 2 (tape check) | Checks the position of the ends of the tape. Counted and sent to MySQL |
+| 3 (re-inspection) | Exactly the same check as the tape check. Normally not counted (can be chosen for each part) |
+| 5 (shut down PC) | Switches the PC off, only when this is on in [Settings → AGC](#agc) (default: off = only logged) |
+
+> [!IMPORTANT] When it cannot inspect, AIKENSA answers NG for every position
+> The PLC does not have to wait even when no camera picture comes, an AI model cannot be used, or no part file has the PLC's part number. The answer is then NG for every position. This tray is not counted and not sent to MySQL.
+
+> [!NOTE] What this machine does not have
+> There is no daily check, no choosing of the part on the screen, no calibration and no detection viewer. The PLC always chooses the part.
+
+### Where settings are stored
+
+The settings are in `data` in the AIKENSA folder of this PC. They do not go to other PCs by themselves.
+
+| Stored in | What | Where to change it |
+|---|---|---|
+| Part file (`data/agc/parts/<ID>.yaml`, one file per part) | The 5 positions, the tray markers, the check values (range of Δx, threshold and so on), the PLC part number, the model slots and class names it uses | [Parts & recipes](#parts) |
+| Earlier part files (`data/agc/part_history/<ID>/`) | The file as it was before each save | Parts & recipes → History |
+| This PC (`data/settings/<station id>/`) | `agc.yaml` = Settings → AGC, `io.yaml` = DIO, `cameras.yaml` = camera assignment, `camera_controls.yaml` = image. Running time and image storage too | [Settings](#settings) |
+| MySQL connection (`data/settings/mysql.yaml`) | Server, user ID, password (encrypted) | [Settings → MySQL](#mysql) |
+| AI models (`data/models/`) | The model files, and which slot uses which file | [Command](#models) |
+| Inspection results | Database (`data/db/aikensa.sqlite3`) and images (`data/images/<date>/agc/`) | — |
+
+### Menu
+
+The four "Production" screens (Dashboard, Select part, Inspection, Results) are for the workers. Engineers use the "Engineering" screens.
+
+| Menu | What it is for |
+|---|---|
+| Setup | Checklist for preparing a new PC |
+| Parts & recipes | Positions and check values of each part, test, history |
+| Models | List of the registered AI models (view only) |
+| Data acquisition | Save camera pictures only |
+| I/O (PLC) | The PLC's Modbus registers, DIO, events |
+| Settings | This PC's settings (cameras, image, AGC, DIO, MySQL and more) |
+| System | Version, folders, station file |
+
+<!-- end -->
+> [!NOTE] The engineering screens can be locked
+> With a password, only people who know it can open the engineering screens. See [Lock](#lock).
 
 ## Install and start {#install}
 
@@ -57,7 +114,12 @@ Settings live in two places: the part file and this PC. Always be aware which on
 
 ### Install
 
-1. Clone the repository **outside Documents and Desktop** (e.g. `C:\AIKENSA`). Use a clone, not a copy of the folder: the automatic update needs it. An AGC machine PC clones the branch `agc`: `git clone -b agc https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA` (the automatic update follows that branch).
+<!-- line -->
+1. Clone the repository **outside Documents and Desktop** (e.g. `C:\AIKENSA`). Use a clone, not a copy of the folder: the automatic update needs it.
+<!-- end -->
+<!-- agc -->
+1. Clone the branch `agc` of the repository **outside Documents and Desktop**: `git clone -b agc https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA`. Use a clone, not a copy of the folder: the automatic update needs it (the update follows this branch too).
+<!-- end -->
 2. Double-click `bat\setup.bat`. On a PC without an NVIDIA GPU use `setup.bat -Torch cpu`.
 3. It is done when the window ends with "SETUP OK".
 4. Double-click `bat\create-desktop-shortcut.bat` to put the AIKENSA icon on the Desktop.
@@ -73,6 +135,33 @@ Settings live in two places: the part file and this PC. Always be aware which on
 - `bat\AIKENSA-browser.bat` opens it in a browser instead.
 - Only one AIKENSA runs per PC: a second server refuses to start, a second window brings the open one to the front.
 
+<!-- agc -->
+### Do this once on the AGC machine
+
+1. **Quit the old AGC program** and stop its autostart. It uses the same camera and the same Modbus port 502, so it cannot run together with AIKENSA.
+2. Start AIKENSA once. The first start makes this PC from the template "AGC machine (IC4 camera + tape camera + PLC Modbus)" (`data\station\station.yaml`). The camera values are the same as on the old AGC ([Image](#image)).
+3. **Firewall**: Windows blocks connections from outside, so the PLC cannot connect yet. Open PowerShell with **Run as administrator** and run `.\scripts\agc-firewall.ps1` in the AIKENSA folder. This allows incoming connections on TCP 502.
+4. **Import the parts and AI models of the old AGC.** In PowerShell in the AIKENSA folder, first run line 1 (it only checks). Look at the parts and models it lists, then run line 2.
+
+```
+backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <old AGC folder>
+backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <old AGC folder> --apply --results
+```
+
+| Option | What it does |
+|---|---|
+| `--apply` | Imports the part files and the 22 AI models. Without it, the command only checks and writes nothing |
+| `--results` | Also copies the counts of the old AGC (its results database) |
+| `--overwrite` | Also replaces the part files this PC already has, and links the slots to the models of the old AGC again. Without it, both stay as they are |
+
+- The old AGC folder is only read. The MySQL login is not imported: type it on [Settings → MySQL](#mysql).
+- A model marked "MISSING" was not found in the old AGC folder. Check that it is the right folder.
+- Options of the firewall script: `-RemoteAddress <PLC IP>` = allow the PLC only, `-Port <number>` = when you changed the port on Settings → AGC, `-WhatIf` = only check, `-Remove` = remove the permission.
+
+> [!WARNING] When you import again
+> Running `--apply` a second time does not change the part files and the model slots this PC already has. With `--overwrite`, both go back to those of the old AGC. Values you changed on the screen and models you registered later are then no longer used, and the part files from before are not kept in the history.
+
+<!-- end -->
 ### Start at logon (optional)
 
 1. In PowerShell run `.\scripts\install-autostart.ps1` (`-WhatIf` to preview, `-Uninstall` to remove). No administrator rights are needed.
@@ -86,7 +175,13 @@ At every start, `scripts\update.ps1` does a git fast-forward update, and re-sync
 ### Quit and restart
 
 - **Quit** in the header → **Quit** stops AIKENSA (the logon supervisor stops too). Double-click the icon to start it again.
+<!-- line -->
 - The Quit button is only shown on the station PC itself (not from other PCs on the LAN). It is refused during an inspection.
+<!-- end -->
+<!-- agc -->
+- The Quit button is only shown on the station PC itself (not from other PCs on the LAN).
+- It is refused while a tray is inspected. While AIKENSA is not running, the PLC gets no answer: stop the machine first, then quit.
+<!-- end -->
 - If the server crashes, the logon supervisor restarts it within seconds.
 
 ## Setup {#setup}
@@ -95,6 +190,7 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 
 ![Setup](img/e-setup.jpg)
 
+<!-- line -->
 | # | Step | Done when | Where |
 |---|---|---|---|
 | 1 | This PC (station name) | The station has a name | [Settings → This PC](#settings) |
@@ -105,9 +201,23 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 | 6 | Parts, AI models and crops | Parts exist and their models are ready | [Parts & recipes](#parts), [Models](#models) |
 | 7 | Lock for engineering (password) | A password is set (inspecting works without) | [Settings → Lock](#lock) |
 
+<!-- end -->
+<!-- agc -->
+| # | Step | Done when | Where |
+|---|---|---|---|
+| 1 | This PC (station name) | The station has a name | [Settings → This PC](#pc) |
+| 2 | Install | AIKENSA runs and the GPU can be used (without a GPU: "Check"; it inspects slowly on the CPU) | [System](#system) |
+| 3 | Cameras (inspection camera, tape camera) | Both cameras run. When only the tape camera has stopped it is "Check", and trays are still inspected | [Settings → Cameras](#cameras) |
+| 4 | PLC (Modbus TCP) | AIKENSA is listening and the PLC is connected (while it waits for the PLC: "Check") | [Settings → AGC](#agc), [I/O (PLC)](#io) |
+| 5 | AGC parts and AI models | There are part files, the models they use are registered and have the right class names | [Parts & recipes](#parts), [Models](#models) |
+| 6 | MySQL (AGC results) | The login is entered and there is no sending error. Check with the connection test that it really connects (a PC with MySQL set to OFF may stay at "Check") | [Settings → MySQL](#mysql), [Settings → AGC](#agc) |
+| 7 | Lock for engineering (password) | A password is set (inspecting works without) | [Settings → Lock](#lock) |
+
+<!-- end -->
 - Each step has a badge: Done (green), Check (yellow), To do (red). The buttons on the right open the screen where the step is done.
 - When everything is done: "Every step is done. Inspection can start."
 
+<!-- line -->
 ### Bringing a new PC into service
 
 1. Install and start AIKENSA. The first start creates this PC's station file (`data\station\station.yaml`) from the "Production line (2 IC4 cameras + SiO)" template.
@@ -120,21 +230,24 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 8. Try a few parts on the [Detection viewer](#detection) and press **Check again** on Setup.
 9. Set up the PLC and MySQL ([PLC input](#plc), [MySQL](#mysql)).
 
-### AGC machine PC {#setup-agc}
+<!-- end -->
+<!-- agc -->
+### Bringing a new PC into service
 
-On an AGC machine (branch `agc`) the setup steps are: this PC → installation → **cameras** (the inspection camera; the tape camera is view only, so "check" there still inspects) → **PLC (Modbus TCP)** → **AGC parts and AI models** → **MySQL (AGC results)**. No lens calibration or homography: the positions are cut straight from the camera picture.
+1. Install the branch `agc` and do the [steps you do only once](#install) (quit the old AGC, firewall, import the parts and AI models).
+2. When "Give this PC a station name" appears, enter the name on Setup → 1. This PC.
+3. On [Settings → Cameras](#cameras), choose the serial number of the inspection camera (cam1). Check the picture of the tape camera (cam2) too. No lens calibration or homography is needed.
+4. On [Settings → AGC](#agc), check the listen address for the PLC (old AGC: 192.168.3.11) and the port. When the PLC connects, step 4 of Setup changes to "Done".
+5. On [Settings → MySQL](#mysql), type the login and test the connection. When the table is missing, press **Prepare the table** on Settings → AGC.
+6. On [Parts & recipes](#parts), open the parts one by one, check that the 5 positions fit the tray, and **test** them.
+7. **Check the camera colours**: compare the picture of the same tray in the old AGC and on AIKENSA's **Inspection** screen. If red and blue are swapped in the old AGC's picture, the AI models were trained on those colours. A setting of the models (`swap_rb`) must then be changed: contact the developer.
+8. Run trays from the PLC and compare the values on [I/O (PLC)](#io) and the OK / NG of each position with the results of the old AGC. The old AGC and AIKENSA cannot run at the same time, so run the same tray on one after the other.
+9. Set a password on [Settings → Lock](#lock) and, if needed, set up the [start at logon](#install). Then press **Check again** on Setup.
 
-1. Close the old AGC program and stop its autostart. Both use the same camera and Modbus port 502: they cannot run together.
-2. Install the branch `agc` and start it. On the first start this PC is made from the "AGC machine" kind (the old AGC's camera values: exposure 25000 µs, gain 20 dB, saturation 150, every auto off).
-3. Once, in an administrator PowerShell, run `scripts\agc-firewall.ps1` (lets the PLC in on TCP 502; `-RemoteAddress <PLC IP>` for the PLC only).
-4. Import the old AGC's parts and AI models: `backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <old AGC folder>` shows what it would do, add `--apply` to import (`--results` takes over the counters too). The old folder is only read.
-5. [Settings → Cameras](#cameras): choose the inspection camera (cam1); [Settings → AGC](#agc): check the PLC listen address (old AGC: 192.168.3.11) and port. When the PLC connects, the PLC step turns done.
-6. [Settings → MySQL](#mysql): login and connection test. When the table is missing, Settings → AGC → **Prepare the table**.
-7. **Check the camera colours**: look at the same tray in the old AGC and on AIKENSA's **Inspection** screen. If the old AGC's picture has red and blue swapped, the AI models learned those colours: a model setting (`swap_rb`) must change, call the developer.
-8. [Parts & recipes](#parts-agc): check that the positions sit on the tray. Run trays from the PLC and compare the results with the old AGC.
-
+<!-- end -->
 ## Settings {#settings}
 
+<!-- line -->
 Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, MySQL, Model updates, SAM 2, Assistant, Agents (MCP), Lock.
 
 Common behaviour of most cards:
@@ -143,12 +256,24 @@ Common behaviour of most cards:
 - **Back to the station file** removes this PC's change and uses the station file's value again.
 - A value changed on this PC has an orange "Changed on this PC" badge.
 
+<!-- end -->
+<!-- agc -->
+Settings of this PC only, in tabs: This PC, Cameras, Image, AGC, DIO, Running time, Image storage, MySQL, Lock.
+
+Common behaviour of most cards:
+
+- **Save** records the value on this PC (`data/settings/<station id>/`).
+- **Back to the station value** (on Running time and Image storage: **Back to the station file**) removes this PC's change and uses the station file's value again.
+- A value changed on this PC has an orange "Changed on this PC" badge.
+
+<!-- end -->
 ### This PC {#pc}
 
 ![Settings → This PC](img/e-settings-pc.jpg)
 
 1. **Station name** (required, up to 40 characters): shown in the header and on exports. It can be changed at any time (e.g. Line 2, Line 3 JC2D).
 
+<!-- line -->
 - **Machine number**: the value of MySQL's machineNo column (empty = none).
 - **ID**: made from the Windows computer name; it never changes. It names the data folders (`data\settings\<ID>`, `data\calibration\<ID>`).
 - **Kind of machine**: the station template (e.g. Production line (2 IC4 cameras + SiO)). Change it with **Change kind of machine…** → **Change and restart** (not during an inspection).
@@ -156,10 +281,20 @@ Common behaviour of most cards:
 > [!NOTE]
 > The pictures in this manual were taken on a simulated development station. That is why they say "running on a development station" and do not show the kind of machine or the SiO settings. A real station shows them.
 
+<!-- end -->
+<!-- agc -->
+- **ID**: made from the Windows computer name; it never changes. It names the settings folder (`data\settings\<ID>`).
+- **Kind of machine**: the station template. On the AGC machine, "AGC machine (IC4 camera + tape camera + PLC Modbus)" has the badge "running". Changing to another kind restarts AIKENSA, and the AGC inspection no longer works. Do not change it.
+
+> [!NOTE]
+> The pictures in this manual were taken on a simulated station with drawn trays. That is why some things look different on a real station, such as the badge of the kind of machine, the choice of the cameras and the PLC address.
+
+<!-- end -->
 ### Cameras {#cameras}
 
 ![Settings → Cameras](img/e-settings-cameras.jpg)
 
+<!-- line -->
 **Camera roles (cam1 = left / cam2 = right)**: choose by serial number which physical camera is cam1 and which is cam2.
 
 1. Check that "Connected cameras" lists two DFK 33UX178 marked as supported.
@@ -174,10 +309,34 @@ Common behaviour of most cards:
 > - After **replacing** a camera, assign the new serial and redo the lens calibration and the homography.
 > - Only the DFK 33UX178 (3072×2048) can be used. Other models are shown as not supported.
 
+<!-- end -->
+<!-- agc -->
+**Camera assignment (cam1 = inspection camera / cam2 = tape camera)**: choose which camera of this PC is cam1 and which is cam2.
+
+| | cam1 = inspection camera | cam2 = tape camera |
+|---|---|---|
+| Camera | DFK 33UX178 (USB3, 3072×2048) | An ordinary USB camera (1280×720) |
+| Used for | Inspecting the tray | Only showing the tape |
+| Chosen by | **Camera (serial number)** | **Camera index (DirectShow)** (a number, counted from 0) |
+
+1. Check that "Connected cameras" on the right lists the DFK 33UX178 marked as supported. The tape camera is not in this list.
+2. For cam1, choose this camera under **Camera (serial number)**.
+3. Check the picture of cam2. If there is none, or another camera is shown, change the **Camera index (DirectShow)** to 0, 1, 2 … and save (default 0).
+4. **Requested fps (capture limit)**: the station file has 25 fps for cam1 and 30 fps for cam2. Higher values load the CPU and USB more.
+5. Leave **Turn image 180°** off. When it is on, the picture is turned and the positions of the parts no longer fit the tray.
+6. Press **Save roles**. The changed cameras restart and the header shows "Running".
+
+- The picture shows simulated cameras. That is why it says "Simulator (nothing to assign)" where a real station lets you choose the camera.
+
+> [!TIP] After replacing or moving the inspection camera
+> Choose the new serial number and save, then check the positions of **every part** on [Parts & recipes](#parts). The image values are used for the new camera too. No lens calibration is needed.
+
+<!-- end -->
 ### Image {#image}
 
 ![Settings → Image](img/e-settings-image.jpg)
 
+<!-- line -->
 The live views of cam1 and cam2 are side by side, so you can compare their colour and brightness. Adjust exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction. Changes reach the camera at once (check them on the live view). **Save cam1** / **Save cam2** records them for that camera; they are applied at every start. The values stay with the camera itself (its serial number): when you swap cam1 and cam2, each camera keeps its own.
 
 > [!TIP] Recommendation
@@ -201,6 +360,38 @@ The targets at the top right are the same for every camera of this PC. They are 
 
 If the target cannot be reached, the camera goes back to its old values and nothing is saved: use the other way or change the lighting, and match again. For the white balance, overexposed or very dark parts cannot be used.
 
+<!-- end -->
+<!-- agc -->
+The live view of cam1 (inspection camera) is on the left, cam2 (tape camera) on the right. Changes reach the camera at once (check them on the live view). **Save cam1** records them; they are applied at every start. **Back to saved** undoes the changes you have not saved. The tape camera has nothing to adjust on this screen.
+
+cam1 starts with the same values as the old AGC:
+
+| Setting | Value |
+|---|---|
+| Auto exposure, Auto gain, Auto white balance | All off |
+| Exposure time | 25000 µs |
+| Gain | 20 dB |
+| Saturation | 150 |
+
+> [!WARNING] Change these values only together with a test
+> The AI models were trained on pictures taken with these values. When the brightness or colour changes, the verdicts can change too. After a change, check every part with **Test** on [Parts & recipes](#parts), with both OK and NG parts. If it does not work well, go back to the values in the table and save.
+
+**Match the brightness and colour to a target**
+
+Use this when the brightness or colour is no longer the same after the lighting or the camera was replaced. Only the inspection camera (cam1) can be matched. Write down the usual brightness and R/G and B/G: enter them as the targets at the top right to get the same picture as before.
+
+1. Put something white (white paper, a grey card) in front of the inspection camera.
+2. Press **Choose an area** and drag a box over the white part on the live view. Its **brightness** (0–255), R, G, B, R/G and B/G are shown.
+3. **① Match white balance and save**: sets red and blue so that the area gets the **target colour of white** (R/G, B/G; 1.00 = no colour cast). Auto white balance goes off.
+4. **② Match brightness to 200 and save**: changes the **gain** or the **exposure time**, as chosen under **Match brightness with**, until the area has the **target brightness** (50–240). Auto exposure and auto gain go off.
+5. Check the verdicts of every part with **Test**.
+
+- More gain means more noise. A longer exposure time blurs things that move (100 ms at most).
+- If the brightness does not reach the target, the camera goes back to its old values and nothing is saved. Use the other way or change the lighting, and match again.
+- Overexposed or very dark parts cannot be used for the white balance.
+
+<!-- end -->
+<!-- line -->
 ### PLC input {#plc}
 
 ![Settings → PLC input](img/e-settings-plc.jpg)
@@ -221,24 +412,6 @@ If the target cannot be reached, the camera goes back to its old values and noth
 
 With the defaults, the shortest recognised press is 90 ms.
 
-### AGC {#agc}
-
-Shown only on an AGC machine (instead of the PLC input tab). The values are saved on this PC (`data/settings/<station ID>/agc.yaml`) and apply at once.
-
-- **PLC (Modbus TCP server)**: AIKENSA is the server; the PLC connects to it. **Listen address** (0.0.0.0 = every address of this PC; the old AGC used 192.168.3.11) and **Port** (default 502). Saving switches the server at once (not during an inspection). It shows "listening" and the number of PLC connections.
-- **Cameras**: the **inspection camera** (IC4) that sees the tray, and the **tape camera**, view only (or none).
-- **Inspection cycle**: **PLC instruction 5 shuts the PC down** (off by default; on = as the old AGC, off = only logged) the **pause before writing the results** (default 150 ms) and the **wait for a part** (default 2000 ms: an instruction arrives while no part file has the PLC's part number; after this wait the PLC gets every position NG). A failed inspection also answers every position NG (the PLC always gets an answer; not counted, not sent to MySQL).
-- **MySQL (AGC results)**: the **database** (default aikensa_agc) and **table** (default inspection_results) that get OK / NG per lot and serial. Login and on / off are on the MySQL tab; its connection test checks this database. When the table is missing press **Prepare the table** (makes the old AGC's database, table, columns and indexes, only what is missing; the login needs CREATE / ALTER rights).
-- **The PLC cannot connect**: Windows Firewall blocks it. Once per PC, in an administrator PowerShell, run `scripts\agc-firewall.ps1` (allows TCP 502; `-RemoteAddress <PLC IP>` for the PLC only, `-Remove` to take it away).
-- **Camera values**: an AGC station starts with the old AGC values (exposure 25000 µs, gain 20 dB, saturation 150, every auto off). The models were trained on these pictures: change them (Settings → Image) only after a test.
-
-### DIO {#dio}
-
-Shown only on an AGC machine: the digital I/O unit (SiO), saved on this PC and applied at once.
-
-- **DIO (SiO unit)**: **Not used** (default) / **Used**. To use one, enter the **IP address** and **port** (default 40001), check it with **Connection test** (reads the inputs once, never writes an output), then **Save and connect**. The current inputs and outputs are shown below. On the AGC the inputs are only shown.
-- **Output bits**: which output bit means **OK** / **NG** / **Busy** / **Error** (empty = not used; all empty by default). Busy is on while a tray is inspected, OK / NG is the last tray's result (both off when no part), Error = could not inspect. Cleared by the next tray. A bit no longer used is switched off.
-
 ### Inspection screen {#display}
 
 ![Settings → Inspection screen](img/e-settings-display.jpg)
@@ -247,19 +420,89 @@ Shown only on an AGC machine: the digital I/O unit (SiO), saved on this PC and a
 - **Result image line width**: thickness of measurement lines and frames (default ×0.6). Applies from the next inspection.
 - **Daily check** (default off): with **Daily check before inspecting** on, parts can be inspected only for **A daily check is valid for** (default 24 h) after the daily check was OK at every position. When that time has passed, when no daily check was done yet, or when the last one was NG, the inspection and part selection screens show a red "**Do the daily check first**" with the steps, and the inspect button is refused (the daily check itself is always possible). When it runs out, the employee number is cleared once too, and the next person enters theirs (PPMS stays). A gauge position whose model was updated must be measured again. A station without a daily check part only gets a notice; nothing is stopped.
 
+<!-- end -->
+<!-- agc -->
+### AGC {#agc}
+
+![Settings → AGC](img/e-settings-agc.jpg)
+
+Settings of the PLC, the use of the cameras, the inspection cycle and the MySQL table. The values are saved on this PC (`data/settings/<station id>/agc.yaml`) and apply at once. Each card has its own **Save** button.
+
+**PLC (Modbus TCP server)**: AIKENSA is the server; the PLC connects to it.
+
+1. **Listen address**: 0.0.0.0 = every address of this PC (old AGC: 192.168.3.11). In the PLC, set the IP address of this PC.
+2. **Port**: the Modbus standard is 502. When you change it, also run `.\scripts\agc-firewall.ps1 -Port <number>` ([Install](#install)).
+3. **Save** switches at once (not while a tray is inspected).
+4. The connection works when the badges at the top right show "listening" and "PLC connections 1" (green). When it says "cannot listen" (red), the reason is shown in red too.
+
+**Cameras**: the **Inspection camera** that sees the tray (cam1) and the **Tape camera (view only)** (cam2). On a PC without a tape camera, choose **none**.
+
+**Inspection cycle**:
+
+| Field | Default | What |
+|---|---|---|
+| **PLC instruction 5 shuts the PC down** | off | On = PLC instruction 5 switches the PC off, as on the old AGC. Off = it is only logged |
+| **Pause before writing the results (ms)** | 150 | After an inspection, AIKENSA waits this long before it writes the results for the PLC |
+| **Wait for a part (ms)** | 2000 | When an instruction arrives while no part file has the PLC's part number, NG for every position is answered after this time |
+
+**MySQL (AGC results)**: the **Database** (default aikensa_agc) and the **Table** (default inspection_results) that get the results. The login and ON / OFF are on [Settings → MySQL](#mysql).
+
+- **Prepare the table**: makes the same database, table, columns and indexes as the old AGC, only what is missing. Existing data is not changed. The MySQL login needs CREATE / ALTER rights.
+
+### DIO {#dio}
+
+![Settings → DIO](img/e-settings-dio.jpg)
+
+Settings of the digital I/O unit (SiO). Use it only when you want to show the result on lamps or the like. The PLC talks to AIKENSA over Modbus, so trays are inspected without a DIO too. The values are saved on this PC and apply at once (they cannot be saved while a tray is inspected).
+
+**DIO (SiO unit)**:
+
+1. Choose **Used** (default: **Not used**).
+2. Enter the **IP address** and the **port** (default 40001).
+3. Press **Test connection**. "The unit answers. Inputs 0–15: …" means OK. The test only reads the inputs once; it never writes outputs.
+4. Press **Save and connect**. The badge at the top right changes to "Connected", and the inputs and outputs are shown below.
+
+On the AGC machine the inputs are only shown. A DIO input does not start an inspection.
+
+**Output bits**: choose which output bit is used for what. Empty = not used (default: all empty).
+
+| Output | On when |
+|---|---|
+| **OK** | The last tray had parts and no NG |
+| **NG** | The last tray had an NG. Also on when it could not be inspected |
+| **Busy** | While a tray is inspected |
+| **Error** | The last tray could not be inspected |
+
+- OK, NG and Error go off when the inspection of the next tray starts. For a tray without any part, both OK and NG are off.
+- When you change a bit, the bit that was used before is switched off.
+
+<!-- end -->
 ### Running time {#metrics}
 
 **Gap that counts as stopped** (default 10 min): a gap between two inspections longer than this is left out of the running time. Output (pcs/h) = inspections ÷ running time.
 
+<!-- agc -->
+On the AGC machine the running time is worked out from the times of the counted trays (tape checks), and one position counts as one piece. This setting is used for the numbers on the **Dashboard**. "Per hour" on the **Inspection** screen is worked out in another way (gaps of more than 30 minutes are taken as breaks and left out), so this setting does not change it.
+
+<!-- end -->
 ### Image storage {#storage}
 
 ![Settings → Image storage](img/e-settings-storage.jpg)
 
+<!-- line -->
 Each inspection saves two images: the raw image (nama) and the result image (kekka). Days older than **Keep for** (default 30 days, 0 = never delete) are deleted automatically (about 30 s after the start, every 6 hours and right after a save). The results data (database, MySQL) is never deleted.
 
+<!-- end -->
+<!-- agc -->
+Each inspection saves two images for every position with a part: the raw image (nama) and the result image (kekka). There are no images of positions with "none", of trays with an inspection error, and of trays that used the result of the IV4 sensor. Days older than **Keep for** (default 30 days, 0 = never delete) are deleted automatically (about 30 s after the start, every 6 hours and right after a save). The results data (database, MySQL) is never deleted.
+
+The images are in `nama` and `kekka` under `data\images\<date>\agc\<part ID>\<check>\<OK / NG>\`. `<check>` is set = set check, tape = tape check, reinspection = re-inspection. The file name has the date and time, the position (pos1 to pos5), the lot and the serial.
+
+<!-- end -->
 > [!WARNING]
 > Saving a shorter period deletes the older images at once. This cannot be undone.
 
+<!-- line -->
 ### Image sharing {#share}
 
 Each station sends a share of its inspection images to one place, and the collecting PC (the publishing PC) downloads them. It is **on** from the start.
@@ -277,10 +520,12 @@ Each station sends a share of its inspection images to one place, and the collec
 > [!NOTE]
 > An inspection is about 2 MB (nama + kekka). 1,000 inspections a day at 30 % is about 600 MB a day per station, about 9 GB in 14 days. Hugging Face's free private storage is 100 GB for the whole organization (models included).
 
+<!-- end -->
 ### MySQL {#mysql}
 
 ![Settings → MySQL](img/e-settings-mysql.jpg)
 
+<!-- line -->
 Sends the results to the central MySQL server (`AIKENSAresults.inspection_results`).
 
 1. Enter the **Server**, **Port** (3306), **User ID** and **Password**. The password is stored encrypted for this PC's Windows user.
@@ -290,14 +535,36 @@ Sends the results to the central MySQL server (`AIKENSAresults.inspection_result
 5. Press **Test connection (read-only)** and check that "Connected · … : N rows" appears.
 6. After the next inspection, check that it shows "connected · 0 unsent".
 
+<!-- end -->
+<!-- agc -->
+Sends the number of OK and NG of the counted inspections to the central MySQL server (`aikensa_agc.inspection_results`). One tray (part, lot, serial) is one row. When the same tray gets another tape check, the new result replaces that row.
+
+| Column | What |
+|---|---|
+| partName | The part's "Result partName" (5–8, as on the old AGC) |
+| lotNumber, serialNumber | The lot and serial from the PLC |
+| ok_add, ng_add | The number of OK and of NG on this tray |
+| timestamp | Date and time of the inspection |
+| kensainName | The employee number on the **Inspection** screen (stays empty when none was entered) |
+
+1. Enter the **Server (host name / IP)**, **Port** (3306), **User ID** and **Password**. The password is stored encrypted for this PC's Windows user.
+2. Set **Send to MySQL** to **ON**. **Follow the station file** is ON too with the AGC machine template. On a PC that does not use MySQL, set it to **OFF**.
+3. Press **Save**.
+4. Press **Test connection (read-only)** and check that "Connected · … : N rows" appears. If the error says that the database or the table is missing, press **Prepare the table** on [Settings → AGC](#agc) and test again.
+5. After the next tape check, check that the top right shows "Sending: connected" and that nothing stays "unsent".
+
+<!-- end -->
 - When the server cannot be reached, the state is "**offline (kept on this PC)**". Inspection goes on. The results wait on this PC; the connection is tried about every 30 s, and once it is back all waiting rows are sent, oldest first. A restart does not lose them.
 - "**error**" means that the server refused (login, table and so on). It is tried again with pauses of up to 5 minutes.
 - One unsent row right after a result is normal. If "oldest unsent" stays at an old time, there is still no connection: read the error and test the connection.
+<!-- line -->
 - On test stations every row is sent with the part name (partName) "AIKENSA_TEST".
+<!-- end -->
 
 > [!IMPORTANT]
 > Do not copy the login from the legacy `mysql/id.yaml`. The person in charge types the login on this screen.
 
+<!-- line -->
 ### Model updates {#updates}
 
 ![Settings → Model updates](img/e-settings-updates.jpg)
@@ -436,6 +703,7 @@ backend\.venv\Scripts\python.exe -m aikensa mcp tools
 '{"part": "TP1"}' | backend\.venv\Scripts\python.exe -m aikensa mcp call select_part -
 ```
 
+<!-- end -->
 ### Lock {#lock}
 
 Protects the engineering pages with a password. Until a password is set, everybody can open them as before.
@@ -446,20 +714,35 @@ Protects the engineering pages with a password. Until a password is set, everybo
 2. To lock, press the orange **Lock** at the top of the screen.
 3. While locked, the left menu shows only **Engineering mode**. Press it and enter the password: all pages appear. When you open a locked page directly, it opens after you unlock.
 
+<!-- line -->
 | While locked | What |
 |---|---|
 | Works | Dashboard, measuring in the daily check, part selection, inspection, results, image export, manual, quit |
 | Locked | Setup, parts & recipes, models, detection viewer, data acquisition, calibration, I/O, settings, system. Also **Camera adjust** and **Edit recipe** on the inspection page, the crop and frame of the daily check, and the model update button on the dashboard |
 
+<!-- end -->
+<!-- agc -->
+| While locked | What |
+|---|---|
+| Works | Dashboard, part selection, inspection (also correcting the counts, the employee number and inspecting from the screen), results, manual, quit |
+| Locked | Setup, parts & recipes, models, data acquisition, I/O (PLC), settings, system |
+
+> [!NOTE] The lock does not stop the PLC's inspections
+> The exchange with the PLC, the inspections, storing the results and sending them to MySQL go on, locked or not.
+
+<!-- end -->
 - Only the browser that was unlocked can use engineering. Other PCs and browsers stay locked.
 - **Locks by itself** after 15 minutes (can be changed) without mouse or keyboard. Input that was not saved is lost. After a restart of AIKENSA everything is locked.
 - After 5 wrong passwords you wait 30 seconds.
 - Changing or removing the password needs the current one. A change locks every other browser.
+<!-- line -->
 - Agents (MCP) cannot test, save pictures or read settings either until somebody unlocks on this PC's screen.
+<!-- end -->
 
 > [!WARNING] Forgotten password
 > Double-click `bat\reset-password.bat` in the AIKENSA folder of this PC and answer **y**. Only the password is removed (every other setting stays, no restart). Set a new one at once on Settings → Lock. Anybody who can open the AIKENSA folder in Windows can do this.
 
+<!-- line -->
 ## Calibration {#calibration}
 
 Calibration turns the two camera images into one undistorted canvas. Do it in this order: **lens → homography → check**.
@@ -539,24 +822,6 @@ Main reasons a view is refused:
 
 > [!WARNING] The software trigger is a real inspection
 > **Software trigger** works like the PLC button: it runs a real inspection (counts, saved results, MySQL). Be careful when trying it.
-
-### I/O of the AGC machine {#io-agc}
-
-On the AGC machine the I/O page shows the PLC's Modbus registers.
-
-- **From the PLC**: part number, lot, serial, instruction, and below them the raw register values.
-- **To the PLC**: what AIKENSA writes (serial echo, set / tape no-part / OK / NG position bits, pallet error, state).
-- **DIO**: the SiO unit's inputs and outputs (Settings → DIO).
-- **Virtual PLC** (development stations only): write part number, lot, serial, IV4 and the instruction (0 / 1 / 2 / 3 / 5) as the PLC would.
-
-### Parts of the AGC machine {#parts-agc}
-
-On the AGC machine Parts & recipes edits the AGC part files (one part at a time).
-
-1. Choose the part. The camera picture shows the 5 positions (green) and the tray markers (violet). Drag a corner to change a shape, drag inside to move it. **New picture** takes a fresh one.
-2. **Checks** tab: per set / tape and re-inspection (re-inspection uses exactly the tape values, it has none of its own; only **Re-inspection counts for the lot too** can be chosen, off by default) the left and right end checks (on / off, Δx min / max), the centre check, the detection threshold, IV4 lots. **Basic** tab: part name, PLC part number, result partName. **Tray markers** tab: marker check and IDs.
-3. **Test** inspects the current picture with the edited values (nothing saved, nothing to the PLC).
-4. **Save**: used from the next tray. The previous file stays in **History**; **Back to this version** restores it. Every part needs its own PLC part number.
 
 ## Parts & recipes {#parts}
 
@@ -929,6 +1194,180 @@ Runs a part's recipe on one image. It is not an inspection: nothing goes to the 
 
 Change values in the AI model settings card and press **Detect** to try them without saving (orange rows = unsaved). If the result is good, press **Save to the part file**; otherwise **Discard changes**.
 
+<!-- end -->
+<!-- agc -->
+## I/O (PLC) {#io}
+
+This screen shows the PLC's Modbus registers: the values the PLC wrote and the answers AIKENSA wrote, always up to date.
+
+![I/O (PLC)](img/e-io.jpg)
+
+- **Badge at the top right**: AIKENSA's address and port, and the state of the PLC (connected / waiting / server stopped).
+- **From the PLC (written by the PLC)**: part number and part name, lot, serial, PLC instruction. **Registers (raw values)** below them lists every value the PLC wrote.
+- **To the PLC (written by AIKENSA)**: serial echo, results of the set check and the tape check, state. The marks for positions 1 to 5: no part = orange, OK = green, NG = red.
+- **DIO**: the inputs and outputs of the SiO unit ([Settings → DIO](#dio)).
+- **I/O events**: a log of the PLC connection, part changes, inspection results and so on.
+- **Virtual PLC**: only on development stations. It writes values and instructions in place of the PLC. A real station does not have it.
+
+### Registers the PLC writes
+
+These are holding registers. The addresses are the same as on the old AGC.
+
+| Address | Name | What |
+|---|---|---|
+| 50 | Part number | 1 = J59J RH, 2 = J59J LH, 3 = 910930 RH, 4 = 910931 LH. 0 = keep the last part |
+| 52–59 | Lot, letters | 2 letters per word (low byte first). 0 ends the text |
+| 60 / 61 | Lot, digits (front / back) | Lot = letters + 5 back digits + 5 front digits (e.g. ISSKG,0000033937) |
+| 62 / 63 | Serial (front / back) | Serial = 5 back digits + 5 front digits |
+| 85 / 86 | OK / NG of the IV4 sensor | Used as the result of the tape check when the lot is "IV4" and **IV4 lots take the IV4 sensor's result** is on for the part |
+| 100 | PLC instruction | 0 = idle, 1 = set check, 2 = tape check, 3 = re-inspection, 5 = shut down PC |
+
+The other registers (0–24, 70–72, 80–84) are only shown on the screen and not used.
+
+### Registers AIKENSA writes
+
+| Address | Name | What |
+|---|---|---|
+| 126 / 127 | Serial echo (front / back) | Shows which tray the result belongs to |
+| 134 / 135 / 136 | Set: no part / OK / NG | Position bits |
+| 137 | Pallet error | 0 = none. 1 for a wrong tray, when the part checks the tray markers (the value is in the part file) |
+| 154 / 155 / 156 | Tape: no part / OK / NG | Position bits. The result of a re-inspection is written here too |
+| 164 | State | 0 = idle, 1 = set result written, 2 = tape result written (also for a re-inspection) |
+
+**Position bits**: bit 0 = position 1 (top of the picture) … bit 4 = position 5. In the picture above, positions 1, 2 and 4 are OK, so Tape: OK is 11 (1 + 2 + 8). Position 3 is NG, so Tape: NG is 4. Position 5 has no part, so Tape: no part is 16.
+
+### The order of the exchange
+
+1. The PLC writes the part number, lot and serial, and after them the instruction (1, 2 or 3).
+2. AIKENSA inspects, writes the serial echo and the results, and **the state last**. The PLC reads the results only after the state is 1 or 2.
+3. When the PLC sets the instruction back to 0, AIKENSA sets all results and the state back to 0.
+
+- An instruction is carried out only once. To ask for the same check again, set the instruction to 0 first, then write it again.
+- An instruction that is not in the table above (such as 4) does nothing. No answer is written either.
+- When the lot or serial is empty (all 0), the last values stay in use.
+- After a restart of AIKENSA all registers start at 0. Until the PLC writes its values again, the part is "Waiting for the PLC's part".
+
+> [!IMPORTANT]
+> The addresses are in `config/agc/registers.yaml`. It works only when the PLC program uses the same numbers. Never change only one side.
+
+## Parts & recipes {#parts}
+
+On this screen you open the AGC part files one by one, fit the positions on the camera picture, change the check values, test them and then save.
+
+![Parts & recipes](img/e-parts.jpg)
+
+1. **Part**: choose the part to change. The PLC part number is in brackets. At first, the part the PLC has chosen now is open.
+2. **Camera picture**: the 5 **positions** (green, 1 at the top) and the **tray markers** on the left and right (violet, L and R). Drag a corner point to change the shape, drag inside to move all of it. **New picture** takes the camera picture of now.
+3. **Left end / Right end** (**Checks** tab): **Check** on / off, and the range that is OK (**Δx min**, **Δx max**). The set check and the tape check have their own values: switch between them with **set check** / **Tape / re-inspection** above.
+4. **Test**: inspects the camera picture of now with the values you changed. Nothing is saved, counted or sent to the PLC.
+5. **Save**: saves to the part file. It is used from the next tray. Until you save, "unsaved" is shown next to the part. **Undo changes** goes back to the saved values.
+
+### What Δx means
+
+The AI model of an end finds two points. **WS** is the end of the part (in the tape check: of the tape), **MARKER** is the point of the mark. **Δx** is the sideways difference between these two points.
+
+- Δx = x of MARKER − x of WS (in px of the cut picture, not mm). 0 does not mean the right position.
+- Between **Δx min** and **Δx max** the end is OK, outside it is NG. When one of the points is not found, it is "miss" and NG.
+- The order of the subtraction is the order of `classes` in the part file (second − first). Only at the right end of the tape check of J59J (RH / LH), as imported from the old AGC, the order is the other way round. There, plus and minus are swapped too.
+
+**How to choose the range**: **Test** several OK and NG parts and write down the numbers of L (left end) and R (right end). Choose a range with all numbers of the OK parts inside and those of the NG parts outside. To see the numbers from production, press a row on **Results**.
+
+### The other values on the Checks tab
+
+| Field | What |
+|---|---|
+| **Detection threshold** | A lower value finds more. There are fewer "miss", but the AI finds a wrong point more easily |
+| **Centre check** (tape check, re-inspection) | Checks the area between the two ends. It cannot be used with the models of the old AGC (see the note below) |
+| **IV4 lots take the IV4 sensor's result** (tape check) | When the lot is "IV4", AIKENSA does not inspect and returns the IV4 sensor's result that is in the PLC. It is not counted. A re-inspection does not use it: it inspects with the camera |
+| **Re-inspection counts for the lot too** | Off by default. When it is on, the result of the re-inspection replaces the earlier result of the tray and is sent to MySQL too |
+
+The re-inspection (PLC instruction 3) uses exactly the values of the tape check. It has no ranges or threshold of its own.
+
+> [!NOTE] Why the centre check cannot be used
+> The centre models imported from the old AGC are of a kind this check cannot use (detection models). That is why its switch is grey and cannot be switched on.
+
+> [!NOTE] Why the check of the right end is off
+> On the old AGC the checks of the right end and the centre did not work: they were always taken as OK. In the imported parts both are off, and the result shows "—" (not checked). Before you use the right end, **test** it with both OK and NG parts.
+
+### The Basic and Tray markers tabs
+
+| Field | What |
+|---|---|
+| **Part name** (ja / en / id) | The name on the screens, for each language |
+| **PLC part number** | The number the PLC uses to choose this part. A number that another part has cannot be saved |
+| **Result partName** | The number in the results and in MySQL (old AGC: 5–8). When you change it, the counts go on as those of another part |
+| **Check the tray markers** | Off by default = only shown. When it is on, the AI reads the marks at the left and right of the tray, and a tray with other IDs gives the PLC a pallet error. OK / NG of the positions does not change |
+| **Left marker ID** / **Right marker ID** | The numbers of the marks on the correct tray |
+
+### The test result
+
+![Test result of the set check](img/e-parts-test.jpg)
+
+1. Choose **set check** or **Tape / re-inspection** and press **Test (…)**. The tray under the camera must be in the state of that check.
+2. The **Test result** appears below. At its top right are the number of OK and NG and the time it took.
+3. Look at the frames and numbers of each position. Green frame = OK, red frame = NG, grey "OFF" = an end that is not checked. The small dots are the WS and MARKER the AI found.
+4. If a part is cut off in its picture, or sits too high or too low, correct the position on the camera picture above and test again.
+
+In the picture above, Δx of position 2 is −43.7. This is outside the range (−40 to −20), so it is NG. Position 5 has no part, so it is "none".
+
+- A test is not possible while a tray is inspected. Wait a moment and press it again.
+
+### History
+
+Every save keeps the file as it was before in `data/agc/part_history/<ID>/`. To go back, choose the date and time on the **History** tab and press **Back to this version**. The file from before going back stays in the history too.
+
+### Adding a part, moving parts to another PC
+
+The screen cannot make a new part, and there are no part packages. Copy the part files in `data\agc\parts\` instead.
+
+1. Copy the file of a similar part and use the new ID as the file name (e.g. `AGC_NEW.yaml`). When you only move a part to another PC, put the file into the same folder there and go on with step 3.
+2. In the file, change `id`, `plc_code` (PLC part number), `result_part`, `name` and the slots (`alias`) under `models` to those of the new part. No other part may have the same `id` or `plc_code`.
+3. Register the models with the command on [Models](#models).
+4. Check that the new part is green in **5. AGC parts and AI models** on Setup. Then fit its positions on this screen and **test** it.
+
+> [!WARNING] Stop the machine before you change the files
+> A part file with a mistake in it is not used. When two files have the same `plc_code`, neither is used. When two files have the same `id`, only the one whose file name is the `id` is used. For a part that is not used, the PLC gets NG for every position. The other parts are inspected as usual. Always check step 5 of Setup after a change: it shows a red mark with the name of the file that is not used and the reason.
+
+## Models {#models}
+
+The list of the AI models (.pt) the AGC parts use. This screen is view only. To replace a model, use the command in PowerShell.
+
+![Models](img/e-models.jpg)
+
+Press a slot (alias) in the list on the left: its file, type, classes (id → name) and more are shown on the right. To shorten the list, type a piece of the part or file name into the search field.
+
+| Slot | Used for | Classes used |
+|---|---|---|
+| `AGC/exist@current` | Is there a part (all parts) | `nashi` = no part |
+| `AGC/tray@current` | Tray markers (all parts, only when their check is on) | The number of the mark = the number at the end of the class name (e.g. `m_2` = 2) |
+| `AGC<part>/set_left@current`, `set_right` | Left end and right end in the set check | `WS`, `MARKER` |
+| `AGC<part>/tape_left@current`, `tape_right` | Left end and right end in the tape check and re-inspection | `WS`, `MARKER` |
+| `AGC<part>/tape_center@current` | Centre check (leave it off) | — |
+
+`<part>` is J59JRH, J59JLH, J30RH or J30LH.
+
+### Replacing a model
+
+Use this command in PowerShell in the AIKENSA folder (`<file.pt>` = the file of the new model, `--alias` = the slot to replace):
+
+```
+backend\.venv\Scripts\python.exe -m aikensa models add <file.pt> --alias AGCJ59JRH/tape_left@current
+```
+
+1. Stop the machine and run the command.
+2. Open Models again and check the file name and the classes of the slot.
+3. Press **Test** for this part on [Parts & recipes](#parts). If the class names do not fit, the error appears here. The new model is also loaded now, so the next tray does not have to wait for it.
+4. Check that **5. AGC parts and AI models** on Setup is still "Done".
+
+- AIKENSA does not need a restart. The new model is used from the next inspection.
+- **Going back to the earlier model**: run the same command with the earlier file. The files of registered models stay in `data\models\store\`.
+- This registers the model on this PC only. Run the same command on each other PC.
+
+> [!IMPORTANT] Keep the class names when you train again
+> The part files name the classes of the models (the end models: `WS` and `MARKER`; is there a part: `nashi`; upper and lower case must match too). The class ids (their order) may change. A model without a name that is needed gives an inspection error (`model … has no class …`): every set check and tape check of that part is then NG for every position. Step 5 of Setup shows "class mismatch(es)".
+
+<!-- end -->
+<!-- line -->
 ## Data acquisition {#acquisition}
 
 Saves images only, without inspecting (no verdict, counters or MySQL). Use it to collect training images for a new part or model.
@@ -958,6 +1397,30 @@ Train outside AIKENSA (Ultralytics), then link the new .pt on [Models](#models).
 
 The .zip has folders such as `<part>/OK/nama/` and `<part>/NG/nama/`, and `results.csv`, the table of these inspections with the file name of each image. Images deleted after the [storage days](#storage) cannot be exported. The export waits while an inspection runs, so it can be used during production.
 
+<!-- end -->
+<!-- agc -->
+## Data acquisition {#acquisition}
+
+Saves camera pictures only, without inspecting (no verdict, counters or MySQL). Use it to collect training images for a new part or model.
+
+![Data acquisition](img/e-acquisition.jpg)
+
+1. **Image to save**: this machine only has **Raw cameras**. Tick **cam1** (inspection camera) and untick **cam2** (tape camera).
+2. Use **PNG (lossless, recommended)**.
+3. **Destination**: base folder (empty = the default place `data\datasets`; USB or network folders work too), folder (e.g. `J59JRH/OK`) and file name prefix (OK_ / NG_).
+4. Capture:
+   - **Capture**: one image
+   - **Series**: automatic captures with an interval (s) and a count
+5. Check the saved images and counts under "Recent images".
+
+- The PLC's inspections go on as usual while you capture.
+- Nothing can be captured when a ticked camera gives no picture.
+
+**Training with the images saved by inspections**: the AI does not see the whole camera picture, but the pictures cut out for each position. The raw images (nama) saved with every inspection are these cut pictures. Copy the ones you need from `data\images\<date>\agc\<part ID>\` to another folder (they are deleted automatically after the [storage days](#storage)).
+
+Train outside AIKENSA (Ultralytics), then register the new .pt with the command on [Models](#models).
+
+<!-- end -->
 ## System {#system}
 
 ![System](img/e-system.jpg)
@@ -977,11 +1440,21 @@ Logs are in `data\logs\`:
 
 ### Daily checks
 
+<!-- line -->
 - All header badges are green (Server Connected, I/O Connected, cam1 / cam2 Running).
 - The bottom line of the dashboard shows "Cameras 2/2 running", "PLC connected", "MySQL unsent 0".
 - The workers do the daily check.
 - Check the amount of stored images on Settings → Image storage.
 
+<!-- end -->
+<!-- agc -->
+- All header badges are green (Server Connected, PLC Connected, cam1 / cam2 Running).
+- The bottom line of the dashboard shows "PLC connected", "Cameras 2/2 running", "MySQL unsent 0" (no MySQL there on a PC with MySQL set to OFF).
+- The employee number is entered on the **Inspection** screen.
+- There is no tray marked "error" on **Results**.
+- Check the amount of stored images on Settings → Image storage.
+
+<!-- end -->
 ### Setup stops with "WinError 1114 … c10.dll"
 
 Not a GPU or driver problem: PyTorch cannot start because the Microsoft Visual C++ runtime is too old.
@@ -995,13 +1468,33 @@ Not a GPU or driver problem: PyTorch cannot start because the Microsoft Visual C
 - The red notice says what to do. It usually reconnects by itself. Replug the USB3 cable and wait about 10 s.
 - Close other software that uses the camera (e.g. IC Capture). Check Windows USB power saving.
 - If it keeps dropping, replace the cable or hub.
+<!-- line -->
 - After replacing a camera, assign the new serial on Settings → Cameras, then redo the lens calibration and the homography.
+<!-- end -->
+<!-- agc -->
+- Check that the old AGC program is not running. It uses the same camera, so the two cannot be used at the same time.
+- When an instruction arrives while cam1 (inspection camera) has stopped, the PLC gets NG for every position. When only cam2 (tape camera) has stopped, the notice is orange and the inspections go on.
+- After replacing the inspection camera, assign the new serial on Settings → Cameras and check the positions of every part on [Parts & recipes](#parts).
+<!-- end -->
 
+<!-- line -->
 ### The I/O (PLC) drops out
 
 - The header shows "I/O: Disconnected", the dashboard "PLC not connected". It reconnects by itself (at least every 30 s).
 - Check the LAN cable, the SiO power and the PC adapter's address and subnet, then **Test connection** and **Save and connect** on Settings → PLC input.
 
+<!-- end -->
+<!-- agc -->
+### The PLC does not connect
+
+The header shows "PLC: Disconnected", the dashboard "PLC not connected". Look at the badges of the PLC card on [Settings → AGC](#agc).
+
+- "**cannot listen**" (red): the listen address is not an address of this PC, or another program (such as the old AGC) uses the same port. Quit the old AGC and set the address to 0.0.0.0 or to an address of this PC. AIKENSA tries again by itself every 5 seconds.
+- "**listening**" and "**PLC connections 0**": AIKENSA is waiting for the PLC. Check the PLC's power, the LAN cable, this PC's IP address, and the address the PLC connects to (IP address and port of this PC). On a PC that is connected for the first time, check that `.\scripts\agc-firewall.ps1` was run in an administrator PowerShell ([Install](#install)).
+
+When it is connected but no inspection starts, look at the PLC instruction on [I/O (PLC)](#io). If the value does not change to 1, 2 or 3, the problem is on the PLC side. When the same instruction is written twice in a row, the second one does nothing (set it to 0 first). Instructions 1, 2 and 3 always get an answer: when AIKENSA cannot inspect, it is NG for every position. Then see "Every position is NG" below.
+
+<!-- end -->
 ### The server does not answer
 
 - The header shows "Server: Disconnected / Connecting".
@@ -1013,17 +1506,51 @@ Not a GPU or driver problem: PyTorch cannot start because the Microsoft Visual C
 
 - On Settings → MySQL, look at "n unsent" and "oldest unsent". Read the red error and press **Test connection**.
 - Results wait on this PC and are sent in order when the server is back.
+<!-- agc -->
+- When it says "table … not found", press **Prepare the table** on [Settings → AGC](#agc).
+- Set checks, re-inspections that are not counted, inspection errors and results of the IV4 sensor are not sent to MySQL.
+<!-- end -->
 
+<!-- agc -->
+### Every position is NG
+
+When a red "Inspection error → all NG to the PLC" is shown on the **Inspection** screen, the inspection was not possible. The English text below it tells you the cause.
+
+| English text | Cause | What to do |
+|---|---|---|
+| no frame from cam1 | No picture comes from the inspection camera | See "A camera drops out" above |
+| no AGC part file has PLC part number 9 | No part file has the PLC's part number (here: 9). When (not used: …) follows, the part file named there cannot be used | Check the part setting of the machine and the **PLC part number** on [Parts & recipes](#parts). With (not used: …), read the reason given there and correct the part file |
+| model alias '…' is not defined | No model is registered in this slot | Register one with the command on [Models](#models) |
+| model … has no class … | The new model does not have a class name that is needed | Use a model with the right class names, or go back to the earlier model ([Models](#models)) |
+| model … is a … model, not … | A model of the wrong kind is registered in the slot (e.g. a detection model for an end) | Register the right model with the command ([Models](#models)) |
+| the part file does not name the classes of … | The part file has no class names (`classes`) for this model, because the model it was made with is not on this PC | Write the class names into `classes` in the part file (e.g. `[WS, MARKER]`). If you are not sure, contact the developer |
+| centre check needs a classifier … | The **Centre check** was switched on by editing the part file directly | Switch it off on Parts & recipes and save |
+
+When there is no inspection error, the AI judged "outside the range" or "not found". See "Wrong verdicts" below.
+
+<!-- end -->
 ### Wrong verdicts
 
+<!-- line -->
 1. On the [Detection viewer](#detection), run the part on the live image and see which step gives NG.
 2. Check the crop area and windows ([Area & windows](#parts-area)).
 3. If the daily-check gauge length is off, check the calibration.
 4. Try other confidence and image size values on the detection viewer ([Detection settings](#parts-detect)).
 5. If needed, collect images with [Data acquisition](#acquisition) and retrain the model.
 
+<!-- end -->
+<!-- agc -->
+1. Open the tray on **Results** and look at the result pictures and the numbers of L (left end) / R (right end).
+2. Check that the part and the side (LH / RH) on the **Inspection** screen match the parts on the tray.
+3. On [Parts & recipes](#parts), check that the 5 positions fit the tray. When the camera or the tray has moved, all positions are off.
+4. If the numbers are just outside the range, check the position of the parts and the tape first, then think about the range of Δx. If there are many "miss", check the brightness of the picture and the **Detection threshold**, and try it with **Test**.
+5. Check that the values on [Settings → Image](#image) and the lighting have not changed.
+6. If needed, collect images ([Data acquisition](#acquisition)) and retrain the model.
+
+<!-- end -->
 ### Commands (PowerShell, in the repository folder)
 
+<!-- line -->
 | Command | What |
 |---|---|
 | `backend\.venv\Scripts\python.exe -m aikensa ml check` | Check PyTorch and the GPU |
@@ -1031,3 +1558,14 @@ Not a GPU or driver problem: PyTorch cannot start because the Microsoft Visual C
 | `backend\.venv\Scripts\python.exe -m aikensa models sam-download sam2_t` | Download a SAM 2 model and link it to the parts that use SAM (as Settings → SAM 2) |
 | `backend\.venv\Scripts\python.exe -m aikensa mysql check` | Check MySQL (read-only) |
 | `.\scripts\update.ps1 -DryRun` | Check for updates (changes nothing) |
+<!-- end -->
+<!-- agc -->
+| Command | What |
+|---|---|
+| `backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <old AGC folder>` | Check the import of the old AGC's parts and AI models (`--apply` imports them; only once, at the beginning) |
+| `backend\.venv\Scripts\python.exe -m aikensa models add <file.pt> --alias AGCJ59JRH/tape_left@current` | Register an AI model and link it to a slot |
+| `backend\.venv\Scripts\python.exe -m aikensa models list` | List the slots and their files |
+| `backend\.venv\Scripts\python.exe -m aikensa ml check` | Check PyTorch and the GPU |
+| `.\scripts\agc-firewall.ps1` | Allow connections from the PLC (in an administrator PowerShell) |
+| `.\scripts\update.ps1 -DryRun` | Check for updates (changes nothing) |
+<!-- end -->

@@ -5481,6 +5481,12 @@ export interface components {
             kind: "driver" | "none_connected" | "not_found" | "not_chosen" | "unsupported" | "lost" | "error";
             /** Detail */
             detail: string;
+            /**
+             * View Only
+             * @description AGC tape camera: only looked at, inspections go on
+             * @default false
+             */
+            view_only: boolean;
         };
         /** CameraRequirementsOut */
         CameraRequirementsOut: {

@@ -95,8 +95,9 @@ export function DashboardPage() {
           {error instanceof Error ? error.message : String(error)}
         </Text>
       )}
-      <ModelUpdateNotice />
-      <PartUpdateNotice />
+      {/* released models and part settings: of the 2-camera line only */}
+      {!status.agc && <ModelUpdateNotice />}
+      {!status.agc && <PartUpdateNotice />}
       {sum && isToday && (status.agc ? <AgcPartBar sum={sum} lang={lang} /> : <CurrentPartBar prod={prod} sum={sum} lang={lang} />)}
       {sum && <KpiRow sum={sum} />}
 

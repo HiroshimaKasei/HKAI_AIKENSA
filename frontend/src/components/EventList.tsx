@@ -1,7 +1,11 @@
 import { Box, Code, Group, ScrollArea, Stack, Text } from "@mantine/core";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { api } from "@/api/client";
 import { eventLine } from "@/eventText";
+import { useAgc } from "@/hooks/useAgc";
 import { useEvents } from "@/hooks/useEvents";
+import { localText } from "@/i18n";
 import { partNumber, uiLang, usePartInfo } from "@/partLabel";
 
 /** The latest events; ``fill``: takes the free height of a flex column (scrolls inside) instead of ``height``;
@@ -19,9 +23,12 @@ export function EventList({
 }) {
   const { t, i18n } = useTranslation();
   const info = usePartInfo();
+  // the parts of an AGC machine are not in the part library
+  const agcParts = useQuery({ queryKey: ["agcStatus"], queryFn: api.agcStatus, enabled: useAgc() && plain }).data?.parts;
   const part = (id: string) => {
     const p = info(id);
-    return p ? partNumber(p) : id;
+    const a = agcParts?.find((x) => x.id === id);
+    return p ? partNumber(p) : a ? (localText(a.name, uiLang(i18n.language)) ?? id) : id;
   };
   const { events } = useEvents();
   const shown = (filter ? events.filter((e) => filter(e.type)) : events)

@@ -54,7 +54,8 @@ function itemText(it: SetupItem, t: TFunction): string {
     if (it.classes) out.push(t("models.classProblems", { n: it.classes }));
     return out.join(" · ");
   }
-  return it.detail ?? "";
+  const detail = it.detail ?? "";
+  return /^[a-z_]+$/.test(detail) ? t(`prod.mysql.${detail}`, { defaultValue: detail }) : detail; // the state of MySQL
 }
 
 export function SetupPage() {
@@ -112,7 +113,7 @@ function StepCard({ n, s, agc }: { n: number; s: SetupStep; agc: boolean }) {
               <Badge color={COLOR[s.status]}>{t(`setup.st.${s.status}`)}</Badge>
             </Group>
             <Text size="sm" c="dimmed">
-              {t(agc && s.key === "cameras" ? "setup.stepHelp.camerasAgc" : `setup.stepHelp.${s.key}`)}
+              {t(`setup.stepHelp.${s.key}${agc && ["cameras", "pc", "lock"].includes(s.key) ? "Agc" : ""}`)}
             </Text>
             {s.counts && (
               <Text size="sm" fw={600}>

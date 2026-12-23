@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from aikensa.agc.class_names import name_classes, named, unknown_classes, uses_ids
+from aikensa.agc.class_names import by_id, linked_names, name_classes, named, unknown_classes, uses_ids
 from aikensa.agc.controller import AgcController, AgcHooks
 from aikensa.agc.modbus import ModbusServer, RegisterBank
 from aikensa.agc.mysql import AgcMySql
@@ -68,7 +68,7 @@ class AgcMachine:
         self.rt = rt
         self.cfg: AgcStationConfig = rt.config.agc
         self.map: RegisterMap = load_register_map(rt.paths.agc_registers_file)
-        self._class_names: dict[str, dict[int, str]] = {}  # per checkpoint (SHA-256)
+        self._model_info: dict[str, tuple[str, dict[int, str]]] = {}  # SHA-256 -> (task, class id -> name)
         self.bank = RegisterBank(self.map.size)
         self.parts = AgcParts(rt.paths.agc_parts_dir)
         self.store = AgcStore(rt.paths.resolve_data(rt.config.storage.db_file))
@@ -130,24 +130,34 @@ class AgcMachine:
         return img
 
     def _models(self, part: AgcPart) -> dict[str, ModelHandle]:
-        """The models of the checks that run. One without a class the part names is refused (the tray is NG
-        with this reason): its Δx would be measured between other things."""
+        """The models of the checks that run. Refused (the tray is NG with this reason): a model without a
+        class the part names or of another kind, and a part that knows its classes only by id, because the
+        Δx could be measured the wrong way round."""
         reg = self.rt.inspector.registry
         out = {name: reg.handle(name, ref) for name, ref in part.models.items() if self._used(part, name)}
+        if ids := by_id(part):
+            raise ValueError(f"the part file does not name the classes of: {', '.join(ids)}")
         for name, h in out.items():
-            if missing := self._missing_classes(part, name, h.sha256):
+            try:
+                missing, kind = self._check_model(part, name, h.sha256)
+            except Exception:  # a file that cannot be read: loading it says why
+                continue
+            if kind:
+                raise ValueError(f"model {part.models[name].alias} is a {kind} model, not {h.task}")
+            if missing:
                 raise ValueError(f"model {part.models[name].alias} has no class {', '.join(missing)}")
         return out
 
-    def _missing_classes(self, part: AgcPart, name: str, sha256: str) -> list[str]:
-        try:
-            names = self._class_names.get(sha256)
-            if names is None:
-                info = self.rt.inspector.registry.info(sha256)
-                names = self._class_names[sha256] = {int(k): str(n) for k, n in info["names"].items()}
-        except Exception:  # a file that cannot be read: loading it says why
-            return []
-        return unknown_classes(part, name, names)
+    def _check_model(self, part: AgcPart, name: str, sha256: str) -> tuple[list[str], str | None]:
+        """(the classes the part needs and the model does not have, its kind when it is not the one the part
+        needs). Raises when the file cannot be read."""
+        have = self._model_info.get(sha256)
+        if have is None:
+            info = self.rt.inspector.registry.info(sha256)
+            names = {int(k): str(n) for k, n in info["names"].items()}
+            have = self._model_info[sha256] = (str(info["task"]), names)
+        task, names = have
+        return unknown_classes(part, name, names), None if task == part.models[name].task else task
 
     @staticmethod
     def _used(part: AgcPart, name: str) -> bool:
@@ -287,7 +297,7 @@ class AgcMachine:
             "server": self.server.status(),
             "mysql": self.mysql.status(),
             "parts": [
-                {"id": p.id, "name": p.name.model_dump(), "plc_code": p.plc_code} for p in self._parts()
+                {"id": p.id, "name": p.name.model_dump(), "plc_code": p.plc_code} for p in self.parts.all()
             ],
             "virtual_plc": self.cfg.virtual_plc,
         }
@@ -300,7 +310,7 @@ class AgcMachine:
         reason_text: Callable[[str], Mapping[str, str | None]],
     ) -> dict[str, Any]:
         """The dashboard's numbers of a day (agc/summary.py)."""
-        return production_summary(self.store, self._parts(), day, now, idle_gap_s, reason_text)
+        return production_summary(self.store, self.parts.all(), day, now, idle_gap_s, reason_text)
 
     def setup_steps(self) -> list[dict[str, Any]]:
         """セットアップ on an AGC station: the PLC (Modbus server), the AGC part files and their models,
@@ -320,24 +330,29 @@ class AgcMachine:
             item("PLC", "ok" if srv["connected"] else "warn"),  # connects when the PLC runs
         ]
         parts: list[dict[str, Any]] = []
-        try:
-            files = self.parts.all()
-        except Exception as exc:
-            files = []
-            parts.append(item("data/agc/parts", "todo", str(exc)))
+        files, bad = self.parts.read()
+        parts += [item(f, "todo", why) for f, why in bad.items()]  # not used: the PLC gets NG for them
         reg = self.rt.inspector.registry
         for p in files:
-            missing, classes = [], 0
+            missing, broken, classes = [], [], len(by_id(p))
             for name, ref in p.models.items():
                 if not self._used(p, name):
                     continue
                 try:
-                    classes += len(self._missing_classes(p, name, reg.handle(name, ref).sha256))
+                    sha = reg.handle(name, ref).sha256
                 except Exception:
                     missing.append(name)
-            it = item(p.id, "todo" if missing or classes else "ok", f"PLC {p.plc_code}")
-            if missing or classes:  # shown as "未登録のモデル: …" in the screen's language
-                it.update(code="models", missing=missing, broken=[], classes=classes)
+                    continue
+                try:
+                    unknown, kind = self._check_model(p, name, sha)
+                    classes += len(unknown)
+                    broken += [name] if kind else []
+                except Exception:  # not a checkpoint, or damaged
+                    broken.append(name)
+            problem = bool(missing or broken or classes)
+            it = item(p.id, "todo" if problem else "ok", f"PLC {p.plc_code}")
+            if problem:  # shown as "未登録のモデル: …" in the screen's language
+                it.update(code="models", missing=missing, broken=broken, classes=classes)
             parts.append(it)
         ms = self.mysql.status()
         db = f"{ms['database']}.{ms['table']}"
@@ -348,13 +363,6 @@ class AgcMachine:
             {"key": "agc_parts", "status": worst(parts), "items": parts, "counts": None},
             {"key": "agc_mysql", "status": worst(mysql), "items": mysql},
         ]
-
-    def _parts(self) -> list[AgcPart]:
-        try:
-            return self.parts.all()
-        except Exception as exc:  # a broken part file: shown, the rest still works
-            log.warning("AGC part files: %s", exc)
-            return []
 
     def adjust(self, ok_delta: int, ng_delta: int) -> dict[str, Any] | None:
         """+1 / -1 / +10 / -10 on the lot and today counters of the selected part (stored)."""
@@ -382,7 +390,8 @@ class AgcMachine:
 
     # -- part editor (品番・レシピ管理 on an AGC station) --------------------------------------------------
     def _part_file(self, part_id: str) -> Path:
-        for f in self.parts.files():
+        own = self.parts.folder / f"{part_id}.yaml"  # before a copy of it with another name
+        for f in sorted(self.parts.files(), key=lambda f: f != own):
             try:
                 if load_part(f).id == part_id:
                     return f
@@ -399,7 +408,12 @@ class AgcMachine:
         part = AgcPart.model_validate(body)
         if part.id != part_id:
             raise ValueError("the part id cannot be changed here")
-        others = [p for p in self._parts() if p.id != part_id]
+        for ph in CHECK_PHASES:
+            c = part.phase(ph).center
+            if c is not None and c.enabled and part.models[c.model].task != "classify":
+                kind = part.models[c.model].task
+                raise ValueError(f"the centre check needs a classifier, '{c.model}' is a {kind} model")
+        others = [p for p in self.parts.all() if p.id != part_id]
         if any(p.plc_code == part.plc_code for p in others):
             raise ValueError(f"PLC part number {part.plc_code} is used by another part")
         f = self._part_file(part_id)
@@ -423,7 +437,8 @@ class AgcMachine:
             raise KeyError(f"no saved version {stamp} of {part_id}")
         old = load_part(f)
         if uses_ids(old):  # a version from before the classes had names: of the models linked then
-            old = named(old, self.rt.inspector.registry, datetime.fromtimestamp(f.stat().st_mtime))
+            when = datetime.fromtimestamp(f.stat().st_mtime)
+            old = named(old, linked_names(self.rt.inspector.registry, when))
         return self.save_part(part_id, old.model_dump(mode="json", by_alias=True), note=f"back to {stamp}")
 
     def frame_jpeg(self, width: int = 1536) -> tuple[bytes, tuple[int, int]]:

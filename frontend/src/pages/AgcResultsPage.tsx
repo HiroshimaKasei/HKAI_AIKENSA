@@ -266,7 +266,7 @@ function RunDetail({ run }: { run: AgcRun }) {
       </Group>
       {detail.iv4 && <Alert color="blue">{t("agc.resIv4")}</Alert>}
       {detail.error && (
-        <Alert color="red" title={t("agc.resError")}>
+        <Alert color="red" title={t(run.trigger === "ui" ? "agc.resErrorUi" : "agc.resError")}>
           {detail.error}
         </Alert>
       )}

@@ -171,15 +171,20 @@ backend/src/aikensa/
   imageio.py        unicode-safe imread/imwrite/encode_jpeg
   agc/              AGC machine (branch agc): registers (config/agc/registers.yaml: PLC words, position bits),
                     modbus (RegisterBank + pymodbus TCP server), parts (data/agc/parts/<id>.yaml), check (JXX_KENSA
-                    port: Δx of keypoint classes 0 / 1 per end tile, centre tiles), tray (crops, part-exist, markers,
+                    port: Δx between two named keypoint classes per end tile, centre tiles), tray (crops, part-exist, markers,
                     PLC words), store (agc_* tables: counts per part / lot / serial, runs, adjustments, MySQL outbox),
                     controller (instruction edges 0 / 1 / 2 / 3 / 5), legacy (import from ..\AIKENSA_AGC),
                     machine (StationRuntime.agc when the station file has `agc:`: bank + server + controller + store +
                     MySQL; 設定 → AGC values in data/settings/<station>/agc.yaml, applied live), mysql (agc_outbox →
                     aikensa_agc.inspection_results, login from 設定 → MySQL); routes in api/routes/agc.py (/api/agc/…);
+                    class_names (part files name the classes of their models, WS / MARKER / nashi; older files with ids
+                    are rewritten once), summary (dashboard: counted tray positions, NG reasons AGC_*);
                     screens on an AGC station (main.tsx ForStation): pages/AgcInspectionPage, AgcPartSelectPage (display
                     only: the PLC chooses the part), AgcResultsPage, AgcIoPage, AgcPartsEditorPage; components/AgcTray,
-                    AgcSettingsCard (設定 → AGC), DioSettingsCard (設定 → DIO); no 日常点検 on the AGC line;
+                    AgcSettingsCard (設定 → AGC), DioSettingsCard (設定 → DIO), AgcDashboard; no 日常点検 on the AGC line
+                    (the gauge part is not loaded there: Inspector(builtin=False)), and what only knows the 2-camera
+                    line is hidden: NOT_ON_AGC in AppLayout, tabs in SettingsPage / ModelsPage;
+                    api/lock_gate.py: status / results / inspect / counters are on the WORKER list, the PLC needs no API;
                     station template config/station_templates/agc.yaml, dev station config/stations/agcdev.yaml
                     (synthetic cameras, Modbus on 127.0.0.1:15020, virtual PLC = POST /api/agc/virtual-plc)
 backend/tests/      pytest (uses temp install roots; no hardware needed); fixtures/library = the part files as they
@@ -192,8 +197,12 @@ frontend/src/       main.tsx (routes + Mantine theme: font sizes two steps over 
                     eventText.ts (events of the dashboard in words: a new event type needs its text there),
                     api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en, id),
                     help/ = the in-app manual 取扱説明書 (worker / engineer × ja / en / id Markdown, page /help, header
-                    button 説明書 opens the section of the open screen: HELP map in AppLayout.tsx; print page /manual-print)
-frontend/public/manual/  the manual's pictures (<lang>/<name>.jpg) and PDFs, made by scripts/manual.mjs
+                    button 説明書 opens the section of the open screen: HELP map in AppLayout.tsx; print page /manual-print);
+                    AGC machine: its own worker manual worker.agc.<lang>.md, and in the engineer manual its own parts between
+                    `<!-- agc -->` / `<!-- line -->` and `<!-- end -->` (machine.ts, the same rule in assistant/manual.py;
+                    machine.test.ts checks ids, links and pictures of both)
+frontend/public/manual/  the manual's pictures (<lang>/<name>.jpg) and PDFs, made by scripts/manual.mjs;
+                    agc/ = the same of the AGC machine
 config/station_templates/  kinds of machine a PC's own station is made from: ic4x2-sio (line PC), simulated
 config/stations/    development stations: dev.yaml (simulated), devcalib.yaml (simulated calibration boards); old
                     hand-written lab.yaml / 7go.yaml / 23go.yaml, taken over once by the PC started with that id
@@ -210,7 +219,8 @@ config/assistant/   instructions of the local AI per language (rules, small talk
                     a manual change changes its answers (keep the worker manual short: it must fit in 16k)
 config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
 scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1, reset-password.ps1, agc-firewall.ps1 (AGC: allow the PLC in, TCP 502) (PowerShell 5.1);
-                    manual.mjs + manual-shots.mjs (Node: manual screenshots and PDFs through headless Chrome)
+                    manual.mjs + manual-shots.mjs (Node: manual screenshots and PDFs through headless Chrome; AGC machine: manual-shots-agc.mjs,
+                    agc_manual_scene.py = scratch data with drawn trays)
 bat/                double-click launchers: setup.bat (install; window stays open), AIKENSA.bat, AIKENSA-browser.bat, create-desktop-shortcut.bat,
                     remove-desktop-shortcut.bat, reset-password.bat (forgotten engineering password) (all call scripts/*.ps1)
 assets/             aikensa-logo.svg (the AIKENSA mark, master) + aikensa.ico (shortcuts use a copy data\iconsikensa-<hash>.ico: Windows caches icons by path); the same mark is
@@ -249,6 +259,9 @@ backend\.venv\Scripts\python.exe -m aikensa parts import parts.zip -s lab       
 backend\.venv\Scripts\python.exe -m aikensa mcp tools                   # commands for agents of the running AIKENSA
 backend\.venv\Scripts\python.exe -m aikensa mcp connect                 # stdio bridge for an agent on this PC
 backend\.venv\Scripts\python.exe -m aikensa agc import-legacy ..\AIKENSA_AGC --results   # AGC parts + models + DB (dry run; --apply)
+backend\.venv\Scripts\python.exe scripts\agc_manual_scene.py <new folder>   # AGC demo data with drawn trays, then
+                                           # … <folder> --serve 8021 and … <folder> --run http://127.0.0.1:8021 --stay;
+                                           # manual.mjs --base http://127.0.0.1:8021 makes the AGC pictures + PDFs from it
 node scripts\manual.mjs --base http://127.0.0.1:8016 --mask "<data folder>=C:\AIKENSA"   # manual pictures + PDFs from a
                                            # running simulated server (--lang ja|en|id, --only a,b, --no-shots, --no-pdf);
                                            # then rebuild the UI so dist/ has them

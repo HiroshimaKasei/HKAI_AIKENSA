@@ -171,8 +171,8 @@ class StationRuntime:
         self.sam.start()
         # older part files name their clips by class id: names from now on (reads checkpoints the first time)
         threading.Thread(target=self._name_classes, name="class-names", daemon=True).start()
-        self.model_updates.start()
-        if self.agc is None:  # it sends the pictures of the 2-camera line's inspections
+        if self.agc is None:  # released models / parts and shared pictures: only of the 2-camera line
+            self.model_updates.start()
             self.image_share.start()
         self.daily_gate.start()
         if self.agc is not None:
@@ -190,6 +190,8 @@ class StationRuntime:
             log.exception("the clip classes of the parts were not changed to names")
 
     def stop(self) -> None:
+        if self._started and self.agc is not None:
+            self.agc.stop()  # first: a tray the PLC asked for is finished while the cameras still run
         with self._lock:
             if not self._started:
                 return
@@ -199,8 +201,6 @@ class StationRuntime:
                 s.stop()
             self._started = False
         self.acquisition.close()
-        if self.agc is not None:
-            self.agc.stop()
         self.daily_gate.stop()
         self.mysql.stop()
         self.image_retention.stop()
@@ -720,8 +720,13 @@ class StationRuntime:
         log.info("I/O address: SiO %s:%d", io.host, io.port)
         return self.io_timing()
 
+    @property
+    def inspecting(self) -> bool:
+        """An inspection runs now (the 2-camera line's cycle or a tray of the AGC machine)."""
+        return self.production.state == "busy" or (self.agc is not None and self.agc.controller.busy)
+
     def _refuse_while_busy(self) -> None:
-        if self.production.state == "busy" or (self.agc is not None and self.agc.controller.busy):
+        if self.inspecting:
             raise RuntimeError("an inspection is running; try again when it has finished")
 
     def set_dio(self, enabled: bool | None, host: str | None, port: int | None) -> dict[str, Any]:
@@ -824,10 +829,12 @@ class StationRuntime:
             },
         }
 
-    def camera_problems(self) -> list[dict[str, str | None]]:
+    def camera_problems(self) -> list[dict[str, Any]]:
         """The same problems, typed for the operator screen: ``kind`` picks the advice shown (what to check
-        and do), ``detail`` is the technical message. ``camera_id`` None = affects every IC4 camera."""
-        out: list[dict[str, str | None]] = []
+        and do), ``detail`` is the technical message. ``camera_id`` None = affects every IC4 camera.
+        ``view_only``: the tape camera of an AGC machine, inspections go on without it."""
+        out: list[dict[str, Any]] = []
+        tape = self.agc.cfg.tape_camera if self.agc is not None else None
         if any(c.driver == "ic4" for c in self.config.cameras):
             self.camera_warnings()  # refreshes the (rate-limited) SDK / driver check
             if self._sdk_check is not None and self._sdk_check[1] is not None:
@@ -836,7 +843,10 @@ class StationRuntime:
             for cid, s in self.cameras.items():
                 st = s.status
                 if st.state in ("error", "unsupported") and st.last_error:
-                    out.append({"camera_id": cid, "kind": st.error_kind or "error", "detail": st.last_error})
+                    kind = st.error_kind or "error"
+                    out.append(
+                        {"camera_id": cid, "kind": kind, "detail": st.last_error, "view_only": cid == tape}
+                    )
         return out
 
     def camera_warnings(self) -> list[str]:

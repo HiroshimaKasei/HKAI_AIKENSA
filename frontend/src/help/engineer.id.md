@@ -2,6 +2,7 @@
 
 ## Pendahuluan {#intro}
 
+<!-- line -->
 Buku panduan ini untuk engineer yang memasang, menyiapkan, dan merawat AIKENSA: PC, kamera, kalibrasi, PLC, part (resep), model AI, pengumpulan data, dan perawatan. Untuk layar operator (pemeriksaan harian, pilih part, inspeksi, hasil), lihat "Untuk operator".
 
 ### Cara kerja
@@ -42,8 +43,64 @@ Pengaturan disimpan di dua tempat: file part dan PC ini. Selalu perhatikan mana 
 | Pengaturan | Pengaturan PC ini (kamera, gambar, PLC, MySQL, dan lainnya) |
 | Sistem | Versi, folder, file stasiun |
 
-> [!WARNING] Belum ada kunci layar
-> Saat ini layar engineering belum memiliki PIN atau kunci. Beri tahu operator agar tidak menggunakannya.
+<!-- end -->
+<!-- agc -->
+Buku panduan ini untuk engineer yang memasang, menyiapkan, dan merawat AIKENSA di mesin inspeksi AGC: PC, kamera, PLC (Modbus TCP), part, model AI, pengumpulan data, dan perawatan. Untuk layar operator (inspeksi, pilih part, hasil), lihat "Untuk operator".
+
+### Cara kerja
+
+1. PLC terhubung ke AIKENSA lewat Modbus TCP (AIKENSA adalah server, PLC adalah client), lalu menulis nomor part, lot, serial, dan **instruksi**.
+2. Saat instruksi inspeksi datang, AIKENSA memakai satu gambar baru dari kamera inspeksi (cam1, DFK 33UX178, 3072×2048). Tidak ada koreksi lensa dan tidak ada penggabungan gambar.
+3. Lima **posisi** dari **file part** yang sesuai dengan nomor part PLC dipotong dari gambar kamera.
+4. Di setiap posisi, AI melihat apakah ada part. Posisi tanpa part adalah "kosong": bukan OK dan bukan NG.
+5. Jika ada part, ujung kiri dan ujung kanannya diperiksa. AI mencari titik ujung dan titik tanda. Jika selisih mendatar kedua titik itu, **Δx** (px), berada di dalam rentang yang diatur untuk part, hasilnya OK. Jika di luar rentang, atau titiknya tidak ditemukan, hasilnya NG. Ujung yang dimatikan tidak diperiksa.
+6. Hasil kosong / OK / NG setiap posisi ditulis ke register PLC, dan paling akhir ditulis "status" ([I/O (PLC)](#io)).
+7. Hasilnya disimpan di database dan folder gambar PC ini. OK / NG dari cek tape masuk hitungan dan juga dikirim ke MySQL (server pusat).
+
+| Instruksi PLC | Yang dilakukan AIKENSA |
+|---|---|
+| 0 (siaga) | Mengembalikan hasil yang ditulis untuk PLC ke 0 |
+| 1 (cek set) | Memeriksa posisi ujung part. Tidak masuk hitungan |
+| 2 (cek tape) | Memeriksa posisi ujung tape. Masuk hitungan dan dikirim ke MySQL |
+| 3 (inspeksi ulang) | Pemeriksaannya sama persis dengan cek tape. Biasanya tidak masuk hitungan (dapat dipilih per part) |
+| 5 (matikan PC) | Mematikan PC, hanya jika dinyalakan di [Pengaturan → AGC](#agc) (default mati = hanya dicatat) |
+
+> [!IMPORTANT] Jika tidak dapat memeriksa, AIKENSA menjawab NG untuk semua posisi
+> PLC tidak perlu menunggu, juga saat gambar kamera tidak datang, model AI tidak dapat dipakai, atau tidak ada file part dengan nomor part dari PLC. Jawabannya adalah NG untuk semua posisi. Tray ini tidak masuk hitungan dan tidak dikirim ke MySQL.
+
+> [!NOTE] Yang tidak ada di mesin ini
+> Tidak ada pemeriksaan harian, pemilihan part dari layar, kalibrasi, dan penampil deteksi. Part selalu dipilih oleh PLC.
+
+### Tempat pengaturan disimpan
+
+Pengaturan disimpan di `data` di dalam folder AIKENSA pada PC ini. Pengaturan tidak pindah ke PC lain dengan sendirinya.
+
+| Disimpan di | Isi | Layar untuk mengubahnya |
+|---|---|---|
+| File part (`data/agc/parts/<ID>.yaml`, satu file per part) | Lima posisi, penanda tray, nilai pemeriksaan (rentang Δx, ambang, dan lainnya), nomor part PLC, slot model dan nama kelas yang dipakai | [Part & resep](#parts) |
+| File part sebelumnya (`data/agc/part_history/<ID>/`) | File sebelum setiap penyimpanan | Part & resep → Riwayat |
+| PC ini (`data/settings/<station id>/`) | `agc.yaml` = Pengaturan → AGC, `io.yaml` = DIO, `cameras.yaml` = penetapan kamera, `camera_controls.yaml` = gambar. Juga waktu operasi dan masa simpan gambar | [Pengaturan](#settings) |
+| Koneksi MySQL (`data/settings/mysql.yaml`) | Server, user ID, password (terenkripsi) | [Pengaturan → MySQL](#mysql) |
+| Model AI (`data/models/`) | File model, dan slot mana memakai file mana | [Perintah](#models) |
+| Hasil inspeksi | Database (`data/db/aikensa.sqlite3`) dan gambar (`data/images/<tanggal>/agc/`) | — |
+
+### Menu
+
+Empat layar "Produksi" (Dasbor, Pilih part, Inspeksi, Hasil) adalah untuk operator. Engineer memakai layar "Engineering".
+
+| Menu | Kegunaan |
+|---|---|
+| Penyiapan | Daftar periksa untuk menyiapkan PC baru |
+| Part & resep | Posisi dan nilai pemeriksaan setiap part, tes, riwayat |
+| Model | Daftar model AI yang terdaftar (hanya dilihat) |
+| Pengumpulan data | Hanya menyimpan gambar kamera |
+| I/O (PLC) | Register Modbus PLC, DIO, kejadian |
+| Pengaturan | Pengaturan PC ini (kamera, gambar, AGC, DIO, MySQL, dan lainnya) |
+| Sistem | Versi, folder, file stasiun |
+
+<!-- end -->
+> [!NOTE] Layar engineering dapat dikunci
+> Dengan kata sandi, hanya orang yang mengetahuinya yang dapat membuka layar engineering. Lihat [Kunci](#lock).
 
 ## Instalasi dan memulai {#install}
 
@@ -57,7 +114,12 @@ Pengaturan disimpan di dua tempat: file part dan PC ini. Selalu perhatikan mana 
 
 ### Instalasi
 
-1. Clone repositori **di luar Documents dan Desktop** (mis. `C:\AIKENSA`). Gunakan clone, bukan salinan folder: pembaruan otomatis memerlukannya. PC mesin AGC meng-clone branch `agc`: `git clone -b agc https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA` (pembaruan otomatis mengikuti branch itu).
+<!-- line -->
+1. Clone repositori **di luar Documents dan Desktop** (mis. `C:\AIKENSA`). Gunakan clone, bukan salinan folder: pembaruan otomatis memerlukannya.
+<!-- end -->
+<!-- agc -->
+1. Clone branch `agc` dari repositori **di luar Documents dan Desktop**: `git clone -b agc https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA`. Gunakan clone, bukan salinan folder: pembaruan otomatis memerlukannya (pembaruan juga mengikuti branch ini).
+<!-- end -->
 2. Klik dua kali `bat\setup.bat`. Pada PC tanpa GPU NVIDIA, gunakan `setup.bat -Torch cpu`.
 3. Instalasi selesai bila jendela diakhiri dengan "SETUP OK".
 4. Klik dua kali `bat\create-desktop-shortcut.bat` untuk menaruh ikon AIKENSA di Desktop.
@@ -73,6 +135,33 @@ Pengaturan disimpan di dua tempat: file part dan PC ini. Selalu perhatikan mana 
 - `bat\AIKENSA-browser.bat` membukanya di browser sebagai gantinya.
 - Hanya satu AIKENSA yang berjalan per PC: server kedua menolak dijalankan, dan jendela kedua membawa jendela yang sudah terbuka ke depan.
 
+<!-- agc -->
+### Yang dilakukan sekali saja di mesin AGC
+
+1. **Tutup program AGC lama** dan matikan autostart-nya. Program itu memakai kamera dan port Modbus 502 yang sama, jadi tidak dapat berjalan bersamaan dengan AIKENSA.
+2. Jalankan AIKENSA satu kali. Saat pertama kali dijalankan, PC ini dibuat dari templat "AGC machine (IC4 camera + tape camera + PLC Modbus)" (`data\station\station.yaml`). Nilai kameranya sama dengan AGC lama ([Gambar](#image)).
+3. **Firewall**: Windows memblokir koneksi dari luar, jadi PLC belum dapat terhubung. Buka PowerShell dengan **Run as administrator**, lalu jalankan `.\scripts\agc-firewall.ps1` di folder AIKENSA. Koneksi masuk di TCP 502 menjadi diizinkan.
+4. **Impor part dan model AI dari AGC lama.** Di PowerShell di folder AIKENSA, jalankan dulu baris 1 (hanya memeriksa). Periksa part dan model yang ditampilkan, lalu jalankan baris 2.
+
+```
+backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <folder AGC lama>
+backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <folder AGC lama> --apply --results
+```
+
+| Opsi | Fungsi |
+|---|---|
+| `--apply` | Mengimpor file part dan 22 model AI. Tanpa opsi ini, perintah hanya memeriksa dan tidak menulis apa pun |
+| `--results` | Juga menyalin hitungan AGC lama (database hasilnya) |
+| `--overwrite` | Juga mengganti file part yang sudah ada di PC ini, dan menautkan lagi slot model ke model AGC lama. Tanpa opsi ini, keduanya tetap seperti sekarang |
+
+- Folder AGC lama hanya dibaca. Login MySQL tidak diimpor: ketik di [Pengaturan → MySQL](#mysql).
+- Model yang bertanda "MISSING" tidak ditemukan di folder AGC lama. Pastikan foldernya benar.
+- Opsi skrip firewall: `-RemoteAddress <IP PLC>` = hanya mengizinkan PLC, `-Port <nomor>` = jika port diubah di Pengaturan → AGC, `-WhatIf` = hanya memeriksa, `-Remove` = menghapus izinnya.
+
+> [!WARNING] Jika impor dijalankan lagi
+> Menjalankan `--apply` lagi tidak mengubah file part dan slot model yang sudah ada di PC ini. Dengan `--overwrite`, keduanya kembali seperti di AGC lama. Nilai yang diubah di layar dan model yang didaftarkan sesudahnya tidak dipakai lagi, dan file part sebelumnya tidak disimpan di riwayat.
+
+<!-- end -->
 ### Mulai saat logon (opsional)
 
 1. Di PowerShell, jalankan `.\scripts\install-autostart.ps1` (`-WhatIf` untuk pratinjau, `-Uninstall` untuk menghapus). Tidak perlu hak administrator.
@@ -86,7 +175,13 @@ Setiap kali dimulai, `scripts\update.ps1` melakukan pembaruan git fast-forward, 
 ### Keluar dan memulai ulang
 
 - **Keluar** di header → **Keluar** menghentikan AIKENSA (supervisor logon juga berhenti). Klik dua kali ikon untuk memulainya lagi.
+<!-- line -->
 - Tombol Keluar hanya ditampilkan di PC stasiun itu sendiri (tidak dari PC lain di LAN). Tombol ini ditolak saat inspeksi sedang berjalan.
+<!-- end -->
+<!-- agc -->
+- Tombol Keluar hanya ditampilkan di PC stasiun itu sendiri (tidak dari PC lain di LAN).
+- Tombol ini ditolak saat tray sedang diperiksa. Selama AIKENSA tidak berjalan, PLC tidak mendapat jawaban: hentikan mesin dulu, baru keluar.
+<!-- end -->
 - Bila server crash, supervisor logon menjalankannya ulang dalam beberapa detik.
 
 ## Penyiapan {#setup}
@@ -95,6 +190,7 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 
 ![Penyiapan](img/e-setup.jpg)
 
+<!-- line -->
 | # | Langkah | Selesai bila | Di mana |
 |---|---|---|---|
 | 1 | PC ini (nama stasiun) | Stasiun sudah memiliki nama | [Pengaturan → PC ini](#settings) |
@@ -105,9 +201,23 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 | 6 | Part, model AI, dan crop | Part sudah ada dan modelnya siap | [Part & resep](#parts), [Model](#models) |
 | 7 | Kunci engineering (kata sandi) | Kata sandi ada (inspeksi tetap bisa tanpa itu) | [Pengaturan → Kunci](#lock) |
 
+<!-- end -->
+<!-- agc -->
+| # | Langkah | Selesai bila | Di mana |
+|---|---|---|---|
+| 1 | PC ini (nama stasiun) | Stasiun sudah memiliki nama | [Pengaturan → PC ini](#pc) |
+| 2 | Instalasi | AIKENSA berjalan dan GPU dapat dipakai (tanpa GPU: "Periksa"; inspeksi berjalan lambat di CPU) | [Sistem](#system) |
+| 3 | Kamera (kamera inspeksi, kamera tape) | Kedua kamera berjalan. Jika hanya kamera tape yang berhenti, statusnya "Periksa" dan tray tetap diperiksa | [Pengaturan → Kamera](#cameras) |
+| 4 | PLC (Modbus TCP) | AIKENSA mendengarkan dan PLC terhubung (selama menunggu PLC: "Periksa") | [Pengaturan → AGC](#agc), [I/O (PLC)](#io) |
+| 5 | Part AGC dan model AI | File part ada, model yang dipakai sudah terdaftar, dan nama kelasnya cocok | [Part & resep](#parts), [Model](#models) |
+| 6 | MySQL (hasil AGC) | Login sudah diisi dan tidak ada error pengiriman. Pastikan benar-benar terhubung dengan uji koneksi (PC dengan MySQL OFF boleh tetap "Periksa") | [Pengaturan → MySQL](#mysql), [Pengaturan → AGC](#agc) |
+| 7 | Kunci engineering (kata sandi) | Kata sandi ada (inspeksi tetap bisa tanpa itu) | [Pengaturan → Kunci](#lock) |
+
+<!-- end -->
 - Setiap langkah memiliki badge: Selesai (hijau), Periksa (kuning), Belum dikerjakan (merah). Tombol di sebelah kanan membuka layar tempat langkah itu dikerjakan.
 - Bila semuanya selesai: "Semua langkah selesai. Inspeksi dapat dimulai."
 
+<!-- line -->
 ### Mulai mengoperasikan PC baru
 
 1. Pasang dan jalankan AIKENSA. Saat pertama kali dijalankan, file stasiun PC ini (`data\station\station.yaml`) dibuat dari templat "Lini produksi (2 kamera IC4 + SiO)".
@@ -120,21 +230,24 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 8. Coba beberapa part di [Penampil deteksi](#detection) lalu tekan **Periksa lagi** di Penyiapan.
 9. Siapkan PLC dan MySQL ([Input PLC](#plc), [MySQL](#mysql)).
 
-### PC mesin AGC {#setup-agc}
+<!-- end -->
+<!-- agc -->
+### Mulai mengoperasikan PC baru
 
-Di mesin AGC (branch `agc`) langkah setup adalah: PC ini → instalasi → **kamera** (kamera inspeksi; kamera tape hanya tampilan, jadi "periksa" di sana tetap bisa inspeksi) → **PLC (Modbus TCP)** → **part AGC dan model AI** → **MySQL (hasil AGC)**. Tanpa kalibrasi lensa atau homografi: posisi dipotong langsung dari gambar kamera.
+1. Pasang branch `agc` dan selesaikan [langkah yang dilakukan sekali saja](#install) (menutup AGC lama, firewall, impor part dan model AI).
+2. Bila muncul "Beri nama stasiun untuk PC ini", masukkan nama di Penyiapan → 1. PC ini.
+3. Di [Pengaturan → Kamera](#cameras), pilih nomor seri kamera inspeksi (cam1). Periksa juga gambar kamera tape (cam2). Kalibrasi lensa dan homografi tidak diperlukan.
+4. Di [Pengaturan → AGC](#agc), periksa alamat dengar untuk PLC (AGC lama: 192.168.3.11) dan port. Setelah PLC terhubung, langkah 4 di Penyiapan menjadi "Selesai".
+5. Di [Pengaturan → MySQL](#mysql), ketik login lalu uji koneksinya. Jika tabelnya belum ada, tekan **Siapkan tabel** di Pengaturan → AGC.
+6. Di [Part & resep](#parts), buka part satu per satu, pastikan kelima posisi pas dengan tray, lalu lakukan **Tes**.
+7. **Periksa warna kamera**: bandingkan gambar tray yang sama di AGC lama dan di layar **Inspeksi** AIKENSA. Jika merah dan biru tertukar pada gambar AGC lama, model AI dilatih dengan warna itu. Pengaturan model (`swap_rb`) harus diubah: hubungi developer.
+8. Jalankan tray dari PLC, lalu bandingkan nilai di [I/O (PLC)](#io) dan OK / NG setiap posisi dengan hasil AGC lama. AGC lama dan AIKENSA tidak dapat berjalan bersamaan, jadi jalankan tray yang sama secara bergantian.
+9. Tetapkan kata sandi di [Pengaturan → Kunci](#lock) dan, jika perlu, siapkan [mulai saat logon](#install). Terakhir, tekan **Periksa lagi** di Penyiapan.
 
-1. Tutup program AGC lama dan hentikan autostart-nya. Keduanya memakai kamera dan port Modbus 502 yang sama: tidak bisa berjalan bersamaan.
-2. Instal branch `agc` dan jalankan. Pada start pertama PC ini dibuat dari jenis "mesin AGC" (nilai kamera AGC lama: eksposur 25000 µs, gain 20 dB, saturasi 150, semua otomatis off).
-3. Sekali, di PowerShell administrator, jalankan `scripts\agc-firewall.ps1` (mengizinkan PLC di TCP 502; `-RemoteAddress <IP PLC>` hanya untuk PLC).
-4. Impor part dan model AI AGC lama: `backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <folder AGC lama>` menampilkan yang akan dilakukan, tambahkan `--apply` untuk mengimpor (`--results` juga penghitung). Folder lama hanya dibaca.
-5. [Pengaturan → Kamera](#cameras): pilih kamera inspeksi (cam1); [Pengaturan → AGC](#agc): periksa alamat dengar PLC (AGC lama: 192.168.3.11) dan port. Saat PLC terhubung, langkah PLC menjadi selesai.
-6. [Pengaturan → MySQL](#mysql): login dan tes koneksi. Jika tabel belum ada, Pengaturan → AGC → **Siapkan tabel**.
-7. **Periksa warna kamera**: lihat tray yang sama di AGC lama dan di layar **Inspeksi** AIKENSA. Jika gambar AGC lama merah dan birunya tertukar, model AI belajar dengan warna itu: pengaturan model (`swap_rb`) harus diubah, hubungi developer.
-8. [Part & resep](#parts-agc): periksa posisi pas di tray. Jalankan tray dari PLC dan bandingkan hasilnya dengan AGC lama.
-
+<!-- end -->
 ## Pengaturan {#settings}
 
+<!-- line -->
 Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, Input PLC, Layar inspeksi, Waktu operasi, Penyimpanan gambar, MySQL, Pembaruan model, SAM 2, Asisten, Agen (MCP), Kunci.
 
 Perilaku umum sebagian besar kartu:
@@ -143,12 +256,24 @@ Perilaku umum sebagian besar kartu:
 - **Kembali ke file stasiun** menghapus perubahan di PC ini dan memakai lagi nilai dari file stasiun.
 - Nilai yang diubah di PC ini memiliki badge oranye "Diubah di PC ini".
 
+<!-- end -->
+<!-- agc -->
+Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, AGC, DIO, Waktu operasi, Penyimpanan gambar, MySQL, Kunci.
+
+Perilaku umum sebagian besar kartu:
+
+- **Simpan** mencatat nilai di PC ini (`data/settings/<station id>/`).
+- **Kembali ke nilai stasiun** (di Waktu operasi dan Penyimpanan gambar: **Kembali ke file stasiun**) menghapus perubahan di PC ini dan memakai lagi nilai dari file stasiun.
+- Nilai yang diubah di PC ini memiliki badge oranye "Diubah di PC ini".
+
+<!-- end -->
 ### PC ini {#pc}
 
 ![Pengaturan → PC ini](img/e-settings-pc.jpg)
 
 1. **Nama stasiun** (wajib, hingga 40 karakter): ditampilkan di header dan pada hasil ekspor. Dapat diubah kapan saja (mis. Line 2, Line 3 JC2D).
 
+<!-- line -->
 - **Nomor mesin**: nilai kolom machineNo di MySQL (kosong = tidak ada).
 - **ID**: dibuat dari nama komputer Windows; tidak pernah berubah. ID dipakai sebagai nama folder data (`data\settings\<ID>`, `data\calibration\<ID>`).
 - **Jenis mesin**: templat stasiun (mis. Lini produksi (2 kamera IC4 + SiO)). Ubah dengan **Ubah jenis mesin…** → **Ubah dan mulai ulang** (tidak saat inspeksi).
@@ -156,10 +281,20 @@ Perilaku umum sebagian besar kartu:
 > [!NOTE]
 > Gambar dalam buku panduan ini diambil di stasiun pengembangan simulasi. Karena itu tertulis "berjalan di stasiun pengembangan", dan jenis mesin serta pengaturan SiO tidak ditampilkan. Stasiun sungguhan menampilkannya.
 
+<!-- end -->
+<!-- agc -->
+- **ID**: dibuat dari nama komputer Windows; tidak pernah berubah. ID dipakai sebagai nama folder pengaturan (`data\settings\<ID>`).
+- **Jenis mesin**: templat stasiun. Di mesin AGC, "AGC machine (IC4 camera + tape camera + PLC Modbus)" memiliki badge "berjalan". Jika diganti dengan jenis lain, AIKENSA dimulai ulang dan inspeksi AGC tidak berjalan lagi. Jangan mengubahnya.
+
+> [!NOTE]
+> Gambar dalam buku panduan ini diambil di stasiun simulasi dengan tray yang digambar. Karena itu, beberapa tampilan berbeda di stasiun sungguhan, misalnya badge jenis mesin, pilihan kamera, dan alamat PLC.
+
+<!-- end -->
 ### Kamera {#cameras}
 
 ![Pengaturan → Kamera](img/e-settings-cameras.jpg)
 
+<!-- line -->
 **Peran kamera (cam1 = kiri / cam2 = kanan)**: pilih berdasarkan nomor seri, kamera fisik mana yang menjadi cam1 dan mana yang menjadi cam2.
 
 1. Pastikan "Kamera terhubung" menampilkan dua DFK 33UX178 yang ditandai didukung.
@@ -174,10 +309,34 @@ Perilaku umum sebagian besar kartu:
 > - Setelah **mengganti** kamera, tetapkan nomor seri yang baru dan ulangi kalibrasi lensa serta homografi.
 > - Hanya DFK 33UX178 (3072×2048) yang dapat digunakan. Model lain ditampilkan sebagai tidak didukung.
 
+<!-- end -->
+<!-- agc -->
+**Penetapan kamera (cam1 = kamera inspeksi / cam2 = kamera tape)**: pilih kamera mana di PC ini yang menjadi cam1 dan mana yang menjadi cam2.
+
+| | cam1 = kamera inspeksi | cam2 = kamera tape |
+|---|---|---|
+| Kamera | DFK 33UX178 (USB3, 3072×2048) | Kamera USB biasa (1280×720) |
+| Kegunaan | Memeriksa tray | Hanya menampilkan tape |
+| Cara memilih | **Kamera (nomor seri)** | **Indeks kamera (DirectShow)** (nomor, dihitung dari 0) |
+
+1. Pastikan "Kamera terhubung" di kanan menampilkan DFK 33UX178 yang ditandai didukung. Kamera tape tidak ada di daftar ini.
+2. Untuk cam1, pilih kamera itu di **Kamera (nomor seri)**.
+3. Periksa gambar cam2. Jika tidak ada gambar atau yang tampil kamera lain, ubah **Indeks kamera (DirectShow)** menjadi 0, 1, 2 … lalu simpan (default 0).
+4. **fps yang diminta (batas pengambilan)**: nilai di file stasiun adalah 25 fps untuk cam1 dan 30 fps untuk cam2. Nilai yang lebih tinggi menambah beban CPU dan USB.
+5. Biarkan **Putar gambar 180°** mati. Jika dinyalakan, gambar terputar dan posisi part tidak pas lagi dengan tray.
+6. Tekan **Simpan peran**. Kamera yang diubah akan dimulai ulang dan header menampilkan "Berjalan".
+
+- Gambar di atas memakai kamera simulasi. Karena itu tertulis "Simulator (tidak ada yang perlu ditetapkan)" di tempat untuk memilih kamera.
+
+> [!TIP] Setelah kamera inspeksi diganti atau digeser
+> Pilih nomor seri yang baru dan simpan, lalu periksa posisi **semua part** di [Part & resep](#parts). Nilai gambar juga dipakai untuk kamera yang baru. Kalibrasi lensa tidak diperlukan.
+
+<!-- end -->
 ### Gambar {#image}
 
 ![Pengaturan → Gambar](img/e-settings-image.jpg)
 
+<!-- line -->
 Tampilan langsung cam1 dan cam2 berdampingan, sehingga warna dan kecerahannya dapat dibandingkan. Atur exposure, gain, white balance, hue, saturasi, gamma, black level, ketajaman, kontras, dan pengurangan noise. Perubahan langsung diterapkan ke kamera (periksa di tampilan langsung). **Simpan cam1** / **Simpan cam2** mencatatnya untuk kamera itu; nilai tersebut diterapkan setiap kali AIKENSA dimulai. Nilai mengikuti kameranya (nomor seri): bila cam1 dan cam2 ditukar, setiap kamera tetap memakai nilainya sendiri.
 
 > [!TIP] Rekomendasi
@@ -201,6 +360,38 @@ Target di kanan atas sama untuk semua kamera PC ini dan dicatat saat kamera disa
 
 Bila target tidak tercapai, kamera kembali ke nilai lamanya dan tidak ada yang disimpan: pakai cara yang lain atau ubah pencahayaan, lalu samakan lagi. Untuk white balance, bagian yang terlalu terang atau terlalu gelap tidak dapat dipakai.
 
+<!-- end -->
+<!-- agc -->
+Tampilan langsung cam1 (kamera inspeksi) ada di kiri, cam2 (kamera tape) di kanan. Perubahan langsung diterapkan ke kamera (periksa di tampilan langsung). **Simpan cam1** mencatatnya; nilai tersebut diterapkan setiap kali AIKENSA dimulai. **Kembali ke tersimpan** membatalkan perubahan yang belum disimpan. Kamera tape tidak punya pengaturan yang dapat diubah di layar ini.
+
+cam1 dimulai dengan nilai yang sama seperti AGC lama:
+
+| Pengaturan | Nilai |
+|---|---|
+| Eksposur otomatis, Gain otomatis, White balance otomatis | Semuanya mati |
+| Waktu eksposur | 25000 µs |
+| Gain | 20 dB |
+| Saturasi | 150 |
+
+> [!WARNING] Ubah nilai ini hanya jika disertai tes
+> Model AI dilatih dengan gambar yang diambil memakai nilai ini. Jika kecerahan atau warnanya berubah, keputusannya juga dapat berubah. Setelah mengubahnya, periksa semua part dengan **Tes** di [Part & resep](#parts), dengan part OK dan part NG. Jika hasilnya tidak baik, kembalikan ke nilai pada tabel di atas lalu simpan.
+
+**Menyamakan kecerahan dan warna dengan target**
+
+Gunakan ini jika kecerahan atau warna berubah setelah lampu atau kamera diganti. Hanya kamera inspeksi (cam1) yang dapat disamakan. Catat kecerahan serta R/G dan B/G yang biasa: masukkan sebagai target di kanan atas agar gambarnya kembali seperti semula.
+
+1. Letakkan benda putih (kertas putih, kartu abu-abu) di depan kamera inspeksi.
+2. Tekan **Pilih area** dan seret kotak di atas bagian putih pada tampilan langsung. **Kecerahan** (0–255), R, G, B, serta R/G dan B/G bagian itu ditampilkan.
+3. **① Samakan white balance dan simpan**: mengatur merah dan biru agar area itu mencapai **target warna putih** (R/G, B/G; 1.00 = tanpa warna dominan). White balance otomatis dimatikan.
+4. **② Samakan kecerahan ke 200 dan simpan**: mengubah **gain** atau **waktu eksposur**, sesuai pilihan **Samakan kecerahan dengan**, sampai area itu mencapai **target kecerahan** (50–240). Eksposur otomatis dan gain otomatis dimatikan.
+5. Periksa keputusan semua part dengan **Tes**.
+
+- Gain yang tinggi menambah noise. Waktu eksposur yang lama membuat benda bergerak menjadi kabur (maksimal 100 ms).
+- Bila kecerahan tidak mencapai target, kamera kembali ke nilai lamanya dan tidak ada yang disimpan. Pakai cara yang lain atau ubah pencahayaan, lalu samakan lagi.
+- Bagian yang terlalu terang atau terlalu gelap tidak dapat dipakai untuk white balance.
+
+<!-- end -->
+<!-- line -->
 ### Input PLC {#plc}
 
 ![Pengaturan → Input PLC](img/e-settings-plc.jpg)
@@ -221,24 +412,6 @@ Bila target tidak tercapai, kamera kembali ke nilai lamanya dan tidak ada yang d
 
 Dengan nilai default, penekanan terpendek yang dikenali adalah 90 ms.
 
-### AGC {#agc}
-
-Hanya tampil di mesin AGC (menggantikan tab Input PLC). Nilai disimpan di PC ini (`data/settings/<ID stasiun>/agc.yaml`) dan langsung berlaku.
-
-- **PLC (server Modbus TCP)**: AIKENSA adalah server; PLC terhubung ke sini. **Alamat dengar** (0.0.0.0 = semua alamat PC ini; AGC lama memakai 192.168.3.11) dan **Port** (bawaan 502). Menyimpan langsung memindahkan server (tidak saat pemeriksaan). Tampil "mendengarkan" dan jumlah koneksi PLC.
-- **Kamera**: **kamera inspeksi** (IC4) yang melihat tray, dan **kamera tape** hanya tampilan (atau tidak ada).
-- **Siklus inspeksi**: **Instruksi PLC 5 mematikan PC** (bawaan off; on = seperti AGC lama, off = hanya dicatat) , **jeda sebelum menulis hasil** (bawaan 150 ms) dan **tunggu part** (bawaan 2000 ms: instruksi datang tetapi tidak ada file part dengan nomor part PLC; setelah waktu ini PLC menerima NG untuk semua posisi). Inspeksi yang gagal juga menjawab NG untuk semua posisi (PLC selalu mendapat jawaban; tidak dihitung, tidak dikirim ke MySQL).
-- **MySQL (hasil AGC)**: **database** (bawaan aikensa_agc) dan **tabel** (bawaan inspection_results) yang menerima OK / NG per lot dan serial. Login dan on / off ada di tab MySQL; tes koneksinya memeriksa database ini. Jika tabel belum ada tekan **Siapkan tabel** (membuat database, tabel, kolom dan indeks AGC lama, hanya yang belum ada; login perlu hak CREATE / ALTER).
-- **PLC tidak bisa terhubung**: Windows Firewall memblokirnya. Sekali per PC, di PowerShell administrator, jalankan `scripts\agc-firewall.ps1` (mengizinkan TCP 502; `-RemoteAddress <IP PLC>` hanya untuk PLC, `-Remove` untuk menghapus).
-- **Nilai kamera**: stasiun AGC mulai dengan nilai AGC lama (eksposur 25000 µs, gain 20 dB, saturasi 150, semua otomatis off). Model dilatih dengan gambar ini: ubah (Pengaturan → Gambar) hanya setelah tes.
-
-### DIO {#dio}
-
-Hanya tampil di mesin AGC: unit I/O digital (SiO), disimpan di PC ini dan langsung berlaku.
-
-- **DIO (unit SiO)**: **Tidak dipakai** (bawaan) / **Dipakai**. Untuk memakainya, isi **alamat IP** dan **port** (bawaan 40001), periksa dengan **Tes koneksi** (membaca input sekali, tidak pernah menulis output), lalu **Simpan dan sambungkan**. Input dan output saat ini tampil di bawah. Di AGC input hanya ditampilkan.
-- **Bit output**: bit output mana untuk **OK** / **NG** / **Sibuk** / **Error** (kosong = tidak dipakai; bawaan semua kosong). Sibuk menyala selama tray diperiksa, OK / NG adalah hasil tray terakhir (keduanya mati jika tidak ada part), Error = tidak dapat memeriksa. Dihapus oleh tray berikutnya. Bit yang tidak dipakai lagi dimatikan.
-
 ### Layar inspeksi {#display}
 
 ![Pengaturan → Layar inspeksi](img/e-settings-display.jpg)
@@ -247,19 +420,89 @@ Hanya tampil di mesin AGC: unit I/O digital (SiO), disimpan di PC ini dan langsu
 - **Lebar garis gambar hasil**: ketebalan garis ukur dan bingkai (default ×0.6). Berlaku mulai inspeksi berikutnya.
 - **Pemeriksaan harian** (default mati): jika **Pemeriksaan harian sebelum inspeksi** menyala, part hanya dapat diinspeksi selama **Pemeriksaan harian berlaku selama** (default 24 jam) setelah pemeriksaan harian OK di setiap posisi. Jika waktu itu lewat, belum ada pemeriksaan harian, atau yang terakhir NG, layar inspeksi dan pemilihan part menampilkan "**Lakukan pemeriksaan harian dulu**" berwarna merah beserta langkahnya, dan tombol inspeksi ditolak (pemeriksaan harian sendiri selalu bisa). Saat waktunya habis, nomor karyawan juga dihapus sekali, dan orang berikutnya memasukkan nomornya (PPMS tetap). Posisi gauge yang modelnya diperbarui harus diukur ulang. Stasiun tanpa part pemeriksaan harian hanya mendapat pemberitahuan; tidak ada yang dihentikan.
 
+<!-- end -->
+<!-- agc -->
+### AGC {#agc}
+
+![Pengaturan → AGC](img/e-settings-agc.jpg)
+
+Pengaturan PLC, kegunaan kamera, siklus inspeksi, dan tabel MySQL. Nilai disimpan di PC ini (`data/settings/<station id>/agc.yaml`) dan langsung berlaku. Setiap kartu punya tombol **Simpan** sendiri.
+
+**PLC (server Modbus TCP)**: AIKENSA adalah server; PLC yang menghubunginya.
+
+1. **Alamat dengar**: 0.0.0.0 = semua alamat PC ini (AGC lama: 192.168.3.11). Di sisi PLC, atur alamat IP PC ini.
+2. **Port**: standar Modbus adalah 502. Jika diubah, jalankan juga `.\scripts\agc-firewall.ps1 -Port <nomor>` ([Instalasi](#install)).
+3. **Simpan** langsung berlaku (tidak saat tray sedang diperiksa).
+4. Koneksi sudah benar bila badge di kanan atas menampilkan "mendengarkan" dan "Koneksi PLC 1" (hijau). Jika tertulis "tidak bisa mendengarkan" (merah), alasannya juga ditampilkan dengan warna merah.
+
+**Kamera**: **Kamera inspeksi** yang melihat tray (cam1) dan **Kamera tape (hanya tampilan)** (cam2). Di PC tanpa kamera tape, pilih **tidak ada**.
+
+**Siklus inspeksi**:
+
+| Kolom | Default | Isi |
+|---|---|---|
+| **Instruksi PLC 5 mematikan PC** | mati | Menyala = instruksi PLC 5 mematikan PC, seperti di AGC lama. Mati = hanya dicatat |
+| **Jeda sebelum menulis hasil (ms)** | 150 | Setelah inspeksi, AIKENSA menunggu selama ini sebelum menulis hasil untuk PLC |
+| **Tunggu part (ms)** | 2000 | Jika instruksi datang tetapi tidak ada file part dengan nomor part PLC, NG untuk semua posisi dijawab setelah waktu ini |
+
+**MySQL (hasil AGC)**: **Database** (default aikensa_agc) dan **Tabel** (default inspection_results) yang menerima hasil. Login dan ON / OFF ada di [Pengaturan → MySQL](#mysql).
+
+- **Siapkan tabel**: membuat database, tabel, kolom, dan indeks yang sama seperti AGC lama, hanya yang belum ada. Data yang ada tidak diubah. Login MySQL perlu hak CREATE / ALTER.
+
+### DIO {#dio}
+
+![Pengaturan → DIO](img/e-settings-dio.jpg)
+
+Pengaturan unit I/O digital (SiO). Pakai hanya jika hasil ingin ditampilkan pada lampu atau sejenisnya. PLC berkomunikasi lewat Modbus, jadi tray tetap diperiksa tanpa DIO. Nilai disimpan di PC ini dan langsung berlaku (tidak dapat disimpan saat tray sedang diperiksa).
+
+**DIO (unit SiO)**:
+
+1. Pilih **Dipakai** (default: **Tidak dipakai**).
+2. Masukkan **alamat IP** dan **port** (default 40001).
+3. Tekan **Uji koneksi**. "Unit menjawab. Input 0–15: …" berarti OK. Uji ini hanya membaca input sekali; tidak pernah menulis output.
+4. Tekan **Simpan dan sambungkan**. Badge di kanan atas menjadi "Terhubung", dan status input dan output tampil di bawahnya.
+
+Di mesin AGC, input hanya ditampilkan. Input DIO tidak memulai inspeksi.
+
+**Bit output**: tentukan bit output mana yang dipakai untuk apa. Kosong = tidak dipakai (default: semua kosong).
+
+| Output | Menyala bila |
+|---|---|
+| **OK** | Tray terakhir berisi part dan tidak ada NG |
+| **NG** | Tray terakhir memiliki NG. Juga menyala bila tray tidak dapat diperiksa |
+| **Sibuk** | Selama tray diperiksa |
+| **Error** | Tray terakhir tidak dapat diperiksa |
+
+- OK, NG, dan Error mati saat inspeksi tray berikutnya dimulai. Untuk tray tanpa part, OK dan NG sama-sama mati.
+- Jika bit diubah, bit yang dipakai sebelumnya dimatikan.
+
+<!-- end -->
 ### Waktu operasi {#metrics}
 
 **Jeda yang dihitung berhenti** (default 10 menit): jeda antara dua inspeksi yang lebih lama dari nilai ini tidak dihitung dalam waktu operasi. Output (pcs/jam) = jumlah inspeksi ÷ waktu operasi.
 
+<!-- agc -->
+Di mesin AGC, waktu operasi dihitung dari waktu tray yang masuk hitungan (cek tape), dan satu posisi dihitung sebagai satu pcs. Pengaturan ini dipakai untuk angka di **Dasbor**. "Per jam" di layar **Inspeksi** dihitung dengan cara lain (jeda lebih dari 30 menit dianggap istirahat dan tidak dihitung), jadi tidak berubah oleh pengaturan ini.
+
+<!-- end -->
 ### Penyimpanan gambar {#storage}
 
 ![Pengaturan → Penyimpanan gambar](img/e-settings-storage.jpg)
 
+<!-- line -->
 Setiap inspeksi menyimpan dua gambar: gambar mentah (nama) dan gambar hasil (kekka). Gambar dari hari yang lebih lama dari **Simpan selama** (default 30 hari, 0 = tidak pernah dihapus) dihapus otomatis (sekitar 30 s setelah dimulai, setiap 6 jam, dan tepat setelah penyimpanan). Data hasil (database, MySQL) tidak pernah dihapus.
 
+<!-- end -->
+<!-- agc -->
+Setiap inspeksi menyimpan dua gambar untuk setiap posisi yang berisi part: gambar mentah (nama) dan gambar hasil (kekka). Tidak ada gambar untuk posisi "kosong", tray dengan error inspeksi, dan tray yang memakai hasil sensor IV4. Gambar dari hari yang lebih lama dari **Simpan selama** (default 30 hari, 0 = tidak pernah dihapus) dihapus otomatis (sekitar 30 s setelah dimulai, setiap 6 jam, dan tepat setelah penyimpanan). Data hasil (database, MySQL) tidak pernah dihapus.
+
+Gambar ada di `nama` dan `kekka` di dalam `data\images\<tanggal>\agc\<ID part>\<cek>\<OK / NG>\`. `<cek>` adalah set = cek set, tape = cek tape, reinspection = inspeksi ulang. Nama file berisi tanggal dan waktu, posisi (pos1 sampai pos5), lot, dan serial.
+
+<!-- end -->
 > [!WARNING]
 > Menyimpan periode yang lebih pendek langsung menghapus gambar yang lebih lama. Ini tidak dapat dibatalkan.
 
+<!-- line -->
 ### Berbagi gambar {#share}
 
 Setiap stasiun mengirim sebagian gambar inspeksinya ke satu tempat, dan PC pengumpul (PC penerbit) mengunduhnya. Fitur ini **menyala** sejak awal.
@@ -277,10 +520,12 @@ Setiap stasiun mengirim sebagian gambar inspeksinya ke satu tempat, dan PC pengu
 > [!NOTE]
 > Satu inspeksi sekitar 2 MB (nama + kekka). 1.000 inspeksi sehari dengan 30 % sekitar 600 MB sehari per stasiun, sekitar 9 GB dalam 14 hari. Penyimpanan privat gratis Hugging Face adalah 100 GB untuk seluruh organisasi (termasuk model).
 
+<!-- end -->
 ### MySQL {#mysql}
 
 ![Pengaturan → MySQL](img/e-settings-mysql.jpg)
 
+<!-- line -->
 Mengirim hasil ke server MySQL pusat (`AIKENSAresults.inspection_results`).
 
 1. Masukkan **Server**, **Port** (3306), **User ID**, dan **Password**. Kata sandi disimpan terenkripsi untuk pengguna Windows di PC ini.
@@ -290,14 +535,36 @@ Mengirim hasil ke server MySQL pusat (`AIKENSAresults.inspection_results`).
 5. Tekan **Uji koneksi (hanya baca)** dan pastikan muncul "Terhubung · … : N baris".
 6. Setelah inspeksi berikutnya, pastikan tampil "terhubung · 0 belum terkirim".
 
+<!-- end -->
+<!-- agc -->
+Mengirim jumlah OK dan NG dari inspeksi yang masuk hitungan ke server MySQL pusat (`aikensa_agc.inspection_results`). Satu tray (part, lot, serial) adalah satu baris. Jika tray yang sama diperiksa lagi dengan cek tape, baris itu diganti dengan hasil yang baru.
+
+| Kolom | Isi |
+|---|---|
+| partName | "partName hasil" milik part (5–8, sama seperti AGC lama) |
+| lotNumber, serialNumber | Lot dan serial dari PLC |
+| ok_add, ng_add | Jumlah OK dan jumlah NG pada tray itu |
+| timestamp | Tanggal dan waktu inspeksi |
+| kensainName | Nomor karyawan di layar **Inspeksi** (kosong jika tidak diisi) |
+
+1. Masukkan **Server (nama host / IP)**, **Port** (3306), **User ID**, dan **Password**. Kata sandi disimpan terenkripsi untuk pengguna Windows di PC ini.
+2. Atur **Kirim ke MySQL** ke **ON**. **Ikuti file stasiun** juga ON pada templat mesin AGC. Di PC yang tidak memakai MySQL, atur ke **OFF**.
+3. Tekan **Simpan**.
+4. Tekan **Uji koneksi (hanya baca)** dan pastikan muncul "Terhubung · … : N baris". Jika error menyebutkan database atau tabel tidak ada, tekan **Siapkan tabel** di [Pengaturan → AGC](#agc), lalu uji lagi.
+5. Setelah cek tape berikutnya, pastikan di kanan atas tampil "Pengiriman: terhubung" dan tidak ada yang tetap "belum terkirim".
+
+<!-- end -->
 - Bila server tidak dapat dihubungi, statusnya "**offline (disimpan di PC ini)**". Inspeksi tetap berjalan. Hasil menunggu di PC ini; koneksi dicoba sekitar setiap 30 s, dan setelah tersambung semua baris yang menunggu dikirim, mulai dari yang paling lama. Memulai ulang PC tidak menghapusnya.
 - "**error**" berarti server menolak (login, tabel, dan lainnya). Dicoba lagi dengan jeda hingga 5 menit.
 - Satu baris belum terkirim tepat setelah hasil keluar adalah normal. Bila "belum terkirim tertua" tetap menunjukkan waktu lama, koneksi masih belum ada: baca error dan uji koneksi.
+<!-- line -->
 - Di stasiun uji, setiap baris dikirim dengan nama part (partName) "AIKENSA_TEST".
+<!-- end -->
 
 > [!IMPORTANT]
 > Jangan menyalin login dari `mysql/id.yaml` sistem lama. Penanggung jawab mengetik login di layar ini.
 
+<!-- line -->
 ### Pembaruan model {#updates}
 
 ![Pengaturan → Pembaruan model](img/e-settings-updates.jpg)
@@ -436,6 +703,7 @@ backend\.venv\Scripts\python.exe -m aikensa mcp tools
 '{"part": "TP1"}' | backend\.venv\Scripts\python.exe -m aikensa mcp call select_part -
 ```
 
+<!-- end -->
 ### Kunci {#lock}
 
 Melindungi halaman engineering dengan kata sandi. Selama kata sandi belum ditetapkan, semua orang bisa membukanya seperti biasa.
@@ -446,20 +714,35 @@ Melindungi halaman engineering dengan kata sandi. Selama kata sandi belum diteta
 2. Untuk mengunci, tekan tombol oranye **Kunci** di bagian atas layar.
 3. Saat terkunci, menu kiri hanya menampilkan **Mode engineering**. Tekan lalu masukkan kata sandi: semua halaman muncul. Jika halaman yang terkunci dibuka langsung, halaman itu terbuka setelah kunci dibuka.
 
+<!-- line -->
 | Saat terkunci | Isi |
 |---|---|
 | Bisa dipakai | Dasbor, pengukuran pemeriksaan harian, pilih part, inspeksi, hasil, ekspor gambar, buku panduan, keluar |
 | Terkunci | Penyiapan, part & resep, model, penampil deteksi, pengumpulan data, kalibrasi, I/O, pengaturan, sistem. Juga **Penyesuaian kamera** dan **Edit resep** di halaman inspeksi, crop dan bingkai pemeriksaan harian, serta tombol pembaruan model di dasbor |
 
+<!-- end -->
+<!-- agc -->
+| Saat terkunci | Isi |
+|---|---|
+| Bisa dipakai | Dasbor, pilih part, inspeksi (juga koreksi hitungan, nomor karyawan, dan pemeriksaan dari layar), hasil, buku panduan, keluar |
+| Terkunci | Penyiapan, part & resep, model, pengumpulan data, I/O (PLC), pengaturan, sistem |
+
+> [!NOTE] Kunci tidak menghentikan inspeksi dari PLC
+> Komunikasi dengan PLC, inspeksi, penyimpanan hasil, dan pengiriman ke MySQL tetap berjalan, terkunci atau tidak.
+
+<!-- end -->
 - Hanya browser yang dibuka kuncinya yang bisa memakai engineering. PC dan browser lain tetap terkunci.
 - **Terkunci sendiri** setelah 15 menit (bisa diubah) tanpa mouse atau keyboard. Isian yang belum disimpan akan hilang. Setelah AIKENSA dimulai ulang, semuanya terkunci.
 - Setelah 5 kali kata sandi salah, tunggu 30 detik.
 - Mengubah atau menghapus kata sandi memerlukan kata sandi sekarang. Perubahan mengunci semua browser lain.
+<!-- line -->
 - Agen (MCP) juga tidak bisa menguji, menyimpan gambar, atau membaca pengaturan sampai seseorang membuka kunci di layar PC ini.
+<!-- end -->
 
 > [!WARNING] Lupa kata sandi
 > Klik dua kali `bat\reset-password.bat` di folder AIKENSA pada PC ini lalu jawab **y**. Hanya kata sandi yang dihapus (pengaturan lain tetap, tanpa mulai ulang). Segera tetapkan yang baru di Pengaturan → Kunci. Siapa pun yang bisa membuka folder AIKENSA di Windows bisa melakukannya.
 
+<!-- line -->
 ## Kalibrasi {#calibration}
 
 Kalibrasi mengubah dua gambar kamera menjadi satu kanvas tanpa distorsi. Lakukan dengan urutan ini: **lensa → homografi → pemeriksaan**.
@@ -539,24 +822,6 @@ Alasan utama tampilan ditolak:
 
 > [!WARNING] Pemicu software adalah inspeksi sungguhan
 > **Pemicu software** bekerja seperti tombol PLC: menjalankan inspeksi sungguhan (penghitung bertambah, hasil disimpan, dikirim ke MySQL). Berhati-hatilah saat mencobanya.
-
-### I/O mesin AGC {#io-agc}
-
-Di mesin AGC halaman I/O menampilkan register Modbus PLC.
-
-- **Dari PLC**: nomor part, lot, serial, instruksi, dan di bawahnya nilai mentah register.
-- **Ke PLC**: yang ditulis AIKENSA (gema serial, bit posisi tidak ada part / OK / NG untuk set / tape, error palet, status).
-- **DIO**: input dan output unit SiO (Pengaturan → DIO).
-- **PLC virtual** (hanya stasiun pengembangan): tulis nomor part, lot, serial, IV4 dan instruksi (0 / 1 / 2 / 3 / 5) seperti PLC.
-
-### Part mesin AGC {#parts-agc}
-
-Di mesin AGC, Part & resep mengedit file part AGC (satu part sekaligus).
-
-1. Pilih part. Gambar kamera menampilkan 5 posisi (hijau) dan penanda tray (ungu). Geser sudut untuk mengubah bentuk, geser bagian dalam untuk memindahkannya. **Gambar baru** mengambil gambar baru.
-2. Tab **Pemeriksaan**: per set / tape dan inspeksi ulang (inspeksi ulang memakai nilai tape yang sama persis, tidak punya nilai sendiri; hanya **Inspeksi ulang juga dihitung untuk lot** yang bisa dipilih, bawaan off) pemeriksaan ujung kiri dan kanan (on / off, Δx min / maks), pemeriksaan tengah, ambang deteksi, lot IV4. Tab **Dasar**: nama part, nomor part PLC, partName hasil. Tab **Penanda tray**: pemeriksaan penanda dan ID.
-3. **Tes** memeriksa gambar sekarang dengan nilai yang diubah (tidak disimpan, tidak ke PLC).
-4. **Simpan**: dipakai mulai tray berikutnya. File sebelumnya ada di **Riwayat**; **Kembali ke versi ini** memulihkannya. Setiap part perlu nomor part PLC sendiri.
 
 ## Part & resep {#parts}
 
@@ -929,6 +1194,180 @@ Menjalankan resep sebuah part pada satu gambar. Ini bukan inspeksi: tidak ada ya
 
 Ubah nilai di kartu pengaturan model AI dan tekan **Deteksi** untuk mencobanya tanpa menyimpan (baris oranye = belum disimpan). Jika hasilnya baik, tekan **Simpan ke file part**; jika tidak, tekan **Buang perubahan**.
 
+<!-- end -->
+<!-- agc -->
+## I/O (PLC) {#io}
+
+Layar ini menampilkan register Modbus PLC: nilai yang ditulis PLC dan jawaban yang ditulis AIKENSA, selalu dengan nilai terbaru.
+
+![I/O (PLC)](img/e-io.jpg)
+
+- **Badge di kanan atas**: alamat dan port AIKENSA, serta status PLC (terhubung / menunggu / server berhenti).
+- **Dari PLC (ditulis PLC)**: nomor part dan nama part, lot, serial, instruksi PLC. **Register (nilai mentah)** di bawahnya berisi semua nilai yang ditulis PLC.
+- **Ke PLC (ditulis AIKENSA)**: gema serial, hasil cek set dan cek tape, status. Tanda posisi 1 sampai 5: tidak ada part = oranye, OK = hijau, NG = merah.
+- **DIO**: status input dan output unit SiO ([Pengaturan → DIO](#dio)).
+- **Kejadian I/O**: catatan koneksi PLC, pergantian part, hasil inspeksi, dan lainnya.
+- **PLC virtual**: hanya tampil di stasiun pengembangan. Menulis nilai dan instruksi sebagai pengganti PLC. Tidak ada di stasiun sungguhan.
+
+### Register yang ditulis PLC
+
+Yang dipakai adalah holding register. Alamatnya sama dengan AGC lama.
+
+| Alamat | Nama | Isi |
+|---|---|---|
+| 50 | Nomor part | 1 = J59J RH, 2 = J59J LH, 3 = 910930 RH, 4 = 910931 LH. 0 = tetap memakai part sebelumnya |
+| 52–59 | Huruf lot | 2 huruf per word (byte rendah dulu). 0 mengakhiri teks |
+| 60 / 61 | Angka lot (depan / belakang) | Lot = huruf + 5 angka belakang + 5 angka depan (mis. ISSKG,0000033937) |
+| 62 / 63 | Serial (depan / belakang) | Serial = 5 angka belakang + 5 angka depan |
+| 85 / 86 | OK / NG sensor IV4 | Dipakai sebagai hasil cek tape jika lotnya "IV4" dan **Lot IV4 memakai hasil sensor IV4** menyala pada part itu |
+| 100 | Instruksi PLC | 0 = siaga, 1 = cek set, 2 = cek tape, 3 = inspeksi ulang, 5 = matikan PC |
+
+Register lain (0–24, 70–72, 80–84) hanya ditampilkan di layar dan tidak dipakai.
+
+### Register yang ditulis AIKENSA
+
+| Alamat | Nama | Isi |
+|---|---|---|
+| 126 / 127 | Gema serial (depan / belakang) | Menunjukkan hasil ini milik tray yang mana |
+| 134 / 135 / 136 | Set: tidak ada part / OK / NG | Bit posisi |
+| 137 | Error palet | 0 = tidak ada. 1 jika traynya salah, pada part yang memeriksa penanda tray (nilainya ada di file part) |
+| 154 / 155 / 156 | Tape: tidak ada part / OK / NG | Bit posisi. Hasil inspeksi ulang juga ditulis di sini |
+| 164 | Status | 0 = siaga, 1 = hasil set ditulis, 2 = hasil tape ditulis (juga untuk inspeksi ulang) |
+
+**Bit posisi**: bit 0 = posisi 1 (paling atas pada gambar) … bit 4 = posisi 5. Pada gambar di atas, posisi 1, 2, dan 4 OK, jadi Tape: OK adalah 11 (1 + 2 + 8). Posisi 3 NG, jadi Tape: NG adalah 4. Posisi 5 tidak ada part, jadi Tape: tidak ada part adalah 16.
+
+### Urutan komunikasi
+
+1. PLC menulis nomor part, lot, dan serial, lalu setelah itu instruksi (1, 2, atau 3).
+2. AIKENSA memeriksa, menulis gema serial dan hasilnya, dan **paling akhir menulis status**. PLC membaca hasil setelah status menjadi 1 atau 2.
+3. Saat PLC mengembalikan instruksi ke 0, AIKENSA mengembalikan semua hasil dan status ke 0.
+
+- Instruksi yang sama hanya dijalankan sekali. Untuk meminta pemeriksaan yang sama lagi, kembalikan instruksi ke 0 dulu, lalu tulis lagi.
+- Instruksi yang tidak ada di tabel di atas (misalnya 4) tidak melakukan apa pun. Jawaban juga tidak ditulis.
+- Jika lot atau serial kosong (semua 0), nilai sebelumnya tetap dipakai.
+- Setelah AIKENSA dimulai ulang, semua register mulai dari 0. Sampai PLC menulis nilainya lagi, part-nya adalah "Menunggu part dari PLC".
+
+> [!IMPORTANT]
+> Alamatnya tertulis di `config/agc/registers.yaml`. Komunikasi hanya berjalan jika program PLC memakai nomor yang sama. Jangan mengubah satu sisi saja.
+
+## Part & resep {#parts}
+
+Di layar ini Anda membuka file part AGC satu per satu, mencocokkan posisi di atas gambar kamera, mengubah nilai pemeriksaan, melakukan tes, lalu menyimpan.
+
+![Part & resep](img/e-parts.jpg)
+
+1. **Part**: pilih part yang akan diubah. Di dalam kurung adalah nomor part PLC. Pada awalnya, part yang sedang dipilih PLC yang terbuka.
+2. **Gambar kamera**: lima **posisi** (hijau, 1 paling atas) dan **penanda tray** di kiri dan kanan (ungu, L dan R). Geser titik sudut untuk mengubah bentuk, geser bagian dalam untuk memindahkan semuanya. **Gambar baru** mengambil gambar kamera saat ini.
+3. **Ujung kiri / Ujung kanan** (tab **Pemeriksaan**): **Periksa** menyala / mati, dan rentang yang OK (**Δx min**, **Δx maks**). Cek set dan cek tape punya nilai sendiri-sendiri: ganti dengan **cek set** / **Tape / inspeksi ulang** di atasnya.
+4. **Tes**: memeriksa gambar kamera saat ini dengan nilai yang Anda ubah. Tidak ada yang disimpan, dihitung, atau dikirim ke PLC.
+5. **Simpan**: menyimpan ke file part. Dipakai mulai tray berikutnya. Sebelum disimpan, tertulis "belum disimpan" di samping part. **Batalkan perubahan** mengembalikan nilai yang tersimpan.
+
+### Arti Δx
+
+Model AI untuk ujung mencari dua titik. **WS** adalah ujung part (pada cek tape: ujung tape), **MARKER** adalah titik tanda. **Δx** adalah selisih mendatar kedua titik ini.
+
+- Δx = x dari MARKER − x dari WS (dalam px gambar yang dipotong, bukan mm). 0 tidak berarti posisi yang benar.
+- Jika Δx berada di antara **Δx min** dan **Δx maks**, hasilnya OK; di luar itu NG. Jika salah satu titik tidak ditemukan, hasilnya "hilang" dan NG.
+- Urutan pengurangannya adalah urutan `classes` di file part (kedua − pertama). Hanya pada ujung kanan cek tape J59J (RH / LH) yang diimpor dari AGC lama urutannya terbalik, jadi tanda plus dan minusnya juga terbalik.
+
+**Cara menentukan rentang**: lakukan **Tes** dengan beberapa part OK dan part NG, lalu catat angka L (ujung kiri) dan R (ujung kanan). Pilih rentang yang memuat semua angka part OK, sedangkan angka part NG berada di luar. Angka selama produksi dapat dilihat dengan menekan baris di **Hasil**.
+
+### Nilai lain di tab Pemeriksaan
+
+| Kolom | Isi |
+|---|---|
+| **Ambang deteksi** | Semakin rendah, semakin banyak yang ditemukan. "hilang" berkurang, tetapi AI lebih mudah menemukan titik yang salah |
+| **Pemeriksaan tengah** (cek tape, inspeksi ulang) | Memeriksa bagian di antara kedua ujung. Tidak dapat dipakai dengan model AGC lama (lihat catatan di bawah) |
+| **Lot IV4 memakai hasil sensor IV4** (cek tape) | Jika lotnya "IV4", AIKENSA tidak memeriksa dan mengembalikan hasil sensor IV4 yang ada di PLC. Tidak masuk hitungan. Inspeksi ulang tidak memakainya dan memeriksa dengan kamera |
+| **Inspeksi ulang juga dihitung untuk lot** | Default mati. Jika dinyalakan, hasil inspeksi ulang menggantikan hasil sebelumnya dari tray itu dan juga dikirim ke MySQL |
+
+Inspeksi ulang (instruksi PLC 3) memakai nilai cek tape yang sama persis. Tidak ada rentang atau ambang khusus untuk inspeksi ulang.
+
+> [!NOTE] Mengapa pemeriksaan tengah tidak dapat dipakai
+> Model tengah yang diimpor dari AGC lama adalah jenis yang tidak dapat dipakai untuk pemeriksaan ini (model deteksi). Karena itu, sakelarnya abu-abu dan tidak dapat dinyalakan.
+
+> [!NOTE] Mengapa pemeriksaan ujung kanan mati
+> Di AGC lama, pemeriksaan ujung kanan dan tengah tidak bekerja dan selalu dianggap OK. Pada part yang diimpor, keduanya mati, dan hasilnya tertulis "—" (tidak diperiksa). Sebelum memakai ujung kanan, lakukan **Tes** dengan part OK dan part NG.
+
+### Tab Dasar dan tab Penanda tray
+
+| Kolom | Isi |
+|---|---|
+| **Nama part** (ja / en / id) | Nama yang tampil di layar, untuk setiap bahasa |
+| **Nomor part PLC** | Nomor yang dipakai PLC untuk memilih part ini. Nomor yang sudah dipakai part lain tidak dapat disimpan |
+| **partName hasil** | Nomor yang masuk ke hasil dan MySQL (AGC lama: 5–8). Jika diubah, hitungannya juga menjadi hitungan part lain |
+| **Periksa penanda tray** | Default mati = hanya ditampilkan. Jika dinyalakan, AI membaca tanda di kiri dan kanan tray, dan tray dengan ID yang berbeda memberi error palet ke PLC. OK / NG posisi tidak berubah |
+| **ID penanda kiri** / **ID penanda kanan** | Nomor tanda pada tray yang benar |
+
+### Hasil tes
+
+![Hasil tes cek set](img/e-parts-test.jpg)
+
+1. Pilih **cek set** atau **Tape / inspeksi ulang**, lalu tekan **Tes (…)**. Letakkan dulu tray dengan keadaan yang sesuai pemeriksaan itu di bawah kamera.
+2. **Hasil tes** tampil di bawah. Di kanan atasnya tertulis jumlah OK dan NG serta lama pemeriksaannya.
+3. Lihat bingkai dan angka setiap posisi. Bingkai hijau = OK, bingkai merah = NG, "OFF" abu-abu = ujung yang tidak diperiksa. Titik kecil adalah WS dan MARKER yang ditemukan AI.
+4. Jika part terpotong di gambarnya, atau terlalu ke atas atau ke bawah, perbaiki posisinya di gambar kamera di atas, lalu tes lagi.
+
+Pada gambar di atas, Δx posisi 2 adalah −43.7. Nilai ini di luar rentang (−40 sampai −20), jadi NG. Posisi 5 tidak ada part, jadi "kosong".
+
+- Tes tidak dapat dilakukan saat tray sedang diperiksa. Tunggu sebentar, lalu tekan lagi.
+
+### Riwayat
+
+Setiap kali disimpan, file sebelumnya tetap ada di `data/agc/part_history/<ID>/`. Untuk kembali, pilih tanggal dan waktu di tab **Riwayat**, lalu tekan **Kembali ke versi ini**. File sebelum dikembalikan juga tetap ada di riwayat.
+
+### Menambah part, memindahkan part ke PC lain
+
+Layar ini tidak dapat membuat part baru, dan tidak ada paket part. Salin file part di `data\agc\parts\` sebagai gantinya.
+
+1. Salin file part yang mirip, dan pakai ID baru sebagai nama filenya (mis. `AGC_NEW.yaml`). Jika hanya memindahkan part ke PC lain, taruh file itu di folder yang sama di PC tersebut, lalu lanjutkan ke langkah 3.
+2. Di dalam file, ubah `id`, `plc_code` (nomor part PLC), `result_part`, `name`, dan slot model (`alias`) di bawah `models` sesuai part yang baru. `id` dan `plc_code` harus berbeda dari part lain.
+3. Daftarkan modelnya dengan perintah di [Model](#models).
+4. Pastikan part baru berwarna hijau di **5. Part AGC dan model AI** pada Penyiapan. Lalu cocokkan posisinya di layar ini dan lakukan **Tes**.
+
+> [!WARNING] Hentikan mesin sebelum mengubah file
+> File part yang salah tulis tidak dipakai. Jika dua file memiliki `plc_code` yang sama, keduanya tidak dipakai. Jika dua file memiliki `id` yang sama, hanya file yang namanya sama dengan `id` itu yang dipakai. Untuk part yang tidak dipakai, PLC menerima NG untuk semua posisi. Part lain tetap diperiksa seperti biasa. Setelah mengubahnya, selalu periksa langkah 5 di Penyiapan: nama file yang tidak dipakai dan alasannya tampil dengan tanda merah.
+
+## Model {#models}
+
+Daftar model AI (.pt) yang dipakai part AGC. Layar ini hanya untuk melihat. Untuk mengganti model, pakai perintah di PowerShell.
+
+![Model](img/e-models.jpg)
+
+Tekan slot model (alias) di daftar kiri: file, jenis, kelas (id → nama), dan lainnya tampil di kanan. Untuk mempersingkat daftar, ketik sebagian nama part atau nama file di kolom pencarian.
+
+| Slot model | Dipakai untuk | Kelas yang dipakai |
+|---|---|---|
+| `AGC/exist@current` | Ada atau tidaknya part (semua part) | `nashi` = tidak ada part |
+| `AGC/tray@current` | Penanda tray (semua part, hanya jika pemeriksaannya menyala) | Nomor tanda = angka di akhir nama kelas (mis. `m_2` = 2) |
+| `AGC<part>/set_left@current`, `set_right` | Ujung kiri dan ujung kanan pada cek set | `WS`, `MARKER` |
+| `AGC<part>/tape_left@current`, `tape_right` | Ujung kiri dan ujung kanan pada cek tape dan inspeksi ulang | `WS`, `MARKER` |
+| `AGC<part>/tape_center@current` | Pemeriksaan tengah (biarkan mati) | — |
+
+`<part>` adalah J59JRH, J59JLH, J30RH, atau J30LH.
+
+### Mengganti model
+
+Pakai perintah ini di PowerShell di folder AIKENSA (`<file.pt>` = file model baru, `--alias` = slot model yang diganti):
+
+```
+backend\.venv\Scripts\python.exe -m aikensa models add <file.pt> --alias AGCJ59JRH/tape_left@current
+```
+
+1. Hentikan mesin, lalu jalankan perintahnya.
+2. Buka lagi layar Model, lalu periksa nama file dan kelas slot itu.
+3. Tekan **Tes** untuk part itu di [Part & resep](#parts). Jika nama kelasnya tidak cocok, error muncul di sini. Model baru juga sudah dimuat pada saat ini, jadi tray berikutnya tidak perlu menunggu.
+4. Pastikan **5. Part AGC dan model AI** di Penyiapan tetap "Selesai".
+
+- AIKENSA tidak perlu dimulai ulang. Model baru dipakai mulai inspeksi berikutnya.
+- **Kembali ke model sebelumnya**: jalankan perintah yang sama dengan file sebelumnya. File model yang pernah didaftarkan tetap ada di `data\models\store\`.
+- Pendaftaran hanya berlaku di PC ini. Untuk PC lain, jalankan perintah yang sama di PC tersebut.
+
+> [!IMPORTANT] Samakan nama kelas saat melatih ulang
+> File part menyebut kelas model dengan namanya (model ujung: `WS` dan `MARKER`; ada atau tidaknya part: `nashi`; huruf besar dan kecil juga harus sama). ID kelas (urutannya) boleh berubah. Jika model tidak memiliki nama yang diperlukan, terjadi error inspeksi (`model … has no class …`), dan setiap cek set dan cek tape part itu menjadi NG di semua posisi. Langkah 5 di Penyiapan menampilkan "kelas tidak cocok".
+
+<!-- end -->
+<!-- line -->
 ## Pengumpulan data {#acquisition}
 
 Hanya menyimpan gambar, tanpa inspeksi (tidak ada keputusan, penghitung, atau MySQL). Gunakan untuk mengumpulkan gambar pelatihan bagi part atau model baru.
@@ -958,6 +1397,30 @@ Lakukan pelatihan di luar AIKENSA (Ultralytics), lalu tautkan .pt yang baru di [
 
 Isi .zip adalah folder seperti `<part>/OK/nama/` dan `<part>/NG/nama/`, serta `results.csv`, yaitu tabel inspeksi tersebut dengan nama file setiap gambar. Gambar yang sudah dihapus setelah melewati [masa simpan](#storage) tidak dapat diekspor. Ekspor menunggu selama inspeksi berjalan, jadi dapat dipakai saat produksi.
 
+<!-- end -->
+<!-- agc -->
+## Pengumpulan data {#acquisition}
+
+Hanya menyimpan gambar kamera, tanpa inspeksi (tidak ada keputusan, penghitung, atau MySQL). Gunakan untuk mengumpulkan gambar pelatihan bagi part atau model baru.
+
+![Pengumpulan data](img/e-acquisition.jpg)
+
+1. **Gambar yang disimpan**: di mesin ini hanya ada **Kamera mentah**. Centang **cam1** (kamera inspeksi) dan hapus centang **cam2** (kamera tape).
+2. Gunakan **PNG (lossless, disarankan)**.
+3. **Tujuan**: folder dasar (kosong = lokasi default `data\datasets`; folder USB atau jaringan juga bisa), folder (mis. `J59JRH/OK`), dan awalan nama file (OK_ / NG_).
+4. Ambil gambar:
+   - **Ambil**: satu gambar
+   - **Beruntun**: pengambilan otomatis dengan interval (s) dan jumlah tertentu
+5. Periksa gambar yang disimpan dan jumlahnya di "Gambar terbaru".
+
+- Inspeksi dari PLC tetap berjalan seperti biasa selama pengambilan gambar.
+- Gambar tidak dapat diambil jika kamera yang dicentang tidak memberi gambar.
+
+**Memakai gambar yang disimpan saat inspeksi untuk pelatihan**: AI tidak melihat seluruh gambar kamera, melainkan gambar yang dipotong per posisi. Gambar mentah (nama) yang disimpan pada setiap inspeksi adalah gambar potongan ini. Salin yang diperlukan dari `data\images\<tanggal>\agc\<ID part>\` ke folder lain (gambar dihapus otomatis setelah melewati [masa simpan](#storage)).
+
+Lakukan pelatihan di luar AIKENSA (Ultralytics), lalu daftarkan .pt yang baru dengan perintah di [Model](#models).
+
+<!-- end -->
 ## Sistem {#system}
 
 ![Sistem](img/e-system.jpg)
@@ -977,11 +1440,21 @@ Log ada di `data\logs\`:
 
 ### Pemeriksaan harian
 
+<!-- line -->
 - Semua lencana di header berwarna hijau (Server Terhubung, I/O Terhubung, cam1 / cam2 Berjalan).
 - Baris bawah dasbor menampilkan "Kamera 2/2 berjalan", "PLC terhubung", "MySQL belum terkirim 0".
 - Operator melakukan pemeriksaan harian.
 - Periksa jumlah gambar yang tersimpan di Pengaturan → Penyimpanan gambar.
 
+<!-- end -->
+<!-- agc -->
+- Semua lencana di header berwarna hijau (Server Terhubung, PLC Terhubung, cam1 / cam2 Berjalan).
+- Baris bawah dasbor menampilkan "PLC terhubung", "Kamera 2/2 berjalan", "MySQL belum terkirim 0" (MySQL tidak tampil di PC dengan MySQL OFF).
+- Nomor karyawan sudah diisi di layar **Inspeksi**.
+- Tidak ada tray bertanda "error" di **Hasil**.
+- Periksa jumlah gambar yang tersimpan di Pengaturan → Penyimpanan gambar.
+
+<!-- end -->
 ### Setup berhenti dengan "WinError 1114 … c10.dll"
 
 Bukan masalah GPU atau driver: PyTorch tidak dapat mulai karena runtime Microsoft Visual C++ terlalu lama.
@@ -995,13 +1468,33 @@ Bukan masalah GPU atau driver: PyTorch tidak dapat mulai karena runtime Microsof
 - Pemberitahuan merah menjelaskan apa yang harus dilakukan. Biasanya kamera terhubung kembali dengan sendirinya. Cabut dan pasang lagi kabel USB3, lalu tunggu sekitar 10 s.
 - Tutup perangkat lunak lain yang memakai kamera (mis. IC Capture). Periksa penghematan daya USB di Windows.
 - Jika terus terputus, ganti kabel atau hub.
+<!-- line -->
 - Setelah mengganti kamera, tetapkan nomor seri baru di Pengaturan → Kamera, lalu ulangi kalibrasi lensa dan homografi.
+<!-- end -->
+<!-- agc -->
+- Pastikan program AGC lama tidak berjalan. Program itu memakai kamera yang sama, jadi keduanya tidak dapat dipakai bersamaan.
+- Jika instruksi datang saat cam1 (kamera inspeksi) berhenti, PLC menerima NG untuk semua posisi. Jika hanya cam2 (kamera tape) yang berhenti, pemberitahuannya berwarna oranye dan inspeksi tetap berjalan.
+- Setelah mengganti kamera inspeksi, tetapkan nomor seri baru di Pengaturan → Kamera, lalu periksa posisi semua part di [Part & resep](#parts).
+<!-- end -->
 
+<!-- line -->
 ### I/O (PLC) terputus
 
 - Header menampilkan "I/O: Terputus", dasbor menampilkan "PLC tidak terhubung". Koneksi tersambung kembali dengan sendirinya (paling lambat setiap 30 s).
 - Periksa kabel LAN, daya SiO, serta alamat dan subnet adaptor PC, lalu tekan **Uji koneksi** dan **Simpan dan hubungkan** di Pengaturan → Input PLC.
 
+<!-- end -->
+<!-- agc -->
+### PLC tidak terhubung
+
+Header menampilkan "PLC: Terputus", dasbor menampilkan "PLC tidak terhubung". Lihat badge di kartu PLC pada [Pengaturan → AGC](#agc).
+
+- "**tidak bisa mendengarkan**" (merah): alamat dengar bukan alamat PC ini, atau program lain (misalnya AGC lama) memakai port yang sama. Tutup AGC lama, lalu atur alamatnya ke 0.0.0.0 atau ke alamat PC ini. AIKENSA mencoba lagi sendiri setiap 5 detik.
+- "**mendengarkan**" dan "**Koneksi PLC 0**": AIKENSA sedang menunggu PLC. Periksa daya PLC, kabel LAN, alamat IP PC ini, dan alamat tujuan di sisi PLC (alamat IP dan port PC ini). Di PC yang baru pertama kali dihubungkan, pastikan `.\scripts\agc-firewall.ps1` sudah dijalankan di PowerShell administrator ([Instalasi](#install)).
+
+Jika sudah terhubung tetapi inspeksi tidak dimulai, lihat instruksi PLC di [I/O (PLC)](#io). Jika nilainya tidak berubah menjadi 1, 2, atau 3, masalahnya ada di sisi PLC. Jika instruksi yang sama ditulis dua kali berturut-turut, yang kedua tidak dijalankan (kembalikan ke 0 dulu). Instruksi 1, 2, dan 3 selalu dijawab: jika AIKENSA tidak dapat memeriksa, jawabannya NG untuk semua posisi. Lihat "Semua posisi menjadi NG" di bawah.
+
+<!-- end -->
 ### Server tidak merespons
 
 - Header menampilkan "Server: Terputus / Menghubungkan".
@@ -1013,17 +1506,51 @@ Bukan masalah GPU atau driver: PyTorch tidak dapat mulai karena runtime Microsof
 
 - Di Pengaturan → MySQL, lihat "n belum terkirim" dan "belum terkirim terlama". Baca error berwarna merah dan tekan **Uji koneksi**.
 - Hasil menunggu di PC ini dan dikirim secara berurutan setelah server kembali tersedia.
+<!-- agc -->
+- Jika tertulis "table … not found", tekan **Siapkan tabel** di [Pengaturan → AGC](#agc).
+- Cek set, inspeksi ulang yang tidak masuk hitungan, error inspeksi, dan hasil sensor IV4 tidak dikirim ke MySQL.
+<!-- end -->
 
+<!-- agc -->
+### Semua posisi menjadi NG
+
+Jika tulisan merah "Error inspeksi → semua NG ke PLC" tampil di layar **Inspeksi**, inspeksi tidak dapat dilakukan. Teks bahasa Inggris di bawahnya menunjukkan penyebabnya.
+
+| Teks bahasa Inggris | Penyebab | Yang harus dilakukan |
+|---|---|---|
+| no frame from cam1 | Gambar dari kamera inspeksi tidak datang | Lihat "Kamera terputus" di atas |
+| no AGC part file has PLC part number 9 | Tidak ada file part dengan nomor part dari PLC (contoh: 9). Jika diikuti (not used: …), file part yang disebut di situ tidak dapat dipakai | Periksa pengaturan part di mesin dan **Nomor part PLC** di [Part & resep](#parts). Jika ada (not used: …), baca alasannya lalu perbaiki file part itu |
+| model alias '…' is not defined | Belum ada model yang terdaftar di slot itu | Daftarkan dengan perintah di [Model](#models) |
+| model … has no class … | Model baru tidak memiliki nama kelas yang diperlukan | Ganti dengan model yang nama kelasnya benar, atau kembali ke model sebelumnya ([Model](#models)) |
+| model … is a … model, not … | Jenis model yang terdaftar di slot itu salah (mis. model deteksi untuk ujung) | Daftarkan model yang benar dengan perintah ([Model](#models)) |
+| the part file does not name the classes of … | File part tidak memuat nama kelas (`classes`) untuk model ini, karena model saat file dibuat tidak ada di PC ini | Tulis nama kelas di `classes` pada file part (contoh: `[WS, MARKER]`). Jika ragu, hubungi pengembang |
+| centre check needs a classifier … | **Pemeriksaan tengah** menjadi menyala karena file part diubah langsung | Matikan di Part & resep, lalu simpan |
+
+Jika tidak ada error inspeksi, AI menilai "di luar rentang" atau "tidak ditemukan". Lihat "Keputusan salah" berikut ini.
+
+<!-- end -->
 ### Keputusan salah
 
+<!-- line -->
 1. Di [Penampil deteksi](#detection), jalankan part pada gambar langsung dan lihat langkah mana yang menghasilkan NG.
 2. Periksa area crop dan jendela ([Area & jendela](#parts-area)).
 3. Jika panjang gauge pemeriksaan harian meleset, periksa kalibrasi.
 4. Coba nilai confidence dan ukuran gambar lain di penampil deteksi ([Pengaturan deteksi](#parts-detect)).
 5. Jika perlu, kumpulkan gambar dengan [Pengumpulan data](#acquisition) dan latih ulang modelnya.
 
+<!-- end -->
+<!-- agc -->
+1. Buka tray itu di **Hasil**, lalu lihat gambar hasil dan angka L (ujung kiri) / R (ujung kanan).
+2. Pastikan part dan sisinya (LH / RH) di layar **Inspeksi** sesuai dengan part di tray.
+3. Di [Part & resep](#parts), pastikan kelima posisi pas dengan tray. Jika kamera atau tray bergeser, semua posisi ikut meleset.
+4. Jika angkanya sedikit di luar rentang, periksa dulu posisi part dan tape, baru pertimbangkan rentang Δx. Jika banyak "hilang", periksa kecerahan gambar dan **Ambang deteksi**, lalu coba dengan **Tes**.
+5. Pastikan nilai di [Pengaturan → Gambar](#image) dan pencahayaannya tidak berubah.
+6. Jika perlu, kumpulkan gambar ([Pengumpulan data](#acquisition)) dan latih ulang modelnya.
+
+<!-- end -->
 ### Perintah (PowerShell, di folder repositori)
 
+<!-- line -->
 | Perintah | Fungsi |
 |---|---|
 | `backend\.venv\Scripts\python.exe -m aikensa ml check` | Memeriksa PyTorch dan GPU |
@@ -1031,3 +1558,14 @@ Bukan masalah GPU atau driver: PyTorch tidak dapat mulai karena runtime Microsof
 | `backend\.venv\Scripts\python.exe -m aikensa models sam-download sam2_t` | Mengunduh model SAM 2 dan menautkannya ke part yang memakai SAM (sama seperti Pengaturan → SAM 2) |
 | `backend\.venv\Scripts\python.exe -m aikensa mysql check` | Memeriksa MySQL (hanya-baca) |
 | `.\scripts\update.ps1 -DryRun` | Memeriksa pembaruan (tidak mengubah apa pun) |
+<!-- end -->
+<!-- agc -->
+| Perintah | Fungsi |
+|---|---|
+| `backend\.venv\Scripts\python.exe -m aikensa agc import-legacy <folder AGC lama>` | Memeriksa impor part dan model AI dari AGC lama (`--apply` mengimpornya; hanya sekali, di awal) |
+| `backend\.venv\Scripts\python.exe -m aikensa models add <file.pt> --alias AGCJ59JRH/tape_left@current` | Mendaftarkan model AI dan menautkannya ke slot model |
+| `backend\.venv\Scripts\python.exe -m aikensa models list` | Daftar slot model dan filenya |
+| `backend\.venv\Scripts\python.exe -m aikensa ml check` | Memeriksa PyTorch dan GPU |
+| `.\scripts\agc-firewall.ps1` | Mengizinkan koneksi dari PLC (di PowerShell administrator) |
+| `.\scripts\update.ps1 -DryRun` | Memeriksa pembaruan (tidak mengubah apa pun) |
+<!-- end -->
