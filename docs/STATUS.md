@@ -20,10 +20,10 @@ Last updated **2026-12-23**. Read this first when you pick the work up again, th
   calibration) away; saving the camera roles put the PLC connection, its functions and the MySQL switch back to the station file until
   the next start (the MySQL part **is on `main` too**); a camera taken away lost its serial and its image values at the next save;
   layouts and the PLC's part table did not follow a variant that was undone, split off or moved; the check of a layout read every
-  part of the PC twice a second beside the PLC inputs.
+  part of the PC twice a second beside the PLC inputs. In Indonesian the small numbers box on 検査 overlapped (**`main` too**).
   README (ja / en), manual (ja / en / id) with new pictures and PDFs, and the documents in `docs/` brought up to this state. The pictures come from
   a simulated line PC (8 pretend IC4 cameras in 2 sets, a pretend Modbus PLC, real strip pictures and the real models); the four of the
-  assistant are older (her model is not on this PC).
+  assistant are older (her model is not on this PC): w-assistant, w-assistant-order, w-assistant-talk, e-settings-assistant.
   Checked with the real models: 828XXW0X0P/090P with the newer clip model = OK, a layout with three strips = OK / OK / NG (a clip missing).
 - **2026-12-22, branch `universal`: 検査ビルダー, several parts with one press** (docs/UNIVERSAL_PLAN.md §8, phase U2b).
   Page 検査ビルダー: parts on the merged picture (add several, drag, arrow keys, re-arrange as a column / row / grid), test without

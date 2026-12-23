@@ -506,9 +506,10 @@ export function HealthRow({ sum, prod, status }: { sum: ProductionSummary; prod:
  * (稼働時間 / inspections = 3600 / 出来高) and the AI time of one inspection. */
 export function PartRateLine({ rate }: { rate: PartRate | undefined }) {
   const { t } = useTranslation();
+  // as wide as its content (Indonesian needs more for the output); a label on two lines keeps the values in one row
   const cell = (label: string, value: ReactNode, big = false) => (
-    <Stack gap={0} align="center">
-      <Text size="xs" c="dimmed">
+    <Stack gap={0} align="center" justify="space-between">
+      <Text size="xs" c="dimmed" ta="center" lh={1.2}>
         {label}
       </Text>
       <Text fz={big ? 22 : 18} fw={big ? 800 : 600} lh={1.2} style={{ whiteSpace: "nowrap" }}>
@@ -518,13 +519,13 @@ export function PartRateLine({ rate }: { rate: PartRate | undefined }) {
   );
   return (
     <Card withBorder padding="xs">
-      <SimpleGrid cols={5} spacing={4}>
+      <Group gap={8} justify="space-between" align="stretch" wrap="nowrap">
         {cell(t("metrics.output"), rate?.per_hour == null ? "—" : t("metrics.perHourValue", { n: Math.round(rate.per_hour) }), true)}
         {cell(t("metrics.lastHourShort"), t("metrics.pieces", { n: rate?.last_hour ?? 0 }))}
         {cell(t("metrics.activeTime"), `${fmtHours(rate?.active_s ?? 0)} h`)}
         {cell(t("metrics.cycle"), rate?.cycle_s == null ? "—" : `${rate.cycle_s.toFixed(1)} s`)}
         {cell(t("metrics.aiTime"), rate?.avg_ai_ms == null ? "—" : `${(rate.avg_ai_ms / 1000).toFixed(1)} s`)}
-      </SimpleGrid>
+      </Group>
     </Card>
   );
 }

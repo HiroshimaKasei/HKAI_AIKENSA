@@ -180,6 +180,7 @@ export const SHOTS = [
   },
   {
     name: "w-inspection",
+    before: [{ api: { path: "/api/production/part", body: { recipe_id: PART } } }], // a single part, not a layout
     url: "/inspection",
     plain: true,
     settle: 3000,
