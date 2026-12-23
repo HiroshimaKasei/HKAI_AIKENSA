@@ -5,7 +5,7 @@
 //
 // --base is a running AIKENSA, best a scratch one (AIKENSA_HOME = a copy, simulated cameras): the shots click
 // through its screens (they never press 検査 on real hardware: use a simulated station). Pictures go to
-// frontend/public/manual/<lang>/<name>.jpg (shot list: scripts/manual-shots.mjs), the PDFs to
+// frontend/public/manual/<lang>/<name>.jpg (shot list: scripts/manual-shots.mjs), the README's to docs/pictures/, the PDFs to
 // frontend/public/manual/aikensa-manual-<worker|engineer>-<lang>.pdf, printed from /manual-print, so build the UI
 // first (npm run build) and make sure the server serves that build.
 import { spawn } from "node:child_process";
@@ -17,6 +17,7 @@ import { SHOTS } from "./manual-shots.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "frontend", "public", "manual");
+const README_OUT = join(ROOT, "docs", "pictures"); // the same pages without marks, for README.md / README.en.md
 const WIDTH = 1680; // the shape of a station's screen (1920 x 1080), a bit smaller: the text stays readable on paper
 const HEIGHT = 945;
 
@@ -92,20 +93,33 @@ async function launch() {
       msg.error ? fail(new Error(`${msg.error.message} ${msg.error.data ?? ""}`)) : ok(msg.result);
     } else if (msg.method) for (const l of listeners) l(msg);
   };
-  const send = (method, params = {}) =>
+  // a browser that gives no answer any more must not stop the run: see `noAnswer` below
+  const send = (method, params = {}, s = 60) =>
     new Promise((ok, fail) => {
       const n = ++id;
-      pending.set(n, { ok, fail });
+      const late = setTimeout(() => {
+        pending.delete(n);
+        fail(Object.assign(new Error(`no answer from the browser to ${method} within ${s} s`), { noAnswer: true }));
+      }, s * 1000);
+      const done = (f) => (v) => {
+        clearTimeout(late);
+        f(v);
+      };
+      pending.set(n, { ok: done(ok), fail: done(fail) });
       ws.send(JSON.stringify({ id: n, method, params }));
     });
-  const close = () => {
+  // ends the browser with all its processes, then its temporary folder
+  const close = async () => {
+    const ended = new Promise((r) => (proc.exitCode !== null ? r() : proc.once("exit", r)));
+    send("Browser.close", {}, 5).catch(() => {});
+    await Promise.race([ended, sleep(8000)]);
+    if (proc.exitCode === null) proc.kill();
+    ws.close();
     try {
-      ws.close();
-    } catch {
-      /* closed */
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    } catch (e) {
+      console.warn(`  ! the browser's temporary folder is still in use: ${e.path ?? profile}`);
     }
-    proc.kill();
-    setTimeout(() => rmSync(profile, { recursive: true, force: true }), 1500);
   };
   await send("Page.enable");
   await send("Runtime.enable");
@@ -115,7 +129,7 @@ async function launch() {
 
 /** Run JS in the page; returns its value (promises awaited). */
 async function js(b, expr) {
-  const r = await b.send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
+  const r = await b.send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }, 90);
   if (r.exceptionDetails) throw new Error(`page: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
   return r.result.value;
 }
@@ -267,7 +281,17 @@ async function poll({ path, has, s = 120 }) {
   throw new Error(`${path} never had ${has.join(" ")}`);
 }
 
+/** One picture. What `after` undoes on the server (a password, a switch) is undone also when the picture failed. */
 async function shoot(b, shot, lang) {
+  try {
+    await take(b, shot, lang);
+  } finally {
+    for (const { api } of shot.after ?? [])
+      if (api) await fetch(BASE + api.path, { method: api.method ?? "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(api.body ?? {}) });
+  }
+}
+
+async function take(b, shot, lang) {
   const [width, height] = shot.size ?? [WIDTH, HEIGHT];
   await b.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   for (const step of shot.before ?? []) {
@@ -319,6 +343,12 @@ async function shoot(b, shot, lang) {
     for (let n = w.nextNode(); n; n = w.nextNode()) if (re.test(n.nodeValue)) { re.lastIndex = 0; n.nodeValue = fix(n.nodeValue); }
     document.querySelectorAll("input, textarea").forEach((e) => { re.lastIndex = 0; if (re.test(e.value)) { re.lastIndex = 0; e.value = fix(e.value); } re.lastIndex = 0; if (re.test(e.placeholder)) { re.lastIndex = 0; e.placeholder = fix(e.placeholder); } });
   })()`);
+  if (shot.plain && lang !== "id") {
+    const dir = join(README_OUT, lang);
+    mkdirSync(dir, { recursive: true });
+    const r = await b.send("Page.captureScreenshot", { format: "jpeg", quality: 82 });
+    writeFileSync(join(dir, `${shot.name}.jpg`), Buffer.from(r.data, "base64"));
+  }
   const missing = await js(b, `window.__man.mark(${JSON.stringify((shot.marks ?? []).map((m) => spec(m, lang)))})`);
   if (missing.length) console.warn(`  ! ${shot.name} (${lang}): no mark for ${missing.join(", ")}`);
   await sleep(250);
@@ -337,14 +367,13 @@ async function shoot(b, shot, lang) {
     // the screenshot clip is in page coordinates: add the scroll
     clip = { x: x + r.sx, y: y + r.sy, width: Math.min(width - x, r.w + 2 * pad), height: Math.min(height - y, r.h + 2 * pad, shot.clipMaxH ?? 1e9), scale: 1 };
   }
+  // the browser gives no answer at all to an impossible cut-out
+  if (clip && (clip.width <= 0 || clip.height <= 0)) throw new Error(`${shot.name}: what to cut out is outside the ${width} × ${height} page (scroll to it)`);
   const shotRes = await b.send("Page.captureScreenshot", { format: "jpeg", quality: 82, ...(clip ? { clip } : {}) });
   const dir = join(OUT, lang);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${shot.name}.jpg`), Buffer.from(shotRes.data, "base64"));
-  for (const step of shot.after ?? []) {
-    if (step.js) await js(b, step.js);
-    if (step.api) await fetch(BASE + step.api.path, { method: step.api.method ?? "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(step.api.body ?? {}) });
-  }
+  for (const step of shot.after ?? []) if (step.js) await js(b, step.js);
 }
 
 async function pdf(b, doc, lang) {
@@ -361,7 +390,7 @@ async function pdf(b, doc, lang) {
     displayHeaderFooter: true,
     headerTemplate: "<span></span>",
     footerTemplate: `<div style="font-size:8px;width:100%;padding:0 14mm;display:flex;justify-content:space-between;color:#777;font-family:'Segoe UI','Yu Gothic UI',sans-serif"><span>${label}</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`,
-  });
+  }, 300);
   mkdirSync(OUT, { recursive: true });
   const file = join(OUT, `aikensa-manual-${doc}-${lang}.pdf`);
   writeFileSync(file, Buffer.from(r.data, "base64"));
@@ -373,8 +402,23 @@ async function setLang(b, lang) {
   await js(b, `localStorage.setItem("aikensa.lang", ${JSON.stringify(lang)}); true`);
 }
 
-const b = await launch();
+let b = await launch();
 let failed = 0;
+
+/** The picture, once more in a new browser when this one gave no answer. */
+async function shootSafely(shot, lang) {
+  try {
+    await shoot(b, shot, lang);
+  } catch (e) {
+    if (!e.noAnswer) throw e;
+    console.warn(`  ! ${lang}/${shot.name}: ${e.message}; once more in a new browser`);
+    await b.close();
+    b = await launch();
+    await setLang(b, lang);
+    await shoot(b, shot, lang);
+  }
+}
+
 try {
   for (const lang of LANGS) {
     await setLang(b, lang);
@@ -382,7 +426,7 @@ try {
       for (const shot of SHOTS) {
         if (ONLY && !ONLY.has(shot.name)) continue;
         try {
-          await shoot(b, shot, lang);
+          await shootSafely(shot, lang);
           console.log(`shot ${lang}/${shot.name}`);
         } catch (e) {
           failed++;
@@ -393,7 +437,7 @@ try {
     if (!args["no-pdf"] && !ONLY) for (const doc of ["worker", "engineer"]) await pdf(b, doc, lang);
   }
 } finally {
-  b.close();
+  await b.close();
 }
 if (failed) {
   console.error(`${failed} shot(s) failed`);

@@ -1587,7 +1587,7 @@ const en: Translation = {
   newPart: {
     newButton: "New",
     title: "New part (draft)",
-    help: "Makes a new part file as a draft. A draft is not on Part selection and cannot be inspected (no results). Set its crop, clip chain and AI models with the checklist on the Basics tab, test it on images from Data collection, then publish it.",
+    help: "Makes a new part file as a draft. A draft is not on Select part and cannot be inspected (no results). Set its crop, clip chain and AI models with the checklist on the Basics tab, test it on images from Data acquisition, then publish it.",
     variantHint:
       "A part inspected the same way (LH / RH, another length…) is added as a variant of that part (Variants → Add), not as a new part. New is for a part that needs other steps or checks.",
     start: "Start from",
@@ -1622,7 +1622,7 @@ const en: Translation = {
   },
   draft: {
     title: "Draft — checklist before publishing",
-    help: "A draft is not on Part selection and cannot be inspected. Data collection, the detection viewer and the test below work.",
+    help: "A draft is not on Select part and cannot be inspected. Data acquisition, the detection viewer and the test below work.",
     fromCopy: "Made {{at}} as a copy of {{source}}",
     fromTemplate: "Made {{at}} from the template {{template}}",
     state: {
@@ -1634,9 +1634,9 @@ const en: Translation = {
     item: {
       identity: { label: "Part number & name" },
       images: {
-        label: "Images (Data collection)",
+        label: "Images (Data acquisition)",
         ok: "OK {{ok}} · NG {{ng}} ({{other}} without OK_ / NG_)",
-        warn: "None yet. On Data collection, save the part region with file names starting OK_ / NG_.",
+        warn: "None yet. On Data acquisition, save the part region with file names starting OK_ / NG_.",
       },
       crop: { label: "Part crop" },
       scale: { label: "Scale (mm/px)" },
@@ -1661,11 +1661,11 @@ const en: Translation = {
     blocker: { models: "get the AI models ready", invalid: "fix the part file error" },
     publish: "Publish",
     publishTitle: "Publish?",
-    publishHelp: "Once published, the part is on Part selection and can be inspected. Undo (Variants card) makes it a draft again.",
+    publishHelp: "Once published, the part is on Select part and can be inspected. Undo (Variants card) makes it a draft again.",
     publishOpen:
-      "Not checked yet: {{list}}. Once published, the part is on Part selection and can be inspected (Undo makes it a draft again).",
+      "Not checked yet: {{list}}. Once published, the part is on Select part and can be inspected (Undo makes it a draft again).",
     publishNow: "Publish now",
-    published: "{{file}} is published: it is on Part selection.",
+    published: "{{file}} is published: it is on Select part.",
     remove: "Remove draft",
     removeTitle: "Remove the draft {{file}}?",
     removeHelp: "The part file and its pictures move to data/part_history/<part file>/deleted/ (put back by hand). A draft has no inspection results.",

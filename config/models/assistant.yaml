@@ -242,7 +242,8 @@ voice:
 
 limits:
   # reading memory (word-pieces) by the card's memory: the first line that fits is used, the next one when
-  # memory is short at the start. The worker manual alone needs about 9,000.
+  # memory is short at the start. The worker manual alone needs about 10,000
+  # (estimate from its length; test_worker_manual_stays_short holds it there).
   contexts:
     - { min_gpu_gb: 11, tokens: 32768 }
     - { min_gpu_gb: 0, tokens: 16384 }

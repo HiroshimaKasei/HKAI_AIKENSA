@@ -1,10 +1,30 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-22**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-23**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
 
+- **2026-12-23, branch `universal`: `main` merged in up to `8e24306`** (merges `812ea51`, `ae5f1e6`) and the new code of `main`
+  adapted to 1–8 cameras, camera sets, layouts and the PLC protocols:
+  engineering lock (a worker can use a layout while it is locked, not edit one; the 検査ビルダー is behind the password);
+  matching the cameras (choose up to 4 cameras to compare, or a camera set); agents and あい-ちゃん read layouts and never see the
+  address of a PLC of any kind; dashboard with a layout (lot, PPMS and next pack per part number); calibration and layout files are
+  replaced with `replace_file`.
+  **Found and corrected in the code that came from `main`; `main` still has it (to bring there: the user decides):**
+  at the first start after the update to class names, a press could be judged by the old class ids before the part files were
+  changed: a wrong clip colour could pass as OK. Now inspections and changes of part files never overlap
+  (`StationRuntime.part_files`; also for an import, 元に戻す and a model linked by hand). Also: one refused write stopped the renaming of the
+  remaining parts; a package import could stop half way; the 日常点検 values of the PC were missing for a moment at every save.
+  **Errors of this branch found and corrected on the way:** going from 2 to 4 or more cameras threw the chosen serials (and then the
+  calibration) away; saving the camera roles put the PLC connection, its functions and the MySQL switch back to the station file until
+  the next start (the MySQL part **is on `main` too**); a camera taken away lost its serial and its image values at the next save;
+  layouts and the PLC's part table did not follow a variant that was undone, split off or moved; the check of a layout read every
+  part of the PC twice a second beside the PLC inputs.
+  README (ja / en), manual (ja / en / id) with new pictures and PDFs, and the documents in `docs/` brought up to this state. The pictures come from
+  a simulated line PC (8 pretend IC4 cameras in 2 sets, a pretend Modbus PLC, real strip pictures and the real models); the four of the
+  assistant are older (her model is not on this PC).
+  Checked with the real models: 828XXW0X0P/090P with the newer clip model = OK, a layout with three strips = OK / OK / NG (a clip missing).
 - **2026-12-22, branch `universal`: 検査ビルダー, several parts with one press** (docs/UNIVERSAL_PLAN.md §8, phase U2b).
   Page 検査ビルダー: parts on the merged picture (add several, drag, arrow keys, re-arrange as a column / row / grid), test without
   saving, use. 検査 shows every position with its verdict, vertical / horizontal / grid. One row, count and picture pair per part.
@@ -23,7 +43,7 @@ Last updated **2026-12-22**. Read this first when you pick the work up again, th
   cameras with a restart, Modbus against a pretend PLC on this PC (counts, lot reset, inspect, outputs, all off at the change).
   **Not verified:** a real PLC (any protocol), more than 2 real cameras (USB3 load), SLMP outside the automatic tests.
   **Missing:** training (U3), rows longer than the board (U1b), 日常点検 for sets other than the main one, EtherNet/IP and
-  PROFINET (U4). The manual's pictures of these pages are new (from `dev8`); its PDFs were not made again.
+  PROFINET (U4). The manual was brought up to date on 2026-12-23.
   Next: the user's answers to UNIVERSAL_PLAN §7 (PLC, cameras, kinds of model, where training runs), then U3.
 - **2026-12-22, clip classes by name** (`engine/class_names.py`): the clip order checks no longer go by class id, so a
   retrained model only needs the same class names. Every PC changes its part files at the next start (9 files on `lab`:
@@ -57,7 +77,7 @@ Last updated **2026-12-22**. Read this first when you pick the work up again, th
 - **2026-12-22, gain matched to a brightness, cameras side by side** (設定 → 画質): the live views and controls of cam1 / cam2
   stand next to each other. A box over the same white on each camera shows its R / G / B and brightness live; ① white balance,
   then ② gain until the box has the target brightness (default 200, one value per PC in `brightness.yaml`), auto exposure and
-  auto gain off, saved for that camera (`vision/gain_match.py`, `StationRuntime.match_gain_area`). Not reachable = the camera
+  auto gain off, saved for that camera (`vision/gain_match.py`, `StationRuntime.match_brightness_area`). Not reachable = the camera
   goes back to its values. Saved image controls now follow the physical camera when cam1 / cam2 are swapped. Tested with
   simulated cameras; **not yet tried on real DFK 33UX178** (gain steps, noise at high gain, flicker of the line's lights).
 - **2026-12-21, white balance from an area + 日常点検 before inspecting**: 設定 → 画質 → 範囲でホワイトバランス: a box drawn
@@ -460,6 +480,17 @@ Last updated **2026-12-22**. Read this first when you pick the work up again, th
 
 ## Next steps, in order
 
+**For this branch (`universal`):**
+
+1. The user's answers to UNIVERSAL_PLAN.md §7: which PLC, which cameras, which kind of model first, where training runs.
+2. U3, training (UNIVERSAL_PLAN.md §5).
+3. A real PLC, one protocol first: inputs before outputs, outputs only with the machine in a safe state.
+4. More than 2 real cameras on one PC (USB3 load), then an inspection layout on them with real sensors and lamps.
+5. Matching the cameras and the engineering password on a station.
+6. Layouts in part packages, agents that select a layout, 日常点検 for other camera sets (UNIVERSAL_PLAN.md §8, "Not there yet").
+
+**From `main` (older list, still open unless struck out):**
+
 0. **Built 2026-12-10 (build order step 1, committed 76b8780):** a production part's crop (rectangle / 4 corners /
    rotation), windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in the part file
    (variant-aware, backup + 元に戻す); old per-PC values show 品番ファイルへ移す / 破棄; 備考 column per AI
@@ -469,7 +500,7 @@ Last updated **2026-12-22**. Read this first when you pick the work up again, th
    clip (`select.positions`, compound `source: <check>.ok / .ng`, skipped on a wrong clip count, + 検査を追加).
    As built + deviations: docs/WORKFLOW_DESIGN.md §3.6. Engine + API tested (`test_clip_chain.py`, dry run of every
    edit on every real part file); **not yet tried with real models on `lab`** (restart AIKENSA to load it).
-   **Designed, not built:** replay test, new part as a draft + checklist, 判定 tab, 履歴 (§3.5 steps 4–6).
+   **Designed, not built:** replay test, 判定 tab, 履歴 (§3.5 steps 4–6; new part as a draft + checklist is built).
 
 1. **Inspection with the real cameras** (station `lab`, two IC4 cameras, RTX 5060). Show a real part. Check the
    verdict, the kekka image and the **pitch strip with real values**: the simulated boards only give
@@ -502,8 +533,7 @@ Last updated **2026-12-22**. Read this first when you pick the work up again, th
    (part number / inspector / PPMS), pages of 100, detail view (kekka image, nama link, pitch table, models, step
    errors), CSV export (`/api/results.csv`, UTF-8 with BOM for Excel). Checked on devcalib's stored rows.
 4. Real-hardware run on a production station (7号機 / 2・3号機): real SiO unit, real cameras, PLC button timing.
-5. Phase 1c: part / recipe editor (design: `docs/PROPOSALS_2026-12-09.md` §3). First the pitch tab: nominal values,
-   TOTAL on / off, add / remove a clip, strip ends (none / keypoint / bbox).
+5. ~~Phase 1c: part / recipe editor~~ built (クリップ構成, 新規; WORKFLOW_DESIGN.md §3.4–§3.9).
 6. Long-press redo (§1), once the open questions are answered (13 b/c + the server column choice).
    Assistant: try phase 2 (typed chat) on a station with an RTX 3060 for a day, then phase 3 (voice) of
    docs/ASSISTANT_PLAN.md after the user's OK.
@@ -512,13 +542,18 @@ Last updated **2026-12-22**. Read this first when you pick the work up again, th
 
 ## Not verified yet (say so when reporting)
 
-- A real SiO unit and a real MySQL server.
+- A real PLC (SiO, Modbus TCP or SLMP) and a real MySQL server.
+- More than 2 real cameras at once; real sensors and lamps of a layout; more than 4 positions of a layout in one press.
+- Matching white and brightness on a real DFK 33UX178 (range of the balance ratios, gain steps, noise, flicker).
+- 画像の共有 on Hugging Face itself. The engineering password on a station PC.
 - The pitch strip with real values. It uses the same fields as the earlier pitch table, which was checked with a
   real result.
 - Sound in the WebView2 station window. Browsers may block sound until the page is clicked once.
 
 ## Open questions for the user (docs/DECISIONS.md "Open")
 
+- UNIVERSAL_PLAN.md §7: PLC, cameras, kinds of model, where training runs.
+- Engineering password: lock after 15 min, and everything open while no password is set?
 - 13: long-press redo (b, c, and the optional server columns). 14: MCP edit commands and access from other PCs.
   17: 日常点検 model on 7号機.
 
@@ -528,6 +563,6 @@ Last updated **2026-12-22**. Read this first when you pick the work up again, th
   - 2 result rows in `data/db/`, with images in `data/images/`, from the 2026-12-08 devcalib e2e test;
   - `data/settings/devcalib/production.yaml` (part + test values `9999` / `TEST-001`).
   It is safe to delete.
-- `.claude/launch.json`: preview configs `aikensa-lab` (8010) and `aikensa-devcalib` (8011).
-- The git repository was initialised by the user. Commit only when asked; there is no remote yet. The user creates
-  the GitHub repo after confirming the program is finished.
+- `.claude/launch.json`: preview configs `aikensa-lab` (8010), `aikensa-devcalib` (8011) and `aikensa-dev8` (8018).
+- Remote: GitHub `HiroshimaKasei/HKAI_AIKENSA` with the branches `main` (default), `agc` and `universal`. Push only when asked,
+  to the branch, never to `main` (AGENTS.md rule 12).

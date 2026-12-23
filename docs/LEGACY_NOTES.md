@@ -21,7 +21,7 @@ Condensed from a full read of `..\AIKENSA7GO` (newer, `aikensa/core/...`) and `.
 Preview-only in 7GO and in the 23GO working tree (UI page but no inspection branch): 5902A509/510, 5819A107,
 8462284S00. They **were** inspected on other stations; that code lives only in AIKENSA23_GO git branches —
 `origin/v0.1.0` (1号機 app: 5902A509/510 w5/6, 5819A107 w8) and `origin/v0.1.1_gaikan` (外観: 8462284S00 w13).
-Ported from those branches (`config/parts/MMC/M_5A45/5902A509.yaml`, `5819A107.yaml`, `SUZUKI/M_YT3/8462284S00.yaml`).
+Ported from those branches (reference copies: `backend/tests/fixtures/library/`; on a PC: `data/parts/`).
 MMC picking pages w5–8 (23GO-only, hand classifier + picking order, last used 2025).
 `658217UA0A`-family (w30–34) run `P828447UA0A_check` with 828447UA0A's spec and crash on `H2_high`.
 

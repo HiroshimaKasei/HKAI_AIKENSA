@@ -15,7 +15,7 @@ on by default)"; part settings travel in the part package, which also names the 
 
 | Topic | Built |
 |---|---|
-| Update | **Automatic by default** (設定 → モデル更新 → 自動更新). Off = a notice on the dashboard with 「更新」. Checked 20 s after the start and every 30 minutes (no connection: every 10), without an event while nothing changes; links move only between two inspections. |
+| Update | **Automatic by default** (設定 → モデル更新 → 自動更新). Off = a notice on the dashboard with 「更新」 (the button is hidden while engineering is locked). Checked 20 s after the start and every 30 minutes (no connection: every 10), without an event while nothing changes; links move only between two inspections. |
 | Shared slot | (2026-12-22) A new model lacks a class that only some parts on its slot need: those get a slot of their own with the model they had (`engine/own_slot.py`, `_keep_apart`), the others take the new one. The first release of such a slot lists the models released before for the shared one (`earlier`), so a station that was off for a while follows too. |
 | Older programs | (2026-12-22) The list is written with `schema: 2` (parts name their classes, a model may order its ids anew). A program that reads ids refuses it (`bad_release`: update AIKENSA) and keeps its models. |
 | What changes | Models only (but see *Shared slot*). No part file is touched: crop, resolution, mm/px, detection values, tolerances stay. |

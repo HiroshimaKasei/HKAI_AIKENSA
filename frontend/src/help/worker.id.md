@@ -66,8 +66,10 @@ Layar terdiri dari tiga bagian:
 7. **日本語 / EN / ID**: mengganti bahasa layar (Jepang, Inggris, Indonesia).
 8. **Keluar**: keluar dari AIKENSA.
 
+Tombol oranye **Kunci** hanya ada selama engineer membuka kunci layar engineering. Jika tidak ada engineer, tekan untuk menguncinya.
+
 > [!TIP] Sebelum mulai bekerja
-> Pastikan Server, I/O, cam1, dan cam2 di header semuanya **hijau**. Jika ada yang merah atau abu-abu, lihat [Pemecahan masalah](#trouble).
+> Pastikan Server, I/O, dan kamera di header semuanya **hijau**. Jika ada yang merah atau abu-abu, lihat [Pemecahan masalah](#trouble).
 
 Status kamera:
 
@@ -93,7 +95,7 @@ Operator menggunakan lima layar "Produksi". Urutannya sesuai urutan pekerjaan:
 
 ## Pemeriksaan harian {#daily-check}
 
-Setiap hari sebelum produksi, ukur **gauge 100 mm** di tiga tempat untuk memastikan kamera mengukur dengan benar. Jika kamera sedikit bergeser, atau sambungan antara dua kamera bergeser, gauge tidak lagi terukur 100 mm.
+Setiap hari sebelum produksi, ukur **gauge 100 mm** di tiga tempat untuk memastikan kamera mengukur dengan benar. Jika kamera sedikit bergeser, atau sambungan antarkamera bergeser, gauge tidak lagi terukur 100 mm.
 
 Tiga tempat tersebut:
 
@@ -110,7 +112,7 @@ Gauge lulus jika terukur **100 mm ± toleransi** (biasanya ±1.0 mm).
 1. **No. karyawan**: wajib diisi. Pemeriksaan harian tidak memiliki kolom PPMS (hasil pemeriksaan harian tidak pernah mencatat PPMS).
 2. **Progres**: hasil setiap posisi 1, 2, 3 (nilai OK, NG, atau Belum). Klik salah satu untuk memilih posisi yang akan diukur.
 3. **Gambar crop**: gambar kamera saat ini. Bingkai 1, 2, 3 adalah tempat gauge diletakkan. Setiap bingkai memiliki tombol **Ukur** di bawahnya.
-4. **Zoom (langsung)**: tampilan dekat posisi saat ini. Penggaris kuning menunjukkan 100 mm; kotak hijau di ujung kanannya adalah tempat ujung kanan gauge harus berada.
+4. **Zoom (live)**: tampilan dekat posisi saat ini. Penggaris kuning menunjukkan 100 mm; kotak hijau di ujung kanannya adalah tempat ujung kanan gauge harus berada.
 5. **Hasil**: panjang terukur, OK / NG, dan gambar hasil.
 
 ### Langkah
@@ -137,24 +139,25 @@ Warna bingkai:
 > [!NOTE] Cara kerja pemeriksaan harian
 > - Pengukuran pemeriksaan harian dicatat seperti inspeksi biasa (memerlukan nomor karyawan), tetapi tidak pernah dihitung sebagai produksi.
 > - Anda boleh mengukur ulang suatu posisi sesering yang Anda mau. Hasil terakhir pada hari itu yang berlaku.
-> - Di stasiun yang menyalakan "Pemeriksaan harian sebelum inspeksi", layar inspeksi dan pemilihan part menampilkan "Lakukan pemeriksaan harian dulu" berwarna merah 24 jam (waktu yang diatur) setelah pemeriksaan harian, dan inspeksi berhenti. Tekan **Ke pemeriksaan harian**, ukur, lalu kembali ke inspeksi jika semua OK. Saat waktunya habis, **nomor karyawan juga dihapus**: orang berikutnya yang bekerja memasukkan lagi nomornya sendiri.
+> - Di stasiun yang menyalakan "Pemeriksaan harian sebelum inspeksi", layar inspeksi dan pemilihan part menampilkan "Lakukan pemeriksaan harian dulu" berwarna merah jika belum dilakukan, hasilnya NG, atau sudah lewat 24 jam (waktu yang diatur), dan inspeksi berhenti. Tekan **Ke pemeriksaan harian**, ukur, lalu kembali ke inspeksi jika semua OK. Saat waktunya habis, **nomor karyawan juga dihapus**: orang berikutnya yang bekerja memasukkan lagi nomornya sendiri.
 > - Selama layar pemeriksaan harian terbuka, tombol inspeksi juga mengukur gauge. Saat Anda meninggalkan layar ini, part sebelumnya dipilih kembali.
 
 ### Jika NG {#daily-ng}
 
-Pada gambar di atas, tidak ada gauge yang diletakkan di posisi 1, sehingga hasilnya NG dengan "**Gauge tidak ditemukan**". Lakukan hal berikut sesuai alasannya:
+Pada gambar di atas, tidak ada gauge yang diletakkan di posisi 1, sehingga hasilnya NG dengan "**Gauge tidak terdeteksi**". Lakukan hal berikut sesuai alasannya:
 
 | Alasan NG | Penyebab | Yang harus dilakukan |
 |---|---|---|
-| Gauge tidak ditemukan | Tidak ada gauge yang ditemukan | Pastikan seluruh gauge berada di dalam bingkai, lalu ukur lagi |
-| Gauge ditemukan lebih dari satu | Dua gauge atau lebih ditemukan | Pastikan tidak ada benda lain (tangan, alat, part) di dalam bingkai |
+| Gauge tidak terdeteksi | Tidak ada gauge yang ditemukan | Pastikan seluruh gauge berada di dalam bingkai, lalu ukur lagi |
+| Gauge terdeteksi lebih dari satu | Dua gauge atau lebih ditemukan | Pastikan tidak ada benda lain (tangan, alat, part) di dalam bingkai |
 | Panjang gauge di luar toleransi | Panjangnya di luar toleransi | Letakkan gauge kembali lalu ukur lagi |
+| Kontur gauge tidak ditemukan | Tepi gauge tidak ditemukan | Letakkan gauge kembali lalu ukur lagi |
 
 > [!WARNING] Jika tetap NG
 > Jika tetap NG padahal gauge sudah diletakkan dengan benar, kamera mungkin bergeser atau kalibrasinya mungkin salah. Jangan mulai produksi: panggil engineer. Jika posisi crop atau bingkai salah, hanya orang yang tahu kata sandi engineering yang bisa memperbaikinya.
 
 > [!NOTE]
-> Saat ini inspeksi tetap bisa dilakukan tanpa pemeriksaan harian, tetapi dasbor menampilkan "Pemeriksaan harian belum dilakukan" dalam warna merah. Lakukan setiap hari.
+> Jika "Pemeriksaan harian sebelum inspeksi" tidak dinyalakan, inspeksi tetap bisa dilakukan tanpa pemeriksaan harian, tetapi dasbor menampilkan "Pemeriksaan harian belum dilakukan" dalam warna merah. Lakukan setiap hari.
 
 ## Pilih part {#select-part}
 
@@ -184,7 +187,7 @@ Isi sebuah kartu:
 > LH dan RH dihitung secara terpisah. Selalu periksa warna dan teks lencana sisi agar sisi kiri dan kanan tidak tertukar.
 
 > [!NOTE] Tata letak inspeksi
-> Kartu di "Tata letak inspeksi" menginspeksi beberapa part dengan satu kali tekan.
+> Kartu di "Tata letak inspeksi" menginspeksi beberapa part dengan satu kali tekan. Kartu yang pudar ("Tidak bisa dipakai begini. …") tidak bisa dipilih: panggil engineer.
 
 > [!NOTE]
 > Kartu tidak dapat dipilih selama inspeksi berlangsung. Tunggu sampai selesai.
@@ -196,15 +199,15 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 ![Layar inspeksi](img/w-inspection.jpg)
 
 1. **Part**: nomor part, kendaraan, nama, dan sisi (LH / RH) yang sedang diinspeksi. Selalu pastikan sesuai dengan part.
-2. **Ganti part**: membuka layar pilih part. Part tidak bisa diganti saat inspeksi berjalan.
-3. **Gambar**: "Hasil" menampilkan gambar hasil, "Langsung (area part)" menampilkan kamera saat ini.
+2. **Ganti part**: membuka layar pilih part. Part tidak bisa diganti saat inspeksi berjalan. Di beberapa stasiun, mesin (PLC) yang mengganti part.
+3. **Gambar**: "Hasil" menampilkan gambar hasil, "Live (area part)" menampilkan kamera saat ini.
 4. **Tabel pitch**: spesifikasi, toleransi, dan nilai terukur setiap pitch (jarak antarklip).
 5. **Keputusan**: OK / NG / RECHECK dengan huruf besar, beserta alasannya. Tombol **Inspeksi** di bawahnya juga memulai inspeksi.
 6. **Jumlah saat ini**: jumlah OK dan NG pada lot saat ini.
 7. **No. karyawan / PPMS**: nomor karyawan inspektor (wajib) dan PPMS (opsional). PPMS adalah nomor manajemen produksi (lot), bukan nomor orang.
 
-> [!NOTE] Tombol "Penyesuaian kamera" dan "Edit resep"
-> "Penyesuaian kamera" (memperbaiki pergeseran pada sambungan antara dua kamera) dan "Edit resep", di sebelah kanan part, adalah untuk engineer. Jangan menekannya. Di stasiun yang terkunci, tombol ini tidak ditampilkan.
+> [!NOTE] Tombol "Setel kamera", "Edit resep", dan "Ubah tata letak"
+> "Setel kamera" (memperbaiki pergeseran pada sambungan antarkamera), "Edit resep", dan "Ubah tata letak" pada tata letak inspeksi adalah untuk engineer. Jangan menekannya. Di stasiun yang terkunci, tombol ini tidak ditampilkan.
 
 > [!NOTE] Tombol "Ekspor gambar"
 > Menyimpan gambar dari inspeksi sebagai satu .zip. Awalnya hanya gambar asli OK dan NG hari ini yang dipilih. Gunakan hanya jika diminta. Inspeksi dan catatan tidak berubah. Pada layar yang sempit, tombol ini hanya berupa ikon.
@@ -225,12 +228,12 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 7. Jika muncul perintah ikat atau kemas, lakukan pekerjaannya, lalu tekan **OK** (lihat "Perintah ikat dan kemas" di bawah).
 
 > [!TIP] Berapa lama hasil ditampilkan
-> Setelah inspeksi, gambar menampilkan "Hasil" selama beberapa detik, lalu otomatis kembali ke "Langsung". Keputusan dan nilai pitch tetap ditampilkan sampai inspeksi berikutnya. Anda dapat mengganti "Hasil / Langsung" secara manual kapan saja.
+> Setelah inspeksi, gambar menampilkan "Hasil" selama beberapa detik, lalu otomatis kembali ke "Live". Keputusan dan nilai pitch tetap ditampilkan sampai inspeksi berikutnya. Anda dapat mengganti "Hasil / Live" secara manual kapan saja.
 
 > [!NOTE] Timer inspeksi (hanya pada part yang diaktifkan)
 > Bar dan angka di atas gambar adalah sisa waktu untuk satu part. Keduanya dimulai lagi pada setiap hasil. Setelah 0, warnanya menjadi **merah** dan menampilkan waktu yang terlewat, mis. "−3.2 s". Timer berhenti sementara saat inspeksi berjalan dan sampai Anda menekan **OK** pada perintah ikat atau kemas. Inspeksi tetap bisa dilakukan setelah waktu habis, dan keputusan tidak berubah.
 
-> [!NOTE] Jika muncul pertanyaan di kiri bawah layar (hanya di PC yang fiturnya dihidupkan teknisi)
+> [!NOTE] Jika muncul pertanyaan di kiri bawah layar (hanya di PC yang fiturnya dihidupkan engineer)
 > Agen AI dapat bertanya, misalnya "Ganti part ke …. Apakah benar?". Tekan **Ya** hanya jika benar. Jika ragu, tekan **Tidak** atau tunggu saja (hilang setelah 20 detik dan tidak ada yang berubah).
 
 ### Beberapa part dengan satu kali tekan {#inspection-layout}
@@ -239,10 +242,11 @@ Jika Anda memilih **tata letak inspeksi** di layar Pilih part, beberapa part dii
 
 ![Menginspeksi beberapa part](img/w-inspection-layout.jpg)
 
-- **P1, P2 …** adalah tempat part diletakkan. Setiap tempat punya keputusan sendiri: bingkai hijau = OK, bingkai merah = NG. Ambil hanya part di tempat yang NG.
+- **P1, P2 …** adalah tempat part diletakkan. Setiap tempat punya keputusan sendiri: bingkai hijau = OK, bingkai merah = NG, bingkai oranye = RECHECK. Ambil hanya part di tempat yang NG. Letakkan ulang part RECHECK lalu inspeksi lagi.
 - Keputusan besar berlaku untuk semuanya. Satu part NG membuatnya NG.
-- **Kosong** berarti tidak ada part di tempat itu. Tidak dihitung.
-- Setiap part dihitung satu per satu. Tekan gambar suatu tempat untuk memperbesarnya.
+- **Kosong** berarti tidak ada part di tempat yang boleh kosong. Tidak dihitung. Jika part tidak ada di tempat lain, hasilnya NG.
+- Setiap part dihitung satu per satu. Jika nomor part berbeda, masing-masing punya jumlah, PPMS, dan tombol **Koreksi** (memperbaiki atau mereset jumlah).
+- Tekan gambar suatu tempat (pada "Hasil") untuk memperbesarnya.
 
 ### Keputusan
 
@@ -259,15 +263,15 @@ Jika Anda memilih **tata letak inspeksi** di layar Pilih part, beberapa part dii
 
 | Tampilan | Arti |
 |---|---|
-| Part tidak ditemukan | Part atau ujungnya tidak ditemukan (periksa cara peletakannya) |
-| Tidak ada klip terdeteksi | Tidak satu pun klip ditemukan |
+| Part tidak terdeteksi | Part atau ujungnya tidak ditemukan (periksa cara peletakannya) |
+| Klip tidak terdeteksi | Tidak satu pun klip ditemukan |
 | Jumlah klip salah | Jumlah klip tidak sesuai |
 | Warna / urutan klip salah | Ada klip dengan warna, jenis, atau urutan yang salah |
-| Warna tanda salah | Tanda memiliki warna yang salah |
-| Lubang udara menghadap arah yang salah | Lubang udara menghadap ke arah yang salah |
+| Warna marking salah | Marking memiliki warna yang salah |
+| Arah lubang udara salah | Lubang udara menghadap ke arah yang salah |
 | Pitch klip di luar toleransi | Ada jarak antarklip yang di luar toleransi |
 | Klip setengah masuk | Ada klip yang tidak masuk sepenuhnya |
-| Tanda katabu tidak ditemukan | Tanda katabu tidak ditemukan |
+| Marking katabu tidak terdeteksi | Marking katabu tidak ditemukan |
 | Klip katabu terbalik | Klip katabu menghadap ke arah yang salah |
 | Langkah inspeksi gagal | Perangkat lunak mengalami masalah (panggil engineer jika terulang) |
 
@@ -296,7 +300,7 @@ Jika Anda memilih **tata letak inspeksi** di layar Pilih part, beberapa part dii
 ![Dialog reset](img/w-reset.jpg "small")
 
 1. Tekan **Reset jumlah**.
-2. Saat muncul "Reset jumlah saat ini menjadi 0? (Jumlah hari ini tetap disimpan.)", tekan **Reset jumlah**.
+2. Saat muncul "Reset jumlah saat ini ke 0? (Jumlah hari ini tetap.)", tekan **Reset jumlah**.
 
 ### Jika nomor karyawan kosong
 
@@ -313,6 +317,10 @@ Jika penekanan tombol ditolak, alasannya ditampilkan di bagian atas layar. Penek
 | Inspeksi sedang berjalan. Tekan lagi setelah selesai. | Tunggu inspeksi sebelumnya selesai |
 | Pilih part terlebih dahulu | Pilih part di layar Pilih part |
 | No. karyawan belum diisi. … | Masukkan nomor karyawan |
+| Lakukan pemeriksaan harian dulu. … | Lakukan pemeriksaan harian |
+| PLC tidak mengizinkan inspeksi sekarang, … | Mesin (PLC) menahan inspeksi. Periksa mesin dan I/O di header. Panggil engineer jika berlanjut |
+| Part yang diminta PLC tidak bisa dipilih. … | Pilih part lagi di layar Pilih part |
+| Tata letak inspeksi ini tidak bisa dipakai. … / Part ini masih draf. … | Pilih part lain, atau panggil engineer |
 | Tidak dapat menginspeksi: … (merah) | Masalah kamera atau sejenisnya. Tidak ada yang dicatat dan jumlah tidak berubah. Panggil engineer jika terulang |
 
 ### Perintah ikat dan kemas
@@ -332,7 +340,7 @@ Inspeksi yang tersimpan di PC ini, dari yang terbaru. Daftar dimuat ulang setiap
 
 1. **Filter**: periode (Dari, Sampai, Hari ini, Kemarin, 7 hari, Semua), part, keputusan (Semua / OK / NG / Periksa ulang), dan pencarian (nomor part, inspektor, PPMS).
 2. **Unduh CSV**: menyimpan file CSV sesuai filter saat ini, yang dapat dibuka di Excel.
-3. **Daftar**: waktu, part, keputusan, alasan, inspektor, PPMS, pitch, dan waktu AI. Pitch NG ditampilkan merah dan tebal.
+3. **Daftar**: waktu, part, keputusan, alasan, inspektor, PPMS, pitch, dan waktu AI. Pitch NG ditampilkan merah dan tebal. Tata letak inspeksi memberi satu baris per part, dengan tempatnya (P1, P2 …) di samping part.
 
 - **Tampilkan lagi** di bagian bawah menampilkan 100 hasil yang lebih lama setiap kali ditekan.
 - Angka "NG" di atas daftar termasuk hasil RECHECK.
@@ -344,7 +352,7 @@ Tekan sebuah baris untuk membuka detailnya.
 ![Detail hasil](img/w-results-detail.jpg)
 
 - Keputusan, alasan, waktu, inspektor, dan PPMS
-- **Gambar hasil** (tekan untuk memperbesar)
+- **Gambar hasil**
 - **Buka gambar mentah (nama)**: gambar kamera sebelum dinilai
 - **Tabel pitch**: posisi, spesifikasi, dan nilai terukur (OK hijau, NG merah)
 
@@ -360,7 +368,7 @@ Angka produksi hari ini dalam satu layar. Layar ini hanya menampilkan informasi:
 1. **Part yang diinspeksi**: part saat ini, statusnya (Berjalan / Berhenti), waktu sejak inspeksi terakhir, inspektor / PPMS, serta jumlah OK, NG, dan RECHECK pada lot tersebut.
 2. **Inspeksi**: total hari ini, dibagi menjadi OK / NG / RECHECK.
 3. **Tingkat NG**: NG ÷ inspeksi (%). RECHECK tidak dihitung sebagai NG. Angka hari sebelumnya juga ditampilkan.
-4. **Output**: inspeksi per jam (pcs/h) dan jumlah dalam satu jam terakhir. Di sebelah kirinya ada **Waktu operasi**, di sebelah kanannya **Waktu siklus** (waktu per part).
+4. **Output**: inspeksi per jam (pcs/jam) dan jumlah dalam satu jam terakhir. Di sebelah kirinya ada **Waktu operasi**, di sebelah kanannya **Waktu siklus** (waktu per part).
 5. **Inspeksi per jam**: batang OK (hijau), NG (merah), dan RECHECK (oranye) per jam. Jam tanpa batang berarti mesin berhenti.
 6. **Alasan NG**: alasan NG yang paling sering muncul hari ini, beserta jumlahnya.
 
@@ -369,7 +377,7 @@ Angka produksi hari ini dalam satu layar. Layar ini hanya menampilkan informasi:
 
 ![Bagian bawah dasbor](img/w-dashboard-health.jpg)
 
-1. **Per part**: OK, NG, RECHECK, yield, waktu operasi, output, cycle time, dan rentang waktu per part.
+1. **Per part**: OK, NG, RECHECK, yield, waktu operasi, output, waktu siklus, dan rentang waktu per part.
 2. **Kejadian terbaru**: aktivitas perangkat lunak (mulai, kamera, hasil, pembaruan model AI …).
 
 Baris paling bawah menunjukkan kondisi PC:
@@ -424,7 +432,7 @@ Saat kamera bermasalah, pemberitahuan merah muncul di bagian atas setiap layar. 
 ### "I/O: Terputus" di header / tombol inspeksi tidak berfungsi
 
 - Coba tombol **Inspeksi** di layar.
-- Periksa daya dan kabel LAN unit PLC (SiO). AIKENSA menyambung kembali dengan sendirinya (setidaknya setiap 30 detik).
+- Periksa daya dan kabel LAN PLC. AIKENSA menyambung kembali dengan sendirinya (setidaknya setiap 30 detik).
 - Jika tidak kembali normal, panggil engineer.
 
 ### "Server: Terputus" di header
@@ -437,7 +445,7 @@ Saat kamera bermasalah, pemberitahuan merah muncul di bagian atas setiap layar. 
 
 Tekan **Muat ulang**. Jika terus terjadi, foto teks tersebut dan kirimkan ke engineer.
 
-### Pesan kuning "PC ini tidak memiliki part" atau "Beri nama stasiun untuk PC ini"
+### Pesan oranye "PC ini tidak memiliki part" atau "Beri nama stasiun untuk PC ini"
 
 Ini harus ditangani oleh engineer. Panggil engineer.
 

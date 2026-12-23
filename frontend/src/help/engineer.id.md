@@ -18,8 +18,8 @@ Pengaturan disimpan di dua tempat: file part dan PC ini. Selalu perhatikan mana 
 
 | Disimpan di | Isi | Ke PC lain |
 |---|---|---|
-| File part (`data/parts/<customer>/<vehicle>/<part>.yaml`) | Resep, varian, area crop, jendela, mm/px, nilai nominal, toleransi, interval pengikatan / pengemasan, waktu tampil hasil, timer inspeksi, pengaturan AI | Dipindahkan dengan paket part (.zip) |
-| PC ini (`data/settings/<station id>/`) | Peran kamera, pengaturan gambar, alamat dan timing PLC, tampilan, waktu operasi, retensi gambar, MySQL | Diatur di setiap PC |
+| File part (`data/parts/<customer>/<vehicle>/<part>.yaml`) | Resep, varian, set kamera yang dipakai, area crop, jendela, mm/px, nilai nominal, toleransi, interval pengikatan / pengemasan, waktu tampil hasil, timer inspeksi, pengaturan AI | Dipindahkan dengan paket part (.zip) atau [manajer aset](#assets) |
+| PC ini (`data/settings/<station id>/`) | Peran kamera, pengaturan gambar, protokol, alamat, input / output, dan timing PLC, tata letak inspeksi, posisi dan toleransi pemeriksaan harian, tampilan, waktu operasi, retensi dan berbagi gambar, MySQL, kata sandi engineering (jumlah kamera dan set kamera ada di `data/station/station.yaml`) | Diatur di setiap PC |
 | Kalibrasi (`data/calibration/<station id>/`) | Kalibrasi lensa, homografi, penyesuaian manual | Diatur di setiap PC (hanya offset per part yang ikut dalam paket part) |
 
 > [!IMPORTANT] Menyimpan ke file part mengubah semua stasiun
@@ -43,8 +43,8 @@ Pengaturan disimpan di dua tempat: file part dan PC ini. Selalu perhatikan mana 
 | Pengaturan | Pengaturan PC ini (kamera, gambar, PLC, MySQL, dan lainnya) |
 | Sistem | Versi, folder, file stasiun |
 
-> [!WARNING] Belum ada kunci layar
-> Saat ini layar engineering belum memiliki PIN atau kunci. Beri tahu operator agar tidak menggunakannya.
+> [!TIP] Layar engineering bisa dikunci
+> Tetapkan kata sandi di [Pengaturan → Kunci](#lock): operator tidak lagi melihat layar dan tombol engineering. Selama belum ada kata sandi, semua orang bisa membukanya.
 
 ## Instalasi dan memulai {#install}
 
@@ -106,24 +106,25 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 | 6 | Part, model AI, dan crop | Part sudah ada dan modelnya siap | [Part & resep](#parts), [Model](#models) |
 | 7 | Kunci engineering (kata sandi) | Kata sandi ada (inspeksi tetap bisa tanpa itu) | [Pengaturan → Kunci](#lock) |
 
-- Setiap langkah memiliki badge: Selesai (hijau), Periksa (kuning), Belum dikerjakan (merah). Tombol di sebelah kanan membuka layar tempat langkah itu dikerjakan.
+- Setiap langkah memiliki badge: Selesai (hijau), Periksa (kuning), Belum (merah). Tombol di sebelah kanan membuka layar tempat langkah itu dikerjakan.
 - Bila semuanya selesai: "Semua langkah selesai. Inspeksi dapat dimulai."
 
 ### Mulai mengoperasikan PC baru
 
 1. Pasang dan jalankan AIKENSA. Saat pertama kali dijalankan, file stasiun PC ini (`data\station\station.yaml`) dibuat dari templat "Lini produksi (2 kamera IC4 + SiO)".
 2. Bila muncul "Beri nama stasiun untuk PC ini", masukkan nama di Penyiapan → 1. PC ini.
-3. Tetapkan kamera ([Kamera](#cameras)).
+3. Jika mesin tidak memakai dua kamera, ubah dulu **Jumlah kamera** (AIKENSA dimulai ulang). Lalu tetapkan kamera ([Kamera](#cameras)).
 4. Lakukan kalibrasi lensa dan homografi ([Kalibrasi](#calibration)).
 5. Ekspor paket part di PC sumber dan impor di PC ini ([Ekspor / impor](#transfer)). Jika model sudah diterbitkan, paket kecil tanpa model AI sudah cukup: masukkan kunci akses PC ini di [Pengaturan → Pembaruan model](#updates), lalu model diunduh otomatis.
 6. Di [Model](#models), pastikan setiap part berstatus "Siap".
 7. Di [Part & resep → Area & jendela](#parts-area), periksa crop dengan gambar dari PC ini.
 8. Coba beberapa part di [Penampil deteksi](#detection) lalu tekan **Periksa lagi** di Penyiapan.
 9. Siapkan PLC dan MySQL ([Input PLC](#plc), [MySQL](#mysql)).
+10. Tetapkan kata sandi engineering agar operator tidak mengubah pengaturan ([Kunci](#lock)).
 
 ## Pengaturan {#settings}
 
-Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, Input PLC, Layar inspeksi, Waktu operasi, Penyimpanan gambar, MySQL, Pembaruan model, SAM 2, Asisten, Agen (MCP), Kunci.
+Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, Input PLC, Layar inspeksi, Waktu operasi, Penyimpanan gambar, Berbagi gambar, MySQL, Pembaruan model, SAM 2, Asisten, Agen (MCP), Kunci.
 
 Perilaku umum sebagian besar kartu:
 
@@ -142,7 +143,7 @@ Perilaku umum sebagian besar kartu:
 - **Jenis mesin**: templat stasiun (mis. Lini produksi (2 kamera IC4 + SiO)). Ubah dengan **Ubah jenis mesin…** → **Ubah dan mulai ulang** (tidak saat inspeksi).
 
 > [!NOTE]
-> Gambar dalam buku panduan ini diambil di stasiun pengembangan simulasi. Karena itu tertulis "berjalan di stasiun pengembangan", jenis mesin tidak ditampilkan, dan jumlah kamera tidak bisa diubah di sana. Stasiun sungguhan menampilkannya.
+> Gambar dalam buku panduan ini diambil di stasiun pengembangan simulasi. Karena itu tertulis "Menjalankan stasiun pengembangan", jenis mesin tidak ditampilkan, dan jumlah kamera tidak bisa diubah di sana. Stasiun sungguhan menampilkan semuanya.
 
 ### Kamera {#cameras}
 
@@ -164,6 +165,8 @@ Perilaku umum sebagian besar kartu:
 
 **Jumlah kamera dan set kamera**: di bagian bawah halaman yang sama.
 
+![Jumlah kamera dan set kamera](img/e-camera-sets.jpg)
+
 1. Atur **Jumlah kamera** (1 sampai 8), beri nama bila perlu (mis. depan 1).
 2. **Set kamera** adalah kelompok kamera yang digabung bersama. Setiap set punya kanvas dan homografi sendiri. Bila semuanya menjadi satu gambar, cukup pakai set "Utama". Untuk tampilan terpisah, misalnya depan dan belakang, gunakan **Tambah set kamera**. Satu kamera boleh ada di dua set (lensanya dikalibrasi satu kali untuk keduanya).
 3. Tekan **Simpan dan mulai ulang**. Setelah itu, pilih nomor seri kamera tambahan di Peran kamera di atas.
@@ -179,7 +182,9 @@ Perilaku umum sebagian besar kartu:
 
 ![Pengaturan → Gambar](img/e-settings-image.jpg)
 
-Tampilan langsung cam1 dan cam2 berdampingan, sehingga warna dan kecerahannya dapat dibandingkan. Atur exposure, gain, white balance, hue, saturasi, gamma, black level, ketajaman, kontras, dan pengurangan noise. Perubahan langsung diterapkan ke kamera (periksa di tampilan langsung). **Simpan cam1** / **Simpan cam2** mencatatnya untuk kamera itu; nilai tersebut diterapkan setiap kali AIKENSA dimulai. Nilai mengikuti kameranya (nomor seri): bila cam1 dan cam2 ditukar, setiap kamera tetap memakai nilainya sendiri.
+Tampilan langsung kamera berdampingan, sehingga warna dan kecerahannya dapat dibandingkan. Dengan tiga kamera atau lebih, pilih di **Kamera yang ditampilkan berdampingan** kamera mana yang tampil (maksimal 4 sekaligus; awalnya dua kamera pertama). Tombol set kamera menampilkan kamera dari set itu. Kamera yang tidak ditampilkan tetap menyimpan area dan perubahan yang belum disimpan; di samping namanya tertulis "Belum disimpan".
+
+Atur exposure, gain, white balance, hue, saturasi, gamma, black level, ketajaman, kontras, dan pengurangan noise. Perubahan langsung diterapkan ke kamera (periksa di tampilan langsung). Tombol simpan tiap kamera (**Simpan cam1** dan seterusnya) mencatatnya untuk kamera itu; nilainya diterapkan setiap kali AIKENSA dimulai. Nilai mengikuti kameranya (nomor seri): bila peran kamera ditukar, setiap kamera tetap memakai nilainya sendiri.
 
 > [!TIP] Rekomendasi
 > Setelah pencahayaan final, matikan auto exposure dan auto white balance, lalu simpan nilai tetap. Gambar menjadi stabil, begitu juga hasil AI.
@@ -190,7 +195,9 @@ Tampilan langsung cam1 dan cam2 berdampingan, sehingga warna dan kecerahannya da
 2. Tekan **Pilih area** dan seret kotak di atas bagian putih pada tampilan langsung. **Kecerahan** (0–255) serta R, G, B bagian itu ditampilkan.
 3. **① Samakan white balance dan simpan**: mengatur merah dan biru (hijau tetap) agar area itu mencapai **target warna putih**. White balance otomatis dimatikan. R/G dan B/G 1.00 berarti tanpa warna dominan.
 4. **② Samakan kecerahan ke 200 dan simpan**: mengubah **gain** atau **waktu eksposur**, sesuai pilihan **Samakan kecerahan dengan**, sampai area itu mencapai kecerahan target. Auto exposure dan auto gain dimatikan; yang tidak dipilih tetap pada nilai saat ini.
-5. Lakukan hal yang sama pada kamera lainnya.
+5. Lakukan hal yang sama pada kamera lainnya. Bila lebih dari empat, ganti **Kamera yang ditampilkan berdampingan** lalu lanjutkan.
+
+Tombol penyamaan tidak aktif selama kamera punya perubahan yang belum disimpan: simpan atau kembalikan dulu ke nilai tersimpan.
 
 Target di kanan atas sama untuk semua kamera PC ini dan dicatat saat kamera disamakan. Pakai nilai yang sama di PC lain agar antar mesin juga sama.
 
@@ -239,6 +246,10 @@ Bila target tidak tercapai, kamera kembali ke nilai lamanya dan tidak ada yang d
 | Simpan gambar untuk pelatihan | Dengan pengaturan [Pengumpulan data](#acquisition) |
 | Hasil sudah dibaca | Mematikan output hasil (OK, NG …) |
 
+- Input yang sudah menyala saat koneksi dibuat tidak bekerja. Kecuali: jika tepat satu input "Pilih part" menyala, part itu dipilih (untuk sakelar pemilih).
+- Jika tata letak menginspeksi beberapa part, tentukan part untuk setiap input jumlah. Tanpa itu, input ditolak.
+- Selama belum ada PLC, protokol **Tidak terhubung (simulasi)** memungkinkan mencoba input di halaman I/O (PLC).
+
 **Yang bisa diberitahukan output**: siap inspeksi, sedang inspeksi, hasil sudah ada, OK, NG, RECHECK, inspeksi gagal, pengikatan / pengepakan menunggu konfirmasi, perintah input tidak bisa dijalankan, kode part yang dipilih, tanda aktif (berkedip), masalah kamera. Untuk setiap posisi [tata letak inspeksi](#layouts): OK, tidak OK, menunggu, lampu (berkedip = menunggu, menyala = tidak OK).
 
 - Hasil tetap menyala sampai inspeksi berikutnya. Dengan waktu **Pulsa**, hanya menyala selama waktu itu.
@@ -267,6 +278,8 @@ Dengan nilai default, penekanan terpendek yang dikenali adalah 90 ms.
 
 ### Waktu operasi {#metrics}
 
+![Pengaturan → Waktu operasi](img/e-settings-metrics.jpg)
+
 **Jeda yang dihitung berhenti** (default 10 menit): jeda antara dua inspeksi yang lebih lama dari nilai ini tidak dihitung dalam waktu operasi. Output (pcs/jam) = jumlah inspeksi ÷ waktu operasi.
 
 ### Penyimpanan gambar {#storage}
@@ -280,14 +293,17 @@ Setiap inspeksi menyimpan dua gambar: gambar mentah (nama) dan gambar hasil (kek
 
 ### Berbagi gambar {#share}
 
-Setiap stasiun mengirim sebagian gambar inspeksinya ke satu tempat, dan PC pengumpul (PC penerbit) mengunduhnya. Fitur ini **menyala** sejak awal.
+![Pengaturan → Berbagi gambar](img/e-settings-share.jpg)
+
+Setiap stasiun mengirim sebagian gambar inspeksinya ke satu tempat, dan PC pengumpul (PC penerbit) mengunduhnya. Fitur ini **menyala** sejak awal. Untuk menghentikannya, matikan **Kirim gambar inspeksi**.
 
 - **Kirim ke**: kosong = di samping tempat [pembaruan model](#updates) (di Hugging Face bucket privat `<owner>/aikensa-images`, untuk folder: subfolder `aikensa-images` di dalamnya).
-- **Kunci akses**: kosong = kunci pembaruan model. Jika kunci itu hanya boleh membaca, masukkan di sini kunci yang boleh **menulis** ke bucket (disimpan terenkripsi). Periksa dengan **Uji koneksi**.
+- **Kunci akses yang boleh menulis**: kosong = kunci pembaruan model. Jika kunci itu hanya boleh membaca, masukkan di sini kunci yang boleh **menulis** ke bucket (disimpan terenkripsi). Periksa dengan **Uji koneksi**.
 - **Bagian yang dikirim** (default 30 %) dan **Selalu kirim semua NG / periksa ulang** (default menyala): inspeksi mana yang dikirim ditentukan per inspeksi dan tetap sama setelah restart. Pilih **Gambar asli (nama)** dan **Gambar hasil (kekka)**.
-- Pengiriman berjalan di latar belakang server: tidak ada yang dikirim saat inspeksi, beberapa file dikirim di antara inspeksi, jadi operator tidak pernah menunggu. Jika tidak bisa mengirim (tidak ada jaringan, …), dilanjutkan nanti dari tempat berhenti. Inspeksi sebelum pengiriman dinyalakan tidak dikirim.
+- Pengiriman berjalan di latar belakang server: tidak ada yang dikirim saat inspeksi, beberapa file dikirim di antara inspeksi, jadi operator tidak pernah menunggu. Jika tidak bisa mengirim (tidak ada jaringan, …), dilanjutkan nanti dari tempat berhenti. **Kirim sekarang** mengirim tanpa menunggu. Inspeksi sebelum pengiriman dinyalakan tidak dikirim.
 - **Hari disimpan di tempat bersama** (default 14): gambar yang lebih lama tidak dikirim, dan PC pengumpul **menghapusnya di sana secara otomatis** (sekitar setiap 30 menit).
 - **PC pengumpul** (default: PC penerbit): mengunduh gambar baru sekitar setiap 30 menit ke `data\collected_images\<stasiun>\<tanggal>\<part>\` (berhenti jika ruang kosong kurang dari 5 GB). Tabel menampilkan jumlah gambar tiap stasiun di sana dan di PC ini. **Kumpulkan dan hapus sekarang** menjalankannya segera. **Buka gambar yang diunduh** membuka foldernya di Windows Explorer (hanya di layar PC ini).
+- **PC ini**: **Otomatis** menjadikan PC penerbit sebagai PC pengumpul. Ubah dengan **Mengumpulkan** / **Tidak mengumpulkan**. Di PC pengumpul, penghapusan otomatis dan pengunduhan otomatis bisa dimatikan masing-masing.
 
 > [!WARNING]
 > Gambar yang dihapus dari tempat bersama tidak dapat dikembalikan. Hanya PC pengumpul yang menghapus. Gambar yang sudah diunduh ke PC ini tidak dihapus.
@@ -322,7 +338,7 @@ Mengirim hasil ke server MySQL pusat (`AIKENSAresults.inspection_results`).
 
 Membuat PC ini mengambil model AI terbitan secara otomatis. Perbarui model di satu PC (PC penerbit) lalu [terbitkan](#publish): PC lain mengambilnya dalam sekitar 30 menit (PC yang mati: saat dinyalakan berikutnya).
 
-**Hanya model yang berubah.** Pengaturan part seperti crop, mm/px, resolusi, ambang batas, dan toleransi tetap. Pengaturan itu dipindahkan dengan paket part (.zip).
+**Hanya model yang berubah.** Pengaturan part seperti crop, mm/px, resolusi, ambang batas, dan toleransi tetap. Pengaturan itu dipindahkan dengan paket part (.zip) atau [manajer aset](#assets).
 
 **Menghubungkan PC baru**:
 
@@ -344,7 +360,7 @@ Membuat PC ini mengambil model AI terbitan secara otomatis. Perbarui model di sa
 | belum diterbitkan | Belum diterbitkan |
 
 - **Kembalikan** mengembalikan model sebelum pembaruan.
-- Model baru tanpa kelas yang dipakai part ini tidak dipakai. Inspeksi berlanjut dengan model sebelumnya dan alasannya ditampilkan.
+- Jika model baru tidak punya kelas yang dipakai sebuah part, part itu tetap memakai model sebelumnya. Jika model itu cocok untuk part lain di slot yang sama, hanya part itu yang otomatis mendapat slot sendiri dan part lain berganti ke model baru. Jika slot tidak bisa dipisah, model baru tidak dipakai dan alasannya ditampilkan.
 - Semua model dari satu part berganti bersama.
 - Jika model pemeriksaan harian berubah, pemeriksaan harian hari itu harus diulang.
 - SAM 2 dan model asisten tidak diperbarui di sini.
@@ -379,7 +395,7 @@ Model SAM 2 yang membuat garis tepi gauge pemeriksaan harian ([deteksi dua tahap
 - Model sebelumnya tetap ada di riwayat model (kembalikan di halaman Model).
 - Pada PC tanpa internet, bawa model dari PC lain dalam paket part (.zip), atau impor file bobot (weights) di **Model → Impor & tautkan**.
 
-**Perluasan kotak untuk SAM (per part)**: kotak YOLO diperbesar di setiap sisi sebesar "% dari ukuran kotak + px" sebelum diserahkan ke SAM. Masukkan nilainya per part dan tekan **Simpan ke file part** (disimpan di file part: berlaku untuk setiap stasiun yang memakai part itu). Nilai yang sama ada di **Pengaturan model AI** pada halaman part, dan Anda dapat mencobanya tanpa menyimpan di **Penampil deteksi**.
+**Perluasan kotak untuk SAM (per part)**: kotak YOLO diperbesar di setiap sisi sebesar "% dari ukuran kotak + px" sebelum diserahkan ke SAM. Gauge pemeriksaan harian ikut dengan program, jadi **Simpan di PC ini** menyimpan nilai yang diubah hanya untuk PC ini (**Kembali ke nilai program** membatalkannya). PC lain tidak berubah. Part lain yang memakai SAM disimpan di file part-nya. Nilai yang sama ada di **Pengaturan model AI** pada halaman part, dan Anda dapat mencobanya tanpa menyimpan di **Penampil deteksi**.
 
 **Pratinjau**: dengan gauge terpasang, pratinjau menjalankan pemeriksaan harian pada kamera langsung dengan nilai seperti yang diketik (belum disimpan) dan menampilkan gambar hasil pada posisi gauge (tidak ada yang dicatat). Pilih posisi (1 2 3) di bawah tabel. Cara membaca gambar: "Membaca gambar hasil" di [deteksi dua tahap](#gauge-sam). Simpan setelah garis batas berada sedikit di luar kedua ujung gauge.
 
@@ -439,7 +455,7 @@ Pintu masuk (server MCP) bagi agen AI di PC ini, misalnya Claude Code. **Awalnya
 **Konfirmasi**: untuk setiap operasi muncul pertanyaan di kiri bawah layar, misalnya "Ganti part ke …. Apakah benar?", beserta nama agen yang meminta. Hanya dijalankan jika seseorang menekan **Ya**. Setelah **Tidak**, atau 20 detik tanpa jawaban, tidak terjadi apa-apa. Hanya satu pertanyaan pada satu waktu. Jika part atau jumlah berubah selama pertanyaan terbuka, operasi juga tidak dijalankan. Hanya mengganti bahasa layar yang tanpa pertanyaan.
 
 - Agen ditolak dalam keadaan yang sama seperti tombol di layar (inspeksi berjalan, tanpa nomor karyawan, part draf …). Inspeksi yang dimulai agen memiliki pemicu `assistant` di hasil.
-- **Tidak pernah bisa, apa pun sakelarnya**: output PLC; menghapus hasil, gambar, part, atau model; mengubah kalibrasi; login dan alamat MySQL; alamat unit SiO; peran kamera; impor paket part; keluar. Login dan alamat server tidak pernah ada dalam jawaban.
+- **Tidak pernah bisa, apa pun sakelarnya**: output PLC; menghapus hasil, gambar, part, atau model; mengubah kalibrasi; login dan alamat MySQL; alamat PLC; peran kamera; impor paket part; keluar. Login dan alamat server tidak pernah ada dalam jawaban.
 - **Angka dalam jawaban**: pengukuran gauge pada pemeriksaan harian tidak dihitung sebagai produksi (sama seperti dasbor). Halaman hasil menampilkan keduanya, jadi agen juga menyebutkan berapa yang tidak dihitung. Pitch yang tidak dapat diukur dijawab sebagai "tidak terukur", bukan di luar toleransi.
 - Hanya program di PC ini yang dapat terhubung. Sakelar dan Ya / Tidak juga hanya berfungsi di layar PC ini.
 - **Catatan**: semua permintaan agen, juga yang tidak dijalankan, disimpan di `data\logs\assistant` dengan waktu, agen, dan nilai lama → baru (satu file per bulan). Jika tidak dapat dicatat, operasi tidak dijalankan.
@@ -464,10 +480,12 @@ Melindungi halaman engineering dengan kata sandi. Selama kata sandi belum diteta
 2. Untuk mengunci, tekan tombol oranye **Kunci** di bagian atas layar.
 3. Saat terkunci, menu kiri hanya menampilkan **Mode engineering**. Tekan lalu masukkan kata sandi: semua halaman muncul. Jika halaman yang terkunci dibuka langsung, halaman itu terbuka setelah kunci dibuka.
 
+![Membuka kunci dengan kata sandi](img/e-unlock.jpg)
+
 | Saat terkunci | Isi |
 |---|---|
 | Bisa dipakai | Dasbor, pengukuran pemeriksaan harian, pilih part, inspeksi, hasil, ekspor gambar, buku panduan, keluar |
-| Terkunci | Penyiapan, part & resep, model, penampil deteksi, pengumpulan data, kalibrasi, I/O, pengaturan, sistem. Juga **Penyesuaian kamera** dan **Edit resep** di halaman inspeksi, crop dan bingkai pemeriksaan harian, serta tombol pembaruan model di dasbor |
+| Terkunci | Penyiapan, part & resep, penyusun inspeksi, model, penampil deteksi, pengumpulan data, kalibrasi, I/O, pengaturan, sistem. Juga **Setel kamera** dan **Edit resep** (**Ubah tata letak**) di halaman inspeksi, crop dan bingkai pemeriksaan harian, serta tombol pembaruan model di dasbor |
 
 - Hanya browser yang dibuka kuncinya yang bisa memakai engineering. PC dan browser lain tetap terkunci.
 - **Terkunci sendiri** setelah 15 menit (bisa diubah) tanpa mouse atau keyboard. Isian yang belum disimpan akan hilang. Setelah AIKENSA dimulai ulang, semuanya terkunci.
@@ -503,7 +521,7 @@ Buat gambar siap cetak dengan `backend\.venv\Scripts\python.exe -m aikensa calib
 
 ![Cakupan kalibrasi lensa](img/e-calib-lens-quality.jpg)
 
-Setelah disimpan, sebuah peta menunjukkan bagian gambar yang sudah terkalibrasi dengan baik. Targetkan "area yang cukup" 85 % atau lebih dan pesan "Seluruh gambar terkalibrasi dengan tampilan yang cukup." Bila tertulis ada data yang kurang, tambahkan tampilan di bagian itu lalu kalibrasi lagi.
+Setelah disimpan, sebuah peta menunjukkan bagian gambar yang sudah terkalibrasi dengan baik. Targetkan "85% tercakup baik" atau lebih dan pesan "Seluruh gambar terkalibrasi dengan view yang cukup." Bila tertulis ada data yang kurang, tambahkan tampilan di bagian itu lalu kalibrasi lagi.
 
 Alasan utama tampilan ditolak:
 
@@ -544,7 +562,7 @@ Alasan utama tampilan ditolak:
 > [!NOTE]
 > - Menyimpan homografi baru akan mereset penyesuaian manual tingkat profil untuk kamera tersebut.
 > - Setiap file kalibrasi yang digantikan disimpan di `data\calibration\<station id>\history\`.
-> - Homografi yang tidak cocok lagi ditampilkan sebagai "Kedaluwarsa" dan tidak dipakai dalam penggabungan.
+> - Homografi yang tidak cocok lagi ditampilkan sebagai "Usang" dan tidak dipakai dalam penggabungan.
 
 ## I/O (PLC) {#io}
 
@@ -574,7 +592,7 @@ Semua pengaturan sebuah part, sesuai urutan penyiapannya. Tab di bagian atas ber
 
 ### Part baru {#parts-new}
 
-Ada empat cara untuk menambah part.
+Ada lima cara untuk menambah part.
 
 | Cara | Kapan |
 |---|---|
@@ -590,7 +608,7 @@ Ada empat cara untuk menambah part.
 2. Pilih cara **memulai**.
    - **Salinan part** (disarankan): menyalin langkah, aturan keputusan, spesifikasi, crop, mm/px, dan pengaturan deteksi. Yang tidak disalin: informasi sistem lama dan gambar part.
    - **Templat**: hanya cara part diinspeksi (langkah dan aturan keputusan); semua nilai masih berupa nilai sementara.
-3. **Model AI** (untuk salinan): **Model sendiri** dimulai dengan model part sumber, dan model yang nanti ditautkan ke part ini tidak mengubah part sumber. **Bersama** berarti pembaruan model mengubah kedua part.
+3. **Model AI** (untuk salinan): **Model sendiri** dimulai dengan model part sumber, dan model yang nanti ditautkan ke part ini tidak mengubah part sumber. **Dipakai bersama sumber** berarti pembaruan model mengubah kedua part.
 4. Masukkan nomor part, nama, pelanggan, dan kendaraan, lalu tekan **Buat draf**. Nama file part biasanya sama dengan nomor part.
 
 **Draf** tidak muncul di Pilih part dan tidak dapat diinspeksi (tombol PLC tidak memberi keputusan dan tidak ada hasil yang disimpan). Pengumpulan data, penampil deteksi, dan uji di bawah tetap dapat digunakan. Daftar part menandainya dengan "[Draf]".
@@ -603,7 +621,7 @@ Ada empat cara untuk menambah part.
 |---|---|
 | Nomor part & nama | File part tidak memiliki error |
 | Gambar (Pengumpulan data) | Jumlah gambar area part dari part ini yang disimpan di Pengumpulan data dengan nama file berawalan `OK_` / `NG_` |
-| Crop part / Skala / Rantai klip & spesifikasi | "Harap periksa" selama masih sama seperti saat dibuat (nilai dari part sumber) |
+| Crop part / Skala / Rantai klip & spesifikasi | "Seperti saat dibuat — periksa" selama masih sama seperti saat dibuat (nilai dari part sumber) |
 | Model AI | Semua model sudah ditautkan dan dapat dimuat (diperlukan untuk menerbitkan) |
 | Uji | Menjalankan gambar OK_ / NG_ yang disimpan (terbaru lebih dulu, maksimal 40) dan membandingkan keputusannya. RECHECK dihitung sebagai NG. Jika file part berubah setelah diuji, Anda akan diminta untuk menguji lagi. |
 
@@ -656,6 +674,8 @@ Atur dengan urutan berikut: ① area part pada kanvas → ② periksa dan uji je
 
 **Gambar untuk crop**: langsung (live, gambar kamera saat ini) atau gambar gabungan yang disimpan. Dengan gambar gabungan yang disimpan, Anda dapat bekerja tanpa part atau kamera.
 
+**Set kamera yang dipakai** (tampil jika ada dua set kamera atau lebih): gambar gabungan tempat part ini dipotong. Pilihan langsung disimpan di file part. Periksa area potong setelah mengubahnya. Jika part dari PC lain menampilkan tulisan merah "PC ini tidak punya set kamera …", buat set itu di [Pengaturan → Kamera](#cameras) atau pilih set lain.
+
 ![Area part pada kanvas](img/e-parts-area.jpg)
 
 **Area part pada kanvas**:
@@ -685,7 +705,7 @@ Bentuk jendela dan sekitarnya juga diubah di sini (file part tidak perlu diedit 
 
 **Pemeriksaan jendela (deteksi / klasifikasi tambahan)**: tambahkan deteksi (pemeriksaan jumlah) atau klasifikasi (kelas OK / NG) di dalam sebuah jendela.
 
-1. Tekan **Tambah pemeriksaan** dan pilih "Deteksi dan hitung" atau "Potong dan klasifikasi".
+1. Tekan **Tambah pemeriksaan** dan pilih "Deteksi dan hitung" atau "Potong dan klasifikasikan".
 2. Gambar jendela pada gambar part, lalu atur nama (a-z, 0-9, _), alasan NG, dan slot model.
 3. Untuk deteksi, atur aturan jumlah (minimal / tepat / maksimal) dan kelasnya; untuk klasifikasi, atur kelas OK dan NG.
 4. Tekan **Tambahkan ke file part**. Tanpa model, pemeriksaan disimpan dalam keadaan nonaktif: tautkan model, lalu nyalakan **Aktif**.
@@ -694,15 +714,15 @@ Bentuk jendela dan sekitarnya juga diubah di sini (file part tidak perlu diedit 
 
 ![Klip & pitch](img/e-parts-clips.jpg)
 
-**Skala (mm/px)**: disimpan per part, karena setiap part berada pada jarak yang berbeda dari kamera. Jika hasil pengukuran meleset dengan proporsi yang tetap, masukkan "pengukuran AI" dan "pengukuran nyata" di **Hitung dari pengukuran nyata** untuk mendapatkan nilai baru.
+**Skala (mm/px)**: disimpan per part, karena setiap part berada pada jarak yang berbeda dari kamera. Jika hasil pengukuran meleset dengan proporsi yang tetap, masukkan "Ukuran AI" dan "Panjang nyata" di **Hitung dari pengukuran nyata** untuk mendapatkan nilai baru.
 
 **Rantai klip**: edit jumlah klip, jenisnya, nilai nominal pitch (jarak antarklip), dan pemeriksaan per klip.
 
 - **+** menambah klip, **×** menghapus klip. Menghapus klip menggabungkan dua segmen di sebelahnya (nominal = jumlah keduanya, toleransi = yang lebih besar). Nilai berwarna kuning harus diperiksa.
 - **Yang dideteksi (semua klip)** memilih kelas model deteksi yang menjadi klip part ini. Semua klip berubah sekaligus.
 - Untuk mengubah satu klip saja, pakai dropdown jenis pada klip itu.
-- Salinan dari part lain bisa masih mencari kelas part asalnya (mis. CLIPWHITE): muncul peringatan merah **Ada kelas yang tidak dimiliki model**. Pilih **Yang dideteksi**, atau tekan **Hapus … dari part ini**, lalu simpan.
-- **Keluarkan jenis dari part**: untuk jenis yang tidak dimiliki model (mis. model baru tanpa HOLE) atau yang tidak dilihat lagi. Klip jenis itu hilang dari draf dan jarak di kiri-kanannya menjadi satu (jumlahnya). Aturan yang hanya mencari jenis itu dimatikan (ditampilkan dengan warna oranye beserta alasannya). **Ini mengubah apa yang diinspeksi**: periksa jarak berwarna kuning dan coba perubahan pada gambar sebelum menyimpan. Lakukan untuk tiap variasi.
+- Salinan dari part lain bisa masih mencari kelas part asalnya (mis. CLIPWHITE): muncul peringatan merah **Ada kelas yang tidak dimiliki model**. Pilih **Yang dideteksi**, atau tekan **Keluarkan … dari part ini**, lalu simpan.
+- **Keluarkan jenis dari part**: untuk jenis yang tidak dimiliki model (mis. model baru tanpa HOLE) atau yang tidak dilihat lagi. Klip jenis itu hilang dari draf dan jarak di kiri-kanannya menjadi satu (jumlahnya). Aturan yang hanya mencari jenis itu dimatikan (ditampilkan dengan warna oranye beserta alasannya). **Ini mengubah apa yang diinspeksi**: periksa jarak berwarna kuning dan coba perubahan pada gambar sebelum menyimpan. Lakukan untuk tiap varian.
 - Ketik nilai nominal (mm) di setiap sel segmen. **Jangan ukur** mengeluarkan segmen tersebut dari tabel pitch.
 - Baris **Marking**: marking di antara klip dan marking di dalam jendela (katabu). Klik marking untuk membuka pengaturannya; **Tambah marking** menambah yang baru.
   - **Cara ditemukan**: **Di antara klip** = kelas yang ditemukan detektor klip (mis. MARKINGPINK), dicari di antara klip yang Anda pilih (ujung – C1, C2 – C3 …). **Detektor sendiri (jendela)** = seperti katabu, model sendiri hanya melihat jendela pada gambar part (pindahkan jendela di **2. Area & jendela**; tautkan model ke slotnya di halaman Model).
@@ -712,6 +732,9 @@ Bentuk jendela dan sekitarnya juga diubah di sini (file part tidak perlu diedit 
   - Pada part yang memeriksa klip dan marking dalam satu urutan (mis. 828387YA1A), marking ungu adalah bagian urutan itu: klik untuk memindahkan, mengubah warna atau menghapusnya (NG → Warna / urutan klip salah, Warna marking salah).
   - Setelah **Coba**, marking yang ditemukan dan jarak yang diukur tampil (hijau = OK, merah = tidak ada / warna salah).
 - Baris di bawahnya adalah pemeriksaan per klip (mis. klip setengah masuk). Klik nama pemeriksaan untuk membuka pengaturannya: model, klip yang dilihat, alasan NG, dan lainnya.
+- **Tambah pemeriksaan**: menambah pemeriksaan baru per klip (potong dan klasifikasikan). Pilih klip dengan kotak centang di tabel. Dari pengaturan sebuah pemeriksaan dapat ditambahkan pemeriksaan lain yang hanya melihat klip yang OK, atau menilai ulang klip yang NG dengan model lain. Tanpa model, pemeriksaan disimpan dalam keadaan nonaktif.
+- **Ukur tinggi klip**: memotong area di sekitar setiap klip dan mengukur tingginya (mm) dengan model keypoint. Setiap klip mendapat satu kolom lagi di tabel pitch (tidak termasuk panjang total).
+- **Ujung part** (hanya part yang punya model untuk ujung): pilih apakah ujung ditemukan dengan **Keypoint** atau **Segmentasi**.
 - Setiap perubahan masih berupa draf. **Coba** menjalankannya pada sebuah gambar; periksa dengan **Perbedaan**, lalu **Simpan di file part**.
 - **Ajarkan dari gambar**: memasukkan jumlah, jenis, dan nilai terukur yang ditemukan pada gambar yang dicoba ke dalam draf sebagai nilai nominal.
 
@@ -773,6 +796,8 @@ PC penerbit mengirim pengaturan part (file part dan gambar) ke tempat yang sama 
 
 Halaman membaca daftar terbaru dari server saat dibuka (**Periksa sekarang** membacanya lagi). Status tiap part:
 
+![Manajer aset](img/e-parts-assets.jpg)
+
 | Status | Arti |
 |---|---|
 | Terbaru | Sama dengan versi terbaru di server. |
@@ -813,8 +838,10 @@ Untuk menginspeksi **beberapa part dengan satu kali tekan** dalam satu gambar ga
 2. Tekan **Baru** dan isi nama.
 3. Pilih **susunan** (vertikal, horizontal, atau grid). Di **Tambah posisi**, pilih part dan jumlahnya lalu tekan **Tambah**. Paling banyak 16 posisi.
 4. Seret bingkai ke part di gambar gabungan. Tombol panah menggeser 1 px, Shift + panah 10 px. Gunakan **Rotasi** untuk part yang miring.
-5. **Jalankan uji** menginspeksi semua posisi satu kali. Tidak ada yang disimpan atau dihitung.
+5. **Jalankan uji** menginspeksi semua posisi satu kali, dengan gambar kamera sekarang atau gambar tersimpan yang dipilih di atas. Tidak ada yang disimpan atau dihitung.
 6. Tekan **Simpan**, lalu **Pakai untuk inspeksi**. Operator juga bisa memilihnya di layar Pilih part.
+
+**Salin** membuat tata letak baru dari yang sekarang. Menyimpan tata letak yang sedang dipakai mengubahnya mulai inspeksi berikutnya. Tata letak yang sedang dipakai tidak bisa dihapus.
 
 **Ada dua susunan**
 
@@ -828,6 +855,13 @@ Untuk menginspeksi **beberapa part dengan satu kali tekan** dalam satu gambar ga
 - **Set kamera**: jika ada dua set atau lebih, gambar gabungan yang dipakai.
 - **Jika tidak ditemukan apa pun**: "NG" bila harus selalu ada part, "Kosong, tidak dihitung" bila part boleh tidak ada. Jika hanya sebagian yang ditemukan, hasilnya selalu NG.
 - **Inspeksi posisi ini**: jika dimatikan, hanya posisi ini yang dilewati. Layar Inspeksi menampilkan "Tidak diinspeksi".
+- **Nama di layar (opsional)**: tampil di layar Inspeksi sebagai ganti P1, P2 …
+
+**Nama dan tampilan**
+
+- **Nama**: dalam bahasa Jepang, Inggris, dan Indonesia.
+- **Tampilkan hasil selama**: kosong = pengaturan PC ini ([Layar inspeksi](#display)).
+- **Timer** dan **Waktu untuk satu kali tekan**: layar Inspeksi menampilkan sisa waktu untuk satu kali tekan.
 
 **Hasil**
 
@@ -859,7 +893,7 @@ Periksa model AI (.pt) dan tautkan ke slot model sebuah part. Resep merujuk mode
 
 1. **1. Impor model**: tekan **Pilih file model (.pt)**, atau pilih model yang sudah diimpor.
 2. **2. Tautkan ke**: pilih part (resep) dan slot model.
-3. Jika nama kelas berbeda dari part, atau ada kelas yang tidak diperlukan, perbaiki di **Cara memakai kelas model baru**: untuk tiap kelas pilih nama yang dipakai part, atau **Tidak dipakai**. **Tidak perlu melatih ulang.** Salinan model dengan nama itu yang ditautkan; model asli tetap ada. Kelas yang **Tidak dipakai** tidak dideteksi.
+3. Jika nama kelas berbeda dari part, atau ada kelas yang tidak diperlukan, perbaiki di **Cara memakai kelas model baru**: untuk tiap kelas pilih nama yang dipakai part, atau **Tidak dipakai** (hanya model deteksi). **Tidak perlu melatih ulang.** Salinan model dengan nama itu yang ditautkan; model asli tetap ada. Kelas yang **Tidak dipakai** tidak dideteksi.
 4. Lihat tabel **Perbandingan model lama dan baru**: tiap kelas dengan ID dan nama di kedua model. **cocok** dan **ID lain (nama sama)** tidak masalah. Jangan tautkan model bila kelas bertanda **dipakai** **tidak ada di model baru** atau **penulisan berbeda**. Part lain dengan model yang sama (LH / RH …) juga diperiksa. Bila hanya part lain yang memakai kelas yang tidak ada di model baru (mis. HOLE), **Tetap pakai model sekarang untuk …** tercentang: part itu tetap memakai modelnya di slot sendiri, sedangkan part yang dipilih dan part lain di slot ini berganti ke model baru.
 5. Baca hasil pemeriksaan. Tugas yang salah (detect / classify …) tidak dapat ditautkan. Peringatan kelas dapat diterima dengan mencentang kotak konfirmasi.
 6. Masukkan **Catatan** lalu tekan **Tautkan**. Model dipakai mulai inspeksi berikutnya.
@@ -873,7 +907,7 @@ Periksa model AI (.pt) dan tautkan ke slot model sebuah part. Resep merujuk mode
 
 ### Terbitkan {#publish}
 
-![Manajemen model → Terbitkan](img/e-models-publish.jpg)
+![Model → Terbitkan](img/e-models-publish.jpg)
 
 Mengirim model yang dilatih ulang ke semua PC. Hanya di PC penerbit ([persiapan](#updates)).
 
@@ -901,7 +935,7 @@ Ujung kotak YOLO bisa meleset beberapa piksel, sehingga panjang gauge (100 mm �
 
 Cara menggunakannya:
 
-1. Tambahkan slot model `sam` dan langkah `refine` ke file part gauge (`data/parts/DAILY_CHECK/GAUGE/GAUGE_100MM.yaml`), seperti pada contoh di bawah.
+1. Slot model `sam` dan langkah `refine` sudah ada di gauge bawaan program. File part tidak perlu diubah (file dengan nama yang sama di `data/parts` tidak dipakai).
 2. Di **Pengaturan → [SAM 2](#sam)**, pilih model (mis. SAM 2 tiny) lalu tekan **Unduh dan tautkan ke part yang memakai SAM**. Program mengunduhnya dan menautkannya ke slot **sam**.
 3. Ubah perluasan kotak di **Pengaturan → SAM 2** ("Perluasan kotak untuk SAM", atau pengaturan model AI di halaman part). Coba nilai tanpa menyimpan di **Penampil deteksi**.
 4. Jalankan pemeriksaan harian, lalu lihat di gambar hasil (atau **Pengaturan → SAM 2 → Pratinjau**, **Penampil deteksi**) apakah persegi panjang putih tepat berada di kedua ujung gauge.
@@ -914,6 +948,8 @@ Cara menggunakannya:
 | Garis kuning | Kontur yang dikembalikan SAM (bagian terbesar dari mask) |
 | Persegi panjang putih | Bentuk tempat panjang diukur (persegi panjang terputar terkecil yang mengelilingi kontur); sisi panjangnya adalah nilai ukur |
 | Oranye putus-putus "SAM border (not used)" | Tidak ada kontur, atau panjangnya terlalu berbeda dari kotak YOLO, sehingga tidak dipakai (NG: kontur gauge NG) |
+
+Sebagai acuan, sebagian isi gauge bawaan program. Isi ini tidak bisa diubah.
 
 ```yaml
 models:
@@ -972,7 +1008,7 @@ Hanya menyimpan gambar, tanpa inspeksi (tidak ada keputusan, penghitung, atau My
 ![Pengumpulan data](img/e-acquisition.jpg)
 
 1. Pilih **Gambar yang disimpan**: Area part (untuk melatih ulang model part yang sudah ada), [Tata letak inspeksi](#layouts) (satu gambar per posisi), Gabungan, atau Kamera mentah.
-2. Untuk area part, pilih **Part**. Gunakan **PNG (lossless, disarankan)**.
+2. Untuk area part pilih **Part**, untuk gambar gabungan **Set kamera**, untuk gambar mentah kamera yang disimpan. Gunakan **PNG (lossless, disarankan)**.
 3. **Tujuan**: folder dasar (kosong = lokasi default; folder USB atau jaringan juga bisa), folder (mis. `<part>/OK`), dan awalan nama file (OK_ / NG_).
 4. Ambil gambar:
    - **Ambil**: satu gambar
@@ -1013,8 +1049,8 @@ Log ada di `data\logs\`:
 
 ### Pemeriksaan harian
 
-- Semua lencana di header berwarna hijau (Server Terhubung, I/O Terhubung, cam1 / cam2 Berjalan).
-- Baris bawah dasbor menampilkan "Kamera 2/2 berjalan", "PLC terhubung", "MySQL belum terkirim 0".
+- Semua lencana di header berwarna hijau (Server Terhubung, I/O Terhubung, kamera Berjalan; dengan tiga kamera atau lebih hanya ada satu lencana seperti "Kamera 4: Berjalan").
+- Baris bawah dasbor menampilkan "Kamera 2/2 berjalan" (sama dengan jumlah kamera yang dipakai), "PLC terhubung", "MySQL belum terkirim 0".
 - Operator melakukan pemeriksaan harian.
 - Periksa jumlah gambar yang tersimpan di Pengaturan → Penyimpanan gambar.
 
@@ -1036,7 +1072,7 @@ Bukan masalah GPU atau driver: PyTorch tidak dapat mulai karena runtime Microsof
 ### I/O (PLC) terputus
 
 - Header menampilkan "I/O: Terputus", dasbor menampilkan "PLC tidak terhubung". Koneksi tersambung kembali dengan sendirinya (paling lambat setiap 30 s).
-- Periksa kabel LAN, daya PLC (SiO), serta alamat dan subnet adaptor PC, lalu tekan **Uji koneksi** dan **Simpan dan hubungkan** di Pengaturan → Input PLC.
+- Periksa kabel LAN, daya PLC (atau unit SiO), serta alamat dan subnet adaptor PC, lalu tekan **Uji koneksi** dan **Simpan dan hubungkan** di Pengaturan → Input PLC.
 
 ### Server tidak merespons
 
@@ -1047,7 +1083,7 @@ Bukan masalah GPU atau driver: PyTorch tidak dapat mulai karena runtime Microsof
 
 ### Hasil tidak sampai ke MySQL
 
-- Di Pengaturan → MySQL, lihat "n belum terkirim" dan "belum terkirim terlama". Baca error berwarna merah dan tekan **Uji koneksi**.
+- Di Pengaturan → MySQL, lihat "n belum terkirim" dan "belum terkirim tertua". Baca error berwarna merah dan tekan **Uji koneksi**.
 - Hasil menunggu di PC ini dan dikirim secara berurutan setelah server kembali tersedia.
 
 ### Keputusan salah

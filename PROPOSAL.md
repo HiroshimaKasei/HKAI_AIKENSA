@@ -1,5 +1,8 @@
 # AIKENSA Complete — Rewrite Proposal
 
+> **History: the first plan of 2026-12-08.** The present state is in docs/STATUS.md, the version for any machine (1–8 cameras,
+> several PLC protocols, several parts with one press) in docs/UNIVERSAL_PLAN.md.
+>
 > Status: **Approved 2026-12-08. Phase 0 done** (see docs/DECISIONS.md for decisions made since).
 > Date: 2026-12-08
 > Scope: merge `AIKENSA7GO` + `AIKENSA23_GO` into one universal, config-driven inspection platform with a separate web front end, a Python backend, and an MCP server for agents. Target OS: Windows 10/11.

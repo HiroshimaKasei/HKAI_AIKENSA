@@ -6,7 +6,10 @@
 // `size`: another window size. `clip: [a, b]`: the box around both.
 // The shots of あい-ちゃん need her model and voice pack in the data folder (設定 → アシスタント): she is switched on for them
 // and off again, so she is on no other picture. Her answers are the real ones: look at the pictures afterwards.
-// `closest: CARD` climbs from the text to the card around it.
+// `closest: CARD` climbs from the text to the card around it. `plain: true`: also a picture without the marks, for the
+// README (docs/pictures/<ja|en>/<name>.jpg).
+// Best server: 8 pretend cameras with image controls in two camera sets, PLC functions, an inspection layout L1, some results
+// of today, no engineering password; the 日常点検 without a gauge, the calibration pages with the boards in view.
 //
 // The pictures in the text are referred to as img/<name>.jpg (frontend/src/help/*.md).
 
@@ -22,11 +25,14 @@ const PART_FILE = "828XXW0X0P";
 // 新規: a draft copied from PART, with one OK_ and one NG_ image from データ収集 (the draft is removed after the
 // picture; its images stay in the data folder, so each run uses a new file name)
 const DRAFT = `NEW_${Date.now().toString(36).toUpperCase()}`;
+const PASSWORD = Math.random().toString(36).slice(2); // for the picture of the unlock screen, removed right after it
 const focusField = (n) => ({
   js: `(() => { const i = [...document.querySelectorAll(".mantine-Modal-content input:not([type=hidden])")]
     .filter((e) => e.offsetParent && e.type !== "radio")[${n}]; i.focus(); i.click(); })()`,
   sleep: 300,
 });
+// the 拘束 / 梱包 question of a part that filled a bundle would cover the page
+const NO_PROMPT = { js: "document.querySelector('.mantine-Modal-content button')?.click()", sleep: 800 };
 // 設定 → 画質: a box on the white part of every camera (the pointer events of a drag)
 const AREAS = `(async () => {
   Element.prototype.setPointerCapture = () => {};
@@ -36,7 +42,7 @@ const AREAS = `(async () => {
     const svg = panel.querySelector("img + svg");
     const m = svg.getScreenCTM();
     const [w, h] = [svg.viewBox.baseVal.width, svg.viewBox.baseVal.height];
-    for (const [type, x, y] of [["pointerdown", 0.22, 0.37], ["pointermove", 0.3, 0.42], ["pointerup", 0.39, 0.46]]) {
+    for (const [type, x, y] of [["pointerdown", 0.22, 0.335], ["pointermove", 0.39, 0.385], ["pointerup", 0.39, 0.385]]) {
       const p = new DOMPoint(x * w, y * h).matrixTransform(m);
       svg.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: p.x, clientY: p.y, pointerId: 1 }));
       await new Promise((r) => setTimeout(r, 100));
@@ -97,7 +103,7 @@ export const SHOTS = [
       { css: "[data-clock]", n: 2, at: "b" },
       { text: T("サーバー: 接続", "Server: Connected"), n: 3, at: "b" },
       { text: T("I/O: 接続", "I/O: Connected"), n: 4, at: "b" },
-      { text: T("cam1: 稼働中", "cam1: Running"), n: 5, at: "b" },
+      { css: "[data-cameras]", n: 5, at: "b" },
       { text: T("説明書", "Manual"), n: 6, at: "b" },
       { text: "EN", closest: ".mantine-SegmentedControl-root", n: 7, at: "b" },
       { text: T("終了", "Quit"), closest: "button", n: 8, at: "b" },
@@ -107,7 +113,7 @@ export const SHOTS = [
     name: "w-menu",
     url: "/",
     clip: { css: NAV },
-    clipPad: 0,
+    clipPad: 46, // room for the numbers at the right edge
     clipMaxH: 330,
     marks: [
       { text: T("ダッシュボード", "Dashboard"), within: { css: NAV }, closest: "a", n: 1, at: "r" },
@@ -120,6 +126,7 @@ export const SHOTS = [
   {
     name: "w-dashboard",
     url: "/",
+    plain: true,
     marks: [
       { text: T("検査中の品番", "Part being inspected"), closest: CARD, n: 1, at: "tl" },
       { text: T("検査数", "Inspections"), within: { css: "main" }, closest: CARD, n: 2, at: "tl" },
@@ -174,10 +181,12 @@ export const SHOTS = [
   {
     name: "w-inspection",
     url: "/inspection",
+    plain: true,
     settle: 3000,
     steps: [
       { api: { path: "/api/settings/display", body: { result_hold_s: 0, result_line_width: 0.8 } } },
       { api: { path: "/api/production/trigger", method: "POST", body: {} }, sleep: 16000 },
+      NO_PROMPT,
       { click: { text: T("結果", "Result"), within: { css: "main" } }, sleep: 1500 },
     ],
     marks: [
@@ -202,6 +211,7 @@ export const SHOTS = [
     steps: [
       { api: { path: "/api/settings/display", body: { result_hold_s: 0, result_line_width: 0.8 } } },
       { api: { path: "/api/production/trigger", method: "POST", body: {} }, sleep: 16000 },
+      NO_PROMPT,
       { click: { text: T("結果", "Result"), within: { css: "main" } }, sleep: 1500 },
     ],
     after: [
@@ -269,7 +279,7 @@ export const SHOTS = [
     name: "w-export",
     url: "/inspection",
     settle: 2500,
-    steps: [{ click: { text: T("画像を書き出す", "Export images"), closest: "button" }, sleep: 6000 }],
+    steps: [{ click: { text: T("画像を書き出す", "Export images"), closest: "button" }, sleep: 14000 }], // it counts the pictures
     clip: { css: MODAL },
     clipPad: 16,
   },
@@ -335,10 +345,21 @@ export const SHOTS = [
     ],
   },
   { name: "e-settings-cameras", url: "/settings?tab=cameras", settle: 3500 },
-  // best with two cameras that have image controls; the box lies on the white fixture of the sample pictures
+  {
+    name: "e-camera-sets",
+    url: "/settings?tab=cameras",
+    settle: 3500,
+    size: [1680, 1500],
+    steps: [{ scroll: T("カメラの台数とカメラ構成", "Number of cameras and camera sets"), block: "start", by: -90, sleep: 800 }], // below the cameras
+    clip: { text: T("カメラの台数とカメラ構成", "Number of cameras and camera sets"), closest: CARD },
+    clipPad: 12,
+  },
+  // best with cameras that have image controls; the box lies on the white fixture of the sample pictures
   { name: "e-settings-image", url: "/settings?tab=image", settle: 3500, steps: [{ js: AREAS, sleep: 2500 }] },
   { name: "e-settings-plc", url: "/settings?tab=plc" },
   { name: "e-settings-display", url: "/settings?tab=display" },
+  { name: "e-settings-metrics", url: "/settings?tab=metrics" },
+  { name: "e-settings-share", url: "/settings?tab=share", settle: 2500 },
   { name: "e-settings-storage", url: "/settings?tab=storage" },
   { name: "e-settings-mysql", url: "/settings?tab=mysql" },
   // best with a shared folder as the source and one release (its connection code is not shown)
@@ -349,7 +370,7 @@ export const SHOTS = [
     size: [1680, 1300],
     steps: [{ js: "document.querySelectorAll('main code').forEach((c) => c.textContent.length > 80 && (c.textContent = c.textContent.slice(0, 15) + '…'))" }],
   },
-  { name: "e-settings-sam", url: "/settings?tab=sam" },
+  { name: "e-settings-sam", url: "/settings?tab=sam", settle: 6000 },
   { name: "e-settings-assistant", before: AI_ON, url: "/settings?tab=assistant", settle: 4000, size: [1680, 1920], after: [AI(false)] },
   {
     name: "e-settings-agents",
@@ -359,6 +380,22 @@ export const SHOTS = [
     after: [{ api: { path: "/api/settings/assistant", body: { enabled: false } } }],
   },
   { name: "e-settings-lock", url: "/settings?tab=lock" }, // on a server without a password
+  {
+    // what somebody without the password sees: a password for this picture only (this browser never entered it)
+    name: "e-unlock",
+    before: [{ api: { path: "/api/engineering/password", body: { new: PASSWORD } } }],
+    url: "/engineering/parts",
+    settle: 2500,
+    after: [
+      {
+        js: `(async () => {
+          const post = (path, body) => fetch("/api/engineering/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+          await post("unlock", { password: "${PASSWORD}" });
+          await post("password/remove", { current: "${PASSWORD}" });
+        })()`,
+      },
+    ],
+  },
   // needs an open question: while this shot runs, let `aikensa mcp call select_part …` wait for an answer
   { name: "e-agent-question", url: "/inspection", settle: 2500, clip: { css: "[role=alertdialog]" }, clipPad: 12, skipWithout: "[role=alertdialog]" },
   { name: "e-calib-lens", url: "/engineering/calibration?tab=intrinsics", settle: 3500 },
@@ -447,6 +484,7 @@ export const SHOTS = [
   },
   { name: "e-parts-detect", url: `/engineering/parts?part=${PART}&ptab=detect`, settle: 3000 },
   { name: "e-transfer", url: "/engineering/parts?tab=transfer", settle: 2500 },
+  { name: "e-parts-assets", url: "/engineering/parts?tab=assets", settle: 3500 },
   { name: "e-layouts", url: "/engineering/layouts?id=L1", settle: 5000, size: [1680, 1300] }, // needs a layout L1
   { name: "e-models-status", url: "/engineering/models?tab=status", settle: 3000 },
   { name: "e-models-import", url: `/engineering/models?tab=import&part=${encodeURIComponent(PART)}`, settle: 3000 },

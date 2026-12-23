@@ -66,8 +66,10 @@ The screen has three parts:
 7. **日本語 / EN / ID**: switches the language of the screen (Japanese, English, Indonesian).
 8. **Quit**: quits AIKENSA.
 
+An orange **Lock** button is there only while an engineer has unlocked the engineering screens. If no engineer is there, press it to lock them.
+
 > [!TIP] Before you start work
-> Check that Server, I/O, cam1 and cam2 in the header are all **green**. If one is red or grey, see [Troubleshooting](#trouble).
+> Check that Server, I/O and the cameras in the header are all **green**. If one is red or grey, see [Troubleshooting](#trouble).
 
 Camera states:
 
@@ -93,7 +95,7 @@ Workers use the five "Production" screens. They are listed in the order of the w
 
 ## Daily check {#daily-check}
 
-Every day before production, measure the **100 mm gauge** at three places to make sure the cameras measure correctly. When a camera moves a little, or the seam between the two cameras shifts, the gauge no longer measures 100 mm.
+Every day before production, measure the **100 mm gauge** at three places to make sure the cameras measure correctly. When a camera moves a little, or the seam between the cameras shifts, the gauge no longer measures 100 mm.
 
 The three places:
 
@@ -137,7 +139,7 @@ Frame colours:
 > [!NOTE] How the daily check works
 > - A daily-check measurement is recorded like a normal inspection (it needs the employee number), but it is never counted as production.
 > - You may measure a position again as often as you like. The last result of the day counts.
-> - On a station where "Daily check before inspecting" is on, the inspection and part selection screens show a red "Do the daily check first" 24 hours (the set time) after the daily check, and inspection stops. Press **Go to the daily check**, measure, and go back to inspecting when all are OK. When it runs out, **the employee number is cleared too**: the next person to work enters their own number again.
+> - On a station where "Daily check before inspecting" is on, the inspection and part selection screens show a red "Do the daily check first" when it was not done, was NG, or is older than 24 hours (the set time), and inspection stops. Press **Go to the daily check**, measure, and go back to inspecting when all are OK. When it runs out, **the employee number is cleared too**: the next person to work enters their own number again.
 > - While the daily check screen is open, the inspect button measures the gauge too. When you leave the screen, the previous part is selected again.
 
 ### When it is NG {#daily-ng}
@@ -149,12 +151,13 @@ In the picture above, no gauge was placed at position 1, so it is NG with "**Gau
 | Gauge not found | No gauge was found | Check that the whole gauge is inside the frame, and measure again |
 | Gauge found more than once | Two or more gauges were found | Check that nothing else (hand, tool, part) is in the frame |
 | Gauge length out of tolerance | The length is outside the tolerance | Place the gauge again and measure again |
+| Gauge outline not found | The edge of the gauge was not found | Place the gauge again and measure again |
 
 > [!WARNING] If it stays NG
 > If it stays NG with the gauge placed correctly, a camera may have moved or the calibration may be wrong. Do not start production: call an engineer. If the crop or a frame is in the wrong place, only somebody who knows the engineering password can correct it.
 
 > [!NOTE]
-> At the moment, inspection is possible without the daily check, but the dashboard shows "Daily check not done" in red. Do it every day.
+> Where "Daily check before inspecting" is off, inspection is possible without the daily check, but the dashboard shows "Daily check not done" in red. Do it every day.
 
 ## Select part {#select-part}
 
@@ -184,7 +187,7 @@ What a card shows:
 > LH and RH are counted separately. Always check the colour and the text of the side badge so you do not mix up the sides.
 
 > [!NOTE] Inspection layouts
-> The cards under "Inspection layouts" inspect several parts with one press.
+> The cards under "Inspection layouts" inspect several parts with one press. A faded card ("Cannot be used as it is. …") cannot be selected: call an engineer.
 
 > [!NOTE]
 > Cards cannot be selected during an inspection. Wait until it has finished.
@@ -196,15 +199,15 @@ The screen for inspecting parts. You spend most of the working time on it.
 ![The inspection screen](img/w-inspection.jpg)
 
 1. **Part**: the part number, vehicle, name and side (LH / RH) being inspected. Always check that it matches the part.
-2. **Change part**: opens the select part screen. The part cannot be changed during an inspection.
+2. **Change part**: opens the select part screen. The part cannot be changed during an inspection. On some stations the machine (PLC) changes the part.
 3. **Image**: "Result" shows the result image, "Live (part area)" shows the cameras now.
 4. **Pitch table**: the spec, tolerance and measured value of each pitch (distance between clips).
 5. **Verdict**: OK / NG / RECHECK in large letters, with the reason. The **Inspect** button below also starts an inspection.
 6. **Current count**: the OK and NG counts of the current lot.
 7. **Employee no. / PPMS**: the inspector's employee number (required) and the PPMS (optional). The PPMS is the production management (lot) number, not a number of a person.
 
-> [!NOTE] The "Camera adjust" and "Edit recipe" buttons
-> "Camera adjust" (fixes an offset at the seam between the two cameras) and "Edit recipe", right of the part, are for engineers. Do not press them. On a locked station they are not shown.
+> [!NOTE] The "Camera adjust", "Edit recipe" and "Edit layout" buttons
+> "Camera adjust" (fixes an offset at the seam between cameras), "Edit recipe", and "Edit layout" of an inspection layout are for engineers. Do not press them. On a locked station they are not shown.
 
 > [!NOTE] The "Export images" button
 > Saves the images kept from the inspections as one .zip. At first only today's raw images of OK and NG are chosen. Use it only when asked. Inspections and records do not change. On a narrow screen the button is only an icon.
@@ -239,10 +242,11 @@ When you choose an **inspection layout** on the Select part screen, several part
 
 ![Inspecting several parts](img/w-inspection-layout.jpg)
 
-- **P1, P2 …** are the places where the parts lie. Each place has its own verdict: green frame = OK, red frame = NG. Take out only the parts at the NG places.
+- **P1, P2 …** are the places where the parts lie. Each place has its own verdict: green frame = OK, red frame = NG, orange frame = RECHECK. Take out only the parts at the NG places. Place a RECHECK part again and inspect again.
 - The large verdict is for all of them together. One NG part makes it NG.
-- **Empty** means that no part lies there. It is not counted.
-- Every part is counted by itself. Press the image of a place to enlarge it.
+- **Empty** means that no part lies at a place that may stay empty. It is not counted. A part missing at any other place is NG.
+- Every part is counted by itself. With different part numbers, each has its own count, PPMS and **Correct** button (fix or reset the count).
+- Press the image of a place (in "Result") to enlarge it.
 
 ### Verdicts
 
@@ -313,6 +317,10 @@ When a press is refused, the reason is shown at the top of the screen. The press
 | Inspection running. Press again when it has finished. | Wait for the previous inspection |
 | Select a part first | Choose a part on Select part |
 | Employee no. is not entered. … | Enter the employee number |
+| Do the daily check first. … | Do the daily check |
+| The PLC does not allow an inspection now, … | The machine (PLC) holds inspections back. Check the machine and the I/O in the header. Call an engineer if it stays |
+| The part the PLC asked for could not be selected. … | Choose the part again on Select part |
+| This inspection layout cannot be used. … / This part is a draft. … | Choose another part, or call an engineer |
 | Could not inspect: … (red) | A camera or similar problem. Nothing is recorded and the counts do not change. Call an engineer if it repeats |
 
 ### Bundle and pack prompts
@@ -332,7 +340,7 @@ The inspections stored on this PC, newest first. The list refreshes every 10 sec
 
 1. **Filters**: period (From, To, Today, Yesterday, 7 days, All), part, verdict (All / OK / NG / Recheck) and search (part number, inspector, PPMS).
 2. **Download CSV**: saves a CSV file of the current filter, which opens in Excel.
-3. **List**: time, part, verdict, reason, inspector, PPMS, pitches and AI time. NG pitches are red and bold.
+3. **List**: time, part, verdict, reason, inspector, PPMS, pitches and AI time. NG pitches are red and bold. An inspection layout gives one row per part, with its place (P1, P2 …) beside the part.
 
 - **Show more** at the bottom shows 100 older results at a time.
 - The "NG" number above the list includes RECHECK results.
@@ -344,7 +352,7 @@ Press a row to open its details.
 ![Result details](img/w-results-detail.jpg)
 
 - Verdict, reason, time, inspector and PPMS
-- **Result image** (press it to enlarge)
+- **Result image**
 - **Open the raw image (nama)**: the camera image before judging
 - **Pitch table**: position, spec and measured value (OK green, NG red)
 
@@ -424,7 +432,7 @@ When a camera has a problem, a red notice appears at the top of every screen. It
 ### "I/O: Disconnected" in the header / the inspect button does nothing
 
 - Try the **Inspect** button on the screen.
-- Check the power and the LAN cable of the PLC unit (SiO). AIKENSA reconnects by itself (at least every 30 seconds).
+- Check the power and the LAN cable of the PLC. AIKENSA reconnects by itself (at least every 30 seconds).
 - If it does not come back, call an engineer.
 
 ### "Server: Disconnected" in the header
@@ -437,7 +445,7 @@ When a camera has a problem, a red notice appears at the top of every screen. It
 
 Press **Reload**. If it keeps happening, take a photo of the text and send it to an engineer.
 
-### Yellow "This PC has no parts" or "Give this PC a station name"
+### Orange "This PC has no parts" or "Give this PC a station name"
 
 An engineer has to do this. Call an engineer.
 

@@ -2,7 +2,10 @@
 
 Status: **reviewed 2026-12-08** — decisions in §9. **2026-12-10:** §1.2 (part values in the part file: **built**);
 §3.2 クリップ構成 editor and §5.4 checks per clip, compounded: **built** (build order §3.5 steps 2–3; deviations in
-§3.6). Not built yet: the rest of §3 (replay test, new part, 判定 tab, 履歴). Extends PROPOSAL.md §3.2 (recipe engine), §4.2 (UI) and §5 (roadmap).
+§3.6). Not built yet: the rest of §3 (replay test, 判定 tab, 履歴).
+**Changed since (2026-12-22, branch `universal`):** parts are per PC and not in git (§1.1 is history); one password instead of a
+PIN per role (§2); 1–8 cameras in camera sets; PLC protocols and functions on 設定 → PLC入力; several parts with one press in the
+検査ビルダー (UNIVERSAL_PLAN.md §8). Extends PROPOSAL.md §3.2 (recipe engine), §4.2 (UI) and §5 (roadmap).
 Requirement (user, 2026-12-08): from the UI, without code, an engineer can **add a part**, **add / edit its
 pitch specs**, **add detections** (new model checkpoints), and **crop each detected clip into a second
 classifier** (e.g. inserted properly / half-inserted). Plus a **Settings page** for all configurable values.
@@ -13,12 +16,12 @@ classifier** (e.g. inserted properly / half-inserted). Plus a **Settings page** 
 
 | Concept | What it is | Stored |
 |---|---|---|
-| **Part** (品番) | One inspected product: identity, which canvas region, its recipe, specs, output behaviour | released + draft versions on the station: `data/parts/<PART>/`; shared library in git: `config/parts/<CUSTOMER>/<VEHICLE>/<PART>.yaml` (§1.1) |
+| **Part** (品番) | One inspected product: identity, which canvas region, its recipe, specs, output behaviour | on this PC: `data/parts/<CUSTOMER>/<VEHICLE>/<PART>.yaml` (not in git) |
 | **Recipe** | Ordered pipeline of steps inside the part file (`detect → classify → measure → verdict`) | part file |
 | **Spec** | Numbers the steps check: pitch table (nominal ± tolerance), expected clip classes, counts | part file (`specs:`) |
 | **Model** | A checkpoint (`.pt`): detector, keypoint/pose, classifier. Immutable, identified by SHA-256 | `data/models/<sha>.pt` + registry DB |
 | **Model alias** | Named pointer a recipe uses, e.g. `828387YA6A/clip-detector@current` → sha | registry DB, history kept |
-| **Calibration profile** | Intrinsics + homographies + canvas (`default`, `high`, …) | `data/calibration/` |
+| **Calibration profile** | Lens calibration per camera; canvas + homographies per **camera set** (カメラ構成) of the same name. `default` = the main set; an old `high` is read as `default` | `data/calibration/<station>/` |
 | **Golden set** | Images with the expected verdict (and optionally expected measurements) for a part | `data/golden/<part>/` |
 | **Settings** | Station / machine options edited in the Settings page | station file + local overrides (§6) |
 
@@ -42,7 +45,11 @@ stateDiagram-v2
 * Release writes a new immutable version on the station (`data/parts/<PART>/v<N>.yaml`, previous versions kept
   for rollback). Nothing on the line PC needs git or network access.
 
-### 1.1 Station parts vs. the shared library (decided 2026-12-08)
+### 1.1 Station parts vs. the shared library (decided 2026-12-08, replaced 2026-12-11)
+
+> **Replaced:** there is no part library in git any more. Parts are only on the PC (`data/parts/`) and move with part packages
+> (.zip) or アセット管理. In git: `config/builtin_parts/` (the 日常点検 gauge) and `config/part_templates/`. The table shows the
+> first plan.
 
 | | Station (`data/parts/`) | Library (`config/parts/`, git) |
 |---|---|---|
@@ -77,7 +84,7 @@ more simple. The setting could be made only for the daily inspection."
   and check on each PC with the 検出ビューア. If a machine needs a different crop, its calibration is off: fix
   the calibration, not the crop.
 * **How a save works** (same mechanism as nominal / AI settings today): the part file's lines are edited in place
-  (comments kept), the old file goes to `data/parts/<file>/history/`, 元に戻す restores it. **Variant-aware:** a value
+  (comments kept), the old file goes to `data/part_history/<file>/`, 元に戻す restores it. **Variant-aware:** a value
   is written into `variants.<V>` when that variant already has its own value, otherwise into the base. The screen
   says which: 「全バリエーション」 / 「LH のみ」; a switch makes a value variant-only.
 * **Migration:** per-PC values that still exist for a production part are listed on its page with
@@ -91,6 +98,11 @@ more simple. The setting could be made only for the daily inspection."
 ---
 
 ## 2. Roles and access
+
+> **As built 2026-12-22:** one password for all engineering pages (設定 → ロック, エンジニアモード), no roles, no audit log. Its hash
+> is in `data/settings/engineering.yaml`; unlocked per browser; locks after 15 min without mouse / keyboard (0–480, set there) and
+> at every restart; no password = open. The server decides (`api/lock_gate.py`: a list of what a worker needs, everything else is
+> refused). The table shows the first plan.
 
 | Mode | Who | Can |
 |---|---|---|
@@ -856,9 +868,9 @@ appears in the ウィンドウ card, where it is moved and tested like any other
 |---|---|---|---|
 | Built-in defaults | Pydantic models in code | developers | safe defaults |
 | **Station file** | `data/station/station.yaml` per PC, made from `config/station_templates/` (§6.3); development: `config/stations/<id>.yaml` | developer / admin via PR | hardware topology: cameras + serials, I/O driver + address, which parts |
-| **Local overrides** | `data/settings/local.yaml` (machine) | **Settings page** | tunable values: exposure, gain, WB, debounce, retention, sounds, language, thresholds |
-| Access | `data/settings/access.yaml` (machine, never exported) | Settings → Access | salted PIN hashes per role, timeout |
-| Secrets | `.env` / environment | admin, manually | MySQL host/user/password |
+| **Local overrides** | `data/settings/<station>/*.yaml`, one file per topic (machine; `runtime/local_settings.py`) | **Settings page** | tunable values: exposure, gain, WB, debounce, retention, sounds, language, thresholds |
+| Access | `data/settings/engineering.yaml` (machine, never exported) | Settings → Lock | salted password hash, minutes until it locks |
+| Secrets | `data/settings/mysql.yaml` and others, encrypted by Windows (DPAPI, `core/secrets.py`) | Settings page | MySQL login, access keys |
 
 Loaded as defaults ← station file ← local overrides, validated by the same schema. The page shows, per value,
 **where it comes from** (default / station / local), a **reset to station value** button, and an
@@ -870,16 +882,20 @@ and asks once: "apply now (restart the station runtime ~5 s)?". Every change goe
 
 ### 6.2 Sections
 
+The first plan with what was built: cameras, image, PLC and access are as below; audit log, output tests and the "General",
+"Inference" and "Calibration" sections were not built as sections of their own.
+
 | Section | Settings | Apply |
 |---|---|---|
 | **General** | station name, UI language, theme, operator screen layout, idle timeout of Engineer mode | live |
-| **Cameras** (per camera, with live preview) | exposure, gain, white balance (+ "auto once"), frame rate, rotate 180°, test snapshot; serial and driver shown read-only (station file) | reconnect |
-| **I/O / PLC** | trigger input bit, debounce, poll interval, output bits OK/NG/busy/error (+ pulse length), live bit monitor, test outputs (Admin only, explicit confirm) | reconnect |
+| **Cameras** | number of cameras (1–8), camera sets (カメラ構成), which serial is cam1 … cam8, frame rate, rotate 180°, test snapshot | reconnect; number and sets: restart |
+| **Image** (画質) | exposure, gain, white balance … per camera with live view, up to 4 cameras side by side; matching white and brightness on one white area | live |
+| **I/O / PLC** | protocol (SiO / Modbus TCP / SLMP), address, a function for every input and output, connection test (reads only), button timing. No output test | reconnect |
 | **Calibration** | intrinsic board, template board (dictionary, squares, printed size), canvas, profiles list, thresholds; links to the calibration wizard | live (re-validates profiles) |
 | **Inspection** | default calibration profile, image saving (raw / annotated, OK / NG), retention days (OK / NG), packing prompt, sounds (OK / NG / packing), recheck behaviour | live |
 | **Inference** | device (GPU / CPU), half precision, warm-up at start, max batch | restart |
 | **Database** | local DB path (read-only), MySQL mirror on/off, outbox status, retry now; credentials shown as "set / not set" only | live |
-| **Access** | change Engineer / Admin PIN, timeout, audit log viewer | live |
+| **Access** (ロック) | password of the engineering pages, minutes until it locks | live |
 | **System** | version, disk usage, logs (download), backup / restore of `config` + `data/settings` + calibration, auto-start status | — |
 
 ### 6.3 This PC's station: made on the PC, named by the user (built 2026-12-11)
@@ -906,7 +922,7 @@ set on the Settings page.
 |---|---|---|---|
 | Station templates (hardware kinds) | `config/station_templates/<kind>.yaml` | yes | developer (a new kind of machine = a new file, no code) |
 | **This PC's station** | `data/station/station.yaml` | no (per PC) | created automatically; named on セットアップ, edited on 設定 |
-| Development stations | `config/stations/dev.yaml`, `devcalib.yaml` | yes | only with `--station` (simulators, tests) |
+| Development stations | `config/stations/dev.yaml`, `devcalib.yaml`, `dev8.yaml` (8 cameras, 2 camera sets) | yes | only with `--station` (simulators, tests) |
 
 1. **Templates.** `ic4x2-sio` (today's lines: 2 × IC4 3072×2048, SiO, MySQL on, cuda) and `simulated` (synthetic
    camera + sim I/O). A template has a display name (ja / en) and the hardware sections of the station schema;
@@ -957,10 +973,14 @@ inspection time (today it stores the id only).
 ## 7. Screen map
 
 ```
-Operator:     Inspect (part select, counters, last result, live view) · Results · Daily check (日常点検)
-Engineering:  Setup (セットアップ: onboarding checklist of this PC, see below)
+Operator:     Select part (品番選択: parts and inspection layouts) · Inspect (counters, last result, live view) ·
+              Results · Daily check (日常点検)
+Engineering:  (behind the password of 設定 → ロック, when one is set)
+              Setup (セットアップ: onboarding checklist of this PC, see below)
               Parts (list, new/clone, part page sections of §5.6: 基本 / 領域・ウィンドウ / クリップ・ピッチ /
-              検出設定; new part checklist on 基本, §3.4)
+              検出設定; new part checklist on 基本, §3.4; エクスポート / インポート; アセット管理)
+              Inspection builder (検査ビルダー: several parts with one press, UNIVERSAL_PLAN.md §8)
+              Data acquisition (データ収集: images for training)
               Models (状態 per part, registry, compare, promote/rollback) · Datasets (crops, relabel)
               Detection viewer (one image: live / saved canvas / file → trace per step, nothing stored;
               AIモデルの設定: image size + confidence per AI step, try unsaved → save into the part file;
@@ -973,15 +993,17 @@ System:       status, I/O, logs
 **Onboarding a new station PC (セットアップ page, `/engineering/setup`, `GET /api/setup`)** — in this order,
 each step's state read from the PC, each with a link to where it is done:
 
-1. **Install** — `scripts\setup.ps1`; the GPU must run (`aikensa ml check`; without it inspection is slow).
-2. **Cameras** — 設定 → カメラ: which serial is camera 1 / camera 2, 180° rotation, fps; both running.
-3. **Lens calibration** — per camera (キャリブレーション → 1).
-4. **Homography** — both cameras onto the canvas, for every profile the station's parts use (→ 2).
-5. **Parts** — import parts + models (品番・レシピ管理 → エクスポート / インポート); every part's AI models
+1. **この PC** — name of the station, kind of machine.
+2. **Install** — `scripts\setup.ps1`; the GPU must run (`aikensa ml check`; without it inspection is slow).
+3. **Cameras** — 設定 → カメラ: how many (1–8), which serial is cam1 … cam8, 180° rotation, fps, camera sets; all running.
+4. **Lens calibration** — per camera (キャリブレーション → 1).
+5. **Homography** — the cameras of every camera set onto its canvas (→ 2).
+6. **Parts** — import parts + models (品番・レシピ管理 → エクスポート / インポート); every part's AI models
    must be ready (`GET /api/part-status`: registered, loads, right task, every class id / name the recipe uses;
    モデル管理 → 品番ごとの状態; 品番選択 cards say AIモデル未準備); adjust each part's crop (品番・レシピ管理 → 領域・ウィンドウ; only
    advised — the part file's crop may already fit); check detections on the 検出ビューア
    (`POST /api/parts/{id}/test`, a sandbox: no results, counters, PLC or MySQL).
+7. **Lock** — a password for the engineering pages (設定 → ロック; only advised).
 
 ---
 

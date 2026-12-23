@@ -1,6 +1,13 @@
 # AIKENSA Universal: plan
 
 Branch `universal`, cut from `main` at `ae0a2f5` (2026-12-22), checked out in `AIKENSA_COMPLETE\AIKENSA_UNIVERSAL`.
+`main` was merged in again at `c7438a6` and `8e24306` (2026-12-23). What came with it and how it works here:
+
+- **Engineering password** (設定 → ロック): 検査ビルダー, カメラ, PLC入力 and calibration are behind it. Choosing a layout, inspecting
+  with it, the pictures of its positions and the PPMS of each part are a worker's and go on while it is locked.
+- **Matching the cameras** (設定 → 画質): one target per PC for all cameras; with more than two cameras choose which ones stand side
+  by side, a camera set at once or single cameras, at most four.
+- **Clip classes by name**: a layout names parts, never classes, so nothing changes in it.
 
 ## 1. Goal (user, 2026-12-22)
 
@@ -22,7 +29,7 @@ station templates, the texts and a few helpers. What was really fixed: every par
 ## 3. Camera sets (カメラ構成)
 
 A **camera set** is a named list of cameras that are merged into one picture. Each set has its **own canvas and its own
-homography matrix per camera**, stored in its own file (`data/calibration/<station>/profiles/<set>.yaml`). A camera may be
+homography matrix per camera**, stored in its own file (`data/calibration/<station>/homography/<set>.yaml`). A camera may be
 in several sets; its lens calibration is measured once and shared.
 
 | Machine | Camera sets |
@@ -133,7 +140,7 @@ User, 2026-12-22: "it need to have an inspection builder, it can have multiple p
 one big homography camera), we can add multiple parts", with the 9号機 program as the reference, and "layout should be
 able to be changed (it can be grid, or horizontal or vertical)".
 
-**What the reference does** (branch `aikensa9go`, read only, nothing copied): five cameras on one canvas of about
+**What the reference does** (repository `stefanoKS/aikensa_fcam`, branch `aikensa9go`; read only, nothing copied): five cameras on one canvas of about
 14 700 px; one press cuts five fixed windows P1–P5 of the *same* part; an empty window is not counted; every part found
 gets its own verdict, count, row and picture; one photoelectric sensor and one lamp per position. Part, number of
 positions, crop places and I/O bits are fixed in its code.

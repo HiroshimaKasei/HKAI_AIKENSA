@@ -1,6 +1,9 @@
 # Proposals — 2026-12-09
 
-Three proposals for review. Each section ends with the questions to decide. Nothing here is built yet.
+Three proposals for review. Each section ends with the questions to decide.
+
+**State 2026-12-23:** §1 (redo) is not built. §2 (MCP) is built without edit commands (ASSISTANT_PLAN.md §5). Of §3 the pitch /
+clip editor and new parts are built (WORKFLOW_DESIGN.md §3).
 
 1. [Redo the last inspection with a long button press](#1-redo-the-last-inspection-long-press)
 2. [MCP server: what agents may do](#2-mcp-server-what-agents-may-do)

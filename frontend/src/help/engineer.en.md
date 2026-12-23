@@ -18,8 +18,8 @@ Settings live in two places: the part file and this PC. Always be aware which on
 
 | Stored in | What | To other PCs |
 |---|---|---|
-| Part file (`data/parts/<customer>/<vehicle>/<part>.yaml`) | Recipe, variants, crop area, windows, mm/px, nominals, tolerances, bundle / pack intervals, result display time, inspection timer, AI settings | Moved with a part package (.zip) |
-| This PC (`data/settings/<station id>/`) | Camera roles, image settings, PLC address and timing, display, running time, image retention, MySQL | Set on each PC |
+| Part file (`data/parts/<customer>/<vehicle>/<part>.yaml`) | Recipe, variants, camera set used, crop area, windows, mm/px, nominals, tolerances, bundle / pack intervals, result display time, inspection timer, AI settings | Moved with a part package (.zip) or the [asset manager](#assets) |
+| This PC (`data/settings/<station id>/`) | Camera roles, image settings, PLC protocol, address, inputs / outputs and timing, inspection layouts, position and tolerances of the daily check, display, running time, image retention and sharing, MySQL, engineering password (the number of cameras and the camera sets are in `data/station/station.yaml`) | Set on each PC |
 | Calibration (`data/calibration/<station id>/`) | Lens calibration, homographies, manual adjustment | Set on each PC (only the offset per part travels in a part package) |
 
 > [!IMPORTANT] Saving to the part file changes every station
@@ -43,8 +43,8 @@ Settings live in two places: the part file and this PC. Always be aware which on
 | Settings | This PC's settings (cameras, image, PLC, MySQL and more) |
 | System | Version, folders, station file |
 
-> [!WARNING] There is no screen lock yet
-> At the moment the engineering screens have no PIN or lock. Tell the workers not to use them.
+> [!TIP] The engineering screens can be locked
+> Set a password on [Settings → Lock](#lock): the workers then no longer see the engineering screens and buttons. Until a password is set, everybody can open them.
 
 ## Install and start {#install}
 
@@ -113,17 +113,18 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 
 1. Install and start AIKENSA. The first start creates this PC's station file (`data\station\station.yaml`) from the "Production line (2 IC4 cameras + SiO)" template.
 2. When "Give this PC a station name" appears, enter the name on Setup → 1. This PC.
-3. Assign the cameras ([Cameras](#cameras)).
+3. If the machine does not have two cameras, change the **Number of cameras** first (AIKENSA restarts). Then assign the cameras ([Cameras](#cameras)).
 4. Do the lens calibration and the homography ([Calibration](#calibration)).
 5. Export a part package on the source PC and import it on this PC ([Export / import](#transfer)). If the models are published, a small package without AI models is enough: enter an access key for this PC on [Settings → Model updates](#updates) and the models are downloaded automatically.
 6. On [Models](#models), check that every part is "Ready".
 7. On [Parts & recipes → Area & windows](#parts-area), check the crops with this PC's images.
 8. Try a few parts on the [Detection viewer](#detection) and press **Check again** on Setup.
 9. Set up the PLC and MySQL ([PLC input](#plc), [MySQL](#mysql)).
+10. Set the engineering password, so that workers do not change settings ([Lock](#lock)).
 
 ## Settings {#settings}
 
-Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, MySQL, Model updates, SAM 2, Assistant, Agents (MCP), Lock.
+Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, Image sharing, MySQL, Model updates, SAM 2, Assistant, Agents (MCP), Lock.
 
 Common behaviour of most cards:
 
@@ -142,7 +143,7 @@ Common behaviour of most cards:
 - **Kind of machine**: the station template (e.g. Production line (2 IC4 cameras + SiO)). Change it with **Change kind of machine…** → **Change and restart** (not during an inspection).
 
 > [!NOTE]
-> The pictures in this manual were taken on a simulated development station. That is why they say "running on a development station" do not show the kind of machine, and the number of cameras cannot be changed there. A real station shows them.
+> The pictures in this manual were taken on a simulated development station. That is why they say "Running a development station", do not show the kind of machine, and the number of cameras cannot be changed there. A real station shows all of this.
 
 ### Cameras {#cameras}
 
@@ -164,6 +165,8 @@ Common behaviour of most cards:
 
 **Number of cameras and camera sets**: further down on the same page.
 
+![Number of cameras and camera sets](img/e-camera-sets.jpg)
+
 1. Set the **Number of cameras** (1 to 8), with names if you like (e.g. front 1).
 2. A **camera set** is a group of cameras that are merged together. Every set has its own canvas and its own homographies. If everything goes into one picture, keep the set "Main". For separate views, such as front and back, use **Add a camera set**. A camera may be in two sets (its lens is calibrated once, for both).
 3. Press **Save and restart**. After the restart, choose the serial numbers of the added cameras under Camera roles above.
@@ -179,7 +182,9 @@ Common behaviour of most cards:
 
 ![Settings → Image](img/e-settings-image.jpg)
 
-The live views of cam1 and cam2 are side by side, so you can compare their colour and brightness. Adjust exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction. Changes reach the camera at once (check them on the live view). **Save cam1** / **Save cam2** records them for that camera; they are applied at every start. The values stay with the camera itself (its serial number): when you swap cam1 and cam2, each camera keeps its own.
+The live views of the cameras are side by side, so you can compare their colour and brightness. With three or more cameras, choose under **Cameras side by side** which ones are shown (up to 4 at a time; at first the first two). The button of a camera set shows the cameras of that set. A camera that is not shown keeps its area and its unsaved changes; "Unsaved" stands next to its name.
+
+Adjust exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction. Changes reach the camera at once (check them on the live view). The save button of each camera (**Save cam1** and so on) records them for that camera; they are applied at every start. The values stay with the camera itself (its serial number): when the roles are swapped, each camera keeps its own.
 
 > [!TIP] Recommendation
 > Once the lighting is final, turn auto exposure and auto white balance off and save fixed values. The images stay stable, and so do the AI results.
@@ -190,7 +195,9 @@ The live views of cam1 and cam2 are side by side, so you can compare their colou
 2. Press **Choose an area** and drag a box over the white part on the live view. Its **brightness** (0–255) and R, G, B are shown.
 3. **① Match white balance and save**: sets red and blue (green stays) so that the area gets the **target colour of white**. Auto white balance goes off. R/G and B/G of 1.00 mean no colour cast.
 4. **② Match brightness to 200 and save**: changes the **gain** or the **exposure time**, as chosen under **Match brightness with**, until the area has the target brightness. Auto exposure and auto gain go off; the other one of the two stays at its present value.
-5. Do the same for the other camera.
+5. Do the same for the other cameras. With more than four, change **Cameras side by side** and go on.
+
+The match buttons are off while a camera has unsaved changes: save them or go back to the saved values first.
 
 The targets at the top right are the same for every camera of this PC. They are kept when a camera is matched. Use the same values on other PCs and the machines match too.
 
@@ -239,6 +246,10 @@ If the target cannot be reached, the camera goes back to its old values and noth
 | Save a picture for training | With the settings of [Data acquisition](#acquisition) |
 | Result has been read | Clears the result outputs (OK, NG …) |
 
+- An input that is already on when the connection is made does nothing. Exception: when exactly one "Select a part" input is on, its part is selected (for a selector switch).
+- When a layout inspects several parts, give every count input the part it counts. Without one it is refused.
+- While there is no PLC, the protocol **Not connected (simulation)** lets you try the inputs on the I/O (PLC) page.
+
 **What outputs can tell**: ready to inspect, inspecting, result is there, OK, NG, RECHECK, inspection failed, bundling / packing waits for confirmation, an input could not be carried out, code of the selected part, sign of life (blinks), camera problem. For every position of the [inspection layout](#layouts): OK, not OK, waiting, lamp (blinks = waiting, on = not OK).
 
 - A result stays on until the next inspection. With a **Pulse** time it is on for that time only.
@@ -267,6 +278,8 @@ With the defaults, the shortest recognised press is 90 ms.
 
 ### Running time {#metrics}
 
+![Settings → Running time](img/e-settings-metrics.jpg)
+
 **Gap that counts as stopped** (default 10 min): a gap between two inspections longer than this is left out of the running time. Output (pcs/h) = inspections ÷ running time.
 
 ### Image storage {#storage}
@@ -280,14 +293,17 @@ Each inspection saves two images: the raw image (nama) and the result image (kek
 
 ### Image sharing {#share}
 
-Each station sends a share of its inspection images to one place, and the collecting PC (the publishing PC) downloads them. It is **on** from the start.
+![Settings → Image sharing](img/e-settings-share.jpg)
+
+Each station sends a share of its inspection images to one place, and the collecting PC (the publishing PC) downloads them. It is **on** from the start. To stop it, switch **Send inspection images** off.
 
 - **Send to**: empty = next to the [model updates](#updates) place (on Hugging Face a private bucket `<owner>/aikensa-images`; for a folder, `aikensa-images` inside it).
-- **Access key**: empty = the model updates key. If that key may only read, enter a key that may **write** to the bucket here (saved encrypted). Check it with **Test connection**.
+- **Access key that may write**: empty = the model updates key. If that key may only read, enter a key that may **write** to the bucket here (saved encrypted). Check it with **Test connection**.
 - **Share sent** (default 30 %) and **Always send every NG / recheck** (default on): which inspection is sent is decided per inspection and stays the same after a restart. Choose **Image as taken (nama)** and **Result image (kekka)**.
-- Sending runs in the background of the server: nothing is sent during an inspection, a few files go between inspections, so the operator never waits. When it cannot send (no network, …) it goes on later where it stopped. Inspections made before sending was switched on are not sent.
+- Sending runs in the background of the server: nothing is sent during an inspection, a few files go between inspections, so the operator never waits. When it cannot send (no network, …) it goes on later where it stopped. **Send now** sends without waiting. Inspections made before sending was switched on are not sent.
 - **Days kept in the shared place** (default 14): older images are not sent, and the collecting PC **deletes them there automatically** (about every 30 minutes).
 - **Collecting PC** (default: the publishing PC): downloads the new images about every 30 minutes into `data\collected_images\<station>\<date>\<part>\` (stops when less than 5 GB is free). The table shows the images of each station there and on this PC. **Collect and delete now** runs it at once. **Open the downloaded images** opens their folder in Windows Explorer (only on the screen of this PC).
+- **This PC**: **Automatic** makes the publishing PC the collecting PC. Change it with **Collects** / **Does not collect**. On the collecting PC, automatic deleting and automatic downloading can each be switched off.
 
 > [!WARNING]
 > Images deleted from the shared place cannot be brought back. Only the collecting PC deletes. Images downloaded to this PC are not deleted.
@@ -322,7 +338,7 @@ Sends the results to the central MySQL server (`AIKENSAresults.inspection_result
 
 Lets this PC take published AI models automatically. Update a model on one PC (the publishing PC) and [publish](#publish) it: the other PCs take it within about 30 minutes (a PC that is off: at its next start).
 
-**Only the models change.** Part settings such as crop, mm/px, resolution, thresholds and tolerances stay as they are. Those move with the part package (.zip).
+**Only the models change.** Part settings such as crop, mm/px, resolution, thresholds and tolerances stay as they are. Those move with a part package (.zip) or the [asset manager](#assets).
 
 **Connect a new PC**:
 
@@ -344,7 +360,7 @@ Lets this PC take published AI models automatically. Update a model on one PC (t
 | not published | Not published yet |
 
 - **Go back** returns to the model from before the update.
-- A new model without a class this part uses is not used. Inspection goes on with the earlier model and the reason is shown.
+- When a new model does not have a class a part uses, that part goes on with its earlier model. If the model fits other parts on the same slot, only that part gets a slot of its own by itself and the others change to the new model. When the slot cannot be split, the new model is not used and the reason is shown.
 - All models of one part change together.
 - When the daily-check model changes, that day's daily check has to be done again.
 - SAM 2 and the assistant's model are not updated here.
@@ -379,7 +395,7 @@ The SAM 2 model that outlines the daily-check gauge ([two-step detection](#gauge
 - The previous model stays in the model history (roll back on the Models page).
 - On a PC without internet, bring the model from another PC in a part package (.zip), or import the weights file on **Models → Import & link**.
 
-**Box expansion for SAM (per part)**: the YOLO box is made larger on every side by "% of the box size + px" before it goes to SAM. Enter it per part and press **Save to the part file** (saved in the part file: every station that uses the part). The same values are in the part page's **AI model settings**, and you can try them without saving in the **Detection viewer**.
+**Box expansion for SAM (per part)**: the YOLO box is made larger on every side by "% of the box size + px" before it goes to SAM. The daily-check gauge comes with the program, so **Save on this PC** keeps a changed value for this PC only (**Back to the program's values** undoes it). Other PCs do not change. Any other part that uses SAM is saved in its part file. The same values are in the part page's **AI model settings**, and you can try them without saving in the **Detection viewer**.
 
 **Preview**: with a gauge in place, it runs the daily check on the live cameras with the values as typed (not saved) and shows the result image at the gauge (nothing is recorded). Choose the position (1 2 3) under the table. How to read the image: "Reading the result image" in [two-step detection](#gauge-sam). Save once the border sits a little outside both ends of the gauge.
 
@@ -439,9 +455,9 @@ The way in (MCP server) for AI agents on this PC, such as Claude Code. **Everyth
 **Confirmation**: for every operation a question appears at the bottom left of the screen, such as "Change the part to …. Is that right?", with the name of the agent that asks. It is done only when someone presses **Yes**. After **No**, or 20 seconds without an answer, nothing happens. There is one question at a time. If the part or the counts changed while the question was open, nothing is done either. Only changing the screen language asks nothing.
 
 - Agents are refused in the same cases as the buttons on the screen (inspection running, no employee number, draft part …). Inspections started by an agent have the trigger `assistant` in the results.
-- **Never possible, whatever the switches say**: PLC outputs; deleting results, pictures, parts or models; changing a calibration; the MySQL login and address; the address of the SiO unit; camera roles; importing part packages; quitting. Logins and server addresses are never part of an answer.
-- Only programs on this PC can connect. The switches and Yes / No also work only on the screen of this PC.
+- **Never possible, whatever the switches say**: PLC outputs; deleting results, pictures, parts or models; changing a calibration; the MySQL login and address; the address of the PLC; camera roles; importing part packages; quitting. Logins and server addresses are never part of an answer.
 - **Numbers in the answers**: gauge measurements of the daily check are not counted as production (like the dashboard). The Results page shows both, so the agent also says how many it left out. A pitch that could not be measured is answered as "not measured", never as out of tolerance.
+- Only programs on this PC can connect. The switches and Yes / No also work only on the screen of this PC.
 - **Log**: everything agents asked for, also what was not done, is kept in `data\logs\assistant` with time, agent and old → new value (one file per month). If it cannot be logged, it is not done.
 
 > [!WARNING]
@@ -464,10 +480,12 @@ Protects the engineering pages with a password. Until a password is set, everybo
 2. To lock, press the orange **Lock** at the top of the screen.
 3. While locked, the left menu shows only **Engineering mode**. Press it and enter the password: all pages appear. When you open a locked page directly, it opens after you unlock.
 
+![Unlocking with the password](img/e-unlock.jpg)
+
 | While locked | What |
 |---|---|
 | Works | Dashboard, measuring in the daily check, part selection, inspection, results, image export, manual, quit |
-| Locked | Setup, parts & recipes, models, detection viewer, data acquisition, calibration, I/O, settings, system. Also **Camera adjust** and **Edit recipe** on the inspection page, the crop and frame of the daily check, and the model update button on the dashboard |
+| Locked | Setup, parts & recipes, inspection builder, models, detection viewer, data acquisition, calibration, I/O, settings, system. Also **Camera adjust** and **Edit recipe** (**Edit layout**) on the inspection page, the crop and frame of the daily check, and the model update button on the dashboard |
 
 - Only the browser that was unlocked can use engineering. Other PCs and browsers stay locked.
 - **Locks by itself** after 15 minutes (can be changed) without mouse or keyboard. Input that was not saved is lost. After a restart of AIKENSA everything is locked.
@@ -503,7 +521,7 @@ Make a printable image with `backend\.venv\Scripts\python.exe -m aikensa calib b
 
 ![Lens calibration coverage](img/e-calib-lens-quality.jpg)
 
-After saving, a map shows which parts of the image are well calibrated. Aim for a "sufficient area" of 85 % or more and "The whole image is calibrated with enough views." Where it says data is missing, add views there and calibrate again.
+After saving, a map shows which parts of the image are well calibrated. Aim for "85% well covered" or more and "The whole image is calibrated with enough views." Where it says data is missing, add views there and calibrate again.
 
 Main reasons a view is refused:
 
@@ -574,7 +592,7 @@ Every setting of a part, in the order you set them up. The tabs at the top switc
 
 ### New parts {#parts-new}
 
-There are four ways to add a part.
+There are five ways to add a part.
 
 | Way | When |
 |---|---|
@@ -590,10 +608,10 @@ There are four ways to add a part.
 2. Choose how to **start**.
    - **A copy of a part** (recommended): copies the steps, verdict rules, specs, crop, mm/px and detection settings. Not copied: the legacy information and the part picture.
    - **A template**: only how the part is inspected (steps and verdict rules); every value is a placeholder.
-3. **AI models** (for a copy): **Own models** start with the source's models, and a model linked to this part later does not change the source. **Shared** means a model update changes both parts.
+3. **AI models** (for a copy): **Own models** start with the source's models, and a model linked to this part later does not change the source. **Shared with the source** means a model update changes both parts.
 4. Enter the part number, name, customer and vehicle, then press **Create draft**. The part file name is usually the part number.
 
-A **draft** is not on Select part and cannot be inspected (the PLC button gives no verdict and no result is stored). Data collection, the detection viewer and the test below work. The part list marks it "[Draft]".
+A **draft** is not on Select part and cannot be inspected (the PLC button gives no verdict and no result is stored). Data acquisition, the detection viewer and the test below work. The part list marks it "[Draft]".
 
 ![The draft checklist](img/e-part-draft.jpg)
 
@@ -602,7 +620,7 @@ The **checklist** is at the top of the Basics tab. "Set" opens the screen for th
 | Item | What it checks |
 |---|---|
 | Part number & name | The part file has no error |
-| Images (Data collection) | How many part-region images of this part were saved on Data collection with file names starting `OK_` / `NG_` |
+| Images (Data acquisition) | How many part-region images of this part were saved on Data acquisition with file names starting `OK_` / `NG_` |
 | Part crop / Scale / Clip chain & specs | "Check it" while still as created (the source's values) |
 | AI models | Every model linked and loadable (needed to publish) |
 | Test | Runs the saved OK_ / NG_ images (newest first, up to 40) and compares the verdicts. RECHECK counts as NG. When the part file changes after a test, it asks to test again. |
@@ -612,7 +630,7 @@ The **checklist** is at the top of the Basics tab. "Set" opens the screen for th
 7. **Remove draft** moves the part file and its pictures to `data/part_history/<part file>/deleted/` (put back by hand).
 
 > [!NOTE] When Publish is refused
-> The AI models are not ready, or the part file has an error. Link the models on Models → Import & assign.
+> The AI models are not ready, or the part file has an error. Link the models on Models → Import & link.
 
 ### 1. Basics (variants, picture, prompts) {#parts-basic}
 
@@ -656,6 +674,8 @@ Set them in this order: ① the part's area on the canvas → ② check and test
 
 **Image used for cropping**: live (the cameras now) or a saved merged image. With a saved merged image you can work without parts or cameras.
 
+**Camera set used** (shown with two or more camera sets): the merged image this part is cut from. The choice is saved in the part file at once. Check the crop after changing it. If a part from another PC shows a red "This PC has no camera set …", make the set on [Settings → Cameras](#cameras) or choose another one.
+
 ![Part area on the canvas](img/e-parts-area.jpg)
 
 **Part area on the canvas**:
@@ -694,15 +714,15 @@ The window's shape and its surroundings are all changed here too (no hand edits 
 
 ![Clips & pitch](img/e-parts-clips.jpg)
 
-**Scale (mm/px)**: kept per part, because each part sits at a different distance to the cameras. If measurements are off by a constant proportion, enter "AI measurement" and "real measurement" in **Compute from a real measurement** to get the new value.
+**Scale (mm/px)**: kept per part, because each part sits at a different distance to the cameras. If measurements are off by a constant proportion, enter "AI measurement" and "Real length" in **Compute from a real measurement** to get the new value.
 
 **Clip chain**: edit the number of clips, their types, the pitch nominals and the checks per clip.
 
 - **+** adds a clip, **×** removes one. Removing a clip joins the two segments next to it (nominal = sum, tolerance = the larger). Yellow values must be checked.
 - **Detected item (all clips)** chooses which class of the detection model this part's clips are. It changes every clip at once.
 - To change a single clip, use the type dropdown on that clip.
-- A copy of another part can still ask for that part's classes (e.g. CLIPWHITE): a red **Classes the model does not have** appears. Choose the **Detected item**, or press **Remove … from this part**, then save.
-- **Take a kind out of the part**: for a kind the model does not have (e.g. no HOLE in the new model) or that is no longer looked at. Its clips leave the draft and the pitches around them become one (their sum). Rules that only look for that kind are switched off (shown in orange with their reasons). **This changes what is inspected**: check the yellow pitches and try the changes on an image before saving. Do it for each variation.
+- A copy of another part can still ask for that part's classes (e.g. CLIPWHITE): a red **Classes the model does not have** appears. Choose the **Detected item**, or press **Take … out of this part**, then save.
+- **Take a kind out of the part**: for a kind the model does not have (e.g. no HOLE in the new model) or that is no longer looked at. Its clips leave the draft and the pitches around them become one (their sum). Rules that only look for that kind are switched off (shown in orange with their reasons). **This changes what is inspected**: check the yellow pitches and try the changes on an image before saving. Do it for each variant.
 - Type the nominal (mm) in each segment cell. **Don't measure** takes that segment out of the pitch table.
 - The **Markings** row: markings between clips and markings in a window (katabu). Click a marking to open its settings; **Add a marking** adds a new one.
   - **How it is found**: **Between clips** = a class the clip detector finds (e.g. MARKINGPINK), looked for between the clips you choose (end – C1, C2 – C3 …). **Own detector (window)** = like the katabu, its own model looks only in a window of the part image (move the window on **2. Area & windows**; link the model to its slot on the Models page).
@@ -712,6 +732,9 @@ The window's shape and its surroundings are all changed here too (no hand edits 
   - On a part that checks clips and markings in one order (e.g. 828387YA1A), the purple markings belong to that order: click one to move it, change its colour or remove it (NG → Wrong clip colour / order, Wrong marking colour).
   - After **Try**, the markings found and the measured distances appear (green = OK, red = none / wrong colour).
 - The rows below are the checks per clip (e.g. half-inserted). Click a check's name to open its settings: model, clips it looks at, NG reason and more.
+- **Add check**: adds a new check per clip (cut out and classify). Choose the clips with the tick boxes in the table. From a check's settings you can add another one that looks only at the clips found OK, or judges the clips found NG again with another model. Without a model the check is saved switched off.
+- **Measure clip heights**: cuts out the area around each clip and measures its height (mm) with a keypoint model. Every clip gets one more column in the pitch table (not in the total length).
+- **Part ends** (only on parts with a model for the ends): choose whether the ends are found by **Keypoint** or **Segmentation**.
 - Every edit is a draft. **Try** runs it on an image; check with **Diff**, then **Save in the part file**.
 - **Teach from image**: puts the count, types and measured values found on the tried image into the draft as nominals.
 
@@ -773,6 +796,8 @@ The publishing PC sends part settings (part file and pictures) to the same place
 
 The page reads the newest list from the server when it opens (**Check now** reads it again). State of each part:
 
+![Asset manager](img/e-parts-assets.jpg)
+
 | State | Meaning |
 |---|---|
 | Up to date | The same as the newest version on the server. |
@@ -813,8 +838,10 @@ For inspecting **several parts with one press** in one merged image (for example
 2. Press **New** and enter a name.
 3. Choose the **arrangement** (vertical, horizontal or grid). Under **Add positions**, choose the part and the number and press **Add**. At most 16 positions.
 4. Drag the frames onto the parts in the merged image. Arrow keys move by 1 px, Shift + arrow keys by 10 px. Use **Rotation** for a part that lies at an angle.
-5. **Run the test** inspects every position once. Nothing is saved or counted.
+5. **Run the test** inspects every position once, with the camera image of now or the saved image chosen above. Nothing is saved or counted.
 6. Press **Save**, then **Use for inspection**. Workers can also choose the layout on the Select part screen.
+
+**Copy** makes a new layout from the present one. Saving a layout that is in use changes it from the next inspection. A layout in use cannot be deleted.
 
 **There are two arrangements**
 
@@ -828,6 +855,13 @@ For inspecting **several parts with one press** in one merged image (for example
 - **Camera set**: with two or more sets, the merged image it is cut from.
 - **When nothing is found**: "NG" where a part must always lie, "Empty, not counted" where a part may be left out. When only some of a part is found, it is always NG.
 - **Inspect this position**: when off, only this position is left out. The Inspection screen shows "Not inspected".
+- **Name on the screen (optional)**: shown on the Inspection screen instead of P1, P2 …
+
+**Name and display**
+
+- **Name**: in Japanese, English and Indonesian.
+- **Show results for**: empty = the setting of this PC ([Inspection screen](#display)).
+- **Timer** and **Time for one press**: the Inspection screen shows the time left for one press.
 
 **Results**
 
@@ -859,7 +893,7 @@ Check AI models (.pt) and link them to a part's model slots. Recipes refer to mo
 
 1. **1. Import a model**: press **Choose a model file (.pt)**, or pick an imported model.
 2. **2. Link to**: choose the part (recipe) and the model slot.
-3. If a class has another name than in the part, or is not wanted, correct it under **How the new model's classes are used**: for each class choose a name the part uses, or **Not used**. **No new training is needed.** A copy of the model with these names is linked; the original stays. A class set to **Not used** is not detected.
+3. If a class has another name than in the part, or is not wanted, correct it under **How the new model's classes are used**: for each class choose a name the part uses, or **Not used** (detection models only). **No new training is needed.** A copy of the model with these names is linked; the original stays. A class set to **Not used** is not detected.
 4. Look at the table **Old and new model compared**: each class with its ID and name in both models. **match** and **other ID (same name)** are fine. Do not link the model when a class marked **used** is **not in the new model** or **written differently**. Other parts with the same model (LH / RH …) are checked too. When only another part uses a class the new model does not have (e.g. HOLE), **Keep the current model for …** is ticked: that part keeps its model on a slot of its own, and the chosen part and the other parts on this slot change to the new one.
 5. Read the check. A wrong task (detect / classify …) cannot be linked. Class warnings can be accepted with the confirm tick box.
 6. Enter a **Note** and press **Link**. The model is used from the next inspection.
@@ -901,7 +935,7 @@ The ends of a YOLO box can be a few pixels off, so the gauge length (100 mm ≈ 
 
 How to use it:
 
-1. Add the model slot `sam` and the step `refine` to the gauge's part file (`data/parts/DAILY_CHECK/GAUGE/GAUGE_100MM.yaml`), as in the example below.
+1. The model slot `sam` and the step `refine` are already in the gauge that comes with the program. No part file has to be edited (a file with the same name in `data/parts` is not used).
 2. On **Settings → [SAM 2](#sam)**, choose a model (e.g. SAM 2 tiny) and press **Download and link to the parts that use SAM**. The program downloads it and links it to the slot **sam**.
 3. Change the box expansion on **Settings → SAM 2** ("Box expansion for SAM", or the part page's AI model settings). Try values without saving in the **Detection viewer**.
 4. Run a daily check and look in the result image (or **Settings → SAM 2 → Preview**, the **Detection viewer**) whether the white rectangle sits on both ends of the gauge.
@@ -914,6 +948,8 @@ How to use it:
 | Yellow line | The outline SAM returned (the largest piece of the mask) |
 | White rectangle | What the length is measured on (the smallest rotated rectangle around the outline); its long side is the value |
 | Dashed orange "SAM border (not used)" | No outline, or its length differed too much from the YOLO box, so it was not used (NG: gauge outline NG) |
+
+For reference, a part of the gauge that comes with the program. It cannot be changed.
 
 ```yaml
 models:
@@ -972,7 +1008,7 @@ Saves images only, without inspecting (no verdict, counters or MySQL). Use it to
 ![Data acquisition](img/e-acquisition.jpg)
 
 1. Choose **Image to save**: Part region (to retrain an existing part's model), [Inspection layout](#layouts) (one image per position), Merged, or Raw cameras.
-2. For a part region, choose the **Part**. Use **PNG (lossless, recommended)**.
+2. For a part region choose the **Part**, for merged images the **Camera set**, for raw images the cameras to save. Use **PNG (lossless, recommended)**.
 3. **Destination**: base folder (empty = the default place; USB or network folders work too), folder (e.g. `<part>/OK`) and file name prefix (OK_ / NG_).
 4. Capture:
    - **Capture**: one image
@@ -1013,8 +1049,8 @@ Logs are in `data\logs\`:
 
 ### Daily checks
 
-- All header badges are green (Server Connected, I/O Connected, cam1 / cam2 Running).
-- The bottom line of the dashboard shows "Cameras 2/2 running", "PLC connected", "MySQL unsent 0".
+- All header badges are green (Server Connected, I/O Connected, cameras Running; with three or more cameras there is one badge such as "Cameras 4: Running").
+- The bottom line of the dashboard shows "Cameras 2/2 running" (as many as the PC uses), "PLC connected", "MySQL unsent 0".
 - The workers do the daily check.
 - Check the amount of stored images on Settings → Image storage.
 
@@ -1036,7 +1072,7 @@ Not a GPU or driver problem: PyTorch cannot start because the Microsoft Visual C
 ### The I/O (PLC) drops out
 
 - The header shows "I/O: Disconnected", the dashboard "PLC not connected". It reconnects by itself (at least every 30 s).
-- Check the LAN cable, the power of the PLC (SiO) and the PC adapter's address and subnet, then **Test connection** and **Save and connect** on Settings → PLC input.
+- Check the LAN cable, the power of the PLC (or SiO unit) and the PC adapter's address and subnet, then **Test connection** and **Save and connect** on Settings → PLC input.
 
 ### The server does not answer
 

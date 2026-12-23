@@ -13,8 +13,8 @@ and deletes the old ones there. Built 2026-12-21. Code: `backend/src/aikensa/ima
   images frees no storage. A bucket has no history: a deleted file is gone and its space is free at once. Buckets count
   toward the organisation's storage (100 GB private on a free organisation, models included).
 - A missing bucket is made (private) by the first PC that writes; a public bucket is refused.
-- Layout: `<station>/<YYYYMMDD>/<part>/<HHMMSS_mmm>_<STATUS>_<nama|kekka>.jpg` — the local image path with the
-  station id in front.
+- Layout: `<station>/<YYYYMMDD>/<part>/<HHMMSS_mmm>_<STATUS>[_P<position>]_<nama|kekka>.jpg` — the local image
+  path with the station id in front (`_P<position>` only with an inspection layout).
 
 ## Sending (every station)
 
@@ -35,7 +35,8 @@ and deletes the old ones there. Built 2026-12-21. Code: `backend/src/aikensa/ima
 - Every 30 minutes (and on 今すぐ受け取る・削除する): lists the bucket, deletes the day folders older than `keep_days`
   (default 14), downloads files that are not on this PC (same size) into `data/collected_images/`, 50 at a time,
   while no inspection runs; stops below 5 GB free.
-- Downloaded images on the collecting PC are never deleted by this feature. ダウンロードした画像を開く opens the folder in Explorer.
+- Downloaded images on the collecting PC are never deleted by this feature. ダウンロードした画像を開く opens the folder in Explorer,
+  only on the screen of that PC itself.
 
 ## Not verified / open
 

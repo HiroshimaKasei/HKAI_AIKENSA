@@ -1,8 +1,9 @@
 # Plan: local AI guide (text and voice) and MCP server
 
-Status, 2026-12-15: **phase 0 (trial), phase 1 (MCP commands) and phase 2 (typed chat with the local AI) are done.** Everything is
-off until someone switches it on in 設定 → エージェント (MCP) or 設定 → アシスタント. Phases 3–6 are a proposal and start only after
-the user says so. What phase 2 built and measured: §14.
+Status, 2026-12-23: **phase 0 (trial), phase 1 (MCP commands) and phase 2 (typed chat with the local AI, §14) are done; since
+2026-12-16 also voice, talking with her name, operating behind はい / いいえ and memory (§15).** Everything is off until someone
+switches it on in 設定 → エージェント (MCP) or 設定 → アシスタント. The rest of phases 3–6 (edit commands, access from other PCs) is a
+proposal and starts only after the user says so.
 
 How numbers are marked: **[M]** measured on this PC (RTX 5060 8 GB) today, **[S]** published by someone else (link in
 §13), **[E]** my estimate.
@@ -195,6 +196,12 @@ local AI does not even see that they exist.
   「PPMS を 12345 に変更します。はい / いいえ」. It runs when a person presses はい or says it, and expires after 20 s.
 - **Same rules as the screen.** Commands call the same functions, so "inspection running", "no employee number" or a wrong
   value is refused in the same way.
+- **The engineering password** (設定 → ロック): while engineering is locked, `test_part`, `run_detection`, `capture_image` and
+  `get_settings` are refused until somebody unlocks on this PC's own screen (`ENGINEERING` in `assistant/service.py`).
+- **Inspection layouts** (検査ビルダー, branch `universal`): the state commands name the layout, the last result of every position
+  and the count and PPMS of each part number; `press_inspect` inspects the whole layout; `confirm_prompt` confirms the prompt
+  that is open. With several part numbers `set_ppms` and the count commands are refused (each part has its own; the screen has
+  them). No command selects a layout yet.
 - **Everything is logged:** time, who (assistant or agent name), command, old and new value. An inspection started this way
   is stored with the source `assistant`. Part-file changes keep the existing backup and 元に戻す.
 - **The small model sees at most about 12 commands at a time.** The trial used 11. The list stays the same during a conversation,

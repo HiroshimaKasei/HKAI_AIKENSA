@@ -8,20 +8,42 @@
 
 </div>
 
-Software that inspects the clips of weatherstrip / seal parts with one to eight cameras and AI (this branch is the universal version: [plan](docs/UNIVERSAL_PLAN.md)). It checks that every clip is there,
+Software that inspects the clips of weatherstrip / seal parts with one to eight cameras and AI (this branch, `universal`, is the version for any machine: [plan](docs/UNIVERSAL_PLAN.md)). It checks that every clip is there,
 the clip pitch, half-inserted and flipped clips, side markings and other markings, and judges OK / NG. Everything about a
 part is configuration, so new parts are added on the screen.
 
 It replaces the earlier AIKENSA programs of 7号機 and 2号機・3号機 with one program.
 
+<img src="frontend/public/manual/en/w-inspection-layout.jpg" alt="Inspection: several parts with one press" width="900">
+
 - **Screens for inspection and settings** (web UI): for workers and engineers, in Japanese, English and Indonesian
 - **Inspection builder**: judges several parts in one large merged image with one press (placed in a column, a row or a grid)
-- **Service** (Python): cameras, PLC inputs and outputs, AI inference, results (on this PC, MySQL)
+- **Service** (Python): 1–8 cameras (merged into one image per camera set), PLC over SiO, Modbus TCP or SLMP with a function
+  for every input and output set on the screen, AI inference, results (on this PC, MySQL)
+- **Engineering mode**: a password protects the settings, parts and calibration screens (Settings → Lock; no password at
+  first). Inspection and the daily check go on while it is locked
+- **Matching the cameras**: the same colour and brightness on every camera, from one white area (Settings → Image)
+- **Sharing between PCs**: every PC takes released AI models by itself, and inspection images are collected on one PC
+  (Settings → Model updates / Image sharing)
 - **AI assistant Ai-chan**: answers how to use AIKENSA and why a part was NG, typed or spoken; takes orders if you allow it
   (off at first)
 - **MCP server**: the way in for AI agents (off at first)
 
 > Current state and next steps: [docs/STATUS.md](docs/STATUS.md)
+
+## Screens
+
+| Inspection | Dashboard |
+|---|---|
+| ![Inspection](docs/pictures/en/w-inspection.jpg) | ![Dashboard](docs/pictures/en/w-dashboard.jpg) |
+
+| Inspection builder | Number of cameras and camera sets |
+|---|---|
+| ![Inspection builder](frontend/public/manual/en/e-layouts.jpg) | ![Number of cameras and camera sets](frontend/public/manual/en/e-camera-sets.jpg) |
+
+| Matching the cameras | PLC inputs and outputs |
+|---|---|
+| ![Matching the cameras](frontend/public/manual/en/e-settings-image.jpg) | ![PLC inputs and outputs](frontend/public/manual/en/e-settings-plc.jpg) |
 
 ## Requirements (Windows 10 / 11)
 
@@ -40,12 +62,16 @@ Install it outside Documents and Desktop, for example in `C:\AIKENSA`.
 1. Clone it to the place you want (do not copy the folder).
 
    ```powershell
-   git clone https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA
+   git clone -b universal https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA
    ```
+
+   Without `-b universal` you get `main`, the version for two cameras.
 
 2. Double-click **`bat\setup.bat`**. At the end it shows `SETUP OK` or the error; the window stays open.
 3. Double-click **`bat\create-desktop-shortcut.bat`** for an **AIKENSA** icon on the Desktop.
-4. Start it with the icon and follow the **Setup** page: name of this PC → cameras → lens → homography → parts.
+4. Start it with the icon and follow the **Setup** page: name of this PC → GPU check → cameras → lens →
+   homography → parts and AI models → lock (a password, advised). The number of cameras (1–8, 2 at first) and the camera
+   sets are chosen on **Settings → Cameras**.
 5. Parts come from a **part package (.zip)** made on another PC: **Parts & recipes → Export / import**.
 
 How to use it is in the **Manual** at the top right of the screen (for workers and for engineers).
@@ -72,8 +98,8 @@ How to use it is in the **Manual** at the top right of the screen (for workers a
 
 ## Automatic update
 
-Every start first updates this folder to the latest state on GitHub (`scripts\update.ps1`) and rebuilds the service and the
-screens when needed.
+Every start first updates this folder to the latest state of its branch on GitHub (`universal` for this version;
+`scripts\update.ps1`) and rebuilds the service and the screens when needed.
 
 - Without internet, or when files were changed on this PC, it does not update and starts the present version. Nothing is
   thrown away.
@@ -88,8 +114,18 @@ screens when needed.
 .\scripts\run.ps1 -Station dev
 ```
 
-This starts with simulated cameras and PLC. Open http://127.0.0.1:8000 in the browser. With `-Station devcalib` you can
-practise the calibration.
+This starts with simulated cameras and PLC. Open http://127.0.0.1:8000 in the browser.
+
+With `-Station devcalib` (2 cameras) you can practise the calibration, with `-Station dev8` try 8 cameras in 2 camera sets.
+Make their board pictures once first.
+
+```powershell
+backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib
+```
+
+```powershell
+backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s dev8 --out samples/calib8
+```
 
 ## Development
 
@@ -108,7 +144,11 @@ The first starts with hot reload, the second runs all tests and checks.
 | [AGENTS.md](AGENTS.md) | guide for developers and AI agents |
 | [docs/STATUS.md](docs/STATUS.md) | current state and next steps |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | decisions and reasons |
+| [docs/UNIVERSAL_PLAN.md](docs/UNIVERSAL_PLAN.md) | plan of the version for any machine (camera sets, PLC, inspection builder, training) |
 | [docs/WORKFLOW_DESIGN.md](docs/WORKFLOW_DESIGN.md) | adding and setting up parts |
+| [docs/MODEL_UPDATE_PLAN.md](docs/MODEL_UPDATE_PLAN.md) | sending AI models and part settings to every PC |
+| [docs/IMAGE_SHARE.md](docs/IMAGE_SHARE.md) | sharing inspection images |
+| [docs/RESULTS_SCHEMA.md](docs/RESULTS_SCHEMA.md) | results and MySQL format |
 | [docs/ASSISTANT_PLAN.md](docs/ASSISTANT_PLAN.md) | AI assistant and MCP server |
 | [docs/LEGACY_NOTES.md](docs/LEGACY_NOTES.md) | how the earlier programs work |
 | [PROPOSAL.md](PROPOSAL.md) | the first plan |

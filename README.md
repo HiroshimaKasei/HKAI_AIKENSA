@@ -13,13 +13,32 @@
 
 以前の 7号機 と 2号機・3号機 の AIKENSA プログラムを、1 つにまとめたものです。
 
+<img src="frontend/public/manual/ja/w-inspection-layout.jpg" alt="検査画面: 複数の部品を 1 回で検査" width="900">
+
 - **検査と設定の画面** (Web UI): 作業者用とエンジニア用。日本語・英語・インドネシア語
 - **検査ビルダー**: 大きな合成画像の中の複数の部品を、1 回の検査でまとめて判定します (縦・横・グリッドに配置)
-- **本体** (Python): カメラ、PLC の入出力、AI の判定、結果の保存 (この PC、MySQL)
+- **本体** (Python): カメラ 1〜8 台 (カメラ構成ごとに 1 枚に合成)、PLC (SiO、Modbus TCP、SLMP。入力と出力の働きは画面で割り当て)、AI の判定、結果の保存 (この PC、MySQL)
+- **エンジニアモード**: 設定・品番・キャリブレーションの画面をパスワードで守ります (設定 → ロック。最初はパスワードなし)。検査と日常点検は、ロック中もそのまま使えます
+- **カメラの画質合わせ**: 同じ白い部分を使って、すべてのカメラの色と明るさをそろえます (設定 → 画質)
+- **PC の間の共有**: 公開した AI モデルを各 PC が自動で受け取り、検査画像を 1 台の PC に集めます (設定 → モデル更新 / 画像の共有)
 - **AI アシスタント「あい-ちゃん」**: 使い方や NG の理由を、文字や声で答えます。許可すると操作も頼めます (最初はオフ)
 - **MCP サーバー**: AI エージェントから使うための入口 (最初はオフ)
 
 > 今の状態と次の作業: [docs/STATUS.md](docs/STATUS.md)
+
+## 画面
+
+| 検査 | ダッシュボード |
+|---|---|
+| ![検査](docs/pictures/ja/w-inspection.jpg) | ![ダッシュボード](docs/pictures/ja/w-dashboard.jpg) |
+
+| 検査ビルダー | カメラの台数とカメラ構成 |
+|---|---|
+| ![検査ビルダー](frontend/public/manual/ja/e-layouts.jpg) | ![カメラの台数とカメラ構成](frontend/public/manual/ja/e-camera-sets.jpg) |
+
+| カメラの画質合わせ | PLC の入力と出力 |
+|---|---|
+| ![カメラの画質合わせ](frontend/public/manual/ja/e-settings-image.jpg) | ![PLC の入力と出力](frontend/public/manual/ja/e-settings-plc.jpg) |
 
 ## 必要なもの (Windows 10 / 11)
 
@@ -37,12 +56,14 @@ Windows の「ドキュメント」や「デスクトップ」の中ではなく
 1. 入れたい場所でコピーを作ります (フォルダーのコピーではなく `git clone`)。
 
    ```powershell
-   git clone https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA
+   git clone -b universal https://github.com/HiroshimaKasei/HKAI_AIKENSA.git C:\AIKENSA
    ```
+
+   `-b universal` を付けないと、カメラ 2 台用の `main` が入ります。
 
 2. **`bat\setup.bat`** をダブルクリックします。最後に `SETUP OK` またはエラーが出ます。ウィンドウは開いたままです。
 3. **`bat\create-desktop-shortcut.bat`** をダブルクリックすると、デスクトップに **AIKENSA** のアイコンができます。
-4. アイコンで起動し、**セットアップ** の画面の順番に進めます: この PC の名前 → カメラ → レンズ校正 → ホモグラフィ → 品番。
+4. アイコンで起動し、**セットアップ** の画面の順番に進めます: この PC の名前 → GPU の確認 → カメラ → レンズ校正 → ホモグラフィ → 品番と AI モデル → ロック (パスワード、おすすめ)。カメラの台数 (1〜8、最初は 2) とカメラ構成は、**設定 → カメラ** で決めます。
 5. 品番は、ほかの PC で作った **部品パッケージ (.zip)** を **品番・レシピ管理 → エクスポート / インポート** で入れます。
 
 くわしい使い方は、画面の右上の **説明書** にあります (作業者用・エンジニア用)。
@@ -69,7 +90,7 @@ Windows の「ドキュメント」や「デスクトップ」の中ではなく
 
 ## 自動更新
 
-起動のたびに、このフォルダーを GitHub の最新の状態に更新します (`scripts\update.ps1`)。必要なときは、本体と画面も作り直します。
+起動のたびに、このフォルダーを GitHub の同じブランチ (この版は `universal`) の最新の状態に更新します (`scripts\update.ps1`)。必要なときは、本体と画面も作り直します。
 
 - インターネットがないとき、またはこの PC でファイルを変更したときは、更新せずに今の版で起動します。何も消しません。
 - GitHub につながらないときは約 1 分間試してから、オフラインのまま起動します (`.env` の `AIKENSA_UPDATE_WAIT_S`、秒)。検査結果もこの PC に残り、MySQL サーバーにつながると自動で送ります。
@@ -82,7 +103,17 @@ Windows の「ドキュメント」や「デスクトップ」の中ではなく
 .\scripts\run.ps1 -Station dev
 ```
 
-カメラと PLC をまねる設定で起動します。ブラウザーで http://127.0.0.1:8000 を開きます。`-Station devcalib` では、校正の練習ができます。
+カメラと PLC をまねる設定で起動します。ブラウザーで http://127.0.0.1:8000 を開きます。
+
+`-Station devcalib` (カメラ 2 台) では校正の練習、`-Station dev8` ではカメラ 8 台・カメラ構成 2 つを試せます。最初に一度だけ、ボードの画像を作ります。
+
+```powershell
+backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib
+```
+
+```powershell
+backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s dev8 --out samples/calib8
+```
 
 ## 開発
 
@@ -101,7 +132,11 @@ Windows の「ドキュメント」や「デスクトップ」の中ではなく
 | [AGENTS.md](AGENTS.md) | 開発者と AI エージェントのためのガイド |
 | [docs/STATUS.md](docs/STATUS.md) | 今の状態と次の作業 |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | 決めたことと理由 |
+| [docs/UNIVERSAL_PLAN.md](docs/UNIVERSAL_PLAN.md) | 汎用版の計画 (カメラ構成、PLC、検査ビルダー、学習) |
 | [docs/WORKFLOW_DESIGN.md](docs/WORKFLOW_DESIGN.md) | 品番の追加と設定の流れ |
+| [docs/MODEL_UPDATE_PLAN.md](docs/MODEL_UPDATE_PLAN.md) | AI モデルと品番設定の配布 |
+| [docs/IMAGE_SHARE.md](docs/IMAGE_SHARE.md) | 検査画像の共有 |
+| [docs/RESULTS_SCHEMA.md](docs/RESULTS_SCHEMA.md) | 検査結果と MySQL の形式 |
 | [docs/ASSISTANT_PLAN.md](docs/ASSISTANT_PLAN.md) | AI アシスタントと MCP サーバー |
 | [docs/LEGACY_NOTES.md](docs/LEGACY_NOTES.md) | 以前のプログラムの動き |
 | [PROPOSAL.md](PROPOSAL.md) | 最初の計画 |

@@ -74,12 +74,13 @@ Other deliberate differences, all inside the legacy formats:
   all-zero lists; an unmeasured pitch is `None` inside the list.
 - **Inspector / PPMS** are stripped (`" 10821 "` → `10821`); a missing one is written as `None` — the real
   `None` and `input_status` are only in the local DB.
-- **Test stations** (`mysql.part_name_override`, set to `AIKENSA_TEST` in dev / devcalib / lab) write that
-  partName instead of the part's, so test rows never count as production. The writer only INSERTs: nothing on
+- **Test stations** (`mysql.part_name_override`, set to `AIKENSA_TEST` in dev / devcalib / dev8 / lab and in the
+  `simulated` kind of machine) write that partName instead of the part's, so test rows never count as production. The writer only INSERTs: nothing on
   the server is ever updated, deleted or ALTERed.
 - **deltaTime** = seconds from the previous inspection on this machine (any part) to this one, as measured
   (breaks and overnight gaps included, so the server can filter them); `0.0` for the first inspection of a new
-  local DB and for MANUAL / COUNTERRESET rows.
+  local DB and for MANUAL / COUNTERRESET rows. With an inspection layout (検査ビルダー) one press writes one row per part,
+  all with the same timestamp and the same deltaTime: take one row per timestamp before adding deltaTime up.
 - **machineNo** (added column): the server table gets it with
   `ALTER TABLE inspection_results ADD COLUMN machineNo INT NULL DEFAULT NULL` — nullable, at the end, so the
   legacy apps (they name their 14 columns in the INSERT) and existing rows are unaffected. Run it once with
@@ -90,7 +91,9 @@ Other deliberate differences, all inside the legacy formats:
 The local results DB adds (Phase 2): station id, recipe id (+ variant), recipe/config hash, `inspector_id` /
 `ppms` as real NULLs, `input_status` (`complete` / `no_inspector` / `no_ppms` / `missing`), verdict status
 including `RECHECK`, reason **code**, measured values unrounded (pitches, deltas, total, cycle time), model
-alias → SHA256 per model used, image paths (`nama` / `kekka`), MySQL outbox state.
+alias → SHA256 per model used, image paths (`nama` / `kekka`), MySQL outbox state. Also `trigger`
+(what started it) and `decided_by` (the verdict rule that decided); on branch `universal` `layout`, `position` (1 = P1) and `press`
+(the same for all parts of one press).
 Images are kept N days (設定 → 画像の保存, default 30, 0 = keep); after that the files are deleted but the DB row
 keeps its paths, so an image path may point to a deleted file (the API reports `image_raw_exists` /
 `image_result_exists`). Rows and the MySQL outbox are never deleted by this cleanup.

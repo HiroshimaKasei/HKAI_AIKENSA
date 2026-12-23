@@ -11,13 +11,14 @@ Guide for AI agents (Claude Code, Codex, …) and developers working in this rep
 > **Commit, merge and push to the branch, never to `main`** (§5 rule 12).
 
 **AIKENSA** (AI検査) is an AI visual inspection system for automotive rubber weatherstrips / seals with
-clips, used on production lines (Windows PCs, two industrial cameras, PLC push-button I/O).
+clips, used on production lines (Windows PCs, 1–8 industrial cameras in camera sets, PLC over SiO / Modbus TCP / SLMP).
 This repo replaces two legacy PyQt5 apps (`../AIKENSA7GO`, `../AIKENSA23_GO`) with one universal,
 configuration-driven platform:
 
 - **backend/** — Python 3.11 FastAPI service: cameras, I/O, geometry, inference, results, API.
 - **frontend/** — React + TypeScript web UI (operator + engineering screens), served by the backend.
-- **config/** — station files (one per machine) and, from Phase 1, one YAML recipe per part.
+- **config/** — what comes with the program: kinds of machine, development stations, part templates, the 日常点検 gauge, NG reasons,
+  model sources, sounds. A PC's own station and parts are in `data/`, not in git.
 - **MCP server** (`/mcp`, off by default) — the same service layer for agents: read, test, operate (no edit commands yet).
 - **Local AI assistant あい-ちゃん** (設定 → アシスタント, off by default) — worker questions, typed or spoken, answered on this PC; with its own
   switch it also operates (検査, 品番, 日常点検 …), every time behind はい / いいえ.
@@ -31,16 +32,13 @@ Legacy-compatible results / MySQL row format: [`docs/RESULTS_SCHEMA.md`](docs/RE
 How the legacy apps work (parts, algorithms, calibration, PLC protocol, known bugs):
 [`docs/LEGACY_NOTES.md`](docs/LEGACY_NOTES.md) — read it before porting anything.
 
-**Current phase: 2 (production) — operator screens (品番選択, 検査), inspection cycle (`runtime/production.py`),
-local results DB (SQLite) + images + MySQL outbox, SiO driver: done and tested on simulated hardware (devcalib). Not yet
-verified on a real SiO unit or a real MySQL server. Settings page: PLC button timing and the MySQL connection;
-part page: 拘束 / 梱包 intervals per station. Phases 1a/1b done (calibration on simulated boards, recipe engine with
-legacy parity). This PC now has an RTX 5060 (torch cu128 on uv's own Python 3.11): verified on real KENGEN images. Next (details
-in docs/STATUS.md): real-camera inspection on `lab`, real MySQL check (user enters the login in Settings → MySQL),
-real-hardware run on a station, then Phase 1c (part editor). Done since: 検査結果 (results history + CSV) and
-part-image windows (§5.3), part values in the part file (§1.2), the クリップ構成 editor with checks per clip (§3.6) and markings (§3.9),
-and one part page for everything of a part: 領域・ウィンドウ (canvas crop incl. 4 corners, windows, window checks =
-extra detection / classification on a window; §5.6), which replaced 設定 → 検査領域 and the 切り出しツール; 新規 (a new part as a 下書き with a checklist and 公開; §3.4), the MCP server (commands for agents; docs/ASSISTANT_PLAN.md §5).**
+**Where it stands (details and to-do list: docs/STATUS.md; plan of this branch: docs/UNIVERSAL_PLAN.md).** Built: inspection
+cycle with local results DB, images and MySQL outbox; calibration, recipe engine with legacy parity; part page (領域・ウィンドウ,
+クリップ構成, ウィンドウ検査), 新規, packages; 検査結果, dashboard, 日常点検; model updates, アセット管理, 画像の共有; MCP server and
+あい-ちゃん; engineering password, matching the cameras, clip classes by name. **On this branch: U1** (1–8 cameras, camera sets),
+**U2** (PLC protocols and functions), **U2b** (検査ビルダー); `main` is merged in up to `8e24306`. **Next: U3** (training).
+Tried on simulated hardware and with real strip pictures only: **no real PLC of any kind, not more than 2 real cameras, no real
+MySQL server yet.**
 
 ## 2. Glossary (Japanese terms used in code, UI and data)
 
@@ -58,6 +56,8 @@ extra detection / classification on a window; §5.6), which replaced 設定 → 
 | 梱包 konpō | packing (prompt every N OK parts) |
 | KENGEN / クリップ挿入機 CLIPSOUNYUUKI | MMC 5A45 W/STRIP-RR DOOR checks: KENGEN (with strip ends, retired 2026-12-09) / clip-insertion machine (clip→clip pitches only) |
 | PPMS | lot / production management number entered by the operator |
+| カメラ構成 | camera set: cameras merged onto one canvas, each set with its own homographies (設定 → カメラ) |
+| エンジニアモード | the engineering pages, behind a password when one is set (設定 → ロック) |
 | 検査レイアウト / 位置 | inspection layout: several parts inspected with one press; its positions P1, P2 … (made in the 検査ビルダー) |
 | nama / kekka | raw image / annotated result image |
 
@@ -65,14 +65,15 @@ extra detection / classification on a window; §5.6), which replaced 設定 → 
 
 ```
 backend/src/aikensa/
-  cli.py            `aikensa serve | supervise | app | config check | openapi | version`
+  cli.py            `aikensa serve | supervise | app | config | calib | ml | models | parts | mysql | mcp | reset-password | openapi | version`
   api/              FastAPI app factory, routers (system, cameras, io, calibration, parts, settings, sounds,
                     production = operator screen + /api/results (+ .csv) + /ws/production/live, daily_check,
                     new_part = 新規 / 下書き (/api/part-templates, /api/part-files …/draft, publish),
                     assistant = switches, はい / いいえ card and log of the MCP server,
                     local_ai = the local AI assistant: chat (NDJSON stream), settings, models,
                     acquisition = データ収集, setup = セットアップ checklist + /api/part-status,
-                    layouts = 検査ビルダー (/api/layouts),
+                    layouts = 検査ビルダー (/api/layouts), this_pc = この PC, number of cameras, カメラ構成,
+                    variants, transfer = part packages, image_share = 画像の共有, image_export = 画像を書き出す,
                     model_updates = 設定 → モデル更新, モデル管理 → 公開, part_updates = 品番・レシピ管理 → アセット管理,
                     engineering = unlock / lock / password (設定 → ロック),
                     uploads = big files in 8 MB pieces: the station window (WebView2) dies on a 1 GB request body),
@@ -80,7 +81,7 @@ backend/src/aikensa/
                     schemas, deps, streams (every websocket stream ends as soon as its client goes:
                     stream_until_closed; otherwise 終了 waited 15 s for /ws/events)
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
-                    files (replace_file: os.replace that waits for a reader),
+                    files (replace_file: os.replace that waits for a reader), lifecycle (終了 / restart: exit codes 76 / 77),
                     fetch (downloads: resume, SHA-256, an access key never follows a redirect; certificates are
                     checked by Windows, then against certifi: use open_request / open_url, never plain urlopen),
                     secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
@@ -96,8 +97,10 @@ backend/src/aikensa/
                     protocol 3E binary), tcp (their connection), monitor (poll + debounce + trigger + hooks)
   runtime/          pc_station.py: this PC's own station (data/station/station.yaml: made from a template or taken
                     over from config/stations on the first start; name / kind of machine edited on この PC);
-                    station.py: owns hardware + results store + MySQL writer, hands triggers to production;
-                    setup_status.py: onboarding checklist (install → cameras → lens → homography → parts) and
+                    station.py: owns hardware + results store + MySQL writer, hands triggers to production; `part_files` = the lock
+                    held by an inspection and while part files change together with their models (class ids -> names, import,
+                    元に戻す, a model linked by hand): a press waits, it never judges with half of a change;
+                    setup_status.py: onboarding checklist (この PC → install → cameras → lens → homography → parts → lock) and
                     which parts are ready (models registered, loadable, right task, class ids);
                     production.py: the inspection cycle (no_part / ready / busy), counters, prompts; the selection is a
                     recipe id or `layout:<id>` (one press = one result per part of the layout; docs/UNIVERSAL_PLAN.md §8);
@@ -189,7 +192,8 @@ frontend/src/       main.tsx (routes + Mantine theme: font sizes two steps over 
                     api/ (client + generated schema.d.ts), hooks/, components/, pages/, i18n/ (ja, en, id),
                     help/ = the in-app manual 取扱説明書 (worker / engineer × ja / en / id Markdown, page /help, header
                     button 説明書 opens the section of the open screen: HELP map in AppLayout.tsx; print page /manual-print)
-frontend/public/manual/  the manual's pictures (<lang>/<name>.jpg) and PDFs, made by scripts/manual.mjs
+frontend/public/manual/  the manual's pictures (<lang>/<name>.jpg) and PDFs, made by scripts/manual.mjs; the README uses some of them and
+                    docs/pictures/<ja|en>/ (the same pages without the red marks: `plain: true` in manual-shots.mjs)
 config/station_templates/  kinds of machine a PC's own station is made from: ic4x2-sio (line PC), simulated
 config/stations/    development stations: dev.yaml (simulated), devcalib.yaml (simulated calibration boards), dev8.yaml
                     (8 simulated cameras in 2 camera sets, assigned I/O); old
@@ -210,7 +214,7 @@ scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart
                     manual.mjs + manual-shots.mjs (Node: manual screenshots and PDFs through headless Chrome)
 bat/                double-click launchers: setup.bat (install; window stays open), AIKENSA.bat, AIKENSA-browser.bat, create-desktop-shortcut.bat,
                     remove-desktop-shortcut.bat, reset-password.bat (forgotten engineering password) (all call scripts/*.ps1)
-assets/             aikensa-logo.svg (the AIKENSA mark, master) + aikensa.ico (shortcuts use a copy data\iconsikensa-<hash>.ico: Windows caches icons by path); the same mark is
+assets/             aikensa-logo.svg (the AIKENSA mark, master) + aikensa.ico (shortcuts use a copy data\icons\aikensa-<hash>.ico: Windows caches icons by path); the same mark is
                     frontend/public/favicon.svg / aikensa-logo.svg (browser tab icon, header)
 data/               runtime output, gitignored (db, images, models, calibration, samples, logs) and this PC's parts:
                     data/parts/<CUSTOMER>/<VEHICLE>/<PART>.yaml recipes (variants inside one file) + pictures.
@@ -232,6 +236,8 @@ data/               runtime output, gitignored (db, images, models, calibration,
                                            # GitHub not reached in AIKENSA_UPDATE_WAIT_S = 60 s: starts offline)
 backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib   # render simulated calibration boards
 backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s dev8 --out samples/calib8   # the same for 8 cameras
+.\scripts\run.ps1 -Station dev8            # 8 simulated cameras in 2 camera sets
+backend\.venv\Scripts\python.exe -m aikensa reset-password     # forgotten engineering password (= bat\reset-password.bat)
 backend\.venv\Scripts\python.exe -m aikensa calib board out.png --board template   # printable board image
 backend\.venv\Scripts\python.exe -m aikensa calib import-legacy <legacy param\camera dir> -s 7go
 backend\.venv\Scripts\python.exe -m aikensa ml check                    # torch build + does the GPU really run?
@@ -332,7 +338,9 @@ ja + en + id, `{#id}` + the `HELP` map in AppLayout.tsx) and its pictures (`scri
 changes its manual section too.
 
 **Inspection layouts:** what is selected is a recipe id **or** `layout:<id>`: code that reads `prod.selected` must handle both
-(`domain/layout.py`: `PREFIX`; frontend `isLayout()`). A layout holds places only, never part values. Several cameras are read
+(`domain/layout.py`: `PREFIX`; frontend `isLayout()`). A layout holds places only, never part values. A part that gets
+another recipe id (renamed, split off, moved) goes through `StationRuntime.part_renamed`: layouts, lot number and the PLC's part table
+follow. Several cameras are read
 with `StationRuntime.frames()` (all at once), never one after another with `frame()`.
 
 **Add a PLC function:** the name in `domain/dio.py` (`InputFunction` / `OutputFunction`), what it does in `runtime/dio.py`
@@ -382,15 +390,15 @@ sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be tra
   3072×2048 BayerRG8 → BGR. The IC4 library is initialised once per process and never torn down while
   objects exist. 7号機 serials 21520069 / 20520997; this lab PC 20520323 / 20520325.
   Every station uses the IC4 driver (`camera_requirements.drivers`); 2号機 / 3号機 (station `23go`) moved from the
-  legacy DirectShow setup. Only DFK 33UX178 at 3072×2048 is accepted (`camera_requirements`); which serial is
-  cam1 / cam2, 180° rotation and fps are set on the Settings page (machine-local).
+  legacy DirectShow setup. Only DFK 33UX178 at 3072×2048 is accepted (`camera_requirements`); the number of
+  cameras (1–8), their camera sets, which serial is cam1 … cam8, 180° rotation and fps are set on the Settings page (machine-local).
 - **PLC:** protocol, address and functions on 設定 → PLC入力 (`dio.yaml`): SiO, Modbus TCP or SLMP. The PC is the side that
   connects. PROFINET cannot be spoken by a normal network card: it needs an interface card or a gateway to Modbus TCP.
   Outputs are written only when one is assigned; then the whole output range belongs to AIKENSA, is written after every
   connection and switched off at the stop. An input that is on at the connection is no press. A part the PLC asked for
   that cannot be selected blocks inspections (`part_refused`) until a part is selected. Tested with fake PLCs only.
 - **SiO unit:** ASCII over TCP 192.168.0.100:40001 (`@R01` read, `@W04…` write). The address
-  is set per PC on Settings → PLC入力 (saved in `io.yaml`, reconnects at once; 接続テスト reads the inputs once and
+  is set per PC on Settings → PLC入力 (saved in `dio.yaml` with protocol and functions, reconnects at once; 接続テスト reads the inputs once and
   never writes, and never opens a second connection to the address in use).
   Input 0 = inspect button; a press must last poll interval + debounce (default 50 + 40 ms; Settings → PLC入力,
   saved per PC in `data/settings/<station>/io.yaml`). Driver
