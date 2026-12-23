@@ -24,5 +24,11 @@ reasons:
   GAUGE_COUNT_MISMATCH: { ja: 校正ゲージ検出数不良,   en: Gauge found more than once,    id: Gauge terdeteksi lebih dari satu, mysql: GAUGE COUNT MISMATCH }
   GAUGE_LENGTH_NG:     { ja: 校正不良,               en: Gauge length out of tolerance, id: Panjang gauge di luar toleransi, mysql: GAUGE LENGTH NG }
   GAUGE_OUTLINE_NG:    { ja: 校正ゲージ輪郭不良,     en: Gauge outline not found,       id: Kontur gauge tidak ditemukan, mysql: GAUGE OUTLINE NG }
+  # AGC machine (branch agc, agc/summary.py): the seal / tape end against the marker, per tray position
+  AGC_LEFT_OFF:        { ja: 左端の位置ずれ,         en: Left end out of position,      id: Posisi ujung kiri meleset, mysql: LEFT END POSITION NG }
+  AGC_LEFT_NOT_FOUND:  { ja: 左端未検出,             en: Left end not found,            id: Ujung kiri tidak terdeteksi, mysql: LEFT END NOT FOUND }
+  AGC_RIGHT_OFF:       { ja: 右端の位置ずれ,         en: Right end out of position,     id: Posisi ujung kanan meleset, mysql: RIGHT END POSITION NG }
+  AGC_RIGHT_NOT_FOUND: { ja: 右端未検出,             en: Right end not found,           id: Ujung kanan tidak terdeteksi, mysql: RIGHT END NOT FOUND }
+  AGC_CENTER_NG:       { ja: 中央不良,               en: Centre NG,                     id: Bagian tengah NG, mysql: CENTER NG }
   # set by the engine itself (never written in a recipe)
   STEP_ERROR:          { ja: 検査処理エラー,         en: Inspection step failed,        id: Langkah inspeksi gagal, mysql: INSPECTION ERROR, builtin: true }

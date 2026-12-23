@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { AikensaLogo } from "@/components/Brand";
 import { asDoc, asLang, manualImages, manualText } from "@/help/content";
 import { headings, inline, Markdown } from "@/help/markdown";
+import { useStatus } from "@/hooks/useStatus";
 import "@/help/manual.css";
 
 declare global {
@@ -22,7 +23,9 @@ export function ManualPrintPage() {
   const lang = asLang(params.get("lang"));
   const { t, i18n } = useTranslation();
   const tl = i18n.getFixedT(lang);
-  const md = manualText(doc, lang);
+  const status = useStatus().data;
+  const agc = !!status?.agc;
+  const md = manualText(doc, lang, agc);
   // the cover takes the manual's own title (# line); the rest is the text
   const title = /^#\s+(.*)$/m.exec(md)?.[1] ?? tl("help.title");
   const body = md.replace(/^#\s+.*$/m, "");
@@ -31,6 +34,7 @@ export function ManualPrintPage() {
   useEffect(() => {
     document.title = title.startsWith("AIKENSA") ? title : `AIKENSA ${title}`;
     window.__manualReady = false;
+    if (!status) return; // which machine it is: not known yet
     const imgs = Array.from(document.images);
     Promise.all(
       imgs.map((img) =>
@@ -44,7 +48,7 @@ export function ManualPrintPage() {
     ).then(() => {
       window.__manualReady = true;
     });
-  }, [title, md]);
+  }, [title, md, !status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const today = new Date().toISOString().slice(0, 10);
   return (
@@ -71,7 +75,7 @@ export function ManualPrintPage() {
         </section>
         <Markdown
           md={body}
-          imageBase={manualImages(lang)}
+          imageBase={manualImages(lang, agc)}
           labels={{
             note: tl("help.note"),
             tip: tl("help.tip"),

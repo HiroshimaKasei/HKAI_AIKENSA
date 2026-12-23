@@ -47,6 +47,7 @@ import {
   type AikensaEvent,
   USED_EVENT,
 } from "@/api/client";
+import { useStatus } from "@/hooks/useStatus";
 import { FitScreen, useFitScreen } from "@/components/FitScreen";
 import { FolderBrowser } from "@/components/FolderBrowser";
 import { ImageExportModal } from "@/components/ImageExportModal";
@@ -62,6 +63,7 @@ const PREFIXES = ["OK_", "NG_"];
 export function AcquisitionPage() {
   const { t, i18n } = useTranslation();
   const lang = uiLang(i18n.language);
+  const agc = !!useStatus().data?.agc; // AGC line (branch agc): camera pictures only, no inspect button
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["acquisition"],
@@ -344,12 +346,14 @@ export function AcquisitionPage() {
                     </Button>
                   )}
                 </Group>
-                <Switch
-                  checked={plc}
-                  onChange={(e) => setPlc(e.currentTarget.checked)}
-                  label={t("acq.plc")}
-                  description={t("acq.plcHelp")}
-                />
+                {!agc && (
+                  <Switch
+                    checked={plc}
+                    onChange={(e) => setPlc(e.currentTarget.checked)}
+                    label={t("acq.plc")}
+                    description={t("acq.plcHelp")}
+                  />
+                )}
                 {plc && (
                   <Badge color={a.armed ? "orange" : "gray"} variant="filled">
                     {a.armed ? t("acq.armed") : t("acq.arming")}
@@ -375,7 +379,7 @@ export function AcquisitionPage() {
                     { value: "part", label: t("acq.srcPart") },
                     { value: "merged", label: t("acq.srcMerged") },
                     { value: "cameras", label: t("acq.srcCameras") },
-                  ]}
+                  ].filter((x) => !agc || x.value === "cameras")}
                 />
                 <Text size="xs" c="dimmed">
                   {t(`acq.help_${s.source ?? "part"}`)}

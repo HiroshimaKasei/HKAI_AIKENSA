@@ -35,6 +35,8 @@ from aikensa.core import secrets
 from aikensa.core.events import EventBus
 from aikensa.core.fetch import Cancelled, DownloadError, need_disk
 from aikensa.core.paths import AppPaths
+from aikensa.engine import own_slot
+from aikensa.engine.class_names import too_old_for
 from aikensa.engine.model_assign import check_assignment
 from aikensa.model_updates import settings as cfg
 from aikensa.model_updates.release import (
@@ -372,6 +374,21 @@ class ModelUpdates:
         want = [a for a in want if a in rel.models and self.registry.aliases().get(a) != rel.models[a].sha256]
         if want:
             self._install(src, rel, want)
+        if not s.publisher:
+            self._part_files_back(rel)
+        new = [r["alias"] for r in self._rows(rel, self._load_state(s.source)) if r["state"] == "new"]
+        more = [a for a in new if a not in want and a in rel.models]  # a slot a part just got for its own
+        if more:
+            self._install(src, rel, more)
+
+    def _part_files_back(self, rel: Release) -> None:
+        """A part file from before its slot was split off came back (an earlier version, one from the server):
+        it is on the shared slot again, whose released model does not have its classes."""
+        here = self.registry.aliases()
+        same = [a for a, s in self.slots().items() if len(s["files"]) > 1 and a in rel.models]
+        same = [a for a in same if here.get(a) == rel.models[a].sha256]
+        if any(own_slot.misfits(self.inspector, a, here[a]) for a in same):
+            self._between_inspections(lambda: own_slot.repair(self.inspector, aliases=same) and None)
 
     def _install(self, src: Source, rel: Release, want: list[str]) -> None:
         slots = self.slots()
@@ -404,8 +421,18 @@ class ModelUpdates:
                         self.slot_problems[a] = {"code": "download", "message": str(exc)}
             finally:
                 dest.unlink(missing_ok=True)
+        self.inspector.name_classes()  # with the models linked until now
+        apart: dict[str, list[str]] = {}  # parts that keep their model on a slot of their own
         for a in want:
             if a not in self.slot_problems and (bad := self._unfit(slots[a], rel.models[a])):
+                if parts := self._misfits(a, rel):
+                    apart[a] = parts
+                    slots[a] = {**slots[a], "files": [f for f in slots[a]["files"] if f not in parts]}
+                else:
+                    self.slot_problems[a] = bad
+        self._block_whole_parts(slots, want)
+        for a, parts in apart.items():  # only when the others really get the new one
+            if a not in self.slot_problems and (bad := self._split(a, parts, rel)):
                 self.slot_problems[a] = bad
         self._block_whole_parts(slots, want)
         good = [a for a in want if a not in self.slot_problems]
@@ -426,9 +453,51 @@ class ModelUpdates:
             if chk.blocking:
                 return {"code": "unfit", "message": f"{rid}: {'; '.join(chk.blocking)}"}
             lost = [c.message or str(c.key) for c in chk.classes if c.status == "unknown_class"]
+            lost = lost or chk.moved  # ids that could not be changed to names: never another clip type
+            if (
+                not lost
+                and not chk.by_name
+                and too_old_for(
+                    self.paths, self.inspector.library.files()[rid.partition("/")[0]], self.registry, m.sha256
+                )
+            ):
+                lost = ["the part lists its clips by class id of an older model: take a newer version of it"]
             if lost:
                 return {"code": "classes", "message": f"{rid}: {'; '.join(lost)}"}
         return None
+
+    def _misfits(self, alias: str, rel: Release) -> list[str]:
+        """Parts that need a class the released model lacks while it fits others on the slot, when all of them
+        can keep the model they have (or get theirs from this release) on a slot of their own."""
+        try:
+            parts = own_slot.keep_apart(self.inspector, alias, rel.models[alias].sha256, set(rel.models))
+        except Exception:  # one odd part file never stops the update of the others
+            log.exception("model update of %s", alias)
+            return []
+        return [pf.file_id for pf in parts]
+
+    def _split(self, alias: str, parts: list[str], rel: Release) -> dict[str, str] | None:
+        """Give these parts a slot of their own; what is wrong with the shared one after that."""
+        note = f"{SOURCE_NOTE}: release {rel.models[alias].number} does not have every class of this part"
+
+        def now() -> None:
+            st = self._load_state(cfg.load(self.paths).source)
+            for fid in parts:
+                new, _ = own_slot.own_slot(self.inspector, fid, alias, note, unlinked=True)
+                for seen in (st.installed, st.previous):  # what a person went back from stays so
+                    if alias in seen:
+                        seen.setdefault(new, seen[alias])
+            self._save_state(st)
+
+        try:
+            self._between_inspections(now)
+        except Cancelled:
+            raise
+        except Exception as exc:
+            log.exception("model update of %s", alias)
+            return {"code": "classes", "message": str(exc)}
+        log.info("%s keep(s) the model used until now", ", ".join(parts))
+        return self._unfit(self.slots()[alias], rel.models[alias])
 
     def _block_whole_parts(self, slots: dict[str, dict[str, Any]], want: list[str]) -> None:
         """A part never runs with half of an update: one bad slot keeps every slot of its part file."""
@@ -458,7 +527,8 @@ class ModelUpdates:
             self._save_state(st)
 
         self._between_inspections(now)
-        self.job["done"] = aliases
+        self.inspector.name_classes()  # a part that had no model until now
+        self.job["done"] = [*self.job["done"], *aliases]
         log.info("model update: release %d linked to %s", rel.number, ", ".join(aliases))
         self._changed(set(aliases))
 
@@ -484,6 +554,7 @@ class ModelUpdates:
         if not back:
             raise UpdateError("no_previous", "there is no earlier model to go back to")
         previous = self._load_state(s.source).previous
+        self.inspector.name_classes()  # with the models linked until now
         self._cancel.clear()
         self._between_inspections(
             lambda: self.registry.set_aliases({a: previous[a] for a in back}, "went back from a model update")
@@ -505,8 +576,21 @@ class ModelUpdates:
                     self.slots()[r["alias"]],
                     ReleasedModel(sha256=r["local_sha256"], size=1, name="", task=r["task"], number=1),
                 )
-            out.append({**r, "changed": r["local_sha256"] != r["released_sha256"], "problem": problem})
+            keep = self._could_keep_earlier(r["alias"], r["local_sha256"]) if problem else []
+            changed = r["local_sha256"] != r["released_sha256"]
+            out.append({**r, "changed": changed, "problem": problem, "keep_earlier": keep})
         return out
+
+    def _could_keep_earlier(self, alias: str, sha256: str | None) -> list[str]:
+        """Part files that miss a class in the model linked here, and can get the slot's earlier model on a
+        slot of their own; empty unless that lets the others publish this one."""
+        if sha256 is None:
+            return []
+        try:
+            return [pf.file_id for pf in own_slot.keep_apart(self.inspector, alias, sha256)]
+        except Exception:
+            log.exception("looking for an earlier model of %s", alias)
+            return []
 
     def publish(self, aliases: list[str], note: str = "", wait: bool = False) -> None:
         s = cfg.load(self.paths)
@@ -523,6 +607,19 @@ class ModelUpdates:
             raise UpdateError("nothing", "choose at least one model")
         self._start_job("publish", lambda: self._publish(aliases, note.strip()[:500]), wait)
 
+    def _released_before(self, prev: Release | None, alias: str, sha256: str) -> list[str]:
+        """The first release of a slot that a part got for its own (engine/own_slot.py): the models released
+        before for the slot it shared until then. A station with one of them there takes this one."""
+        if prev is None or alias not in self.registry.aliases():
+            return []
+        used = {sha256, *(h["sha256"] for h in self.registry.alias_detail(alias)["history"])}
+        out: list[str] = []
+        for m in prev.models.values():
+            line = [*m.earlier, m.sha256]
+            if last := max((i + 1 for i, x in enumerate(line) if x in used), default=0):
+                out += line[:last]
+        return out
+
     def _publish(self, aliases: list[str], note: str) -> None:
         s, src, prev, st = self._read()  # never on top of a release that is not signed by a known PC
         was = self._release_file.read_bytes() if prev else None
@@ -535,7 +632,7 @@ class ModelUpdates:
             if old and old.sha256 == sha:
                 continue
             path = self.registry.path(sha)
-            earlier = [*(old.earlier if old else []), *([old.sha256] if old else [])]
+            earlier = [*old.earlier, old.sha256] if old else self._released_before(prev, a, sha)
             models[a] = ReleasedModel(
                 sha256=sha, size=path.stat().st_size, name=path.name.split("-", 1)[-1], task=slots[a]["task"],
                 number=number, note=note,

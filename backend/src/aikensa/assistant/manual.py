@@ -1,4 +1,5 @@
-"""Search in the in-app manual (``frontend/src/help/<worker|engineer>.<lang>.md``).
+"""Search in the in-app manual (``frontend/src/help/<worker|engineer>.<lang>.md``; the AGC machine has its own
+worker manual ``worker.agc.<lang>.md`` and its own parts of the engineer manual).
 
 SQLite full-text search in memory; Japanese is split into pairs of characters because it has no spaces.
 """
@@ -34,6 +35,19 @@ def _tokens(text: str, query: bool = False) -> list[str]:
         elif not (query and w in _STOP):
             out.append(w)
     return out
+
+
+_ONLY = re.compile(r"(?ms)^<!-- (agc|line) -->\n(.*?)^<!-- end -->\n?")
+
+
+def for_machine(text: str, agc: bool) -> str:
+    """The parts for this kind of machine: a part between ``<!-- agc -->`` / ``<!-- line -->`` and
+    ``<!-- end -->`` is for one of them (the same rule: frontend/src/help/machine.ts)."""
+    return _ONLY.sub(lambda m: m[2] if (m[1] == "agc") == agc else "", text)
+
+
+def manual_file(folder: Path, doc: str, lang: str, agc: bool) -> Path:
+    return folder / (f"{doc}.agc.{lang}.md" if agc and doc == "worker" else f"{doc}.{lang}.md")
 
 
 @dataclass(frozen=True)
@@ -86,13 +100,13 @@ def _table(text: str) -> list[list[str]]:
 class Manual:
     """The manual of one language, read again when a file changes (a program update)."""
 
-    def __init__(self, folder: Path) -> None:
-        self.folder = folder
+    def __init__(self, folder: Path, agc: bool = False) -> None:
+        self.folder, self.agc = folder, agc
         self._lock = threading.Lock()
         self._cache: dict[str, tuple[tuple[float, ...], list[Section], sqlite3.Connection]] = {}
 
     def _load(self, lang: str) -> tuple[list[Section], sqlite3.Connection]:
-        files = [self.folder / f"{d}.{lang}.md" for d in DOCS]
+        files = [manual_file(self.folder, d, lang, self.agc) for d in DOCS]
         stamp = tuple(f.stat().st_mtime if f.is_file() else 0.0 for f in files)
         hit = self._cache.get(lang)
         if hit and hit[0] == stamp:
@@ -101,7 +115,7 @@ class Manual:
             s
             for d, f in zip(DOCS, files, strict=True)
             if f.is_file()
-            for s in _parse(d, f.read_text(encoding="utf-8"))
+            for s in _parse(d, for_machine(f.read_text(encoding="utf-8"), self.agc))
         ]
         db = sqlite3.connect(":memory:", check_same_thread=False)
         db.execute("CREATE VIRTUAL TABLE f USING fts5(title, body, tokenize='unicode61')")

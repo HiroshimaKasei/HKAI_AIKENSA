@@ -310,25 +310,6 @@ Setelah sejumlah part OK tertentu, sebuah perintah muncul di tengah layar disert
 
 Tekan **OK** setelah pekerjaan selesai. Perintah hanya menghitung part OK. Untuk beberapa part, jumlah saat ini otomatis kembali ke 0 setelah pengemasan.
 
-### Mesin AGC {#inspection-agc}
-
-Di mesin AGC layar inspeksi menampilkan tray berisi 5 part. Part, lot, serial dan instruksi datang dari PLC: tidak ada tombol periksa dan tidak ada pemilihan part.
-
-- **Baris atas**: part, lot, serial, instruksi PLC (1 cek set, 2 cek tape, 3 inspeksi ulang) dan koneksi PLC (hijau = terhubung).
-- **Kiri**: gambar dan hasil posisi 1–5: **kosong** (oranye), **Set OK / Tape OK** (hijau), **NG** (merah). Sebelum inspeksi gambar live, sesudahnya gambar hasil. Teks kecil adalah selisih kiri / kanan (px).
-- **Kanan**: OK / NG lot dan hari ini, per jam, total hari ini. **Koreksi hitungan** (+1 / −1 / +10 / −10) dan **Reset hitungan lot** hanya bisa dipakai setelah PLC mengirim lot.
-- **Periksa** / **Cek tape**: periksa dari layar. Hasil ditampilkan dan disimpan, tetapi tidak dikirim ke PLC.
-- **Penanda tray**: di bawah posisi, gambar penanda kiri dan kanan tray.
-- **Error inspeksi**: jika inspeksi gagal (tidak ada gambar kamera, …) atau tidak ada part dengan nomor part PLC, PLC tetap mendapat jawaban: **semua posisi NG**. Tulisan merah "Error inspeksi" muncul di layar. Tray ini tidak dihitung untuk lot. Hubungi engineer.
-- **No. karyawan**: nomor yang dimasukkan disimpan bersama hasil dan dikirim ke MySQL (kensainName).
-- **Inspeksi ulang** (instruksi PLC 3): nilai yang sama persis dengan cek tape.
-- **Part**: dipilih otomatis oleh PLC; tidak bisa dipilih di layar. **Pilih part** hanya menampilkan part dari PLC. Lini AGC tidak punya cek harian (tidak ada di menu).
-- **Hasil**: satu baris per inspeksi tray (waktu, part, pemeriksaan, dari = PLC / layar, lot, serial, OK / NG / kosong). Klik baris untuk hasil tiap posisi dan gambar hasil / mentah yang disimpan. Unduh CSV.
-- **Kamera tape**: hanya menampilkan tape (tidak dipakai untuk inspeksi).
-
-> [!NOTE]
-> Jika PLC tetap "menunggu", periksa daya dan kabel PLC, serta alamat dengar di Pengaturan → AGC.
-
 ## Hasil {#results}
 
 Inspeksi yang tersimpan di PC ini, dari yang terbaru. Daftar dimuat ulang setiap 10 detik.

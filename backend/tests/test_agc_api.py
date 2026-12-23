@@ -3,6 +3,7 @@ and the cycle, the routes of the 検査 screen, 設定 → AGC, the I/O page's r
 
 from __future__ import annotations
 
+import shutil
 import socket
 import time
 from collections.abc import Iterator
@@ -74,6 +75,8 @@ def _home(tmp_path: Path, virtual: bool = True) -> Path:
     (tmp_path / "config" / "agc" / "registers.yaml").write_bytes(
         (REPO / "config/agc/registers.yaml").read_bytes()
     )
+    shutil.copytree(REPO / "config" / "builtin_parts", tmp_path / "config" / "builtin_parts")
+    shutil.copy2(REPO / "config" / "reasons.yaml", tmp_path / "config")
     parts = legacy_parts(LEGACY)
     reg = ModelRegistry(tmp_path / "data" / "models")
     dummy = tmp_path / "dummy.pt"
@@ -345,6 +348,35 @@ def test_setup_checklist_of_an_agc_station(agc: tuple[TestClient, Any]) -> None:
     assert steps["plc"]["items"][0]["status"] == "ok"  # listening
     assert steps["plc"]["items"][1]["status"] == "warn"  # no PLC connected in the test
     assert {i["label"] for i in steps["agc_parts"]["items"]} >= {"AGC_J30RH", "AGC_J30LH"}
+
+
+def test_dashboard_counts_the_trays(agc: tuple[TestClient, Any]) -> None:
+    """検査数 = the positions of the counted (tape) checks, like 本日合計; NG reasons per position."""
+    client, rt = agc
+    good, off, lost = [_pose(0, 100), _pose(1, 120)], [_pose(0, 100), _pose(1, 300)], [_pose(0, 100)]
+    rt.agc.write_plc_fields({"part_number": 4, "lot": "ISSKG,0000033937", "serial": "0000141065"})
+    be = rt.inspector._backend  # a new part runs its models once first (warm-up): 5 strips
+    _wait(lambda: sum(c["model"] == "tape_left" for c in be.calls) == 5)
+    strips = iter([good, off, lost])
+    be.poses["tape_left"] = lambda _img, **_kw: next(strips, good)
+    for code in (1, 2):
+        rt.agc.write_plc_fields({"instruction": code})
+        _wait(lambda c=code: rt.agc.bank.read(W.state) == [c])
+    s = _wait(lambda: (x := client.get("/api/production/summary").json())["total"] and x)
+    assert (s["total"], s["ok"], s["ng"]) == (5, 3, 2)  # the set check is not counted
+    assert {r["code"]: r["count"] for r in s["reasons"]} == {"AGC_LEFT_OFF": 1, "AGC_LEFT_NOT_FOUND": 1}
+    assert all(r["text"]["ja"] and r["text"]["en"] for r in s["reasons"])
+    assert [(p["recipe_id"], p["name"]["ja"]) for p in s["parts"]] == [("AGC_J30LH", "AG 910931 LH")]
+    assert s["running"] and s["avg_ai_ms"] is not None
+    assert client.get("/api/agc/status").json()["counters"]["today"] == {"ok": 3, "ng": 2}
+
+
+def test_nothing_of_the_daily_check_on_the_agc_line(agc: tuple[TestClient, Any]) -> None:
+    """The 日常点検 gauge comes with the program: not on this line, so no SAM 2 download for it either."""
+    client, rt = agc
+    assert list(rt.paths.builtin_parts_dir.rglob("GAUGE_100MM.yaml"))
+    assert rt.inspector.library.infos() == [] and rt.sam.missing() == []
+    assert client.get("/api/acquisition").json()["settings"]["source"] == "cameras"  # no merged canvas
 
 
 def test_locked_engineering_leaves_the_line_running(agc: tuple[TestClient, Any]) -> None:

@@ -149,7 +149,7 @@ Operations (each updates every array of the part file together, so they can neve
   segment. `clip_ids`, `pitch`, `tolerance`, `tol_minus`, `display_tol` each get the new entry at the right index;
   check rows get a new column (unticked).
 * **クリップを削除**: merges its two segments (nominal = sum, tolerance = the larger, flagged for review).
-* **種類を変更**: sets `clip_ids[i]`. If that class is not in the chain's `keep_classes`, it is added; otherwise the
+* **種類を変更**: sets `clip_ids[i]` (class names since 2026-12-22, `by: name`; ids only in drafts from a template). If that class is not in the chain's `keep_classes`, it is added; otherwise the
   clip would be filtered out before the check.
 * **測定しない区間** (legacy `exclude_inner`): a toggle per segment.
 * **画像から教える** (teach): run the recipe on a good part (live / saved / file). The table proposes count, types
@@ -257,6 +257,11 @@ Code: `engine/clip_chain.py` (reads the chain, applies operations to the part-fi
   table (nominal, − / + tolerances, displayed tolerances), `clip_ids`, `exclude_inner`, a numeric `count_check`
   expect and the check positions move together. A save is refused unless every variant still compiles and the
   variants outside the change are unchanged.
+* **A class out of the part (2026-12-22):** `drop_class {type}` removes every clip of the class (as `remove_clip`: the
+  pitches around it become one, flagged), then takes it out of the filters and the checks limited to it. A filter that kept only
+  this class and whose rule is "nothing found = NG" (`empty(holes)`) is switched off with its rule. While the detector still
+  finds the class it is left out (`drop_classes`). What is switched off is shown with its reasons (`switched_off`). Refused: a part
+  where anything else is a wrong clip, as long as the detector finds the class; markings, the only class, variants with it at different clips.
 * **Detected item (2026-12-15):** `set_class {type}` makes every clip one class of the detector: expected types,
   the chain's `keep_classes`, the "anything else is a wrong clip" filter, and it takes classes the model does not
   have out of the other filters on the detections. `set_class` without a type only takes those out. `set_type` (one
@@ -468,6 +473,24 @@ The flow, all built (Models page, tab 取り込み・割り当て; API `POST /ap
      `clip_class`, `select.classes`, the crop classifier's `classes`, `class_sequence_check`). A missing class
      is a warning: the engineer must confirm (`force`), e.g. because the recipe will be changed to the new
      classes next.
+   - Classes go by **name**, so a retrained model may have its ids in another order. Part files that list ids are
+     changed to names with the model that was linked when they were written, before the link (`engine/class_names.py`). Where that is not
+     possible, an id that means another class in the new model is a warning; a released model is not taken.
+   - The dialog puts the classes of the model linked now and the new one side by side (`model_assign.compare`,
+     `ModelCompare.tsx`): id and name in both; same / other id / written differently (`ClipWhite`) / only in one, and
+     which of them are used. Every recipe whose slot has the same alias counts (LH / RH): the check warns for them too.
+   - Another part on the same slot needs a class the new model lacks (`apart` in the answer): with `keep_others` (ticked by
+     default) it gets a slot of its own with the model linked until now (`engine/own_slot.py`; no 元に戻す step) and
+     its warnings are gone. Already linked for all: `POST /api/models/own-slot`, the button on モデル管理 → 公開.
+     An older file of the part (元に戻す, 削除した品番, a version from the server, a package) names the shared slot again: it is
+     put on its own slot at once (`own_slot.repair`). A class a part only leaves out (`drop_classes`) is not one it needs.
+   - A class of the model linked now that the new one does not find, but that is an extra clip on some part today (a filter
+     without `keep_classes`): told on the page (`unseen`), not refused.
+   - Classes that differ (`ModelClasses.tsx`; `classes: {id: name | null}` of the same API): another name, or not used. The
+     check runs as if the model had these names; linking makes a copy with them (`ModelRegistry.with_classes`,
+     `checkpoint.class_copy`: weights compared after writing, the trained names stay inside, source = the original's SHA-256).
+     A class that is not used is called `unused:<name>` in the copy; the backend leaves it out before overlapping boxes
+     are merged (YOLO `classes`, SAHI `exclude_classes_by_name`). Detectors and classifiers (names only).
 4. **Link** with a note, such as "retrained 2026-12, fewer false detections". The next inspection uses the
    new model, because the Inspector resolves aliases on every run.
 5. **History / rollback.** The slot shows its earlier checkpoints with their period and note. 「この版に戻す」

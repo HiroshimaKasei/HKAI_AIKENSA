@@ -8,15 +8,19 @@
 // frontend/public/manual/<lang>/<name>.jpg (shot list: scripts/manual-shots.mjs), the PDFs to
 // frontend/public/manual/aikensa-manual-<worker|engineer>-<lang>.pdf, printed from /manual-print, so build the UI
 // first (npm run build) and make sure the server serves that build.
+//
+// An AGC machine (branch agc) has its own manual: when the server is an AGC station the shots are those of
+// scripts/manual-shots-agc.mjs, and everything goes to frontend/public/manual/agc/. A scratch AGC server with drawn
+// trays: scripts/agc_manual_scene.py.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { SHOTS } from "./manual-shots.mjs";
+import { AGC_SHOTS } from "./manual-shots-agc.mjs";
+import { SHOTS as LINE_SHOTS } from "./manual-shots.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = join(ROOT, "frontend", "public", "manual");
 const WIDTH = 1680; // the shape of a station's screen (1920 x 1080), a bit smaller: the text stays readable on paper
 const HEIGHT = 945;
 
@@ -28,6 +32,9 @@ const BASE = String(args.base ?? "http://127.0.0.1:8015").replace(/\/$/, "");
 // each shot
 const MASKS = typeof args.mask === "string" ? args.mask.split(";").map((m) => m.split("=")) : [];
 const LANGS = args.lang ? [String(args.lang)] : ["ja", "en", "id"];
+const AGC = !!(await (await fetch(`${BASE}/api/status`)).json()).agc;
+const SHOTS = AGC ? AGC_SHOTS : LINE_SHOTS;
+const OUT = join(ROOT, "frontend", "public", "manual", AGC ? "agc" : "");
 const ONLY = args.only ? new Set(String(args.only).split(",")) : null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -363,7 +370,7 @@ async function pdf(b, doc, lang) {
     footerTemplate: `<div style="font-size:8px;width:100%;padding:0 14mm;display:flex;justify-content:space-between;color:#777;font-family:'Segoe UI','Yu Gothic UI',sans-serif"><span>${label}</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`,
   });
   mkdirSync(OUT, { recursive: true });
-  const file = join(OUT, `aikensa-manual-${doc}-${lang}.pdf`);
+  const file = join(OUT, `aikensa${AGC ? "-agc" : ""}-manual-${doc}-${lang}.pdf`);
   writeFileSync(file, Buffer.from(r.data, "base64"));
   console.log(`pdf ${file}`);
 }

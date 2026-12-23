@@ -111,10 +111,11 @@ class TrayResult:
 
 def _top1(
     backend: InferenceBackend, model: ModelHandle, image: np.ndarray, imgsz: int | None
-) -> tuple[int, float]:
+) -> tuple[int, str, float]:
+    """(class id, class name, confidence)"""
     pr = backend.classify(model, [image], imgsz=imgsz)[0]
     i = int(np.argmax(pr.probs))
-    return i, float(pr.probs[i])
+    return i, pr.names[i], float(pr.probs[i])
 
 
 def check_markers(
@@ -130,8 +131,8 @@ def check_markers(
         return 0, (None, None)
     left, right = tray_marker_images(frame, part)
     handle = models[t.model]
-    lid, _ = _top1(backend, handle, left, None)
-    rid, _ = _top1(backend, handle, right, None)
+    lid, _, _ = _top1(backend, handle, left, None)
+    rid, _, _ = _top1(backend, handle, right, None)
     if (lid, rid) == tuple(t.expected_ids):
         return 0, (lid, rid)
     return int(t.mismatch_error.get(instruction, 1)), (lid, rid)
@@ -153,8 +154,8 @@ def inspect_tray(
     annotated: list[np.ndarray] = []
     for i, strip in enumerate(strips, start=1):
         small = cv2.resize(strip, PRESENCE_SIZE, interpolation=cv2.INTER_LINEAR)
-        cls, conf = _top1(backend, presence, small, cfg.presence_imgsz)
-        if cls == part.absent_class:
+        cls, name, conf = _top1(backend, presence, small, cfg.presence_imgsz)
+        if part.absent_class in (cls, name):  # a name; an older part file has the id
             positions.append(PositionResult(i, "absent", cls, round(conf, 3), None))
             annotated.append(strip.copy())
             continue

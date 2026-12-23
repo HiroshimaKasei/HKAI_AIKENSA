@@ -128,6 +128,8 @@ class AcquisitionService:
                 s = AcquisitionSettings.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
             except ValueError as exc:
                 log.error("ignoring %s: %s", f, exc)
+        if self.rt.config.agc is not None and s.source != "cameras":  # AGC line: no merged canvas, no recipes
+            s = s.model_copy(update={"source": "cameras"})
         if s.part is None:  # no part chosen here yet: the part selected for inspection on this PC
             production = getattr(self.rt, "production", None)
             if production is not None and production.part:

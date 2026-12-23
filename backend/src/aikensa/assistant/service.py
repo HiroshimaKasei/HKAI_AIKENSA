@@ -75,7 +75,7 @@ class AssistantService:
         paths = state.runtime.paths
         self.settings: AssistantFile = load_assistant(paths, state.station.id)
         self.log = CommandLog(paths.logs_dir / "assistant")
-        self.manual = Manual(paths.manual_dir)
+        self.manual = Manual(paths.manual_dir, agc=state.runtime.config.agc is not None)
         self.screen: dict[str, Any] | None = None  # what the open screen last reported
         self._card: Card | None = None
 

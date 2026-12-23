@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -35,6 +36,23 @@ io:
 def _no_downloads(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests never download anything (SAM 2 weights: only file:// sources work)."""
     monkeypatch.setenv("AIKENSA_NO_DOWNLOAD", "1")
+
+
+@pytest.fixture(autouse=True)
+def _names_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The part files get class names in a thread at the start: done before a test goes on, or its result
+    would depend on how busy the PC is."""
+    from aikensa.runtime.station import StationRuntime
+
+    start = StationRuntime.start
+
+    def and_wait(self: StationRuntime) -> None:
+        start(self)
+        for t in threading.enumerate():
+            if t.name == "class-names":
+                t.join(30)
+
+    monkeypatch.setattr(StationRuntime, "start", and_wait)
 
 
 @pytest.fixture

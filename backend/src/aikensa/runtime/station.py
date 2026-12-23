@@ -110,7 +110,13 @@ class StationRuntime:
         self._sdk_check: tuple[float, str | None] | None = None  # (when, IC4 SDK / driver problem)
         self._started = False
         self.calibration = CalibrationService(config, paths, self._frame, bus)
-        self.inspector = Inspector(paths, config.inference.device, config.inference.half, station=config.id)
+        self.inspector = Inspector(
+            paths,
+            config.inference.device,
+            config.inference.half,
+            station=config.id,
+            builtin=config.agc is None,  # the 日常点検 gauge: not on the AGC line (nor SAM 2 for it)
+        )
         self.results = ResultStore(paths.resolve_data(config.storage.db_file))
         self.images_root = paths.resolve_data(config.storage.images_dir)
         # deletes nama / kekka images older than N days (Settings page); the results DB keeps its rows
@@ -134,6 +140,7 @@ class StationRuntime:
         # part settings on the same repository (アセット管理): looked for with the models, taken by hand
         self.part_updates = PartUpdates(paths, self.inspector.library, self.model_updates, config.id)
         self.model_updates.after_check = self._look_for_parts
+        self.inspector.on_classes_named = self.part_updates.renamed
         # AGC machine (branch agc): Modbus server + tray cycle instead of the button-triggered one
         self.agc: AgcMachine | None = None
         if config.agc is not None:
@@ -162,8 +169,11 @@ class StationRuntime:
         self.mysql.start()
         self.image_retention.start()
         self.sam.start()
+        # older part files name their clips by class id: names from now on (reads checkpoints the first time)
+        threading.Thread(target=self._name_classes, name="class-names", daemon=True).start()
         self.model_updates.start()
-        self.image_share.start()
+        if self.agc is None:  # it sends the pictures of the 2-camera line's inspections
+            self.image_share.start()
         self.daily_gate.start()
         if self.agc is not None:
             self.agc.start()
@@ -171,6 +181,13 @@ class StationRuntime:
             self.production.warm_up(self.production.part)
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
         self.bus.publish("station.started", station=self.config.id)
+
+    def _name_classes(self) -> None:
+        try:
+            if self.inspector.name_classes():
+                self.bus.publish("production.settings", part=None)
+        except Exception:
+            log.exception("the clip classes of the parts were not changed to names")
 
     def stop(self) -> None:
         with self._lock:
@@ -544,13 +561,16 @@ class StationRuntime:
         now = now or datetime.now()
         d = (day or now.date()).isoformat()
         lib = self.inspector.library
-        infos = {i.id: i for i in lib.infos()}
         reasons = lib.reasons
+        idle_gap_s = float(self.metrics_settings()["idle_gap_min"]) * 60.0
+        if self.agc is not None:
+            return self.agc.production_summary(d, now, idle_gap_s, reasons.text)
+        infos = {i.id: i for i in lib.infos()}
         return summarize(
             self.results.day_inspections(d),
             day=d,
             now=now,
-            idle_gap_s=float(self.metrics_settings()["idle_gap_min"]) * 60.0,
+            idle_gap_s=idle_gap_s,
             is_daily_check=lambda rid: rid in infos and infos[rid].kind == "daily_check",
             reason_text=reasons.text,
             part_name=lambda rid: infos[rid].name if rid in infos else {"ja": None, "en": None},

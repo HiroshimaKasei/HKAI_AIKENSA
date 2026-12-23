@@ -20,6 +20,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from aikensa.core.files import replace_file
 from aikensa.domain.recipe import LocalizedText, ModelRef
 
 Point = tuple[float, float]
@@ -35,11 +36,14 @@ class _Strict(BaseModel):
 
 
 class SideCheck(_Strict):
-    """Keypoint model on the left / right end tile: Δx = x(class 1) - x(class 0) of the best detection of each
-    (mean of its keypoints) must lie in ``dx_range``."""
+    """Keypoint model on the left / right end tile: Δx = x(second class) - x(first class) of the best
+    detection of each (mean of its keypoints) must lie in ``dx_range``."""
 
     enabled: bool = True
     model: str  # key in AgcPart.models
+    classes: tuple[str, str] | None = Field(
+        None, description="class names (first, second); None = ids 0, 1 (older files: agc/class_names.py)"
+    )
     dx_range: tuple[float, float]
     pad: Pad = (0, 0, 0, 0)
 
@@ -111,7 +115,7 @@ class AgcPart(_Strict):
     crop_size: tuple[int, int] = (1771, 121)  # legacy warp size of one position
     inspect_size: tuple[int, int] = (1701, 109)  # legacy: the warp is resized to this before every check
     presence_model: str = "exist"
-    absent_class: int = 1  # part-exist classifier: this class = no part at the position
+    absent_class: int | str = 1  # part-exist classifier: this class (name, older files: id) = no part there
     tray: TrayMarkers
     set: PhaseCheck
     tape: PhaseCheck
@@ -171,7 +175,7 @@ def save_part(path: Path, part: AgcPart) -> None:
     body = part.model_dump(mode="json", by_alias=True, exclude_none=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(yaml.safe_dump(body, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    tmp.replace(path)
+    replace_file(tmp, path)  # waits while the cycle or the editor reads it
 
 
 class AgcParts:

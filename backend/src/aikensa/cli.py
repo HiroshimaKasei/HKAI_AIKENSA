@@ -417,9 +417,14 @@ def models_add(
     ] = None,
 ) -> None:
     """Add a checkpoint to data/models (identified by SHA-256) and optionally set an alias."""
-    from aikensa.inference.registry import ModelRegistry
+    from aikensa.agc.class_names import name_classes as name_agc_classes
+    from aikensa.engine.library import Inspector
 
-    e = ModelRegistry(_settings().paths.models_dir).add(file, alias)
+    insp = Inspector(_settings().paths)
+    if alias:
+        insp.name_classes()  # parts that list classes by id: names of the model linked until now
+        name_agc_classes(insp.paths.agc_parts_dir, insp.registry)
+    e = insp.registry.add(file, alias)
     typer.echo(f"{e.sha256[:12]}  {e.file}" + (f"  <- {alias}" if alias else ""))
 
 
@@ -507,6 +512,7 @@ def models_import_legacy(
 
     import yaml
 
+    from aikensa.engine.library import Inspector
     from aikensa.inference.registry import ModelRegistry
 
     paths = _settings().paths
@@ -515,6 +521,7 @@ def models_import_legacy(
     if not entries:
         raise typer.BadParameter(f"no entry '{repo.resolve().name}' in config/models/legacy.yaml")
     reg = ModelRegistry(paths.models_dir)
+    Inspector(paths).name_classes()  # parts that list classes by id: names of the models linked until now
     failed = 0
     for alias, rel in entries.items():
         src = repo / rel
@@ -954,6 +961,7 @@ def agc_import_legacy(
 ) -> None:
     """AGC part files (data/agc/parts), their checkpoints (model registry) and optionally the results DB from
     the legacy AGC app. Dry run unless --apply. The legacy folder is only read; its mysql/id.yaml never."""
+    from aikensa.agc.class_names import name_classes
     from aikensa.agc.legacy import LEGACY_DB, legacy_models, legacy_parts
     from aikensa.agc.parts import save_part
     from aikensa.agc.store import AgcStore
@@ -982,6 +990,8 @@ def agc_import_legacy(
             typer.echo(f"MODEL  {alias:32s} {f.relative_to(folder).as_posix()}")
     for alias in missing:
         typer.echo(f"MISSING {alias}", err=True)
+    if reg is not None:
+        name_classes(paths.agc_parts_dir, reg)  # the legacy checks go by class id
     if results:
         db = folder / LEGACY_DB
         if not db.is_file():

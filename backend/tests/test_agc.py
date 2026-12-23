@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import os
 import socket
 import sqlite3
 import time
@@ -21,6 +22,7 @@ from aikensa.agc.check import (
     end_tiles,
     sliding_windows,
 )
+from aikensa.agc.class_names import name_classes, unknown_classes
 from aikensa.agc.controller import AgcController, AgcHooks
 from aikensa.agc.legacy import legacy_models, legacy_parts
 from aikensa.agc.modbus import ModbusServer, RegisterBank
@@ -246,6 +248,64 @@ def test_centre_tiles_must_all_be_the_ok_class(j30lh: AgcPart) -> None:
         check_strip(strip, cfg, h, be)
 
 
+class FakeRegistry:
+    """The class names per alias, now and (``old``) before a new model was linked."""
+
+    def __init__(self, new: dict[str, dict[int, str]], old: dict[str, dict[int, str]] | None = None) -> None:
+        self.new, self.old, self.since = new, old, datetime.now()
+
+    def linked_at(self, alias: str, when: datetime, imported: timedelta) -> str:
+        return f"old {alias}" if self.old is not None and when < self.since else f"new {alias}"
+
+    def info(self, sha: str) -> dict[str, Any]:
+        which, alias = sha.split(" ", 1)
+        return {"names": (self.old if which == "old" else self.new)[alias]}  # type: ignore[index]
+
+
+def test_model_classes_go_by_name_not_by_id(j30lh: AgcPart) -> None:
+    strip = np.zeros((109, 1701, 3), np.uint8)
+    cfg = j30lh.tape.model_copy(deep=True)  # left Δx 5..40
+    cfg.left.classes = ("WS", "MARKER")
+
+    def dx(first: tuple[int, str, float], second: tuple[int, str, float]) -> float | None:
+        found = []
+        for cls, name, x in (first, second):
+            det = Detection(x - 5, 45, x + 5, 55, cls, name, 0.9, x, 50)
+            found.append(PoseInstance(det, np.array([[x, 50, 0.9]])))
+        return check_strip(strip, cfg, handles(j30lh), FakeBackend(poses={"tape_left": found})).left.dx
+
+    assert dx((0, "WS", 100), (1, "MARKER", 120)) == 20
+    assert dx((0, "MARKER", 120), (1, "WS", 100)) == 20  # trained with the classes the other way round
+    assert dx((0, "WS", 100), (1, "other", 120)) is None  # a class the part does not know is not the marker
+
+
+def test_part_files_with_class_ids_get_the_names(parts: list[AgcPart], tmp_path: Path) -> None:
+    folder = tmp_path / "agc" / "parts"
+    part = parts[0]
+    save_part(folder / f"{part.id}.yaml", part)
+    old = {str(r.alias): {0: "WS", 1: "MARKER"} for r in part.models.values()} | {
+        str(part.models["tape_right"].alias): {0: "MARKER", 1: "WS"},  # as the legacy J59J models are
+        str(part.models["exist"].alias): {0: "ari", 1: "nashi"},
+    }
+    new = {a: dict(enumerate(reversed(x.values()))) for a, x in old.items()}
+    os.utime(folder / f"{part.id}.yaml", (time.time() - 60, time.time() - 60))
+    reg = FakeRegistry(new, old)  # another order was linked after the ids were written
+    assert name_classes(folder, reg) == [part.id]
+    p = load_part(folder / f"{part.id}.yaml")
+    assert p.set.left.classes == p.tape.left.classes == ("WS", "MARKER")
+    assert p.tape.right.classes == ("MARKER", "WS")  # the sign of its Δx stays what it was
+    assert p.absent_class == "nashi"
+    kept = list((tmp_path / "agc" / "part_history" / part.id / "class-ids").glob("*.yaml"))
+    assert len(kept) == 1 and load_part(kept[0]) == part
+    assert name_classes(folder, reg) == []  # once
+    assert unknown_classes(p, "tape_left", {0: "WS", 1: "HOLE"}) == ["MARKER"]
+    assert unknown_classes(p, "tape_right", {0: "x"}) == []  # that check is off
+
+    save_part(folder / f"{part.id}.yaml", part)
+    assert name_classes(folder, FakeRegistry({})) == []  # the models are not here: the ids stay
+    assert load_part(folder / f"{part.id}.yaml") == part
+
+
 # -- a tray -------------------------------------------------------------------------------------------
 def test_tray_words_absent_positions_and_pallet_error(j30lh: AgcPart) -> None:
     frame = np.full((2048, 3072, 3), 90, np.uint8)
@@ -263,6 +323,11 @@ def test_tray_words_absent_positions_and_pallet_error(j30lh: AgcPart) -> None:
     assert [p.state for p in tray.positions] == ["ok", "absent", "ok", "ng", "ok"]
     assert (tray.absent_word, tray.ok_word, tray.ng_word) == (0b00010, 0b10101, 0b01000)
     assert (tray.ok_count, tray.ng_count, tray.pallet_error) == (3, 1, 0)
+
+    part = j30lh.model_copy(deep=True)
+    part.absent_class = "0"  # by name (probs() names its classes 0, 1, …)
+    be = FakeBackend(classes={"exist": probs(0)})
+    assert inspect_tray(frame, part, "set", 1, handles(part), be).absent_word == 0b11111
 
     part = j30lh.model_copy(deep=True)
     part.tray.check = True  # expected (0, 1); the markers read (3, 1): mismatch -> error of instruction 3

@@ -19,12 +19,13 @@ import shutil
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from aikensa.core.files import replace_file
 from aikensa.domain.recipe import ModelRef
 from aikensa.inference.backend import ModelHandle
 
@@ -58,19 +59,6 @@ def sha256_file(path: Path) -> str:
         with _hash_lock:
             _hash_cache[key] = digest
     return digest
-
-
-def _replace(tmp: Path, dest: Path, tries: int = 50) -> None:
-    """``os.replace`` that waits for a reader: on Windows the rename is refused (access denied) while another
-    thread has ``dest`` open (e.g. the SAM 2 page polling while a download links a model)."""
-    for i in range(tries):
-        try:
-            os.replace(tmp, dest)
-            return
-        except PermissionError:
-            if i == tries - 1:
-                raise
-            time.sleep(0.02)
 
 
 @dataclass(frozen=True)
@@ -110,7 +98,7 @@ class ModelRegistry:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.file.with_suffix(".tmp")
         tmp.write_text(yaml.safe_dump(data, sort_keys=True, allow_unicode=True), encoding="utf-8")
-        _replace(tmp, self.file)
+        replace_file(tmp, self.file)
 
     # -- queries ---------------------------------------------------------------------------------
     def entries(self) -> list[ModelEntry]:
@@ -198,6 +186,28 @@ class ModelRegistry:
             if changed:
                 self._save(data)
 
+    def branch_alias(self, new: str, alias: str, sha: str, note: str | None = None) -> None:
+        """``new`` = a slot of its own for a part that was on ``alias`` until now: linked to ``sha``; its
+        history is what ``alias`` was linked to until now."""
+        with self._lock:
+            data = self._load()
+            old = data["aliases"].get(alias)
+            if old is not None and new not in data["aliases"]:
+                now = datetime.now().isoformat(timespec="seconds")
+                cur = {k: old[k] for k in ("sha256", "since", "note") if old.get(k) is not None}
+                history = [*old.get("history", []), {**cur, "until": now}]
+                since: str | None = now
+                if old["sha256"] == sha:  # still the same model
+                    history, since = history[:-1], old.get("since")
+                if sha not in data["models"]:
+                    raise KeyError(f"model {sha[:12]} is not in the registry")
+                if not ALIAS.match(new):
+                    raise ValueError(f"invalid alias '{new}' (expected name/role@tag)")
+                data["aliases"][new] = {"sha256": sha, "since": since, "note": note, "history": history}
+                self._save(data)
+                return
+        self.set_alias(new, sha, note)
+
     def alias_detail(self, alias: str) -> dict[str, Any]:
         """Current target (since when, why) and the earlier targets of an alias, newest first."""
         a = self._load()["aliases"].get(alias)
@@ -210,6 +220,18 @@ class ModelRegistry:
             "note": a.get("note"),
             "history": list(reversed(a.get("history", []))),
         }
+
+    def linked_at(self, alias: str, when: datetime, imported: timedelta = timedelta()) -> str:
+        """The checkpoint the alias pointed at then (before the first link: the first one). ``imported``: a
+        package import that linked another one within that time after ``when`` counts as done already."""
+        d = self.alias_detail(alias)
+        links = [d, *d["history"]]  # newest first
+        for x in links:
+            since = datetime.fromisoformat(x["since"]) if x.get("since") else None
+            late = imported if str(x.get("note") or "").startswith("import (") else timedelta()
+            if since is None or since <= when + late:
+                return str(x["sha256"])
+        return str(links[-1]["sha256"])
 
     # -- what is inside a checkpoint --------------------------------------------------------------
     def path(self, sha: str) -> Path:
@@ -228,10 +250,64 @@ class ModelRegistry:
             return info
         info = checkpoint_info(self.path(sha))
         cache.parent.mkdir(parents=True, exist_ok=True)
-        tmp = cache.with_suffix(".tmp")
+        tmp = cache.with_suffix(f".{threading.get_ident()}.tmp")  # two threads may read the same new one
         tmp.write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
-        _replace(tmp, cache)
+        replace_file(tmp, cache)
         return info
+
+    def class_names(self, sha: str) -> dict[int, tuple[str, str | None]]:
+        """Every class of a checkpoint: id -> (the name it was trained with, the name it has now; None = it is
+        switched off). They differ only in a copy made by :meth:`with_classes`."""
+        info = self.info(sha)
+        now: dict[int, str] = info["names"]
+        trained = {int(k): v for k, v in (info.get("trained_names") or now).items()}
+        return {i: (n, now.get(i)) for i, n in sorted(trained.items())}
+
+    def check_names(self, sha: str, classes: dict[int, str | None]) -> dict[int, str | None]:
+        """All class names of the checkpoint after these changes (id -> new name, None = not used)."""
+        from aikensa.inference.checkpoint import UNUSED
+
+        info = self.info(sha)
+        new = {i: now for i, (_, now) in self.class_names(sha).items()}
+        if info["task"] not in ("detect", "classify"):
+            raise ValueError(f"the classes of a '{info['task']}' model cannot be changed")
+        if bad := sorted(set(classes) - set(new)):
+            raise ValueError(f"the model has no class id {', '.join(map(str, bad))}")
+        for i, name in classes.items():
+            if name is None and info["task"] != "detect":
+                raise ValueError("only a detector can leave a class out")
+            if name is not None and (not name.strip() or len(name) > 80 or name.startswith(UNUSED)):
+                raise ValueError(f"'{name}' cannot be a class name")
+            new[i] = None if name is None else name.strip()
+        used = [n for n in new.values() if n is not None]
+        if not used:
+            raise ValueError("at least one class must be used")
+        if twice := sorted({n for n in used if used.count(n) > 1}):
+            raise ValueError(f"two classes would have the name {', '.join(twice)}")
+        return new
+
+    def with_classes(self, sha: str, classes: dict[int, str | None]) -> ModelEntry:
+        """The same model with other class names (None = not used): a copy in the store with its own SHA-256,
+        linked, published and rolled back like any model. One that exists already is taken again."""
+        from aikensa.inference.checkpoint import class_copy
+
+        new = self.check_names(sha, classes)
+        if new == {i: now for i, (_, now) in self.class_names(sha).items()}:
+            return self.entry(sha)
+        base = str(self.info(sha).get("names_from") or sha)
+        source = f"class names changed: {base}"
+        for e in self.entries():
+            made = e.sha256 == base or e.source == source
+            if made and new == {i: now for i, (_, now) in self.class_names(e.sha256).items()}:
+                return e
+        src = self.path(sha)
+        stem = src.stem.split("-", 1)[-1].removesuffix("_classes")
+        tmp = self.dir / "incoming" / f"{sha[:12]}-{os.getpid()}-{threading.get_ident()}.pt"
+        try:
+            class_copy(src, sha, new, tmp)
+            return self.add(tmp, source=source, name=f"{stem}_classes.pt")
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def alias_of(self, sha: str) -> list[str]:
         return sorted(a for a, s in self.aliases().items() if s == sha)

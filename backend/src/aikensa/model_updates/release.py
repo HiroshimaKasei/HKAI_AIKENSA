@@ -51,7 +51,9 @@ class ReleasedModel(_M):
 
 class Release(_M):
     format: Literal["aikensa-models"] = "aikensa-models"
-    schema_: Literal[1] = Field(1, alias="schema")
+    # 2 (2026-12-22): parts name their classes by name, a model may order its ids anew. A program that still
+    # reads ids refuses a list with 2 and keeps its models until it is updated.
+    schema_: Literal[1, 2] = Field(2, alias="schema")
     number: int = Field(ge=1)
     created_at: str
     publisher: str

@@ -6,6 +6,7 @@ import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { uiLang } from "@/i18n";
+import { AgcHealthRow, AgcPartBar } from "@/components/AgcDashboard";
 import { EventList } from "@/components/EventList";
 import { FitScreen, useFitScreen } from "@/components/FitScreen";
 import { IoBits } from "@/components/IoBits";
@@ -78,12 +79,15 @@ export function DashboardPage() {
               <IconChevronRight size={18} />
             </ActionIcon>
           </Group>
-          <Group gap="xs" wrap="nowrap">
-            <Text c="dimmed">{t("dashboard.triggers")}</Text>
-            <Text fw={700} size="xl">
-              {status.trigger_count}
-            </Text>
-          </Group>
+          {/* the AGC line (branch agc) has no inspect button, no 日常点検 and no SiO inputs of its own */}
+          {!status.agc && (
+            <Group gap="xs" wrap="nowrap">
+              <Text c="dimmed">{t("dashboard.triggers")}</Text>
+              <Text fw={700} size="xl">
+                {status.trigger_count}
+              </Text>
+            </Group>
+          )}
         </Group>
       </Group>
       {error && (
@@ -93,7 +97,7 @@ export function DashboardPage() {
       )}
       <ModelUpdateNotice />
       <PartUpdateNotice />
-      {sum && isToday && <CurrentPartBar prod={prod} sum={sum} lang={lang} />}
+      {sum && isToday && (status.agc ? <AgcPartBar sum={sum} lang={lang} /> : <CurrentPartBar prod={prod} sum={sum} lang={lang} />)}
       {sum && <KpiRow sum={sum} />}
 
       {/* the free height: chart + parts (left), NG reasons + I/O + events (right) */}
@@ -113,13 +117,15 @@ export function DashboardPage() {
         </Stack>
         <Stack gap="sm" mih={0}>
           {sum && <ReasonsCard sum={sum} lang={lang} />}
-          <Card withBorder padding="sm">
-            <Group justify="space-between" mb="xs">
-              <Text fw={600}>{t("dashboard.io")}</Text>
-              {status.io && <StateBadge state={status.io.connected ? "connected" : "disconnected"} />}
-            </Group>
-            {status.io && <IoBits bits={status.io.inputs} prefix="IN" highlight={status.io.trigger_bit} />}
-          </Card>
+          {!status.agc && (
+            <Card withBorder padding="sm">
+              <Group justify="space-between" mb="xs">
+                <Text fw={600}>{t("dashboard.io")}</Text>
+                {status.io && <StateBadge state={status.io.connected ? "connected" : "disconnected"} />}
+              </Group>
+              {status.io && <IoBits bits={status.io.inputs} prefix="IN" highlight={status.io.trigger_bit} />}
+            </Card>
+          )}
           <Card
             withBorder
             padding="sm"
@@ -133,7 +139,7 @@ export function DashboardPage() {
         </Stack>
       </Box>
 
-      {sum && isToday && <HealthRow sum={sum} prod={prod} status={status} />}
+      {sum && isToday && (status.agc ? <AgcHealthRow sum={sum} status={status} /> : <HealthRow sum={sum} prod={prod} status={status} />)}
     </FitScreen>
   );
 }

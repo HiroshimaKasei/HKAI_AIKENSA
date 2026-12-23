@@ -25,6 +25,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import { type ClassEdits, doubleNames, ModelClasses } from "@/components/ModelClasses";
+import { ModelCompare } from "@/components/ModelCompare";
 import { PartSelect } from "@/components/PartSelect";
 import { api, type ModelDetail } from "@/api/client";
 import { partOptions } from "@/partLabel";
@@ -56,6 +58,12 @@ export function ModelImportPanel({
   const [slot, setSlot] = useState<string | null>(initialSlot);
   const [note, setNote] = useState("");
   const [force, setForce] = useState(false);
+  const [keep, setKeep] = useState(true); // parts that need a class the model lacks keep the one they have
+  // other names for classes of the model, for this model on this slot only
+  const target = `${part}|${slot}|${sha}`;
+  const [edited, setEdited] = useState<{ target: string; classes: ClassEdits }>({ target, classes: {} });
+  const classes = edited.target === target ? edited.classes : {};
+  const changed = Object.keys(classes).length > 0;
 
   const upload = useMutation({
     mutationFn: (f: File) => api.importModel(f),
@@ -70,11 +78,20 @@ export function ModelImportPanel({
     enabled: part != null,
   });
   const slotInfo = slots.data?.models.find((m) => m.name === slot);
-  const check = useQuery({
-    queryKey: ["assign-check", part, slot, sha],
-    queryFn: () => api.assignModel({ recipe_id: part ?? "", model: slot ?? "", sha256: sha ?? "", dry_run: true, force: false }),
+  const dryRun = (names: ClassEdits | null) =>
+    api.assignModel({ recipe_id: part ?? "", model: slot ?? "", sha256: sha ?? "", dry_run: true, force: false, classes: names, keep_others: keep });
+  const asIs = useQuery({
+    queryKey: ["assign-check", part, slot, sha, keep],
+    queryFn: () => dryRun(null),
     enabled: part != null && slot != null && sha != null,
   });
+  const twice = asIs.data ? doubleNames(asIs.data, classes).length > 0 : false;
+  const withNames = useQuery({
+    queryKey: ["assign-check", part, slot, sha, keep, classes],
+    queryFn: () => dryRun(classes),
+    enabled: asIs.data != null && changed && !twice,
+  });
+  const check = changed ? withNames : asIs;
   const alias = slotInfo?.alias ?? null;
   const history = useQuery({
     queryKey: ["alias", alias],
@@ -88,7 +105,7 @@ export function ModelImportPanel({
     }
   };
   const link = useMutation({
-    mutationFn: (target: { sha: string; note: string; force: boolean }) =>
+    mutationFn: (target: { sha: string; note: string; force: boolean; classes?: ClassEdits; keep?: boolean }) =>
       api.assignModel({
         recipe_id: part ?? "",
         model: slot ?? "",
@@ -96,8 +113,11 @@ export function ModelImportPanel({
         note: target.note || null,
         force: target.force,
         dry_run: false,
+        classes: target.classes ?? null,
+        keep_others: target.keep ?? false,
       }),
-    onSuccess: () => {
+    onSuccess: (done, asked) => {
+      if (asked.classes) setSha(done.new_sha256); // the copy with these names
       setNote("");
       setForce(false);
       refresh();
@@ -106,7 +126,7 @@ export function ModelImportPanel({
 
   const chosen: ModelDetail | undefined = all.data?.find((m) => m.sha256 === sha);
   const c = check.data;
-  const same = c != null && c.current_sha256 === c.new_sha256;
+  const same = c != null && c.current_sha256 === c.new_sha256 && !changed;
 
   return (
     <Stack>
@@ -213,6 +233,16 @@ export function ModelImportPanel({
                 </Alert>
               )}
               {check.error && <Alert color="red">{String(check.error.message)}</Alert>}
+              {asIs.data && (
+                <ModelClasses
+                  check={asIs.data}
+                  edits={classes}
+                  onChange={(next) => {
+                    setEdited({ target, classes: next });
+                    setForce(false);
+                  }}
+                />
+              )}
               {c && (
                 <Stack gap="xs">
                   <Group gap="xs">
@@ -224,6 +254,15 @@ export function ModelImportPanel({
                       {short(c.current_sha256)} → {short(c.new_sha256)}
                     </Text>
                   </Group>
+                  <ModelCompare check={c} />
+                  {c.comparison?.some((r) => r.used && r.status === "missing") && (
+                    <Text fz="sm">
+                      {t("models.useAs.notThere")}{" "}
+                      <Anchor component={Link} to={`/engineering/parts?part=${encodeURIComponent(part ?? "")}`} fz="sm">
+                        {t("models.slotOffOpen")}
+                      </Anchor>
+                    </Text>
+                  )}
                   {c.classes.length > 0 && (
                     <Table fz="xs" striped withTableBorder>
                       <Table.Tbody>
@@ -253,6 +292,17 @@ export function ModelImportPanel({
                       {w}
                     </Alert>
                   ))}
+                  {c.apart.length > 0 && !same && (
+                    <Checkbox
+                      label={t("models.keepOthers", { parts: c.apart.join(", ") })}
+                      description={t("models.keepOthersHelp")}
+                      checked={keep}
+                      onChange={(e) => {
+                        setKeep(e.currentTarget.checked);
+                        setForce(false);
+                      }}
+                    />
+                  )}
                   {c.blocking.length === 0 && c.warnings.length > 0 && (
                     <Checkbox label={t("models.forceLink")} checked={force} onChange={(e) => setForce(e.currentTarget.checked)} />
                   )}
@@ -269,13 +319,20 @@ export function ModelImportPanel({
                       leftSection={<IconLink size={16} />}
                       disabled={same || c.blocking.length > 0 || (c.warnings.length > 0 && !force)}
                       loading={link.isPending}
-                      onClick={() => link.mutate({ sha: c.new_sha256, note, force })}
+                      onClick={() => link.mutate({ sha: c.new_sha256, note, force, classes: changed ? classes : undefined, keep })}
                     >
                       {same ? t("models.alreadyLinked") : t("models.linkButton")}
                     </Button>
                   </Group>
                   {link.error && <Alert color="red">{String(link.error.message)}</Alert>}
-                  {link.data?.applied && <Alert color="green">{t("models.linked", { alias: link.data.alias })}</Alert>}
+                  {link.data?.applied && (
+                    <Alert color="green">
+                      {t("models.linked", { alias: link.data.alias })}
+                      {link.variables?.keep && link.data.apart.length > 0 && (
+                        <Text fz="sm">{t("models.keptOthers", { parts: link.data.apart.join(", ") })}</Text>
+                      )}
+                    </Alert>
+                  )}
                 </Stack>
               )}
             </Stack>

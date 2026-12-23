@@ -72,7 +72,7 @@ const HELP: [string, string][] = [
 /** Tabs with a section of their own: settings tabs keep their name, part sections are parts-<ptab>. */
 const SETTINGS_TABS = ["pc", "cameras", "image", "plc", "agc", "dio", "display", "metrics", "storage", "share", "mysql", "updates", "sam", "assistant", "agents", "lock"];
 const PART_TABS = ["basic", "area", "clips", "detect"];
-function helpLink(pathname: string, search: string, agc = false): string {
+function helpLink(pathname: string, search: string): string {
   if (pathname.startsWith("/help")) return "/help";
   const hit = HELP.find(([p]) => pathname === p || pathname.startsWith(p + "/"));
   const [doc, base] = (hit?.[1] ?? (pathname === "/" ? "worker#dashboard" : "worker")).split("#");
@@ -81,13 +81,6 @@ function helpLink(pathname: string, search: string, agc = false): string {
   const tab = q.get("tab") ?? "";
   const ptab = q.get("ptab") ?? "";
   if (pathname === "/settings" && SETTINGS_TABS.includes(tab)) section = tab;
-  if (agc) {
-    // AGC machine (branch agc): its own sections
-    if (pathname === "/inspection" || pathname === "/parts" || pathname === "/results") section = "inspection-agc";
-    if (pathname === "/io") section = "io-agc";
-    if (pathname === "/engineering/parts") section = "parts-agc";
-    if (pathname === "/engineering/setup") section = "setup-agc";
-  }
   if (pathname === "/engineering/parts") {
     if (tab === "transfer" || tab === "assets") section = tab;
     else if (PART_TABS.includes(ptab)) section = `parts-${ptab}`;
@@ -136,6 +129,10 @@ const ENGINEERING: NavItem[] = [
   { to: "/settings", key: "settings", icon: <IconSettings size={20} /> },
   { to: "/system", key: "system", icon: <IconInfoCircle size={20} /> },
 ];
+
+/** The AGC line (branch agc) has no 日常点検 and no merged canvas: its positions are cut from the camera picture, and its
+ * part editor tests a part itself. */
+const NOT_ON_AGC = ["/daily-check", "/engineering/detection", "/engineering/calibration"];
 
 // while engineering is locked: one entry to the unlock screen instead of the section
 const LOCKED: NavItem[] = [{ to: "/engineering", key: "engineerMode", icon: <IconLock size={20} /> }];
@@ -205,6 +202,7 @@ export function AppLayout() {
   useEngineeringActivity();
   const [chatWanted, setChatWanted] = useState(false);
   const chat = chatWanted && !!assistant?.enabled;
+  const forLine = (items: NavItem[]) => (status?.agc ? items.filter((i) => !NOT_ON_AGC.includes(i.to)) : items);
 
   return (
     <AppShell
@@ -228,7 +226,14 @@ export function AppLayout() {
               state={wsState}
               label={`${t("app.backend")}: ${t(`state.${wsState}`)}`}
             />
-            {status?.io && (
+            {/* the AGC line talks to its PLC over Modbus; its SiO unit (設定 → DIO) is optional */}
+            {status?.agc && (
+              <StateBadge
+                state={status.agc.plc_connected ? "connected" : "disconnected"}
+                label={`PLC: ${t(status.agc.plc_connected ? "state.connected" : "state.disconnected")}`}
+              />
+            )}
+            {status?.io && !status.agc && (
               <StateBadge
                 state={status.io.connected ? "connected" : "disconnected"}
                 label={`I/O: ${t(status.io.connected ? "state.connected" : "state.disconnected")}`}
@@ -243,7 +248,7 @@ export function AppLayout() {
             ))}
             <Button
               component={Link}
-              to={helpLink(pathname, search, !!status?.agc)}
+              to={helpLink(pathname, search)}
               size="xs"
               variant="light"
               leftSection={<IconBook2 size={16} />}
@@ -276,12 +281,8 @@ export function AppLayout() {
 
       <AppShell.Navbar p="xs">
         <AppShell.Section grow component={ScrollArea}>
-          {/* the AGC line (branch agc) has no 日常点検 */}
-          <NavSection
-            title={t("nav.production")}
-            items={status?.agc ? PRODUCTION.filter((i) => i.to !== "/daily-check") : PRODUCTION}
-          />
-          {engineering && <NavSection title={t("nav.engineering")} items={unlocked ? ENGINEERING : LOCKED} />}
+          <NavSection title={t("nav.production")} items={forLine(PRODUCTION)} />
+          {engineering && <NavSection title={t("nav.engineering")} items={unlocked ? forLine(ENGINEERING) : LOCKED} />}
         </AppShell.Section>
         <AppShell.Section
           pt="sm"

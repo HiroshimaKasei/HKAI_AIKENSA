@@ -2,8 +2,8 @@
 ``parts_config/AGC/JXX_KENSA.py``).
 
 1. vertical band (top / bottom / top half; only when ``crop_height`` is smaller than the strip) + side trims;
-2. left and right end tiles (``left_width`` / ``right_width``): a keypoint model finds class 0 and class 1;
-   Δx = x(class 1) - x(class 0), each the mean of the keypoints of the best detection of its class
+2. left and right end tiles (``left_width`` / ``right_width``): a keypoint model finds two classes (named in
+   the part file: WS, MARKER); Δx = x(second) - x(first), each the mean of the keypoints of its best detection
    (best = mean keypoint confidence, else box confidence; below ``yolo_conf`` is ignored). OK when Δx lies in
    the side's ``dx_range``; a class not found = NG (``missing``);
 3. optional centre tiles between the two end tiles: a classifier per tile, every tile must be ``ok_class``;
@@ -36,7 +36,7 @@ class SideResult:
     found: bool = False  # both classes found
     dx_range: tuple[float, float] = (0.0, 0.0)
     roi: tuple[int, int, int, int] = (0, 0, 0, 0)  # x, y, w, h in the strip
-    points: dict[int, tuple[float, float]] = field(default_factory=dict)  # class -> (x, y) used
+    points: dict[int, tuple[float, float]] = field(default_factory=dict)  # 0 = first, 1 = second -> (x, y)
 
     @property
     def state(self) -> str:
@@ -151,10 +151,16 @@ def _pad(img: np.ndarray, pad: Pad) -> np.ndarray:
 
 # -- sides -------------------------------------------------------------------------------------------
 def best_points(
-    found: list[PoseInstance], offset: tuple[int, int], pad: Pad, tile_wh: tuple[int, int], min_conf: float
+    found: list[PoseInstance],
+    offset: tuple[int, int],
+    pad: Pad,
+    tile_wh: tuple[int, int],
+    min_conf: float,
+    classes: tuple[str, str] | None = None,
 ) -> dict[int, tuple[float, float]]:
-    """Per class: mean keypoint (strip px) of its best detection. Keypoints are moved back from the padded
-    tile to the strip and clamped to the tile (legacy ``_extract_pose_from_results_with_unpad``)."""
+    """0 = the first, 1 = the second of ``classes`` (None: the model's class ids 0 and 1) -> mean keypoint
+    (strip px) of its best detection. Keypoints are moved back from the padded tile to the strip and clamped
+    to the tile (legacy ``_extract_pose_from_results_with_unpad``)."""
     ox, oy = offset
     pt, _pb, pl, _pr = pad
     tw, th = tile_wh
@@ -167,7 +173,12 @@ def best_points(
         score = float(np.nanmean(kconf)) if not np.all(np.isnan(kconf)) else float(inst.box.conf)
         if score < min_conf:
             continue
-        cls = int(inst.box.cls)
+        if classes is None:
+            cls = int(inst.box.cls)
+        elif inst.box.name in classes:
+            cls = classes.index(inst.box.name)
+        else:
+            continue
         if cls in best and best[cls][0] >= score:
             continue
         x = np.clip(kp[:, 0] - pl + ox, ox, ox + tw)
@@ -197,7 +208,7 @@ def check_side(
         imgsz=phase.imgsz_side,
         max_det=2,
     )
-    pts = best_points(found, (roi[0], roi[1]), side.pad, (roi[2], roi[3]), phase.yolo_conf)
+    pts = best_points(found, (roi[0], roi[1]), side.pad, (roi[2], roi[3]), phase.yolo_conf, side.classes)
     out.points = pts
     out.found = 0 in pts and 1 in pts
     if out.found:

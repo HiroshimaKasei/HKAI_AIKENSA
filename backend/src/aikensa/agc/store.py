@@ -306,6 +306,15 @@ class AgcStore:
         ]
         return AgcCounters(part, lot, lot_pair, Pair(max(0, ok + aok), max(0, ng + ang)))
 
+    def day_counts(self, day: str) -> list[dict[str, Any]]:
+        """The counted trays of a day (YYYY-MM-DD) in time order."""
+        rows = self._q(
+            "SELECT partName, lotNumber, serialNumber, ok_add, ng_add, timestamp FROM agc_counts"
+            " WHERE substr(timestamp,1,10)=? ORDER BY timestamp, id",
+            (day,),
+        )
+        return [dict(r) for r in rows]
+
     def today_total(self, parts: list[int], today: date | None = None) -> int:
         """本日合計: OK + NG positions of today over the given parts (legacy: partName IN (5, 6, 7, 8))."""
         if not parts:

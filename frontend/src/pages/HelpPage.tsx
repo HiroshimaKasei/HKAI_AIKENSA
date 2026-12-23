@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { asDoc, asLang, manualImages, manualPdf, manualText, type ManualDoc } from "@/help/content";
 import { headings, Markdown } from "@/help/markdown";
+import { useStatus } from "@/hooks/useStatus";
 import "@/help/manual.css";
 
 /** 取扱説明書: the manual for workers (作業者向け) and engineers (エンジニア向け), in the UI language.
@@ -15,7 +16,8 @@ export function HelpPage() {
   const { hash } = useLocation();
   const doc = asDoc(params.get("doc"));
   const lang = asLang(i18n.language);
-  const md = manualText(doc, lang);
+  const agc = !!useStatus().data?.agc; // its own worker manual, pictures and PDFs
+  const md = manualText(doc, lang, agc);
   const toc = useMemo(() => headings(md).filter((h) => h.level === 2 || h.level === 3), [md]);
   const [zoom, setZoom] = useState<{ src: string; caption: string } | null>(null);
   const [active, setActive] = useState<string | null>(null);
@@ -29,7 +31,7 @@ export function HelpPage() {
     }
     const timer = window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: "start" }), 50);
     return () => window.clearTimeout(timer);
-  }, [hash, doc, lang]);
+  }, [hash, doc, lang, agc]);
 
   // the section being read is marked in the table of contents
   useEffect(() => {
@@ -88,7 +90,7 @@ export function HelpPage() {
           />
           <Button
             component="a"
-            href={manualPdf(doc, lang)}
+            href={manualPdf(doc, lang, agc)}
             target="_blank"
             variant="light"
             leftSection={<IconFileTypePdf size={18} />}
@@ -140,7 +142,7 @@ export function HelpPage() {
         <Box className="manual" style={{ flex: 1, minWidth: 0 }} pb={120}>
           <Markdown
             md={md}
-            imageBase={manualImages(lang)}
+            imageBase={manualImages(lang, agc)}
             onImage={(src, caption) => setZoom({ src, caption })}
             labels={{
               note: t("help.note"),

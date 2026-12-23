@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from aikensa.assistant.local import tools
 from aikensa.assistant.local.llama import Answer, LlamaError, LlamaServer, Stopped
 from aikensa.assistant.local.numbers import Known, Sentences
+from aikensa.assistant.manual import for_machine, manual_file
 
 if TYPE_CHECKING:
     from aikensa.api.deps import AppState
@@ -178,10 +179,10 @@ class Chat:
 
     # -- what it is given --------------------------------------------------------------------------
     def prompt(self, lang: str, operate: bool = False) -> Prompt:
-        paths = self.state.runtime.paths
+        paths, agc = self.state.runtime.paths, self.state.runtime.config.agc is not None
         files = (
             paths.assistant_dir / f"{lang}.md",
-            paths.manual_dir / f"worker.{lang}.md",
+            manual_file(paths.manual_dir, "worker", lang, agc),
             paths.reasons_file,
         )
         stamp = tuple(f.stat().st_mtime for f in files)
@@ -194,7 +195,7 @@ class Chat:
         rule_2, remind_2 = sections[5:7] if operate else sections[3:5]
         rules, reminder = _fill(rules, operating=rule_2), _fill(reminder, operating=remind_2)
         about = m.group(1) if (m := re.search(r"<about>\n(.*?)</about>", rules, re.S)) else ""
-        manual = plain_manual(files[1].read_text(encoding="utf-8"))
+        manual = plain_manual(for_machine(files[1].read_text(encoding="utf-8"), agc))
         cat = self.state.runtime.inspector.library.reasons
         texts = {code: cat.text(code) for code in cat.reasons} if cat else {}
         names = {code: t for code, x in texts.items() if (t := x.get(lang) or x.get("en"))}

@@ -33,6 +33,7 @@ import { api, type ModelInfo, type ModelUpdateSlot, type PartStatus } from "@/ap
 import { ModelImportPanel } from "@/components/ModelImportPanel";
 import { ModelPublishPanel } from "@/components/ModelPublishPanel";
 import { ModelUpdateBar, STATE_COLOR, useModelUpdates } from "@/components/ModelUpdateParts";
+import { useStatus } from "@/hooks/useStatus";
 import { partOptions } from "@/partLabel";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -483,20 +484,31 @@ function PartCheck({ part, setPart }: { part: string | null; setPart: (id: strin
 export function ModelsPage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") ?? "status";
+  // the AGC machine (branch agc) has part files of its own: only the list of models fits it
+  const agc = !!useStatus().data?.agc;
+  const tab = agc ? "registered" : (params.get("tab") ?? "status");
   const [part, setPart] = useState<string | null>(params.get("part")); // ?part=: opened from a part's check
   const setTab = (v: string | null) => setParams({ tab: v ?? "status" }, { replace: true });
   return (
     <Stack>
       <Title order={2}>{t("nav.models")}</Title>
-      {tab !== "publish" && <ModelUpdateBar />}
+      {tab !== "publish" && !agc && <ModelUpdateBar />}
+      {agc && (
+        <Text size="sm" c="dimmed">
+          {t("agc.modelsHelp")} <Code>aikensa models add &lt;file.pt&gt; --alias AGCJ59JRH/tape_left@current</Code>
+        </Text>
+      )}
       <Tabs value={tab} onChange={setTab} keepMounted={false}>
         <Tabs.List mb="md">
-          <Tabs.Tab value="status">{t("models.statusTab")}</Tabs.Tab>
+          {!agc && <Tabs.Tab value="status">{t("models.statusTab")}</Tabs.Tab>}
           <Tabs.Tab value="registered">{t("models.registered")}</Tabs.Tab>
-          <Tabs.Tab value="part">{t("models.byPart")}</Tabs.Tab>
-          <Tabs.Tab value="import">{t("models.importTab")}</Tabs.Tab>
-          <Tabs.Tab value="publish">{t("modelUpdates.publishTab")}</Tabs.Tab>
+          {!agc && (
+            <>
+              <Tabs.Tab value="part">{t("models.byPart")}</Tabs.Tab>
+              <Tabs.Tab value="import">{t("models.importTab")}</Tabs.Tab>
+              <Tabs.Tab value="publish">{t("modelUpdates.publishTab")}</Tabs.Tab>
+            </>
+          )}
         </Tabs.List>
         <Tabs.Panel value="status">
           <PartStatusTable

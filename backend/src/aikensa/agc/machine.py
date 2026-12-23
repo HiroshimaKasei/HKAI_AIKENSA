@@ -13,18 +13,21 @@ import shutil
 import subprocess
 import threading
 import time
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from aikensa.agc.class_names import name_classes, named, unknown_classes, uses_ids
 from aikensa.agc.controller import AgcController, AgcHooks
 from aikensa.agc.modbus import ModbusServer, RegisterBank
 from aikensa.agc.mysql import AgcMySql
 from aikensa.agc.parts import CHECK_PHASES, AgcPart, AgcParts, Phase, load_part, save_part
 from aikensa.agc.registers import RegisterMap, decode, encode_ascii, load_register_map, split_number
 from aikensa.agc.store import AgcStore
+from aikensa.agc.summary import production_summary
 from aikensa.agc.tray import inspect_tray, tray_marker_images
 from aikensa.domain.station import AgcSettingsFile, AgcStationConfig
 from aikensa.imageio import encode_jpeg
@@ -65,6 +68,7 @@ class AgcMachine:
         self.rt = rt
         self.cfg: AgcStationConfig = rt.config.agc
         self.map: RegisterMap = load_register_map(rt.paths.agc_registers_file)
+        self._class_names: dict[str, dict[int, str]] = {}  # per checkpoint (SHA-256)
         self.bank = RegisterBank(self.map.size)
         self.parts = AgcParts(rt.paths.agc_parts_dir)
         self.store = AgcStore(rt.paths.resolve_data(rt.config.storage.db_file))
@@ -101,6 +105,7 @@ class AgcMachine:
 
     # -- lifecycle ------------------------------------------------------------------------------------
     def start(self) -> None:
+        name_classes(self.rt.paths.agc_parts_dir, self.rt.inspector.registry)  # older files list class ids
         self.server.start()
         self.controller.start()
         self.mysql.start()
@@ -125,8 +130,24 @@ class AgcMachine:
         return img
 
     def _models(self, part: AgcPart) -> dict[str, ModelHandle]:
+        """The models of the checks that run. One without a class the part names is refused (the tray is NG
+        with this reason): its Δx would be measured between other things."""
         reg = self.rt.inspector.registry
-        return {name: reg.handle(name, ref) for name, ref in part.models.items() if self._used(part, name)}
+        out = {name: reg.handle(name, ref) for name, ref in part.models.items() if self._used(part, name)}
+        for name, h in out.items():
+            if missing := self._missing_classes(part, name, h.sha256):
+                raise ValueError(f"model {part.models[name].alias} has no class {', '.join(missing)}")
+        return out
+
+    def _missing_classes(self, part: AgcPart, name: str, sha256: str) -> list[str]:
+        try:
+            names = self._class_names.get(sha256)
+            if names is None:
+                info = self.rt.inspector.registry.info(sha256)
+                names = self._class_names[sha256] = {int(k): str(n) for k, n in info["names"].items()}
+        except Exception:  # a file that cannot be read: loading it says why
+            return []
+        return unknown_classes(part, name, names)
 
     @staticmethod
     def _used(part: AgcPart, name: str) -> bool:
@@ -271,6 +292,16 @@ class AgcMachine:
             "virtual_plc": self.cfg.virtual_plc,
         }
 
+    def production_summary(
+        self,
+        day: str,
+        now: datetime,
+        idle_gap_s: float,
+        reason_text: Callable[[str], Mapping[str, str | None]],
+    ) -> dict[str, Any]:
+        """The dashboard's numbers of a day (agc/summary.py)."""
+        return production_summary(self.store, self._parts(), day, now, idle_gap_s, reason_text)
+
     def setup_steps(self) -> list[dict[str, Any]]:
         """セットアップ on an AGC station: the PLC (Modbus server), the AGC part files and their models,
         MySQL. Same shape as :func:`aikensa.runtime.setup_status.setup_status` steps."""
@@ -296,17 +327,17 @@ class AgcMachine:
             parts.append(item("data/agc/parts", "todo", str(exc)))
         reg = self.rt.inspector.registry
         for p in files:
-            missing = []
+            missing, classes = [], 0
             for name, ref in p.models.items():
                 if not self._used(p, name):
                     continue
                 try:
-                    reg.handle(name, ref)
+                    classes += len(self._missing_classes(p, name, reg.handle(name, ref).sha256))
                 except Exception:
                     missing.append(name)
-            it = item(p.id, "todo" if missing else "ok", f"PLC {p.plc_code}")
-            if missing:  # shown as "未登録のモデル: …" in the screen's language
-                it.update(code="models", missing=missing, broken=[], classes=0)
+            it = item(p.id, "todo" if missing or classes else "ok", f"PLC {p.plc_code}")
+            if missing or classes:  # shown as "未登録のモデル: …" in the screen's language
+                it.update(code="models", missing=missing, broken=[], classes=classes)
             parts.append(it)
         ms = self.mysql.status()
         db = f"{ms['database']}.{ms['table']}"
@@ -390,9 +421,10 @@ class AgcMachine:
         f = self.rt.paths.agc_parts_dir.parent / "part_history" / part_id / f"{stamp}.yaml"
         if not f.is_file() or not stamp.replace("_", "").isdigit():
             raise KeyError(f"no saved version {stamp} of {part_id}")
-        return self.save_part(
-            part_id, load_part(f).model_dump(mode="json", by_alias=True), note=f"back to {stamp}"
-        )
+        old = load_part(f)
+        if uses_ids(old):  # a version from before the classes had names: of the models linked then
+            old = named(old, self.rt.inspector.registry, datetime.fromtimestamp(f.stat().st_mtime))
+        return self.save_part(part_id, old.model_dump(mode="json", by_alias=True), note=f"back to {stamp}")
 
     def frame_jpeg(self, width: int = 1536) -> tuple[bytes, tuple[int, int]]:
         """A fresh frame of the inspection camera (the editor draws the positions on it) and its full size."""

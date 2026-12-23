@@ -97,6 +97,7 @@ function CameraRoles({ data, fit = false }: { data: CameraSettings; fit?: boolea
     },
   });
 
+  const agc = !!useStatus().data?.agc; // cam1 inspects, cam2 only looks at the tape
   const options = data.devices.map((d) => ({
     value: d.serial,
     label: `${d.serial} — ${d.model}${d.supported ? "" : ` (${t("settings.unsupported")})`}`,
@@ -112,7 +113,7 @@ function CameraRoles({ data, fit = false }: { data: CameraSettings; fit?: boolea
     <Card withBorder>
       <Stack>
         <Group justify="space-between">
-          <Title order={4}>{t("settings.cameraRoles")}</Title>
+          <Title order={4}>{t(agc ? "settings.cameraRolesAgc" : "settings.cameraRoles")}</Title>
           {dirty && <Badge color="orange">{t("calib.adjUnsaved")}</Badge>}
         </Group>
         <Text size="sm" c="dimmed">
@@ -423,13 +424,15 @@ export function SettingsPage() {
           ) : (
             <Tabs.Tab value="plc">{t("settings.tabPlc")}</Tabs.Tab>
           )}
-          <Tabs.Tab value="display">{t("settings.tabDisplay")}</Tabs.Tab>
+          {/* not on the AGC line: the 検査 page's result time, SAM 2 for 日常点検, and sharing pictures / released
+              models, which go by the 2-camera line's inspections and part files */}
+          {!agc && <Tabs.Tab value="display">{t("settings.tabDisplay")}</Tabs.Tab>}
           <Tabs.Tab value="metrics">{t("settings.tabMetrics")}</Tabs.Tab>
           <Tabs.Tab value="storage">{t("settings.tabStorage")}</Tabs.Tab>
-          <Tabs.Tab value="share">{t("settings.tabShare")}</Tabs.Tab>
+          {!agc && <Tabs.Tab value="share">{t("settings.tabShare")}</Tabs.Tab>}
           <Tabs.Tab value="mysql">{t("settings.tabMysql")}</Tabs.Tab>
-          <Tabs.Tab value="updates">{t("settings.tabUpdates")}</Tabs.Tab>
-          <Tabs.Tab value="sam">{t("settings.tabSam")}</Tabs.Tab>
+          {!agc && <Tabs.Tab value="updates">{t("settings.tabUpdates")}</Tabs.Tab>}
+          {!agc && <Tabs.Tab value="sam">{t("settings.tabSam")}</Tabs.Tab>}
           <Tabs.Tab value="assistant">{t("settings.tabAssistant")}</Tabs.Tab>
           <Tabs.Tab value="agents">{t("settings.tabAgents")}</Tabs.Tab>
           <Tabs.Tab value="lock">{t("settings.tabLock")}</Tabs.Tab>
@@ -475,7 +478,7 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="display" style={panel}>
           <DisplayCard />
-          {!agc && <DailyRuleCard />}
+          <DailyRuleCard />
         </Tabs.Panel>
         <Tabs.Panel value="metrics" style={panel}>
           <MetricsCard />

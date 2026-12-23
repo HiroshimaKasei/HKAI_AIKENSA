@@ -148,7 +148,9 @@ def test_only_part_lists_of_known_publishers(maker: Pc, line: Pc, share: Path) -
 
 
 def write(pc: Pc, **changes: Any) -> None:
-    pc.part_file.write_text(yaml.safe_dump({**PART, **changes}, allow_unicode=True), encoding="utf-8")
+    """Change values of the part as it is on this PC (its classes may have names by now)."""
+    now = yaml.safe_load(pc.part_file.read_text("utf-8")) if pc.part_file.is_file() else PART
+    pc.part_file.write_text(yaml.safe_dump({**now, **changes}, allow_unicode=True), encoding="utf-8")
 
 
 def crop(pc: Pc) -> list[int]:

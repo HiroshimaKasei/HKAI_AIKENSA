@@ -72,7 +72,7 @@ function Verdicts({ ok, ng, recheck }: { ok: number; ng: number; recheck: number
   );
 }
 
-function fmtAgo(s: number | null | undefined, t: (k: string, o?: Record<string, unknown>) => string): string {
+export function fmtAgo(s: number | null | undefined, t: (k: string, o?: Record<string, unknown>) => string): string {
   if (s === null || s === undefined) return "—";
   if (s < 60) return t("metrics.agoSec", { n: Math.round(s) });
   if (s < 3600) return t("metrics.agoMin", { n: Math.floor(s / 60) });
@@ -83,7 +83,7 @@ function fmtAgo(s: number | null | undefined, t: (k: string, o?: Record<string, 
 export function useRefreshOnResult() {
   const qc = useQueryClient();
   useNewEvents((ev) => {
-    if (ev.type === "inspection.result") void qc.invalidateQueries({ queryKey: ["production", "summary"] });
+    if (ev.type === "inspection.result" || ev.type === "agc.result") void qc.invalidateQueries({ queryKey: ["production", "summary"] });
   });
 }
 
@@ -416,7 +416,7 @@ export function PartsTable({ sum, lang, fill = false }: { sum: ProductionSummary
   );
 }
 
-function Health({ ok, icon, children }: { ok: boolean | null; icon: ReactNode; children: ReactNode }) {
+export function Health({ ok, icon, children }: { ok: boolean | null; icon: ReactNode; children: ReactNode }) {
   const color = ok === null ? "dimmed" : ok ? "green" : "red";
   return (
     <Group gap={6} wrap="nowrap">
