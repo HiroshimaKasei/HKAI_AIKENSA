@@ -14,9 +14,11 @@ router = APIRouter(tags=["setup"])
 
 @router.get("/api/setup", response_model=SetupOut)
 async def get_setup(state: AppState = Depends(get_state)) -> SetupOut:
-    """The onboarding steps of this PC: install (GPU), cameras, lens calibration, homography, parts + models.
-    Each step is ok / warn / todo with one line per camera, profile or part."""
-    return SetupOut.model_validate(await run_in_threadpool(setup_status, state.runtime))
+    """The onboarding steps of this PC: install (GPU), cameras, lens calibration, homography, parts + models,
+    password. Each step is ok / warn / todo with one line per camera, profile or part."""
+    return SetupOut.model_validate(
+        await run_in_threadpool(setup_status, state.runtime, locked=state.lock.password_set)
+    )
 
 
 @router.get("/api/part-status", response_model=list[PartStatusOut])

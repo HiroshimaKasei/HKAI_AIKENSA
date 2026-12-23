@@ -8,9 +8,11 @@ DB. The MySQL outbox writer runs while the station runs.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
+from collections.abc import Callable
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -21,6 +23,7 @@ from aikensa.core import secrets
 from aikensa.core.events import EventBus
 from aikensa.core.paths import AppPaths
 from aikensa.domain.station import (
+    BrightnessFile,
     CameraAssignment,
     CameraConfig,
     CameraControls,
@@ -56,11 +59,14 @@ from aikensa.runtime.daily_gate import DailyGate
 from aikensa.runtime.gpu_priority import GpuPriority
 from aikensa.runtime.image_retention import ImageRetention
 from aikensa.runtime.local_settings import (
+    load_brightness,
     load_camera_controls,
     load_display,
     load_io_timing,
     load_metrics,
     load_mysql_connection,
+    move_camera_controls,
+    save_brightness,
     save_camera_assignment,
     save_camera_controls,
     save_display,
@@ -72,7 +78,8 @@ from aikensa.runtime.local_settings import (
 from aikensa.runtime.pc_station import base_station
 from aikensa.runtime.production import ProductionController
 from aikensa.runtime.sam_models import SamModels
-from aikensa.vision.white_balance import Rect, WhiteBalanceError, balance
+from aikensa.vision.gain_match import area_level, exposure_db, exposure_us, match_brightness
+from aikensa.vision.white_balance import AreaError, Rect, balance
 
 if TYPE_CHECKING:
     from aikensa.agc.machine import AgcMachine
@@ -97,6 +104,8 @@ class StationRuntime:
         self.cameras: dict[str, CameraStream] = {}
         self.io: IoMonitor | None = None
         self._lock = threading.Lock()
+        # the cameras share camera_controls.yaml: read, change and write it one at a time
+        self._controls_lock = threading.Lock()
         self._trigger_count = 0
         self._sdk_check: tuple[float, str | None] | None = None  # (when, IC4 SDK / driver problem)
         self._started = False
@@ -235,7 +244,9 @@ class StationRuntime:
         rate = {cid: v for cid, v in fps.items() if cid not in ids or abs(v - base.camera(cid).fps) > 1e-9}
         assign = CameraAssignment(cameras=devices, rotate_180=rot, fps=rate, updated_at=datetime.now())
         new_cfg = apply_camera_assignment(base, assign)  # validates (unknown ids, duplicates)
-        new_cfg = with_local_controls(self.paths, new_cfg)  # controls belong to the role (cam1 / cam2)
+        with self._controls_lock:
+            move_camera_controls(self.paths, self.config, new_cfg)  # they follow the physical camera
+            new_cfg = with_local_controls(self.paths, new_cfg)
         changed = [
             c.id
             for c in new_cfg.cameras
@@ -269,6 +280,7 @@ class StationRuntime:
         saved = cfg.controls if isinstance(cfg, IC4CameraConfig) else CameraControls()
         live: list[dict[str, Any]] = []
         error = None
+        targets = load_brightness(self.paths, self.config.id)
         try:
             live = stream.call(lambda d: d.controls())
         except Exception as exc:  # not running / camera error: the page shows why
@@ -278,6 +290,9 @@ class StationRuntime:
             "driver": cfg.driver,
             "controls": live,
             "saved": saved.model_dump(exclude_none=True),
+            "target": targets.target,
+            "match_by": targets.by,
+            "white": {"r_g": targets.white_rg, "b_g": targets.white_bg},
             "error": error,
         }
 
@@ -290,10 +305,11 @@ class StationRuntime:
             raise ValueError(f"camera '{camera_id}' ({cfg.driver}) has no adjustable image controls")
         failed: list[str] = stream.call(lambda d: d.apply_controls(values))
         if save:
-            stored = load_camera_controls(self.paths, self.config.id) or CameraControlsFile()
-            merged = stored.cameras.get(camera_id, CameraControls()).merged(values).effective()
-            stored.cameras[camera_id] = merged
-            save_camera_controls(self.paths, self.config.id, stored)
+            with self._controls_lock:
+                stored = load_camera_controls(self.paths, self.config.id) or CameraControlsFile()
+                merged = stored.cameras.get(camera_id, CameraControls()).merged(values).effective()
+                stored.cameras[camera_id] = merged
+                save_camera_controls(self.paths, self.config.id, stored)
             with self._lock:
                 cams = [
                     c.model_copy(update={"controls": merged}) if c.id == camera_id else c
@@ -303,16 +319,117 @@ class StationRuntime:
             log.info("camera %s controls saved: %s", camera_id, merged.model_dump(exclude_none=True))
         return failed
 
-    def white_balance_area(self, camera_id: str, rect: Rect, save: bool = True) -> dict[str, Any]:
-        """Make the area ``rect`` (parts of the frame) neutral with the camera's balance ratios, auto white
-        balance off; ``save`` keeps the values for this station (locked: applied at every start)."""
+    @staticmethod
+    def _try_controls(
+        stream: CameraStream,
+    ) -> tuple[Callable[[CameraControls], None], Callable[[], np.ndarray]]:
+        """(set controls live, a picture taken with them)."""
+        last = stream.latest()
+        seq = [last.seq if last else -1]
+
+        def send(ctl: CameraControls) -> None:
+            failed = stream.call(lambda d: d.apply_controls(ctl))
+            if failed:
+                raise AreaError("refused", f"the camera refused {', '.join(failed)}")
+            now = stream.latest()
+            seq[0] = now.seq if now else -1
+
+        def frame() -> np.ndarray:
+            # a few frames after the change: the ones in the pipeline were taken with the old values
+            want = seq[0] + 3
+            f = None
+            while f is None or f.seq < want:
+                f = stream.wait_next(f.seq if f else seq[0], timeout=3.0)
+                if f is None:
+                    raise AreaError("no_frame", f"camera {stream.camera_id} gives no picture")
+            return f.image
+
+        return send, frame
+
+    def area_level(self, camera_id: str, rect: Rect) -> dict[str, Any]:
+        """Mean colour and brightness of an area of the newest picture (any camera driver)."""
+        f = self.camera(camera_id).latest()
+        if f is None:
+            raise AreaError("no_frame", f"camera {camera_id} gives no picture")
+        return dict(area_level(f.image, rect).as_dict())
+
+    def _keep_targets(self, **changes: Any) -> BrightnessFile:
+        """Targets of the matching used now: kept for this PC, all cameras."""
+        with self._controls_lock:
+            old = load_brightness(self.paths, self.config.id)
+            new = BrightnessFile.model_validate({**old.model_dump(), **changes})
+            if new != old:
+                save_brightness(self.paths, self.config.id, new)
+            return new
+
+    def match_brightness_area(
+        self, camera_id: str, rect: Rect, target: int, by: Literal["gain", "exposure"] = "gain"
+    ) -> dict[str, Any]:
+        """Change the gain or the exposure time (``by``) until the area ``rect`` has the brightness ``target``
+        (0-255), auto exposure and auto gain off, and save it for this camera. When the camera cannot get
+        there, it goes back to the values it had and nothing is saved but the target."""
+        stream = self.camera(camera_id)
+        cfg = self.config.camera(camera_id)
+        name = "gain_db" if by == "gain" else "exposure_us"
+        if not isinstance(cfg, IC4CameraConfig):
+            raise AreaError(f"no_{by}", f"camera '{camera_id}' ({cfg.driver}) has no {by}")
+        live = {c["name"]: c for c in stream.call(lambda d: d.controls()) if c.get("available")}
+        if name not in live:
+            raise AreaError(f"no_{by}", f"camera '{camera_id}' has no adjustable {by}")
+        had = CameraControls(
+            **{
+                n: live[n]["value"]
+                for n in ("exposure_auto", "exposure_us", "gain_auto", "gain_db")
+                if n in live
+            }
+        )
+        manual = had.model_copy(update={n: False for n in ("exposure_auto", "gain_auto") if n in live})
+        targets = self._keep_targets(target=target, by=by)
+        send, frame = self._try_controls(stream)
+        value, lo, hi = (float(live[name][k]) for k in ("value", "min", "max"))
+        to_db: Callable[[float], float] = float
+        from_db: Callable[[float], float] = float
+        if by == "exposure":
+            to_db, from_db = exposure_db, exposure_us
+            hi = max(min(hi, targets.exposure_max_us), value)  # the camera itself allows a minute
+
+        def back() -> None:
+            stream.call(lambda d: d.apply_controls(had))
+
+        try:
+            out = match_brightness(
+                frame,
+                lambda db: send(manual.model_copy(update={name: from_db(db)})),
+                to_db(value),
+                (to_db(lo), to_db(hi)),
+                rect,
+                target,
+            )
+        except Exception:
+            with contextlib.suppress(Exception):  # the first error is the one to show
+                back()
+            raise
+        found = from_db(float(out.pop("db")))  # type: ignore[arg-type]
+        if out["reached"]:
+            self.set_camera_controls(camera_id, manual.model_copy(update={name: found}), save=True)
+        else:
+            back()
+        log.info("camera %s: %d by %s (%g -> %g): %s", camera_id, target, by, value, found, out)
+        return {**out, "by": by, "value_before": value, "value": found, "saved": bool(out["reached"])}
+
+    def white_balance_area(
+        self, camera_id: str, rect: Rect, save: bool = True, white: tuple[float, float] | None = None
+    ) -> dict[str, Any]:
+        """Give the area ``rect`` (parts of the frame) the colour ``white`` (R / G, B / G; 1, 1 = neutral;
+        None = the one kept for this PC) with the camera's balance ratios, auto white balance off; ``save``
+        keeps the values for this station (locked: applied at every start)."""
         stream = self.camera(camera_id)
         cfg = self.config.camera(camera_id)
         if not isinstance(cfg, IC4CameraConfig):
-            raise WhiteBalanceError("no_wb", f"camera '{camera_id}' ({cfg.driver}) has no white balance")
+            raise AreaError("no_wb", f"camera '{camera_id}' ({cfg.driver}) has no white balance")
         live = {c["name"]: c for c in stream.call(lambda d: d.controls())}
         if not all(live.get(n, {}).get("available") for n in ("wb_red", "wb_blue")):
-            raise WhiteBalanceError("no_wb", f"camera '{camera_id}' has no adjustable white balance")
+            raise AreaError("no_wb", f"camera '{camera_id}' has no adjustable white balance")
         green = live.get("wb_green", {})
         current = (
             float(live["wb_red"]["value"]),
@@ -320,29 +437,20 @@ class StationRuntime:
             float(live["wb_blue"]["value"]),
         )
         limits = {n: (float(live[n]["min"]), float(live[n]["max"])) for n in ("wb_red", "wb_blue")}
-        seq = [stream.latest().seq if stream.latest() else -1]  # type: ignore[union-attr]
+        send, frame = self._try_controls(stream)
 
         def apply(v: tuple[float, float, float]) -> None:
             ctl = CameraControls(wb_auto=False, wb_red=v[0], wb_blue=v[2])
             if green.get("available"):
                 ctl = ctl.model_copy(update={"wb_green": v[1]})
-            failed = stream.call(lambda d: d.apply_controls(ctl))
-            if failed:
-                raise WhiteBalanceError("refused", f"the camera refused {', '.join(failed)}")
-            last = stream.latest()
-            seq[0] = last.seq if last else -1
+            send(ctl)
 
-        def frame() -> Any:
-            # a few frames after the change: the ones in the pipeline were taken with the old values
-            want = seq[0] + 3
-            f = None
-            while f is None or f.seq < want:
-                f = stream.wait_next(f.seq if f else seq[0], timeout=3.0)
-                if f is None:
-                    raise WhiteBalanceError("no_frame", f"camera {camera_id} gives no picture")
-            return f.image
-
-        out = balance(frame, apply, current, limits, rect)
+        if white is None:
+            kept = load_brightness(self.paths, self.config.id)
+            white = (kept.white_rg, kept.white_bg)
+        elif save:
+            self._keep_targets(white_rg=white[0], white_bg=white[1])
+        out = balance(frame, apply, current, limits, rect, white)
         values: dict[str, float] = out["values"]  # type: ignore[assignment]
         if save:
             keep = CameraControls(wb_auto=False, wb_red=values["wb_red"], wb_blue=values["wb_blue"])

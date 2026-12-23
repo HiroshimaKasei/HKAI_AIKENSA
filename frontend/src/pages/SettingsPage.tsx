@@ -35,6 +35,7 @@ import { AgcSettingsCards } from "@/components/AgcSettingsCard";
 import { DioSettingsCards } from "@/components/DioSettingsCard";
 import { AssistantSettingsPanel } from "@/components/AssistantSettingsCard";
 import { DailyRuleCard } from "@/components/DailyCheckNotice";
+import { LockSettingsCard } from "@/components/EngineeringLock";
 import { ImageSharePanel } from "@/components/ImageSharePanel";
 import { ModelUpdatesPanel } from "@/components/ModelUpdatesPanel";
 import { SamSettingsPanel } from "@/components/SamSettingsCard";
@@ -431,6 +432,7 @@ export function SettingsPage() {
           <Tabs.Tab value="sam">{t("settings.tabSam")}</Tabs.Tab>
           <Tabs.Tab value="assistant">{t("settings.tabAssistant")}</Tabs.Tab>
           <Tabs.Tab value="agents">{t("settings.tabAgents")}</Tabs.Tab>
+          <Tabs.Tab value="lock">{t("settings.tabLock")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="pc" style={panel}>
           <Card withBorder maw={900}>
@@ -498,6 +500,9 @@ export function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="agents" style={panel}>
           <AgentSettingsCard />
+        </Tabs.Panel>
+        <Tabs.Panel value="lock" style={panel}>
+          <LockSettingsCard />
         </Tabs.Panel>
       </Tabs>
     </FitScreen>

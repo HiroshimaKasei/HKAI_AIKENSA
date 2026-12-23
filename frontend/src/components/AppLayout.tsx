@@ -23,6 +23,7 @@ import {
   IconHistory,
   IconInfoCircle,
   IconListDetails,
+  IconLock,
   IconMoon,
   IconPlugConnected,
   IconRocket,
@@ -38,6 +39,7 @@ import { AgentScreen } from "@/components/AgentCard";
 import { AssistantButton } from "@/components/AssistantChat";
 import { AssistantFloat } from "@/components/AssistantFloat";
 import { AikensaLogo, CompanyLogo } from "@/components/Brand";
+import { LockButton } from "@/components/EngineeringLock";
 import { HeaderClock } from "@/components/HeaderClock";
 import { QuitButton } from "@/components/QuitButton";
 import { CameraProblems } from "@/components/CameraProblems";
@@ -45,6 +47,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NoNameBanner } from "@/components/NoNameBanner";
 import { NoPartsBanner } from "@/components/NoPartsBanner";
 import { useAssistantStatus } from "@/hooks/useConversation";
+import { isEngineeringPath, useEngineering, useEngineeringActivity } from "@/hooks/useEngineering";
 import { useEvents } from "@/hooks/useEvents";
 import { useStatus } from "@/hooks/useStatus";
 import { LANGS, setLanguage, type Lang } from "@/i18n";
@@ -67,7 +70,7 @@ const HELP: [string, string][] = [
   ["/system", "engineer#system"],
 ];
 /** Tabs with a section of their own: settings tabs keep their name, part sections are parts-<ptab>. */
-const SETTINGS_TABS = ["pc", "cameras", "image", "plc", "agc", "dio", "display", "metrics", "storage", "share", "mysql", "updates", "sam", "assistant", "agents"];
+const SETTINGS_TABS = ["pc", "cameras", "image", "plc", "agc", "dio", "display", "metrics", "storage", "share", "mysql", "updates", "sam", "assistant", "agents", "lock"];
 const PART_TABS = ["basic", "area", "clips", "detect"];
 function helpLink(pathname: string, search: string, agc = false): string {
   if (pathname.startsWith("/help")) return "/help";
@@ -134,6 +137,9 @@ const ENGINEERING: NavItem[] = [
   { to: "/system", key: "system", icon: <IconInfoCircle size={20} /> },
 ];
 
+// while engineering is locked: one entry to the unlock screen instead of the section
+const LOCKED: NavItem[] = [{ to: "/engineering", key: "engineerMode", icon: <IconLock size={20} /> }];
+
 function NavSection({ title, items }: { title: string; items: NavItem[] }) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
@@ -167,7 +173,13 @@ function NavSection({ title, items }: { title: string; items: NavItem[] }) {
               : undefined,
             label: { fontSize: "var(--mantine-font-size-md)", fontWeight: 500 },
           }}
-          active={it.to === "/" ? pathname === "/" : pathname.startsWith(it.to)}
+          active={
+            it.to === "/"
+              ? pathname === "/"
+              : it.to === "/engineering"
+                ? isEngineeringPath(pathname)
+                : pathname.startsWith(it.to)
+          }
           rightSection={
             it.phase ? (
               <Badge size="xs" variant="outline" color="gray">
@@ -189,6 +201,8 @@ export function AppLayout() {
   const { pathname, search } = useLocation();
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
   const assistant = useAssistantStatus();
+  const { data: engineering, unlocked } = useEngineering();
+  useEngineeringActivity();
   const [chatWanted, setChatWanted] = useState(false);
   const chat = chatWanted && !!assistant?.enabled;
 
@@ -254,6 +268,7 @@ export function AppLayout() {
                 <IconMoon size={16} />
               )}
             </ActionIcon>
+            <LockButton />
             <QuitButton />
           </Group>
         </Group>
@@ -266,7 +281,7 @@ export function AppLayout() {
             title={t("nav.production")}
             items={status?.agc ? PRODUCTION.filter((i) => i.to !== "/daily-check") : PRODUCTION}
           />
-          <NavSection title={t("nav.engineering")} items={ENGINEERING} />
+          {engineering && <NavSection title={t("nav.engineering")} items={unlocked ? ENGINEERING : LOCKED} />}
         </AppShell.Section>
         <AppShell.Section
           pt="sm"

@@ -46,6 +46,7 @@ export const agcMarkerUrl = (side: "left" | "right", source: "live" | AgcPhase, 
 /** One position's picture: live (cut from a fresh frame) or the result of a phase; `v` defeats caching. */
 export const agcStripUrl = (index: number, source: "live" | AgcPhase, v: string | number = Date.now()) =>
   `/api/agc/strips/${index}.jpg?source=${source}&v=${encodeURIComponent(String(v))}`;
+export type Engineering = Schemas["EngineeringOut"];
 export type AgentSettings = Schemas["AssistantSettingsOut"];
 export type AgentSettingsIn = Required<Schemas["AssistantSettingsIn"]>;
 export type AgentCard = Schemas["AssistantCardOut"];
@@ -110,6 +111,9 @@ export type CameraControlsInfo = Schemas["CameraControlsOut"];
 export type CameraControl = Schemas["CameraControlOut"];
 export type CameraControlsIn = Schemas["CameraControlsIn"];
 export type WhiteBalanceResult = Schemas["WhiteBalanceOut"];
+export type AreaLevel = Schemas["AreaLevelOut"];
+export type BrightnessMatchResult = Schemas["BrightnessMatchOut"];
+export type WhiteTarget = Schemas["WbRatiosOut"];
 export type DailyGate = Schemas["DailyGateOut"];
 export type AssignIn = Schemas["AssignIn"];
 export type AssignOut = Schemas["AssignOut"];
@@ -194,6 +198,11 @@ export class ApiError extends Error {
   }
 }
 
+/** Window events of エンジニアモード (hooks/useEngineering.ts): the server refused a call because engineering is
+ * locked; something the user started is still running (counts like the mouse). */
+export const LOCKED_EVENT = "aikensa-locked";
+export const USED_EVENT = "aikensa-used";
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -212,6 +221,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* not JSON */
     }
+    if (code === "locked") window.dispatchEvent(new Event(LOCKED_EVENT));
     throw new ApiError(res.status, detail, code);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
@@ -233,6 +243,7 @@ export async function sendInPieces(file: Blob, onProgress?: (done: number) => vo
         body: piece,
         headers: { "Content-Type": "application/octet-stream" },
       });
+      window.dispatchEvent(new Event(USED_EVENT)); // a long upload does not lock engineering half way
       onProgress?.(Math.min(1, (at + piece.size) / file.size));
     }
   } catch (err) {
@@ -347,6 +358,22 @@ export const api = {
   systemInfo: () => request<SystemInfo>("/api/system/info"),
   quitInfo: () => request<QuitInfo>("/api/system/quit"),
   quit: () => request<QuitInfo>("/api/system/quit", { method: "POST" }),
+  /** A server from before the lock (updated on disk, not restarted yet) does not know this: open, as it is there. */
+  engineering: () =>
+    request<Engineering>("/api/engineering").catch((e: unknown): Engineering => {
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      return { password_set: false, unlocked: true, lock_after_min: 15, min_length: 4, damaged: false, here: false };
+    }),
+  unlockEngineering: (password: string) =>
+    request<Engineering>("/api/engineering/unlock", { method: "POST", body: JSON.stringify({ password }) }),
+  lockEngineering: () => request<Engineering>("/api/engineering/lock", { method: "POST" }),
+  touchEngineering: () => request<Engineering>("/api/engineering/touch", { method: "POST" }),
+  setEngineeringPassword: (next: string, current: string | null) =>
+    request<Engineering>("/api/engineering/password", { method: "PUT", body: JSON.stringify({ new: next, current }) }),
+  removeEngineeringPassword: (current: string) =>
+    request<Engineering>("/api/engineering/password/remove", { method: "POST", body: JSON.stringify({ current }) }),
+  setEngineeringLockAfter: (lock_after_min: number) =>
+    request<Engineering>("/api/engineering/lock-after", { method: "PUT", body: JSON.stringify({ lock_after_min }) }),
   station: () => request<Record<string, unknown>>("/api/station"),
   discoverCameras: () => request<Discover>("/api/cameras/discover"),
   trigger: () => request<{ count: number }>("/api/trigger", { method: "POST" }),
@@ -534,10 +561,17 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-  whiteBalanceArea: (cameraId: string, rect: [number, number, number, number]) =>
+  whiteBalanceArea: (cameraId: string, rect: [number, number, number, number], white: WhiteTarget) =>
     request<WhiteBalanceResult>(`/api/settings/cameras/${enc(cameraId)}/white-balance`, {
       method: "POST",
-      body: JSON.stringify({ rect, save: true }),
+      body: JSON.stringify({ rect, white, save: true }),
+    }),
+  cameraArea: (cameraId: string, [x, y, w, h]: [number, number, number, number]) =>
+    request<AreaLevel>(`/api/settings/cameras/${enc(cameraId)}/area?x=${x}&y=${y}&w=${w}&h=${h}`),
+  matchBrightnessArea: (cameraId: string, rect: [number, number, number, number], target: number, by: "gain" | "exposure") =>
+    request<BrightnessMatchResult>(`/api/settings/cameras/${enc(cameraId)}/brightness-match`, {
+      method: "POST",
+      body: JSON.stringify({ rect, target, by }),
     }),
   dailyGate: () => request<DailyGate>("/api/daily-check/status"),
   setDailyRule: (required: boolean, hours: number) =>
@@ -572,6 +606,7 @@ export const api = {
   setImageShare: (body: ImageShareIn) =>
     request<ImageShare>("/api/image-share", { method: "PUT", body: JSON.stringify(body) }),
   testImageShare: () => request<Schemas["ShareTestOut"]>("/api/image-share/test", { method: "POST" }),
+  openCollectedImages: () => request<void>("/api/image-share/open-folder", { method: "POST" }),
   imageShareNow: () => request<ImageShare>("/api/image-share/now", { method: "POST" }),
   modelUpdates: () => request<ModelUpdates>("/api/model-updates"),
   setModelUpdates: (body: { source: string | null; auto_update: boolean; token?: string | null }) =>

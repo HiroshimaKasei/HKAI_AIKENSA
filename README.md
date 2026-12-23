@@ -87,6 +87,7 @@ AGC 検査機の PC では、ブランチ **`agc`** を入れます。自動更�
 | `setup.bat` | インストール / 更新 (NVIDIA がない PC では `setup.bat -Torch cpu`) |
 | `create-desktop-shortcut.bat` | デスクトップのアイコンを作ります |
 | `remove-desktop-shortcut.bat` | そのアイコンを消します |
+| `reset-password.bat` | 忘れたエンジニアモードのパスワード (設定 → ロック) を消します |
 
 - 終了は、画面の右上の **終了** を押します。一緒に開く黒いウィンドウは本体なので、閉じると AIKENSA が止まります。
 - Windows のログオンで自動的に起動するには:

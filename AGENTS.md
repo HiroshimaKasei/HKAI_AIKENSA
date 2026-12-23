@@ -72,13 +72,16 @@ backend/src/aikensa/
                     local_ai = the local AI assistant: chat (NDJSON stream), settings, models,
                     acquisition = データ収集, setup = セットアップ checklist + /api/part-status,
                     model_updates = 設定 → モデル更新, モデル管理 → 公開, part_updates = 品番・レシピ管理 → アセット管理,
+                    engineering = unlock / lock / password (設定 → ロック),
                     uploads = big files in 8 MB pieces: the station window (WebView2) dies on a 1 GB request body),
+                    lock_gate.py = what works while engineering is locked (WORKER list; everything else: 423),
                     schemas, deps, streams (every websocket stream ends as soon as its client goes:
                     stream_until_closed; otherwise 終了 waited 15 s for /ws/events)
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
                     fetch (downloads: resume, SHA-256, an access key never follows a redirect; certificates are
                     checked by Windows, then against certifi: use open_request / open_url, never plain urlopen),
                     secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
+                    explorer (open a folder on this PC's screen),
                     single_instance (one server / supervisor / station window per PC: named mutexes),
                     startup_status (start-up steps in data/logs/startup.json: update / install / server, written by
                     run.ps1, update.ps1 and serve; shown by the station window's loading page)
@@ -103,14 +106,18 @@ backend/src/aikensa/
                     model (config/models/sam2.yaml sources, in order; error when all fail, nothing linked) and links it
                     to every part's `sam` slot; at the start (auto_download) only slots without a model;
                     local_settings.py: machine-local overrides (data/settings/<station>/: cameras.yaml = camera roles,
-                    camera_controls.yaml = exposure / gain / WB / hue …, io.yaml = PLC button timing + SiO address, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px / tolerances only (its file comes with the program) (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
+                    camera_controls.yaml = exposure / gain / WB / hue … (follow the physical camera when roles are swapped), brightness.yaml = targets for matching the cameras (white R/G B/G, brightness, by gain or exposure), io.yaml = PLC button timing + SiO address, metrics.yaml = 稼働時間 stop gap, display.yaml = 検査 result time, storage.yaml = image retention days, parts/<part>.yaml = 日常点検 crop / windows / mm/px / tolerances only (its file comes with the program) (a part's crop, windows, mm/px, tolerances, 拘束 / 梱包 intervals and result time are saved in its part file since 2026-12-10: engine/part_edit.set_values; old per-PC values apply until moved in / discarded);
                     data/settings/mysql.yaml = MySQL connection of this PC; local_ai.yaml = AI assistant of this PC);
+                    engineering_lock.py: エンジニアモード (設定 → ロック): password hash in data/settings/engineering.yaml (no file =
+                    open; forgotten: bat/reset-password.bat), unlocked browsers in memory, locks after 15 min without mouse /
+                    keyboard and at a restart;
                     gpu_priority.py: inspection first: the AI process is frozen from the press to the result;
                     daily_gate.py: 日常点検 before inspecting (設定 → 検査画面, off by default; daily_check.yaml): every gauge
                     position OK within N h (24), else the 検査 button is refused with `daily_check`; when a complete
                     日常点検 runs out the 検査員 number is cleared once (daily_check_state.yaml)
   vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic,
-                    white_balance (設定 → 画質: balance ratios from a box on the live view, auto off, saved)
+                    white_balance (設定 → 画質: balance ratios from a box on the live view, neutral or a set colour, auto off, saved),
+                    gain_match (then the gain or the exposure time until the box has a set brightness: matches several cameras)
   calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import
   engine/           recipe engine: registry (step types), steps, runner (compile, run, verdict), annotate,
                     library (PartLibrary + Inspector), part_image, regions, parity (legacy replay),
@@ -197,10 +204,10 @@ config/models/      legacy.yaml: registry alias -> checkpoint in a legacy repo (
 config/assistant/   instructions of the local AI per language (rules, small talk, `<about>` = how AIKENSA came to be); the worker manual (frontend/src/help) is added to them, so
                     a manual change changes its answers (keep the worker manual short: it must fit in 16k)
 config/sounds/      sound library (wav) + sounds.yaml defaults (OK / NG / 拘束 bundle / 梱包 pack); recipes pick under operator:
-scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1, agc-firewall.ps1 (AGC: allow the PLC in, TCP 502) (PowerShell 5.1);
+scripts/            setup.ps1, run.ps1, check.ps1, update.ps1, install-autostart.ps1, create-shortcuts.ps1, reset-password.ps1, agc-firewall.ps1 (AGC: allow the PLC in, TCP 502) (PowerShell 5.1);
                     manual.mjs + manual-shots.mjs (Node: manual screenshots and PDFs through headless Chrome)
 bat/                double-click launchers: setup.bat (install; window stays open), AIKENSA.bat, AIKENSA-browser.bat, create-desktop-shortcut.bat,
-                    remove-desktop-shortcut.bat (all call scripts/*.ps1)
+                    remove-desktop-shortcut.bat, reset-password.bat (forgotten engineering password) (all call scripts/*.ps1)
 assets/             aikensa-logo.svg (the AIKENSA mark, master) + aikensa.ico (shortcuts use a copy data\iconsikensa-<hash>.ico: Windows caches icons by path); the same mark is
                     frontend/public/favicon.svg / aikensa-logo.svg (browser tab icon, header)
 data/               runtime output, gitignored (db, images, models, calibration, samples, logs) and this PC's parts:
@@ -307,14 +314,18 @@ array per `read()`), add a `*CameraConfig` to the discriminated union in `domain
 `hardware/cameras/factory.py`, add tests with a fake SDK where possible.
 
 **Add an API endpoint:** router in `api/routes/`, typed `response_model` in `api/schemas.py`, test in
-`backend/tests/test_api.py`, run `check.ps1` to regenerate the TS types, use them via `api/client.ts`.
+`backend/tests/test_api.py`. It is locked by the engineering password unless it is on the `WORKER` list of `api/lock_gate.py`
+(only for what a worker screen needs; a changing one also in `OPEN_CHANGES` of `tests/test_engineering_lock.py`). Then run
+`check.ps1` to regenerate the TS types, use them via `api/client.ts`.
 
 **Add a command for agents (MCP):** a function with `@command(area, kind)` in `assistant/commands/` (the docstring is what the
 agent reads, an `Inputs` model its inputs). Call the same service function as the screen. An O command returns a `Plan`
-(card text ja / en / id + what はい does) and refuses everything it can before the question. Add it to `tests/test_mcp.py`
+(card text ja / en / id + what はい does) and refuses everything it can before the question. One that does or shows what the
+engineering password protects goes into `ENGINEERING` in `assistant/service.py`. Add it to `tests/test_mcp.py`
 (a test fails while one is missing). Never: PLC outputs, deleting, logins / addresses (ASSISTANT_PLAN.md §5.4).
 
-**Add a UI page:** `frontend/src/pages/XPage.tsx`, route in `main.tsx`, nav entry in
+**Add a UI page:** `frontend/src/pages/XPage.tsx`, route in `main.tsx` (an engineering page under `EngineeringGate`; engineering
+buttons on worker pages only while `useEngineering().unlocked`), nav entry in
 `components/AppLayout.tsx`, strings in `i18n/ja.ts` + `en.ts` + `id.ts`, a section in the manual (`frontend/src/help/*.md`,
 ja + en + id, `{#id}` + the `HELP` map in AppLayout.tsx) and its pictures (`scripts/manual-shots.mjs`). A changed screen
 changes its manual section too.

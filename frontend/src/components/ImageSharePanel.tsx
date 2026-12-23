@@ -17,7 +17,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { IconCloudDownload, IconCloudUpload, IconDeviceFloppy, IconPlugConnected } from "@tabler/icons-react";
+import { IconCloudDownload, IconCloudUpload, IconDeviceFloppy, IconFolderOpen, IconPlugConnected } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -51,7 +51,7 @@ export function ImageSharePanel() {
   }, [q.data, form]);
   const problem = (e: unknown) =>
     e instanceof ApiError && e.code
-      ? t(`imageShare.err.${e.code}`, { defaultValue: e.message })
+      ? t(`imageShare.err.${e.code}`, { defaultValue: e.message, message: e.message })
       : e instanceof Error
         ? e.message
         : String(e);
@@ -68,6 +68,7 @@ export function ImageSharePanel() {
     mutationFn: api.imageShareNow,
     onSuccess: (d) => qc.setQueryData(["imageShare"], d),
   });
+  const openFolder = useMutation({ mutationFn: api.openCollectedImages });
   const d = q.data;
   if (!d || !form) return q.error ? <Alert color="red">{problem(q.error)}</Alert> : null;
   const set = (change: Partial<Form>) => setForm({ ...form, ...change });
@@ -85,7 +86,7 @@ export function ImageSharePanel() {
   const shown = (p: { code: string; message: string } | null) =>
     p && (
       <Alert color="red" py="xs">
-        {t(`imageShare.err.${p.code}`, { defaultValue: p.message })}
+        {t(`imageShare.err.${p.code}`, { defaultValue: p.message, message: p.message })}
       </Alert>
     );
   const send = d.send;
@@ -256,15 +257,28 @@ export function ImageSharePanel() {
           {saveButtons}
           {d.collector && (
             <>
-              <Button
-                style={{ alignSelf: "flex-start" }}
-                leftSection={<IconCloudDownload size={16} />}
-                disabled={dirty || !d.target}
-                loading={now.isPending}
-                onClick={() => now.mutate()}
-              >
-                {t("imageShare.collectNow")}
-              </Button>
+              <Group>
+                <Button
+                  leftSection={<IconCloudDownload size={16} />}
+                  disabled={dirty || !d.target}
+                  loading={now.isPending}
+                  onClick={() => now.mutate()}
+                >
+                  {t("imageShare.collectNow")}
+                </Button>
+                {d.here && (
+                  <Button
+                    variant="light"
+                    leftSection={<IconFolderOpen size={16} />}
+                    loading={openFolder.isPending}
+                    onClick={() => openFolder.mutate()}
+                  >
+                    {t("imageShare.openFolder")}
+                  </Button>
+                )}
+              </Group>
+              {openFolder.isSuccess && <Text size="sm">{t("imageShare.opened")}</Text>}
+              {openFolder.error && <Alert color="red">{problem(openFolder.error)}</Alert>}
               {shown(col.error)}
               <Text size="xs" c="dimmed" ff="monospace">
                 {t("imageShare.folder", { dir: col.folder })}

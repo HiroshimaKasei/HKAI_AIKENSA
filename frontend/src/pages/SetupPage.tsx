@@ -1,6 +1,6 @@
 // セットアップ: setting up a new station PC, step by step, with the state of each step read from this PC:
 // 1 install (GPU), 2 cameras (cam1 / cam2, rotation), 3 lens calibration, 4 homography (merge),
-// 5 parts: imported, AI models working, crop set. Each step links to the page where it is done.
+// 5 parts: imported, AI models working, crop set, 6 a password in front of engineering (advised). Each step links to the page where it is done.
 // An AGC machine (branch agc) has instead: cameras, PLC (Modbus), AGC part files + models, MySQL.
 import { Alert, Badge, Button, Card, Group, Loader, Stack, Text, ThemeIcon, Title } from "@mantine/core";
 import { IconAlertTriangle, IconArrowRight, IconCheck, IconCircleDashed, IconRefresh } from "@tabler/icons-react";
@@ -41,6 +41,7 @@ const LINKS: Record<SetupStep["key"], { to: string; key: string }[]> = {
     { to: "/settings?tab=mysql", key: "setup.goMysql" },
     { to: "/settings?tab=agc", key: "setup.goAgc" },
   ],
+  lock: [{ to: "/settings?tab=lock", key: "setup.goLock" }],
 };
 
 /** One line about an item: coded ones in the screen's language (details on the モデル page). */
@@ -128,7 +129,7 @@ function StepCard({ n, s, agc }: { n: number; s: SetupStep; agc: boolean }) {
               </Text>
             )}
             {s.key === "pc" && <ThisPcForm compact />}
-            <Stack gap={2} mt={4} display={s.key === "pc" ? "none" : undefined}>
+            <Stack gap={2} mt={4} display={s.key === "pc" || s.key === "lock" ? "none" : undefined}>
               {shown.map((it) => {
                 const I = ICON[it.status];
                 return (

@@ -259,7 +259,7 @@ def get_io_state(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
 @command("system", "R")
 def get_setup_checklist(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
     """セットアップ: what is done and what is still missing on this PC."""
-    return setup_status(ctx.state.runtime)
+    return setup_status(ctx.state.runtime, locked=ctx.state.lock.password_set)
 
 
 class SettingsSection(Inputs):

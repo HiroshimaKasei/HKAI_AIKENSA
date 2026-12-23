@@ -103,6 +103,7 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 | 4 | Lens calibration | Each camera is calibrated | [Calibration](#calibration) |
 | 5 | Merging the two cameras (homography) | The homographies are valid | [Calibration](#calibration) |
 | 6 | Parts, AI models and crops | Parts exist and their models are ready | [Parts & recipes](#parts), [Models](#models) |
+| 7 | Lock for engineering (password) | A password is set (inspecting works without) | [Settings → Lock](#lock) |
 
 - Each step has a badge: Done (green), Check (yellow), To do (red). The buttons on the right open the screen where the step is done.
 - When everything is done: "Every step is done. Inspection can start."
@@ -134,7 +135,7 @@ On an AGC machine (branch `agc`) the setup steps are: this PC → installation �
 
 ## Settings {#settings}
 
-Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, MySQL, Model updates, SAM 2, Assistant, Agents (MCP).
+Settings of this PC only, in tabs: This PC, Cameras, Image, PLC input, Inspection screen, Running time, Image storage, MySQL, Model updates, SAM 2, Assistant, Agents (MCP), Lock.
 
 Common behaviour of most cards:
 
@@ -177,12 +178,28 @@ Common behaviour of most cards:
 
 ![Settings → Image](img/e-settings-image.jpg)
 
-Adjust exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction. Changes reach the camera at once (check them on the live view). **Save (this station)** records them; they are applied at every start.
+The live views of cam1 and cam2 are side by side, so you can compare their colour and brightness. Adjust exposure, gain, white balance, hue, saturation, gamma, black level, sharpness, contrast and noise reduction. Changes reach the camera at once (check them on the live view). **Save cam1** / **Save cam2** records them for that camera; they are applied at every start. The values stay with the camera itself (its serial number): when you swap cam1 and cam2, each camera keeps its own.
 
 > [!TIP] Recommendation
 > Once the lighting is final, turn auto exposure and auto white balance off and save fixed values. The images stay stable, and so do the AI results.
 
-**White balance from an area**: put something white or grey (white paper, a grey card) in front of the camera, press **Choose an area** and drag a box over it on the live view. **Match on this area and save** sets red and blue (green stays) so that the area comes out white / grey, switches auto white balance off and saves the values (locked). The result shows R/G and B/G (1.00 = no colour cast). Clipped or very dark parts cannot be used.
+**Match the colour and brightness of the cameras**
+
+1. Put the same white thing (white paper, a grey card) in front of each camera.
+2. Press **Choose an area** and drag a box over the white part on the live view. Its **brightness** (0–255) and R, G, B are shown.
+3. **① Match white balance and save**: sets red and blue (green stays) so that the area gets the **target colour of white**. Auto white balance goes off. R/G and B/G of 1.00 mean no colour cast.
+4. **② Match brightness to 200 and save**: changes the **gain** or the **exposure time**, as chosen under **Match brightness with**, until the area has the target brightness. Auto exposure and auto gain go off; the other one of the two stays at its present value.
+5. Do the same for the other camera.
+
+The targets at the top right are the same for every camera of this PC. They are kept when a camera is matched. Use the same values on other PCs and the machines match too.
+
+| Target | What |
+|---|---|
+| **① Target colour of white** (R/G, B/G, 0.50–1.50) | Normally 1.00 / 1.00 (no colour cast). Above 1: more red (blue). To copy the colour of another camera, enter the R/G and B/G shown for its area |
+| **② Target brightness** (50–240) | Brightness of the white part |
+| **Match brightness with** | **Gain**: the exposure stays the same, but more gain means more noise. **Exposure time**: no more noise, but moving parts blur when it is long (100 ms at most) |
+
+If the target cannot be reached, the camera goes back to its old values and nothing is saved: use the other way or change the lighting, and match again. For the white balance, overexposed or very dark parts cannot be used.
 
 ### PLC input {#plc}
 
@@ -252,7 +269,7 @@ Each station sends a share of its inspection images to one place, and the collec
 - **Share sent** (default 30 %) and **Always send every NG / recheck** (default on): which inspection is sent is decided per inspection and stays the same after a restart. Choose **Image as taken (nama)** and **Result image (kekka)**.
 - Sending runs in the background of the server: nothing is sent during an inspection, a few files go between inspections, so the operator never waits. When it cannot send (no network, …) it goes on later where it stopped. Inspections made before sending was switched on are not sent.
 - **Days kept in the shared place** (default 14): older images are not sent, and the collecting PC **deletes them there automatically** (about every 30 minutes).
-- **Collecting PC** (default: the publishing PC): downloads the new images about every 30 minutes into `data\collected_images\<station>\<date>\<part>\` (stops when less than 5 GB is free). The table shows the images of each station there and on this PC. **Collect and delete now** runs it at once.
+- **Collecting PC** (default: the publishing PC): downloads the new images about every 30 minutes into `data\collected_images\<station>\<date>\<part>\` (stops when less than 5 GB is free). The table shows the images of each station there and on this PC. **Collect and delete now** runs it at once. **Open the downloaded images** opens their folder in Windows Explorer (only on the screen of this PC).
 
 > [!WARNING]
 > Images deleted from the shared place cannot be brought back. Only the collecting PC deletes. Images downloaded to this PC are not deleted.
@@ -418,6 +435,30 @@ You can also try commands by hand while AIKENSA runs. In PowerShell, pipe the in
 backend\.venv\Scripts\python.exe -m aikensa mcp tools
 '{"part": "TP1"}' | backend\.venv\Scripts\python.exe -m aikensa mcp call select_part -
 ```
+
+### Lock {#lock}
+
+Protects the engineering pages with a password. Until a password is set, everybody can open them as before.
+
+![Settings → Lock](img/e-settings-lock.jpg)
+
+1. **Set the password**: enter at least 4 characters, twice. The first password can only be set on the screen of the station PC itself. Every PC has its own password.
+2. To lock, press the orange **Lock** at the top of the screen.
+3. While locked, the left menu shows only **Engineering mode**. Press it and enter the password: all pages appear. When you open a locked page directly, it opens after you unlock.
+
+| While locked | What |
+|---|---|
+| Works | Dashboard, measuring in the daily check, part selection, inspection, results, image export, manual, quit |
+| Locked | Setup, parts & recipes, models, detection viewer, data acquisition, calibration, I/O, settings, system. Also **Camera adjust** and **Edit recipe** on the inspection page, the crop and frame of the daily check, and the model update button on the dashboard |
+
+- Only the browser that was unlocked can use engineering. Other PCs and browsers stay locked.
+- **Locks by itself** after 15 minutes (can be changed) without mouse or keyboard. Input that was not saved is lost. After a restart of AIKENSA everything is locked.
+- After 5 wrong passwords you wait 30 seconds.
+- Changing or removing the password needs the current one. A change locks every other browser.
+- Agents (MCP) cannot test, save pictures or read settings either until somebody unlocks on this PC's screen.
+
+> [!WARNING] Forgotten password
+> Double-click `bat\reset-password.bat` in the AIKENSA folder of this PC and answer **y**. Only the password is removed (every other setting stays, no restart). Set a new one at once on Settings → Lock. Anybody who can open the AIKENSA folder in Windows can do this.
 
 ## Calibration {#calibration}
 

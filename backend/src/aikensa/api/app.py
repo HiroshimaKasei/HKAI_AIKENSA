@@ -14,6 +14,7 @@ from starlette.routing import Route
 
 from aikensa import __version__
 from aikensa.api.deps import AppState
+from aikensa.api.lock_gate import LockGate
 from aikensa.api.routes import (
     acquisition,
     agc,
@@ -21,6 +22,7 @@ from aikensa.api.routes import (
     calibration,
     cameras,
     daily_check,
+    engineering,
     image_export,
     image_share,
     io,
@@ -47,6 +49,7 @@ from aikensa.core.events import EventBus
 from aikensa.core.log_setup import setup_logging
 from aikensa.core.settings import Settings, load_settings
 from aikensa.results.mysql_writer import MySqlCredentials
+from aikensa.runtime.engineering_lock import EngineeringLock
 from aikensa.runtime.local_settings import load_effective_station
 from aikensa.runtime.pc_station import resolve_station_id
 from aikensa.runtime.station import StationRuntime
@@ -94,12 +97,15 @@ def create_app(
             runtime.stop()
 
     app = FastAPI(title="AIKENSA", version=__version__, lifespan=lifespan)
-    state = AppState(settings=settings, station=station, bus=bus, runtime=runtime)
+    lock = EngineeringLock(paths)
+    app.add_middleware(LockGate, lock=lock)
+    state = AppState(settings=settings, station=station, bus=bus, runtime=runtime, lock=lock)
     state.assistant = AssistantService(state)
     state.mcp = McpEndpoint(state.assistant)
     state.local_ai = LocalAi(state)
     app.state.aikensa = state
     app.include_router(system.router)
+    app.include_router(engineering.router)
     app.include_router(cameras.router)
     app.include_router(io.router)
     app.include_router(calibration.router)

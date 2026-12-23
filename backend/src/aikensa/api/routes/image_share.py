@@ -6,11 +6,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from aikensa.api.deps import AppState, get_state
+from aikensa.api.deps import AppState, get_state, is_local
+from aikensa.core.explorer import open_folder
 from aikensa.image_share.settings import KEEP_DAYS_MAX, ShareError
 
 router = APIRouter(prefix="/api/image-share", tags=["image-share"])
@@ -91,6 +92,7 @@ class ImageShareOut(BaseModel):
     station: str
     collector: bool = Field(description="This PC takes the images and deletes old ones there")
     publisher: bool
+    here: bool = Field(description="This browser runs on the PC itself: it can open the folder there")
     send: ShareSendOut
     collect: ShareCollectOut
 
@@ -123,22 +125,25 @@ async def _do(state: AppState, fn: Callable[[Any], Any]) -> Any:
         raise HTTPException(409, {"code": exc.code, "message": str(exc)}) from None
 
 
-async def _out(state: AppState) -> ImageShareOut:
-    return ImageShareOut.model_validate(await _do(state, lambda s: s.state()))
+async def _out(state: AppState, request: Request) -> ImageShareOut:
+    data = await _do(state, lambda s: s.state())
+    return ImageShareOut.model_validate({**data, "here": is_local(request)})
 
 
 @router.get("", response_model=ImageShareOut)
-async def get_share(state: AppState = Depends(get_state)) -> ImageShareOut:
-    return await _out(state)
+async def get_share(request: Request, state: AppState = Depends(get_state)) -> ImageShareOut:
+    return await _out(state, request)
 
 
 @router.put("", response_model=ImageShareOut)
-async def put_share(body: ImageShareIn, state: AppState = Depends(get_state)) -> ImageShareOut:
+async def put_share(
+    body: ImageShareIn, request: Request, state: AppState = Depends(get_state)
+) -> ImageShareOut:
     """Save this PC's choice; sending (and collecting) tries again at once in the background."""
     data = body.model_dump()
     token = data.pop("token")
     await _do(state, lambda s: s.save_settings(data, token))
-    return await _out(state)
+    return await _out(state, request)
 
 
 @router.post("/test", response_model=ShareTestOut)
@@ -148,7 +153,18 @@ async def test_share(state: AppState = Depends(get_state)) -> ShareTestOut:
 
 
 @router.post("/now", response_model=ImageShareOut)
-async def share_now(state: AppState = Depends(get_state)) -> ImageShareOut:
+async def share_now(request: Request, state: AppState = Depends(get_state)) -> ImageShareOut:
     """Send now; on the collecting PC also take the new images and delete the old ones (in the background)."""
     await _do(state, lambda s: s.now(collect=s.collector()))
-    return await _out(state)
+    return await _out(state, request)
+
+
+@router.post("/open-folder", status_code=204)
+async def open_images(request: Request, state: AppState = Depends(get_state)) -> None:
+    """Open the folder of the downloaded images in Windows Explorer, on this PC's own screen."""
+    if not is_local(request):
+        raise HTTPException(403, "the folder can only be opened on the PC itself")
+    try:
+        await run_in_threadpool(open_folder, state.runtime.paths.collected_images_dir)
+    except OSError as exc:
+        raise HTTPException(409, {"code": "no_explorer", "message": str(exc)}) from None

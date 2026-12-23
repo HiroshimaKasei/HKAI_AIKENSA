@@ -127,6 +127,29 @@ class CameraControlsFile(_Strict):
     updated_at: datetime | None = None
 
 
+class BrightnessFile(_Strict):
+    """What the white area gets with 設定 → 画質 (① white balance, ② brightness): the same for every camera of
+    the PC (data/settings/<station>/brightness.yaml). The same defaults on every PC, so machines match too."""
+
+    target: int = Field(200, ge=50, le=240, description="Brightness, 0-255")
+    by: Literal["gain", "exposure"] = Field("gain", description="What is changed to reach the brightness")
+    exposure_max_us: float = Field(
+        100_000, ge=1000, le=1_000_000, description="Longest exposure time the matching may choose"
+    )
+    white_rg: float = Field(1.0, ge=0.5, le=1.5, description="Red / green of white (1 = neutral)")
+    white_bg: float = Field(1.0, ge=0.5, le=1.5, description="Blue / green of white (1 = neutral)")
+    updated_at: datetime | None = None
+
+
+class EngineeringLockFile(_Strict):
+    """Password in front of engineering (設定 → ロック; data/settings/engineering.yaml, this PC). No file = no
+    password = open."""
+
+    password_hash: str = Field(repr=False, description="scrypt$n$r$p$salt$hash, never the password")
+    lock_after_min: int = Field(15, ge=0, le=480, description="Locks after this idle time; 0 = never")
+    updated_at: datetime | None = None
+
+
 CameraConfig = Annotated[
     FileCameraConfig | SyntheticCameraConfig | OpenCVCameraConfig | IC4CameraConfig,
     Field(discriminator="driver"),

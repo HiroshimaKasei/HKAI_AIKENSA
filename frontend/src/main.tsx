@@ -10,6 +10,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { hkBlue, hkRed } from "@/brand";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppLayout } from "@/components/AppLayout";
+import { EngineeringGate } from "@/components/EngineeringLock";
 import { EventsProvider } from "@/hooks/useEvents";
 import { CalibrationPage } from "@/pages/CalibrationPage";
 import { AcquisitionPage } from "@/pages/AcquisitionPage";
@@ -94,45 +95,49 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="/parts" element={<ForStation agc={<AgcPartSelectPage />} other={<PartSelectPage />} />} />
                   <Route path="/inspection" element={<ForStation agc={<AgcInspectionPage />} other={<InspectionPage />} />} />
                   <Route path="/daily-check" element={<ForStation agc={<Navigate to="/inspection" replace />} other={<DailyCheckPage />} />} />
-                  <Route
-                    path="/engineering/acquisition"
-                    element={<AcquisitionPage />}
-                  />
-                  <Route
-                    path="/cameras"
-                    element={<Navigate to="/settings" replace />}
-                  />
-                  <Route
-                    path="/engineering/calibration"
-                    element={<CalibrationPage />}
-                  />
-                  <Route path="/io" element={<ForStation agc={<AgcIoPage />} other={<IoPage />} />} />
-                  <Route path="/system" element={<SystemPage />} />
-                  <Route path="/settings" element={<SettingsPage />} />
-                  <Route path="/engineering/models" element={<ModelsPage />} />
-                  <Route path="/engineering/crop" element={<Navigate to="/engineering/parts?ptab=area" replace />} />
-                  <Route
-                    path="/engineering/detection"
-                    element={<DetectionPage />}
-                  />
-                  <Route path="/engineering/setup" element={<SetupPage />} />
                   <Route path="/results" element={<ForStation agc={<AgcResultsPage />} other={<ResultsPage />} />} />
-                  <Route
-                    path="/engineering/parts"
-                    element={<ForStation agc={<AgcPartsEditorPage />} other={<PartsEditorPage />} />}
-                  />
-                  {PLANNED.map((p) => (
+                  {/* エンジニアモード: behind the password of 設定 → ロック */}
+                  <Route element={<EngineeringGate />}>
+                    <Route path="/engineering" element={<Navigate to="/engineering/setup" replace />} />
                     <Route
-                      key={p.path}
-                      path={p.path}
-                      element={
-                        <PlaceholderPage
-                          titleKey={p.titleKey}
-                          phase={p.phase}
-                        />
-                      }
+                      path="/engineering/acquisition"
+                      element={<AcquisitionPage />}
                     />
-                  ))}
+                    <Route
+                      path="/cameras"
+                      element={<Navigate to="/settings" replace />}
+                    />
+                    <Route
+                      path="/engineering/calibration"
+                      element={<CalibrationPage />}
+                    />
+                    <Route path="/io" element={<ForStation agc={<AgcIoPage />} other={<IoPage />} />} />
+                    <Route path="/system" element={<SystemPage />} />
+                    <Route path="/settings" element={<SettingsPage />} />
+                    <Route path="/engineering/models" element={<ModelsPage />} />
+                    <Route path="/engineering/crop" element={<Navigate to="/engineering/parts?ptab=area" replace />} />
+                    <Route
+                      path="/engineering/detection"
+                      element={<DetectionPage />}
+                    />
+                    <Route path="/engineering/setup" element={<SetupPage />} />
+                    <Route
+                      path="/engineering/parts"
+                      element={<ForStation agc={<AgcPartsEditorPage />} other={<PartsEditorPage />} />}
+                    />
+                    {PLANNED.map((p) => (
+                      <Route
+                        key={p.path}
+                        path={p.path}
+                        element={
+                          <PlaceholderPage
+                            titleKey={p.titleKey}
+                            phase={p.phase}
+                          />
+                        }
+                      />
+                    ))}
+                  </Route>
                   <Route path="*" element={<DashboardPage />} />
                 </Route>
               </Routes>

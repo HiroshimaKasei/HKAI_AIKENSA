@@ -341,7 +341,43 @@ def test_setup_checklist_of_an_agc_station(agc: tuple[TestClient, Any]) -> None:
     client, _rt = agc
     r = client.get("/api/setup").json()
     steps = {s["key"]: s for s in r["steps"]}
-    assert list(steps) == ["pc", "install", "cameras", "plc", "agc_parts", "agc_mysql"]
+    assert list(steps) == ["pc", "install", "cameras", "plc", "agc_parts", "agc_mysql", "lock"]
     assert steps["plc"]["items"][0]["status"] == "ok"  # listening
     assert steps["plc"]["items"][1]["status"] == "warn"  # no PLC connected in the test
     assert {i["label"] for i in steps["agc_parts"]["items"]} >= {"AGC_J30RH", "AGC_J30LH"}
+
+
+def test_locked_engineering_leaves_the_line_running(agc: tuple[TestClient, Any]) -> None:
+    """設定 → ロック on an AGC machine: the PLC is answered, worker screens work, the rest is refused."""
+    client, rt = agc
+    station_pc = TestClient(client.app, client=("127.0.0.1", 50000))
+    assert station_pc.put("/api/engineering/password", json={"new": "test-pw-1"}).status_code == 200
+    step = station_pc.get("/api/setup").json()["steps"][-1]
+    assert (step["key"], step["status"]) == ("lock", "ok")
+    assert not client.get("/api/engineering").json()["unlocked"]
+
+    rt.agc.write_plc({R.part_number: 4})
+    rt.agc.write_plc({R.instruction: 1})
+    _wait(lambda: rt.agc.bank.read(W.state) == [1])
+    assert rt.agc.bank.read(W.set_ok) == [0b11111]
+    rt.agc.write_plc({R.instruction: 0})
+
+    run = _wait(lambda: client.get("/api/agc/results").json())[0]
+    assert client.get("/api/agc/results.csv").status_code == 200
+    assert client.get(f"/api/agc/results/{run['id']}/images/1.jpg?kind=kekka").status_code != 423
+    assert client.get("/api/agc/status").json()["part"]["id"] == run["part_id"]
+    assert client.get("/api/agc/strips/1.jpg?source=set").status_code == 200
+    assert client.get("/api/agc/markers/left.jpg").status_code != 423
+    assert client.post("/api/agc/inspect", json={"phase": "tape"}).status_code == 202
+    assert client.put("/api/production/operator", json={"inspector_id": "123", "ppms": ""}).status_code == 200
+    assert client.post("/api/agc/counters", json={"ok_delta": 1, "ng_delta": 0}).status_code != 423
+    assert client.post("/api/agc/counters/reset").status_code != 423
+
+    part = run["part_id"]
+    assert client.get("/api/agc/settings").status_code == 423
+    assert client.put("/api/agc/settings", json={"shutdown_enabled": True}).status_code == 423
+    assert client.put("/api/settings/io/dio", json={"enabled": True}).status_code == 423
+    assert client.put(f"/api/agc/parts/{part}", json={}).status_code == 423
+    assert client.post("/api/agc/mysql/prepare").status_code == 423
+    assert client.get("/api/agc/registers").status_code == 423
+    assert client.post("/api/agc/virtual-plc", json={"words": {R.instruction: 1}}).status_code == 423

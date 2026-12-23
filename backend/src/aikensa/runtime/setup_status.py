@@ -84,7 +84,13 @@ def _worst(items: list[dict[str, Any]], empty: str = "todo") -> str:
     return "todo" if "todo" in states else "warn" if "warn" in states else "ok"
 
 
-def setup_status(rt: StationRuntime) -> dict[str, Any]:
+def _lock_step(locked: bool) -> dict[str, Any]:
+    state = "ok" if locked else "warn"
+    return _step("lock", state, [{"label": "LOCK", "status": state, "detail": None}])
+
+
+def setup_status(rt: StationRuntime, *, locked: bool = False) -> dict[str, Any]:
+    """``locked``: engineering has a password (設定 → ロック)."""
     steps: list[dict[str, Any]] = []
 
     # 0 この PC: this PC's station has a name (a development station of config/stations needs none)
@@ -135,6 +141,7 @@ def setup_status(rt: StationRuntime) -> dict[str, Any]:
 
     if rt.agc is not None:  # AGC machine (branch agc): no merge, no recipes; the PLC, its parts, MySQL
         steps.extend(rt.agc.setup_steps())
+        steps.append(_lock_step(locked))
         return {"station": rt.config.id, "steps": steps, "done": all(s["status"] == "ok" for s in steps)}
 
     # 3 lens calibration of every camera of the merge
@@ -211,4 +218,7 @@ def setup_status(rt: StationRuntime) -> dict[str, Any]:
             },
         )
     )
+
+    # 6 a password in front of engineering: advised, inspecting works without
+    steps.append(_lock_step(locked))
     return {"station": rt.config.id, "steps": steps, "done": all(s["status"] == "ok" for s in steps)}

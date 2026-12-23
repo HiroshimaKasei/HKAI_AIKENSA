@@ -1,6 +1,6 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-21** (branch `agc`). Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-22** (branch `agc`). Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
@@ -26,6 +26,24 @@ Last updated **2026-12-21** (branch `agc`). Read this first when you pick the wo
   **Not done yet: phase D on the client PC (checklist in docs/AGC_PLAN.md, incl. the camera colour-order check);
   decision 3 (checks the legacy ran bypassed) is still open.** Not tried: real AGC images (the legacy folder has none), the PLC, the camera,
   the AGC MySQL table. pyproject: `pymodbus` (base) and `albumentations` (ml: several AGC checkpoints need it to load).
+- **2026-12-22, matching by gain or by exposure, and a target colour for white** (設定 → 画質): the page chooses what ②
+  changes (ゲイン default / 露光時間, at most `exposure_max_us` = 100 ms), and ① aims at a set R/G, B/G (1.00 = neutral)
+  instead of always neutral. One set per PC in `brightness.yaml`, kept when a camera is matched. Tests and simulated cameras
+  only; **not yet on real DFK 33UX178**.
+- **2026-12-22, engineering behind a password** (設定 → ロック, `runtime/engineering_lock.py`, `api/lock_gate.py`): with a
+  password every engineering page shows an unlock screen (エンジニアモード) and the server refuses every engineering call
+  (423 `locked`); the worker screens go on. Off until a password is set (セットアップ step 7 says so, yellow). Unlocked per
+  browser (cookie, in memory), locks after 15 min without mouse / keyboard (set there), with the ロック button in the
+  header and at every restart. The commands `test_part`, `run_detection`, `capture_image` and `get_settings` of agents are
+  refused too until somebody unlocks on the PC's own screen. Forgotten: `bat/reset-password.bat` (asks, no restart).
+  Each PC has its own password (not in part packages). To confirm with the user: 15 min, and open without a password.
+- **2026-12-22, 設定 → 画像の共有 → ダウンロードした画像を開く**: opens `data/collected_images/` in Explorer on the collecting PC.
+- **2026-12-22, gain matched to a brightness, cameras side by side** (設定 → 画質): the live views and controls of cam1 / cam2
+  stand next to each other. A box over the same white on each camera shows its R / G / B and brightness live; ① white balance,
+  then ② gain until the box has the target brightness (default 200, one value per PC in `brightness.yaml`), auto exposure and
+  auto gain off, saved for that camera (`vision/gain_match.py`, `StationRuntime.match_gain_area`). Not reachable = the camera
+  goes back to its values. Saved image controls now follow the physical camera when cam1 / cam2 are swapped. Tested with
+  simulated cameras; **not yet tried on real DFK 33UX178** (gain steps, noise at high gain, flicker of the line's lights).
 - **2026-12-21, white balance from an area + 日常点検 before inspecting**: 設定 → 画質 → 範囲でホワイトバランス: a box drawn
   on the live view over something white / grey; red / blue ratios are set so it comes out neutral (a few rounds on new
   frames), auto white balance off, saved (`vision/white_balance.py`, `StationRuntime.white_balance_area`). 設定 → 検査画面 →

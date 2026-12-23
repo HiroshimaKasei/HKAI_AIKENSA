@@ -27,6 +27,22 @@ const focusField = (n) => ({
     .filter((e) => e.offsetParent && e.type !== "radio")[${n}]; i.focus(); i.click(); })()`,
   sleep: 300,
 });
+// 設定 → 画質: a box on the white part of every camera (the pointer events of a drag)
+const AREAS = `(async () => {
+  Element.prototype.setPointerCapture = () => {};
+  for (const panel of document.querySelectorAll("[data-camera-panel]")) {
+    [...panel.querySelectorAll("button")].find((b) => b.querySelector(".tabler-icon-marquee-2")).click();
+    await new Promise((r) => setTimeout(r, 400));
+    const svg = panel.querySelector("img + svg");
+    const m = svg.getScreenCTM();
+    const [w, h] = [svg.viewBox.baseVal.width, svg.viewBox.baseVal.height];
+    for (const [type, x, y] of [["pointerdown", 0.22, 0.37], ["pointermove", 0.3, 0.42], ["pointerup", 0.39, 0.46]]) {
+      const p = new DOMPoint(x * w, y * h).matrixTransform(m);
+      svg.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: p.x, clientY: p.y, pointerId: 1 }));
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+})()`;
 const capture = (prefix) => [
   { api: { path: "/api/acquisition/settings", body: { source: "part", part: DRAFT, prefix } } },
   { api: { path: "/api/acquisition/capture", method: "POST" } },
@@ -301,7 +317,8 @@ export const SHOTS = [
     ],
   },
   { name: "e-settings-cameras", url: "/settings?tab=cameras", settle: 3500 },
-  { name: "e-settings-image", url: "/settings?tab=image", settle: 3500 },
+  // best with two cameras that have image controls; the box lies on the white fixture of the sample pictures
+  { name: "e-settings-image", url: "/settings?tab=image", settle: 3500, steps: [{ js: AREAS, sleep: 2500 }] },
   { name: "e-settings-plc", url: "/settings?tab=plc" },
   { name: "e-settings-display", url: "/settings?tab=display" },
   { name: "e-settings-storage", url: "/settings?tab=storage" },
@@ -323,6 +340,7 @@ export const SHOTS = [
     settle: 2500,
     after: [{ api: { path: "/api/settings/assistant", body: { enabled: false } } }],
   },
+  { name: "e-settings-lock", url: "/settings?tab=lock" }, // on a server without a password
   // needs an open question: while this shot runs, let `aikensa mcp call select_part …` wait for an answer
   { name: "e-agent-question", url: "/inspection", settle: 2500, clip: { css: "[role=alertdialog]" }, clipPad: 12, skipWithout: "[role=alertdialog]" },
   { name: "e-calib-lens", url: "/engineering/calibration?tab=intrinsics", settle: 3500 },

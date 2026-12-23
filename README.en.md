@@ -90,6 +90,7 @@ How to use it is in the **Manual** at the top right of the screen (for workers a
 | `setup.bat` | installs / updates (`setup.bat -Torch cpu` on a PC without NVIDIA) |
 | `create-desktop-shortcut.bat` | makes the Desktop icon |
 | `remove-desktop-shortcut.bat` | removes it |
+| `reset-password.bat` | removes a forgotten engineering password (Settings → Lock) |
 
 - To stop, press **Quit** at the top right. The black window that opens too is the service: closing it stops AIKENSA.
 - To start with the Windows logon:

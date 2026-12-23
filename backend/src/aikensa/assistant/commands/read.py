@@ -124,7 +124,7 @@ PAGES: dict[str, str] = {
 TABS: dict[str, tuple[str, tuple[str, ...]]] = {  # page -> (query key, values)
     "settings": (
         "tab",
-        ("pc", "cameras", "image", "plc", "display", "metrics", "storage", "mysql", "sam", "agents"),
+        ("pc", "cameras", "image", "plc", "display", "metrics", "storage", "mysql", "sam", "agents", "lock"),
     ),
     "part_editor": ("ptab", ("basic", "area", "clips", "detect")),
     "manual": ("doc", ("worker", "engineer")),

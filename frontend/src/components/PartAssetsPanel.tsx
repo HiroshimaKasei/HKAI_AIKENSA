@@ -36,6 +36,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { api, type PartTake, type PartUpdateRow, type PartUpdates } from "@/api/client";
+import { useEngineering } from "@/hooks/useEngineering";
 import { UpdateError } from "@/components/ModelUpdateParts";
 import { matches } from "@/components/PartSelect";
 import { localText } from "@/i18n";
@@ -639,6 +640,7 @@ function TakeModal({
 export function PartUpdateNotice() {
   const { t } = useTranslation();
   const { data } = usePartUpdates();
+  const { unlocked } = useEngineering();
   // only newer versions of parts this PC has: a part it does not inspect would stay here for ever
   const waiting = (data?.rows ?? []).filter((r) => r.state === "update");
   if (!data?.configured || !data.release || waiting.length === 0) return null;
@@ -651,9 +653,11 @@ export function PartUpdateNotice() {
             list: names.slice(0, 5).join(", ") + (names.length > 5 ? ` … (${names.length})` : ""),
           })}
         </Text>
-        <Button size="compact-sm" variant="default" component={Link} to="/engineering/parts?tab=assets">
-          {t("assets.open")}
-        </Button>
+        {unlocked && (
+          <Button size="compact-sm" variant="default" component={Link} to="/engineering/parts?tab=assets">
+            {t("assets.open")}
+          </Button>
+        )}
       </Group>
     </Alert>
   );
