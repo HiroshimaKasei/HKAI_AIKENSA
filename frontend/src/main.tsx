@@ -10,6 +10,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { hkBlue, hkRed } from "@/brand";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppLayout } from "@/components/AppLayout";
+import { EngineeringGate } from "@/components/EngineeringLock";
 import { EventsProvider } from "@/hooks/useEvents";
 import { CalibrationPage } from "@/pages/CalibrationPage";
 import { AcquisitionPage } from "@/pages/AcquisitionPage";
@@ -81,46 +82,50 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="/parts" element={<PartSelectPage />} />
                   <Route path="/inspection" element={<InspectionPage />} />
                   <Route path="/daily-check" element={<DailyCheckPage />} />
-                  <Route
-                    path="/engineering/acquisition"
-                    element={<AcquisitionPage />}
-                  />
-                  <Route
-                    path="/cameras"
-                    element={<Navigate to="/settings" replace />}
-                  />
-                  <Route
-                    path="/engineering/calibration"
-                    element={<CalibrationPage />}
-                  />
-                  <Route path="/io" element={<IoPage />} />
-                  <Route path="/system" element={<SystemPage />} />
-                  <Route path="/settings" element={<SettingsPage />} />
-                  <Route path="/engineering/models" element={<ModelsPage />} />
-                  <Route path="/engineering/crop" element={<Navigate to="/engineering/parts?ptab=area" replace />} />
-                  <Route
-                    path="/engineering/detection"
-                    element={<DetectionPage />}
-                  />
-                  <Route path="/engineering/setup" element={<SetupPage />} />
-                  <Route path="/engineering/layouts" element={<InspectionBuilderPage />} />
                   <Route path="/results" element={<ResultsPage />} />
-                  <Route
-                    path="/engineering/parts"
-                    element={<PartsEditorPage />}
-                  />
-                  {PLANNED.map((p) => (
+                  {/* エンジニアモード: behind the password of 設定 → ロック */}
+                  <Route element={<EngineeringGate />}>
+                    <Route path="/engineering" element={<Navigate to="/engineering/setup" replace />} />
                     <Route
-                      key={p.path}
-                      path={p.path}
-                      element={
-                        <PlaceholderPage
-                          titleKey={p.titleKey}
-                          phase={p.phase}
-                        />
-                      }
+                      path="/engineering/acquisition"
+                      element={<AcquisitionPage />}
                     />
-                  ))}
+                    <Route
+                      path="/cameras"
+                      element={<Navigate to="/settings" replace />}
+                    />
+                    <Route
+                      path="/engineering/calibration"
+                      element={<CalibrationPage />}
+                    />
+                    <Route path="/io" element={<IoPage />} />
+                    <Route path="/system" element={<SystemPage />} />
+                    <Route path="/settings" element={<SettingsPage />} />
+                    <Route path="/engineering/models" element={<ModelsPage />} />
+                    <Route path="/engineering/crop" element={<Navigate to="/engineering/parts?ptab=area" replace />} />
+                    <Route
+                      path="/engineering/detection"
+                      element={<DetectionPage />}
+                    />
+                    <Route path="/engineering/setup" element={<SetupPage />} />
+                    <Route path="/engineering/layouts" element={<InspectionBuilderPage />} />
+                    <Route
+                      path="/engineering/parts"
+                      element={<PartsEditorPage />}
+                    />
+                    {PLANNED.map((p) => (
+                      <Route
+                        key={p.path}
+                        path={p.path}
+                        element={
+                          <PlaceholderPage
+                            titleKey={p.titleKey}
+                            phase={p.phase}
+                          />
+                        }
+                      />
+                    ))}
+                  </Route>
                   <Route path="*" element={<DashboardPage />} />
                 </Route>
               </Routes>

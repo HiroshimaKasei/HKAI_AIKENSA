@@ -51,6 +51,7 @@ import { AspectFit, FitScreen, useFitScreen } from "@/components/FitScreen";
 import { OperatorInputs, rejectedKey } from "@/components/OperatorInputs";
 import { WindowsFittedNote } from "@/components/WindowsFittedNote";
 import { useLiveJpeg } from "@/components/PartLiveView";
+import { useEngineering } from "@/hooks/useEngineering";
 import { playSound, useNewEvents, useProduction } from "@/hooks/useProduction";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -69,6 +70,7 @@ export function DailyCheckPage() {
   const { data: prod } = useProduction();
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const { unlocked } = useEngineering(); // the crop and the zone are set by an engineer
   const dc = useQuery({ queryKey: ["daily-check"], queryFn: api.dailyCheck });
   const [notice, setNotice] = useState<string | null>(null);
   const [showResult, setShowResult] = useState(false);
@@ -290,7 +292,7 @@ export function DailyCheckPage() {
                 </Group>
               </Group>
               {cur.valid ? <LiveGauge p={cur} fit={fit} /> : <Alert color="red">{cur.error}</Alert>}
-              <AdjustToggle p={cur} />
+              {unlocked && <AdjustToggle p={cur} />}
             </Stack>
           </Card>
           <ResultCard p={cur} lang={lang} busy={busy} fresh={showResult} fit={fit} />

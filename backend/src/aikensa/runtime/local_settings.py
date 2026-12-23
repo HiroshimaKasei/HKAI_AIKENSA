@@ -16,11 +16,13 @@ import yaml
 from aikensa.core.paths import AppPaths
 from aikensa.domain.assistant import AssistantFile
 from aikensa.domain.station import (
+    BrightnessFile,
     CameraAssignment,
     CameraControlsFile,
     DailyRuleFile,
     DioFile,
     DisplayFile,
+    EngineeringLockFile,
     IoConfig,
     IoTimingFile,
     MetricsFile,
@@ -30,7 +32,9 @@ from aikensa.domain.station import (
     apply_camera_assignment,
     apply_camera_controls,
     apply_io_timing,
+    camera_key,
     check_io_bits,
+    device_id,
     known_cameras,
 )
 from aikensa.runtime.pc_station import base_station
@@ -95,6 +99,29 @@ def save_camera_controls(paths: AppPaths, station_id: str, data: CameraControlsF
     tmp.write_text(yaml.safe_dump(body, sort_keys=False), encoding="utf-8")
     os.replace(tmp, f)
     return f
+
+
+def move_camera_controls(paths: AppPaths, old: StationConfig, new: StationConfig) -> bool:
+    """The saved controls follow the physical camera: a camera that changes its role (cam1 <-> cam2) takes its
+    values along (gain and white balance were matched for that camera). A camera without a role before
+    starts with the values of the role it gets. True = the file changed."""
+    stored = load_camera_controls(paths, old.id)
+    if stored is None:
+        return False
+    was = {camera_key(c): c.id for c in old.cameras if device_id(c)}
+    cameras = dict(stored.cameras)
+    for c in new.cameras:
+        role = was.get(camera_key(c)) if device_id(c) else None
+        if role is None or role == c.id:
+            continue
+        if role in stored.cameras:
+            cameras[c.id] = stored.cameras[role]
+        else:
+            cameras.pop(c.id, None)
+    if cameras == stored.cameras:
+        return False
+    save_camera_controls(paths, old.id, CameraControlsFile(cameras=cameras))
+    return True
 
 
 def load_effective_station(paths: AppPaths, station_id: str) -> StationConfig:
@@ -228,6 +255,26 @@ def _display_file(paths: AppPaths, station_id: str) -> Path:
     return settings_dir(paths, station_id) / "display.yaml"
 
 
+def _brightness_file(paths: AppPaths, station_id: str) -> Path:
+    return settings_dir(paths, station_id) / "brightness.yaml"
+
+
+def load_brightness(paths: AppPaths, station_id: str) -> BrightnessFile:
+    f = _brightness_file(paths, station_id)
+    if not f.is_file():
+        return BrightnessFile()
+    try:
+        return BrightnessFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+    except ValueError as exc:
+        log.error("ignoring %s: %s", f, exc)
+        return BrightnessFile()
+
+
+def save_brightness(paths: AppPaths, station_id: str, brightness: BrightnessFile) -> Path:
+    body = brightness.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
+    return _write_yaml(_brightness_file(paths, station_id), body.model_dump(mode="json"))
+
+
 def load_display(paths: AppPaths, station_id: str) -> DisplayFile | None:
     f = _display_file(paths, station_id)
     if not f.is_file():
@@ -304,6 +351,28 @@ def load_storage(paths: AppPaths, station_id: str) -> StorageFile | None:
 def save_storage(paths: AppPaths, station_id: str, storage: StorageFile) -> Path:
     body = storage.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
     return _write_yaml(_storage_file(paths, station_id), body.model_dump(mode="json"))
+
+
+def engineering_file(paths: AppPaths) -> Path:
+    """Machine-wide (not per station), like the MySQL connection."""
+    return paths.settings_dir / "engineering.yaml"
+
+
+def load_engineering_lock(paths: AppPaths) -> EngineeringLockFile | None:
+    """None = no password. A file that cannot be read raises: the caller must not take it for "open"."""
+    f = engineering_file(paths)
+    if not f.exists():
+        return None
+    return EngineeringLockFile.model_validate(yaml.safe_load(f.read_text(encoding="utf-8")))
+
+
+def save_engineering_lock(paths: AppPaths, data: EngineeringLockFile | None) -> None:
+    """None removes the password. No history copies: they would keep the hashes of old passwords."""
+    if data is None:
+        engineering_file(paths).unlink(missing_ok=True)
+        return
+    body = data.model_copy(update={"updated_at": datetime.now().replace(microsecond=0)})
+    _write_yaml(engineering_file(paths), body.model_dump(mode="json"), keep_history=False)
 
 
 def mysql_file(paths: AppPaths) -> Path:

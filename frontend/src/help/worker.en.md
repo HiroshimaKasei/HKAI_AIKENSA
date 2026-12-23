@@ -15,7 +15,7 @@ This manual is for the workers who inspect parts on the line. A normal day goes 
 7. Quit AIKENSA at the end of the work
 
 > [!IMPORTANT] Do not use the Engineering menu
-> The "Engineering" part of the left menu (Setup, Parts & recipes, Calibration, Settings and so on) is for engineers. Workers only use the five "Production" screens. If something is unclear, call an engineer.
+> The "Engineering" part of the left menu (Setup, Parts & recipes, Calibration, Settings and so on) is for engineers. Workers only use the five "Production" screens. If something is unclear, call an engineer. On a locked station the menu only shows "Engineering mode", which needs a password.
 
 ## Start and quit {#start}
 
@@ -151,7 +151,7 @@ In the picture above, no gauge was placed at position 1, so it is NG with "**Gau
 | Gauge length out of tolerance | The length is outside the tolerance | Place the gauge again and measure again |
 
 > [!WARNING] If it stays NG
-> If it stays NG with the gauge placed correctly, a camera may have moved or the calibration may be wrong. Do not start production: call an engineer.
+> If it stays NG with the gauge placed correctly, a camera may have moved or the calibration may be wrong. Do not start production: call an engineer. If the crop or a frame is in the wrong place, only somebody who knows the engineering password can correct it.
 
 > [!NOTE]
 > At the moment, inspection is possible without the daily check, but the dashboard shows "Daily check not done" in red. Do it every day.
@@ -204,7 +204,7 @@ The screen for inspecting parts. You spend most of the working time on it.
 7. **Employee no. / PPMS**: the inspector's employee number (required) and the PPMS (optional). The PPMS is the production management (lot) number, not a number of a person.
 
 > [!NOTE] The "Camera adjust" and "Edit recipe" buttons
-> "Camera adjust" (fixes an offset at the seam between the two cameras) and "Edit recipe", right of the part, are for engineers. Do not press them.
+> "Camera adjust" (fixes an offset at the seam between the two cameras) and "Edit recipe", right of the part, are for engineers. Do not press them. On a locked station they are not shown.
 
 > [!NOTE] The "Export images" button
 > Saves the images kept from the inspections as one .zip. At first only today's raw images of OK and NG are chosen. Use it only when asked. Inspections and records do not change. On a narrow screen the button is only an icon.

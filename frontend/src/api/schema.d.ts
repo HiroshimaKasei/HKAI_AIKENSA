@@ -114,6 +114,147 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/engineering": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Lock
+         * @description Is a password set, and is this browser unlocked?
+         */
+        get: operations["get_lock_api_engineering_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unlock
+         * @description Unlock engineering for this browser.
+         */
+        post: operations["unlock_api_engineering_unlock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lock
+         * @description Lock engineering again for this browser.
+         */
+        post: operations["lock_api_engineering_lock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/touch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Touch
+         * @description Somebody is using the mouse or keyboard: the time until it locks starts again.
+         */
+        post: operations["touch_api_engineering_touch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Password
+         * @description Set the first password (only on the station PC itself) or change it (needs the current one). Every
+         *     other browser is locked.
+         */
+        put: operations["put_password_api_engineering_password_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/password/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Password
+         * @description Remove the password (needs it): engineering is open again for everybody.
+         */
+        post: operations["remove_password_api_engineering_password_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engineering/lock-after": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Lock After
+         * @description After how many minutes without mouse / keyboard it locks by itself (0 = never).
+         */
+        put: operations["put_lock_after_api_engineering_lock_after_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cameras": {
         parameters: {
             query?: never;
@@ -1417,9 +1558,51 @@ export interface paths {
         /**
          * White Balance Area
          * @description White balance from an area of the live view (something white or grey): the camera's red / blue ratios
-         *     make it neutral, auto white balance off; ``save`` keeps them for this station (locked).
+         *     give it the wanted colour (neutral by default), auto white balance off; ``save`` keeps them for this
+         *     station (locked).
          */
         post: operations["white_balance_area_api_settings_cameras__camera_id__white_balance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/cameras/{camera_id}/area": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Camera Area
+         * @description Mean colour and brightness of an area of the camera's newest picture (parts of the frame, 0..1).
+         */
+        get: operations["camera_area_api_settings_cameras__camera_id__area_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/cameras/{camera_id}/brightness-match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Match Brightness Area
+         * @description Change the camera's gain or exposure time until a white area of the live view has the brightness
+         *     ``target``; auto exposure and auto gain go off and the values are saved for this camera.
+         */
+        post: operations["match_brightness_area_api_settings_cameras__camera_id__brightness_match_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2648,6 +2831,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/image-share/open-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Images
+         * @description Open the folder of the downloaded images in Windows Explorer, on this PC's own screen.
+         */
+        post: operations["open_images_api_image_share_open_folder_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/daily-check": {
         parameters: {
             query?: never;
@@ -2878,8 +3081,8 @@ export interface paths {
         };
         /**
          * Get Setup
-         * @description The onboarding steps of this PC: install (GPU), cameras, lens calibration, homography, parts + models.
-         *     Each step is ok / warn / todo with one line per camera, profile or part.
+         * @description The onboarding steps of this PC: install (GPU), cameras, lens calibration, homography, parts + models,
+         *     password. Each step is ok / warn / todo with one line per camera, profile or part.
          */
         get: operations["get_setup_api_setup_get"];
         put?: never;
@@ -4058,6 +4261,27 @@ export interface components {
              */
             aliases: string[];
         };
+        /** AreaLevelOut */
+        AreaLevelOut: {
+            /** R */
+            r: number;
+            /** G */
+            g: number;
+            /** B */
+            b: number;
+            /**
+             * Level
+             * @description Brightness of the area, 0-255
+             */
+            level: number;
+            /**
+             * Clipped
+             * @description Part of the pixels at the limit of a channel (0..1)
+             */
+            clipped: number;
+            /** Pixels */
+            pixels: number;
+        };
         /** AssignIn */
         AssignIn: {
             /** Recipe Id */
@@ -4333,6 +4557,65 @@ export interface components {
              */
             min_corners: number;
         };
+        /** BrightnessMatchIn */
+        BrightnessMatchIn: {
+            /**
+             * Rect
+             * @description x, y, width, height of the area as parts of the frame (0..1)
+             */
+            rect: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /**
+             * Target
+             * @description Brightness the area gets (0-255); kept for this PC
+             */
+            target: number;
+            /**
+             * By
+             * @description What is changed; kept for this PC
+             * @default gain
+             * @enum {string}
+             */
+            by: "gain" | "exposure";
+        };
+        /** BrightnessMatchOut */
+        BrightnessMatchOut: {
+            before: components["schemas"]["AreaLevelOut"];
+            after: components["schemas"]["AreaLevelOut"];
+            /** Target */
+            target: number;
+            /**
+             * By
+             * @enum {string}
+             */
+            by: "gain" | "exposure";
+            /**
+             * Value Before
+             * @description Gain (dB) or exposure time (µs), see `by`
+             */
+            value_before: number;
+            /** Value */
+            value: number;
+            /** Rounds */
+            rounds: number;
+            /**
+             * Reached
+             * @description False: the camera went back to its values, nothing saved
+             */
+            reached: boolean;
+            /**
+             * Limit
+             * @description End of the range where it stopped
+             */
+            limit: ("min" | "max") | null;
+            /** Saved */
+            saved: boolean;
+            controls: components["schemas"]["CameraControlsOut"];
+        };
         /**
          * CalibrationLayoutOut
          * @description Placement guide for the template board across the merge cameras.
@@ -4506,6 +4789,19 @@ export interface components {
             saved: {
                 [key: string]: number | boolean;
             };
+            /**
+             * Target
+             * @description Brightness (0-255) white gets on this PC, all cameras
+             */
+            target: number;
+            /**
+             * Match By
+             * @description What is changed to reach the brightness
+             * @enum {string}
+             */
+            match_by: "gain" | "exposure";
+            /** @description Colour white gets on this PC, all cameras */
+            white: components["schemas"]["WbRatiosOut"];
             /** Error */
             error?: string | null;
             /**
@@ -6016,6 +6312,61 @@ export interface components {
             /** Passed */
             passed: boolean;
         };
+        /** EngineeringOut */
+        EngineeringOut: {
+            /**
+             * Password Set
+             * @description False: engineering is open for everybody
+             */
+            password_set: boolean;
+            /**
+             * Unlocked
+             * @description This browser may use engineering now
+             */
+            unlocked: boolean;
+            /**
+             * Lock After Min
+             * @description Locks after this idle time; 0 = never
+             */
+            lock_after_min: number;
+            /** Min Length */
+            min_length: number;
+            /**
+             * Damaged
+             * @description The password file cannot be read: locked until it is deleted
+             */
+            damaged: boolean;
+            /**
+             * Here
+             * @description This browser runs on the station PC itself
+             */
+            here: boolean;
+        };
+        /** EngineeringPasswordIn */
+        EngineeringPasswordIn: {
+            /** New */
+            new: string;
+            /**
+             * Current
+             * @description Needed to change a password
+             */
+            current?: string | null;
+        };
+        /** EngineeringRemoveIn */
+        EngineeringRemoveIn: {
+            /** Current */
+            current: string;
+        };
+        /** EngineeringTimeIn */
+        EngineeringTimeIn: {
+            /** Lock After Min */
+            lock_after_min: number;
+        };
+        /** EngineeringUnlockIn */
+        EngineeringUnlockIn: {
+            /** Password */
+            password: string;
+        };
         /** EventOut */
         EventOut: {
             /** Type */
@@ -6451,6 +6802,11 @@ export interface components {
             collector: boolean;
             /** Publisher */
             publisher: boolean;
+            /**
+             * Here
+             * @description This browser runs on the PC itself: it can open the folder there
+             */
+            here: boolean;
             send: components["schemas"]["ShareSendOut"];
             collect: components["schemas"]["ShareCollectOut"];
         };
@@ -10681,7 +11037,7 @@ export interface components {
              * Key
              * @enum {string}
              */
-            key: "pc" | "install" | "cameras" | "lens" | "homography" | "parts";
+            key: "pc" | "install" | "cameras" | "lens" | "homography" | "parts" | "lock";
             /**
              * Status
              * @enum {string}
@@ -11558,12 +11914,12 @@ export interface components {
         WbRatiosOut: {
             /**
              * R G
-             * @description Red / green of the area (1 = neutral)
+             * @description Red / green (1 = neutral)
              */
             r_g: number;
             /**
              * B G
-             * @description Blue / green of the area (1 = neutral)
+             * @description Blue / green (1 = neutral)
              */
             b_g: number;
         };
@@ -11585,11 +11941,14 @@ export interface components {
              * @default true
              */
             save: boolean;
+            /** @description Colour the area gets; null = the kept one */
+            white?: components["schemas"]["WhiteTargetIn"] | null;
         };
         /** WhiteBalanceOut */
         WhiteBalanceOut: {
             before: components["schemas"]["WbRatiosOut"];
             after: components["schemas"]["WbRatiosOut"];
+            target: components["schemas"]["WbRatiosOut"];
             /**
              * Values
              * @description wb_red / wb_green / wb_blue set on the camera
@@ -11600,10 +11959,10 @@ export interface components {
             /** Rounds */
             rounds: number;
             /**
-             * Neutral
-             * @description The area came out neutral (within 3 %)
+             * Reached
+             * @description The area has the wanted colour (within 3 %)
              */
-            neutral: boolean;
+            reached: boolean;
             /**
              * Pixels
              * @description Pixels of the area that were measured
@@ -11612,6 +11971,21 @@ export interface components {
             /** Saved */
             saved: boolean;
             controls: components["schemas"]["CameraControlsOut"];
+        };
+        /** WhiteTargetIn */
+        WhiteTargetIn: {
+            /**
+             * R G
+             * @description Red / green white gets (1 = neutral)
+             * @default 1
+             */
+            r_g: number;
+            /**
+             * B G
+             * @description Blue / green white gets (1 = neutral)
+             * @default 1
+             */
+            b_g: number;
         };
         /** WindowCheckEnableIn */
         WindowCheckEnableIn: {
@@ -12065,6 +12439,198 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuitInfo"];
+                };
+            };
+        };
+    };
+    get_lock_api_engineering_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+        };
+    };
+    unlock_api_engineering_unlock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngineeringUnlockIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lock_api_engineering_lock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+        };
+    };
+    touch_api_engineering_touch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+        };
+    };
+    put_password_api_engineering_password_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngineeringPasswordIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_password_api_engineering_password_remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngineeringRemoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_lock_after_api_engineering_lock_after_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngineeringTimeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineeringOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -14445,6 +15011,77 @@ export interface operations {
             };
         };
     };
+    camera_area_api_settings_cameras__camera_id__area_get: {
+        parameters: {
+            query: {
+                x: number;
+                y: number;
+                w: number;
+                h: number;
+            };
+            header?: never;
+            path: {
+                camera_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AreaLevelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    match_brightness_area_api_settings_cameras__camera_id__brightness_match_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                camera_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrightnessMatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrightnessMatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_io_timing_api_settings_io_get: {
         parameters: {
             query?: never;
@@ -16600,6 +17237,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ImageShareOut"];
                 };
+            };
+        };
+    };
+    open_images_api_image_share_open_folder_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

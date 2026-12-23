@@ -35,7 +35,7 @@ and deletes the old ones there. Built 2026-12-21. Code: `backend/src/aikensa/ima
 - Every 30 minutes (and on 今すぐ受け取る・削除する): lists the bucket, deletes the day folders older than `keep_days`
   (default 14), downloads files that are not on this PC (same size) into `data/collected_images/`, 50 at a time,
   while no inspection runs; stops below 5 GB free.
-- Downloaded images on the collecting PC are never deleted by this feature.
+- Downloaded images on the collecting PC are never deleted by this feature. ダウンロードした画像を開く opens the folder in Explorer.
 
 ## Not verified / open
 

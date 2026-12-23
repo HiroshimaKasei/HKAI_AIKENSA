@@ -10,6 +10,7 @@ from fastapi import Request, WebSocket
 from aikensa.core.events import EventBus
 from aikensa.core.settings import Settings
 from aikensa.domain.station import StationConfig
+from aikensa.runtime.engineering_lock import EngineeringLock
 from aikensa.runtime.station import StationRuntime
 
 if TYPE_CHECKING:
@@ -24,6 +25,7 @@ class AppState:
     station: StationConfig
     bus: EventBus
     runtime: StationRuntime
+    lock: EngineeringLock  # the password in front of engineering
     # commands for agents (off by default); set by create_app, they need this object themselves
     assistant: AssistantService = field(init=False)
     mcp: McpEndpoint = field(init=False)

@@ -274,3 +274,25 @@ def test_the_page(client: TestClient, tmp_path: Path) -> None:
     t = client.post("/api/image-share/test")
     assert t.status_code == 200 and t.json()["kind"] == "folder" and t.json()["files"] == 0
     assert client.post("/api/image-share/now").status_code == 200
+
+
+def test_open_the_downloaded_images(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """設定 → 画像の共有 → ダウンロードした画像を開く: Explorer on this PC, never for a browser on the LAN."""
+    from aikensa.api.routes import image_share
+
+    opened: list[Path] = []
+    monkeypatch.setattr(image_share, "open_folder", opened.append)
+    lan = TestClient(client.app, client=("192.168.0.55", 50000))
+    assert lan.post("/api/image-share/open-folder").status_code == 403 and not opened
+    assert not lan.get("/api/image-share").json()["here"]
+    here = TestClient(client.app, client=("127.0.0.1", 50000))
+    d = here.get("/api/image-share").json()
+    assert d["here"] and here.post("/api/image-share/open-folder").status_code == 204
+    assert [str(p) for p in opened] == [d["collect"]["folder"]]
+
+    def fails(folder: Path) -> None:
+        raise OSError("no screen")
+
+    monkeypatch.setattr(image_share, "open_folder", fails)
+    r = here.post("/api/image-share/open-folder")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "no_explorer"

@@ -46,6 +46,7 @@ import { PartLiveView } from "@/components/PartLiveView";
 import { PartTimerBar } from "@/components/PartTimerBar";
 import { DailyCheckNotice } from "@/components/DailyCheckNotice";
 import { PartRateLine, useRefreshOnResult } from "@/components/ProductionMetrics";
+import { useEngineering } from "@/hooks/useEngineering";
 import { playSound, useNewEvents, useProduction, useProductionSummary } from "@/hooks/useProduction";
 import { useStatus } from "@/hooks/useStatus";
 import { SIDE_COLOR, type Side, sideOf, variantOf } from "@/parts";
@@ -60,6 +61,7 @@ export function InspectionPage() {
 function PartInspection() {
   const { t, i18n } = useTranslation();
   const lang: Lang = uiLang(i18n.language);
+  const { unlocked } = useEngineering(); // カメラ補正 and the recipe shortcut are an engineer's
   // wide enough for the three columns under the image: the page fits the window, the image takes the free height
   const fit = useFitScreen("75em");
   const wide = !!useMediaQuery("(min-width: 106em)", undefined, { getInitialValueInEffect: false });
@@ -173,7 +175,7 @@ function PartInspection() {
         <Group gap="xs" wrap="nowrap">
           <MySqlBadge prod={prod} />
           {/* カメラ補正: the calibration page's 手動補正 for this part, without leaving 検査 */}
-          {prod.part.profile && (
+          {unlocked && prod.part.profile && (
             <Button variant="default" leftSection={<IconCamera size={18} />} onClick={() => setAdjusting(true)}>
               {t("prod.cameraAdjust")}
             </Button>
@@ -195,14 +197,16 @@ function PartInspection() {
             </ActionIcon>
           )}
           {/* shortcut to this part on 品番・レシピ管理 (crop, windows, pitches, detection settings) */}
-          <Button
-            component={Link}
-            to={`/engineering/parts?part=${encodeURIComponent(prod.part.id)}`}
-            variant="default"
-            leftSection={<IconAdjustmentsHorizontal size={18} />}
-          >
-            {t("prod.editRecipe")}
-          </Button>
+          {unlocked && (
+            <Button
+              component={Link}
+              to={`/engineering/parts?part=${encodeURIComponent(prod.part.id)}`}
+              variant="default"
+              leftSection={<IconAdjustmentsHorizontal size={18} />}
+            >
+              {t("prod.editRecipe")}
+            </Button>
+          )}
           <Button component={Link} to="/parts" variant="default" leftSection={<IconListDetails size={18} />}>
             {t("prod.changePart")}
           </Button>
@@ -305,7 +309,7 @@ function PartInspection() {
 
       <PromptModal prompt={prompt} lang={lang} onClose={closePrompt} />
       <ImageExportModal opened={exporting} onClose={() => setExporting(false)} part={prod.part.id} />
-      {prod.part.profile && (
+      {unlocked && prod.part.profile && (
         <CameraAdjustModal
           opened={adjusting}
           onClose={() => setAdjusting(false)}

@@ -47,6 +47,7 @@ import {
   partImageUrl,
   type AcquisitionSettings,
   type AikensaEvent,
+  USED_EVENT,
 } from "@/api/client";
 import { FitScreen, useFitScreen } from "@/components/FitScreen";
 import { FolderBrowser } from "@/components/FolderBrowser";
@@ -170,6 +171,7 @@ export function AcquisitionPage() {
   useNewEvents((ev: AikensaEvent) => {
     const d = ev.data as Record<string, unknown>;
     if (ev.type === "acquisition.captured" && d.source === "io") {
+      window.dispatchEvent(new Event(USED_EVENT)); // somebody works at the PLC button: engineering stays open
       setNotice({
         color: "green",
         text: t("acq.saved", {

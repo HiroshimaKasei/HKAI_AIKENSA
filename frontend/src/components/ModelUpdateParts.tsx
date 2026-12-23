@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { api, ApiError, type ModelUpdates } from "@/api/client";
+import { useEngineering } from "@/hooks/useEngineering";
 import { slotName } from "@/eventText";
 
 export const STATE_COLOR: Record<string, string> = {
@@ -213,6 +214,7 @@ function UpdatedNotice({ data }: { data: ModelUpdates }) {
 export function ModelUpdateNotice() {
   const { t } = useTranslation();
   const { data } = useModelUpdates();
+  const { unlocked } = useEngineering(); // locked: the message without the buttons
   const set = useSetUpdates();
   const install = useMutation({ mutationFn: () => api.installModelUpdates(), onSuccess: set });
   if (!data?.configured) return null;
@@ -226,7 +228,7 @@ export function ModelUpdateNotice() {
         <Text size="sm">
           {t(blocked.length ? "modelUpdates.noticeBlocked" : "modelUpdates.noticeWaiting", { files })}
         </Text>
-        <Group gap="xs">
+        <Group gap="xs" display={unlocked ? undefined : "none"}>
           {blocked.length === 0 && (
             <Button
               size="compact-sm"

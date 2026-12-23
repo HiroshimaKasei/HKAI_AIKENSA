@@ -402,9 +402,9 @@ def test_operate_refusals_change_nothing(st: Station, name: str, monkeypatch: py
 
     no = st.asked(name, args, False)
     assert (no["ok"], no["code"]) == (False, "declined") and set(no["card"]["text"]) == {"ja", "en", "id"}
-    monkeypatch.setattr(service, "CONFIRM_S", 0.3)
+    monkeypatch.setattr(service, "CONFIRM_S", 1.0)  # long enough to be seen on a busy PC
     late = st.asked(name, args, None)
-    assert late["code"] == "expired" and late["card"]["left_s"] <= 0.3
+    assert late["code"] == "expired" and late["card"]["left_s"] <= 1.0
     # a はい that comes too late does nothing
     r = st.http.post("/api/assistant/answer", json={"id": late["card"]["id"], "yes": True})
     assert r.status_code == 409

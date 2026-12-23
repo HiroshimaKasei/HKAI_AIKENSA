@@ -179,7 +179,14 @@ class Ppms(Inputs):
 
 @command("inspection", "O")
 def set_ppms(ctx: Ctx, p: Ppms) -> Plan:
-    """Set or clear the PPMS number stored with every result. The employee number stays as it is."""
+    """Set or clear the PPMS number stored with every result. The employee number stays as it is.
+    Refused for a layout with several part numbers: each has its own PPMS on the inspection screen."""
+    if len(production(ctx).parts()) > 1:
+        raise CommandError(
+            "refused",
+            "not done: the selected layout inspects several part numbers, each with its own PPMS: "
+            "enter it in the table on the inspection screen",
+        )
     return _entry(ctx, "ppms", {"ja": "PPMS", "en": "PPMS", "id": "PPMS"}, p.value)
 
 

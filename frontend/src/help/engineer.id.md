@@ -104,6 +104,7 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 | 4 | Kalibrasi lensa | Setiap kamera sudah dikalibrasi | [Kalibrasi](#calibration) |
 | 5 | Menggabungkan kamera (homografi) | Homografi setiap set kamera valid | [Kalibrasi](#calibration) |
 | 6 | Part, model AI, dan crop | Part sudah ada dan modelnya siap | [Part & resep](#parts), [Model](#models) |
+| 7 | Kunci engineering (kata sandi) | Kata sandi ada (inspeksi tetap bisa tanpa itu) | [Pengaturan → Kunci](#lock) |
 
 - Setiap langkah memiliki badge: Selesai (hijau), Periksa (kuning), Belum dikerjakan (merah). Tombol di sebelah kanan membuka layar tempat langkah itu dikerjakan.
 - Bila semuanya selesai: "Semua langkah selesai. Inspeksi dapat dimulai."
@@ -122,7 +123,7 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 
 ## Pengaturan {#settings}
 
-Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, Input PLC, Layar inspeksi, Waktu operasi, Penyimpanan gambar, MySQL, Pembaruan model, SAM 2, Asisten, Agen (MCP).
+Pengaturan khusus PC ini, dalam beberapa tab: PC ini, Kamera, Gambar, Input PLC, Layar inspeksi, Waktu operasi, Penyimpanan gambar, MySQL, Pembaruan model, SAM 2, Asisten, Agen (MCP), Kunci.
 
 Perilaku umum sebagian besar kartu:
 
@@ -178,12 +179,28 @@ Perilaku umum sebagian besar kartu:
 
 ![Pengaturan → Gambar](img/e-settings-image.jpg)
 
-Atur exposure, gain, white balance, hue, saturasi, gamma, black level, ketajaman, kontras, dan pengurangan noise. Perubahan langsung diterapkan ke kamera (periksa di tampilan langsung). **Simpan (stasiun ini)** mencatatnya; nilai tersebut diterapkan setiap kali AIKENSA dimulai.
+Tampilan langsung cam1 dan cam2 berdampingan, sehingga warna dan kecerahannya dapat dibandingkan. Atur exposure, gain, white balance, hue, saturasi, gamma, black level, ketajaman, kontras, dan pengurangan noise. Perubahan langsung diterapkan ke kamera (periksa di tampilan langsung). **Simpan cam1** / **Simpan cam2** mencatatnya untuk kamera itu; nilai tersebut diterapkan setiap kali AIKENSA dimulai. Nilai mengikuti kameranya (nomor seri): bila cam1 dan cam2 ditukar, setiap kamera tetap memakai nilainya sendiri.
 
 > [!TIP] Rekomendasi
 > Setelah pencahayaan final, matikan auto exposure dan auto white balance, lalu simpan nilai tetap. Gambar menjadi stabil, begitu juga hasil AI.
 
-**White balance dari area**: letakkan benda putih atau abu-abu (kertas putih, kartu abu-abu) di depan kamera, tekan **Pilih area** dan seret kotak di atasnya pada tampilan langsung. **Samakan pada area ini dan simpan** mengatur merah dan biru (hijau tetap) agar area itu tampak putih / abu-abu, mematikan white balance otomatis, dan menyimpan nilainya (dikunci). Hasilnya menampilkan R/G dan B/G (1.00 = tanpa warna dominan). Bagian yang terpotong (terlalu terang) atau terlalu gelap tidak dapat dipakai.
+**Menyamakan warna dan kecerahan kamera**
+
+1. Letakkan benda putih yang sama (kertas putih, kartu abu-abu) di depan setiap kamera.
+2. Tekan **Pilih area** dan seret kotak di atas bagian putih pada tampilan langsung. **Kecerahan** (0–255) serta R, G, B bagian itu ditampilkan.
+3. **① Samakan white balance dan simpan**: mengatur merah dan biru (hijau tetap) agar area itu mencapai **target warna putih**. White balance otomatis dimatikan. R/G dan B/G 1.00 berarti tanpa warna dominan.
+4. **② Samakan kecerahan ke 200 dan simpan**: mengubah **gain** atau **waktu eksposur**, sesuai pilihan **Samakan kecerahan dengan**, sampai area itu mencapai kecerahan target. Auto exposure dan auto gain dimatikan; yang tidak dipilih tetap pada nilai saat ini.
+5. Lakukan hal yang sama pada kamera lainnya.
+
+Target di kanan atas sama untuk semua kamera PC ini dan dicatat saat kamera disamakan. Pakai nilai yang sama di PC lain agar antar mesin juga sama.
+
+| Target | Isi |
+|---|---|
+| **① Target warna putih** (R/G, B/G, 0.50–1.50) | Biasanya 1.00 / 1.00 (tanpa warna dominan). Di atas 1: lebih merah (biru). Untuk meniru warna kamera lain, masukkan R/G dan B/G yang tampil pada areanya |
+| **② Target kecerahan** (50–240) | Kecerahan bagian putih |
+| **Samakan kecerahan dengan** | **Gain**: waktu eksposur tetap, tetapi gain tinggi menambah noise. **Waktu eksposur**: noise tidak bertambah, tetapi benda bergerak menjadi kabur bila terlalu lama (maksimal 100 ms) |
+
+Bila target tidak tercapai, kamera kembali ke nilai lamanya dan tidak ada yang disimpan: pakai cara yang lain atau ubah pencahayaan, lalu samakan lagi. Untuk white balance, bagian yang terlalu terang atau terlalu gelap tidak dapat dipakai.
 
 ### Input PLC {#plc}
 
@@ -270,7 +287,7 @@ Setiap stasiun mengirim sebagian gambar inspeksinya ke satu tempat, dan PC pengu
 - **Bagian yang dikirim** (default 30 %) dan **Selalu kirim semua NG / periksa ulang** (default menyala): inspeksi mana yang dikirim ditentukan per inspeksi dan tetap sama setelah restart. Pilih **Gambar asli (nama)** dan **Gambar hasil (kekka)**.
 - Pengiriman berjalan di latar belakang server: tidak ada yang dikirim saat inspeksi, beberapa file dikirim di antara inspeksi, jadi operator tidak pernah menunggu. Jika tidak bisa mengirim (tidak ada jaringan, …), dilanjutkan nanti dari tempat berhenti. Inspeksi sebelum pengiriman dinyalakan tidak dikirim.
 - **Hari disimpan di tempat bersama** (default 14): gambar yang lebih lama tidak dikirim, dan PC pengumpul **menghapusnya di sana secara otomatis** (sekitar setiap 30 menit).
-- **PC pengumpul** (default: PC penerbit): mengunduh gambar baru sekitar setiap 30 menit ke `data\collected_images\<stasiun>\<tanggal>\<part>\` (berhenti jika ruang kosong kurang dari 5 GB). Tabel menampilkan jumlah gambar tiap stasiun di sana dan di PC ini. **Kumpulkan dan hapus sekarang** menjalankannya segera.
+- **PC pengumpul** (default: PC penerbit): mengunduh gambar baru sekitar setiap 30 menit ke `data\collected_images\<stasiun>\<tanggal>\<part>\` (berhenti jika ruang kosong kurang dari 5 GB). Tabel menampilkan jumlah gambar tiap stasiun di sana dan di PC ini. **Kumpulkan dan hapus sekarang** menjalankannya segera. **Buka gambar yang diunduh** membuka foldernya di Windows Explorer (hanya di layar PC ini).
 
 > [!WARNING]
 > Gambar yang dihapus dari tempat bersama tidak dapat dikembalikan. Hanya PC pengumpul yang menghapus. Gambar yang sudah diunduh ke PC ini tidak dihapus.
@@ -436,6 +453,30 @@ Perintah juga dapat dicoba sendiri selama AIKENSA berjalan. Di PowerShell, kirim
 backend\.venv\Scripts\python.exe -m aikensa mcp tools
 '{"part": "TP1"}' | backend\.venv\Scripts\python.exe -m aikensa mcp call select_part -
 ```
+
+### Kunci {#lock}
+
+Melindungi halaman engineering dengan kata sandi. Selama kata sandi belum ditetapkan, semua orang bisa membukanya seperti biasa.
+
+![Pengaturan → Kunci](img/e-settings-lock.jpg)
+
+1. **Tetapkan kata sandi**: masukkan minimal 4 karakter, dua kali. Kata sandi pertama hanya bisa ditetapkan di layar PC stasiun itu sendiri. Setiap PC punya kata sandi sendiri.
+2. Untuk mengunci, tekan tombol oranye **Kunci** di bagian atas layar.
+3. Saat terkunci, menu kiri hanya menampilkan **Mode engineering**. Tekan lalu masukkan kata sandi: semua halaman muncul. Jika halaman yang terkunci dibuka langsung, halaman itu terbuka setelah kunci dibuka.
+
+| Saat terkunci | Isi |
+|---|---|
+| Bisa dipakai | Dasbor, pengukuran pemeriksaan harian, pilih part, inspeksi, hasil, ekspor gambar, buku panduan, keluar |
+| Terkunci | Penyiapan, part & resep, model, penampil deteksi, pengumpulan data, kalibrasi, I/O, pengaturan, sistem. Juga **Penyesuaian kamera** dan **Edit resep** di halaman inspeksi, crop dan bingkai pemeriksaan harian, serta tombol pembaruan model di dasbor |
+
+- Hanya browser yang dibuka kuncinya yang bisa memakai engineering. PC dan browser lain tetap terkunci.
+- **Terkunci sendiri** setelah 15 menit (bisa diubah) tanpa mouse atau keyboard. Isian yang belum disimpan akan hilang. Setelah AIKENSA dimulai ulang, semuanya terkunci.
+- Setelah 5 kali kata sandi salah, tunggu 30 detik.
+- Mengubah atau menghapus kata sandi memerlukan kata sandi sekarang. Perubahan mengunci semua browser lain.
+- Agen (MCP) juga tidak bisa menguji, menyimpan gambar, atau membaca pengaturan sampai seseorang membuka kunci di layar PC ini.
+
+> [!WARNING] Lupa kata sandi
+> Klik dua kali `bat\reset-password.bat` di folder AIKENSA pada PC ini lalu jawab **y**. Hanya kata sandi yang dihapus (pengaturan lain tetap, tanpa mulai ulang). Segera tetapkan yang baru di Pengaturan → Kunci. Siapa pun yang bisa membuka folder AIKENSA di Windows bisa melakukannya.
 
 ## Kalibrasi {#calibration}
 

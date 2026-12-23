@@ -22,6 +22,7 @@ import { OperatorInputs, rejectedKey } from "@/components/OperatorInputs";
 import { useLiveJpeg } from "@/components/PartLiveView";
 import { PartTimerBar } from "@/components/PartTimerBar";
 import { PartRateLine, useRefreshOnResult } from "@/components/ProductionMetrics";
+import { useEngineering } from "@/hooks/useEngineering";
 import { playSound, useNewEvents, useProduction, useProductionSummary } from "@/hooks/useProduction";
 import { type Lang, localText, uiLang } from "@/i18n";
 import { layoutName, positionLabel, STATE_COLOR } from "@/layouts";
@@ -36,6 +37,7 @@ export function LayoutInspection({ prod, layout }: { prod: Production; layout: P
   const fit = useFitScreen("75em");
   const qc = useQueryClient();
   const { dataUpdatedAt } = useProduction();
+  const { unlocked } = useEngineering(); // レイアウト編集 is an engineer's
   const partInfo = usePartInfo();
   const [view, setViewState] = useState<"result" | "live">("live");
   const [notice, setNotice] = useState<{ color: string; text: string } | null>(null);
@@ -126,9 +128,11 @@ export function LayoutInspection({ prod, layout }: { prod: Production; layout: P
         </Group>
         <Group gap="xs" wrap="nowrap">
           <MySqlBadge prod={prod} />
-          <Button component={Link} to={`/engineering/layouts?id=${layout.id}`} variant="default" leftSection={<IconPencil size={18} />}>
-            {t("layout.edit")}
-          </Button>
+          {unlocked && (
+            <Button component={Link} to={`/engineering/layouts?id=${layout.id}`} variant="default" leftSection={<IconPencil size={18} />}>
+              {t("layout.edit")}
+            </Button>
+          )}
           <Button component={Link} to="/parts" variant="default" leftSection={<IconListDetails size={18} />}>
             {t("prod.changePart")}
           </Button>

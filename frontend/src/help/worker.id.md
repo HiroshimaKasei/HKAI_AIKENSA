@@ -15,7 +15,7 @@ Buku panduan ini untuk operator yang menginspeksi part di lini produksi. Satu ha
 7. Keluar dari AIKENSA di akhir pekerjaan
 
 > [!IMPORTANT] Jangan gunakan menu Engineering
-> Bagian "Engineering" pada menu kiri (Penyiapan, Part & resep, Kalibrasi, Pengaturan, dan lainnya) adalah untuk engineer. Operator hanya menggunakan lima layar "Produksi". Jika ada yang tidak jelas, panggil engineer.
+> Bagian "Engineering" pada menu kiri (Penyiapan, Part & resep, Kalibrasi, Pengaturan, dan lainnya) adalah untuk engineer. Operator hanya menggunakan lima layar "Produksi". Jika ada yang tidak jelas, panggil engineer. Di stasiun yang terkunci, menu hanya menampilkan "Mode engineering", yang memerlukan kata sandi.
 
 ## Memulai dan keluar {#start}
 
@@ -151,7 +151,7 @@ Pada gambar di atas, tidak ada gauge yang diletakkan di posisi 1, sehingga hasil
 | Panjang gauge di luar toleransi | Panjangnya di luar toleransi | Letakkan gauge kembali lalu ukur lagi |
 
 > [!WARNING] Jika tetap NG
-> Jika tetap NG padahal gauge sudah diletakkan dengan benar, kamera mungkin bergeser atau kalibrasinya mungkin salah. Jangan mulai produksi: panggil engineer.
+> Jika tetap NG padahal gauge sudah diletakkan dengan benar, kamera mungkin bergeser atau kalibrasinya mungkin salah. Jangan mulai produksi: panggil engineer. Jika posisi crop atau bingkai salah, hanya orang yang tahu kata sandi engineering yang bisa memperbaikinya.
 
 > [!NOTE]
 > Saat ini inspeksi tetap bisa dilakukan tanpa pemeriksaan harian, tetapi dasbor menampilkan "Pemeriksaan harian belum dilakukan" dalam warna merah. Lakukan setiap hari.
@@ -204,7 +204,7 @@ Layar untuk menginspeksi part. Sebagian besar waktu kerja Anda dihabiskan di lay
 7. **No. karyawan / PPMS**: nomor karyawan inspektor (wajib) dan PPMS (opsional). PPMS adalah nomor manajemen produksi (lot), bukan nomor orang.
 
 > [!NOTE] Tombol "Penyesuaian kamera" dan "Edit resep"
-> "Penyesuaian kamera" (memperbaiki pergeseran pada sambungan antara dua kamera) dan "Edit resep", di sebelah kanan part, adalah untuk engineer. Jangan menekannya.
+> "Penyesuaian kamera" (memperbaiki pergeseran pada sambungan antara dua kamera) dan "Edit resep", di sebelah kanan part, adalah untuk engineer. Jangan menekannya. Di stasiun yang terkunci, tombol ini tidak ditampilkan.
 
 > [!NOTE] Tombol "Ekspor gambar"
 > Menyimpan gambar dari inspeksi sebagai satu .zip. Awalnya hanya gambar asli OK dan NG hari ini yang dipilih. Gunakan hanya jika diminta. Inspeksi dan catatan tidak berubah. Pada layar yang sempit, tombol ini hanya berupa ikon.
