@@ -114,6 +114,10 @@ def _clip_faults(trace: list[dict[str, Any]]) -> dict[str, Any]:
         for it in (t.get("output") or {}).get("items") or []:
             if isinstance(it, dict) and it.get("name") is not None and it.get("cls") is not None:
                 names.setdefault(int(it["cls"]), str(it["name"]))
+
+    def name(k: Any) -> str:  # older results and parts list class ids, the others names
+        return k if isinstance(k, str) else names.get(k, f"class {k}")
+
     out: dict[str, Any] = {}
     for t in trace:
         o = t.get("output") or {}
@@ -124,7 +128,7 @@ def _clip_faults(trace: list[dict[str, Any]]) -> dict[str, Any]:
             out["clip_count"] = {"expected": len(want), "found": len(got)}
             continue
         wrong = [
-            {"clip": i + 1, "expected": names.get(w, f"class {w}"), "found": names.get(g, f"class {g}")}
+            {"clip": i + 1, "expected": name(w), "found": name(g)}
             for i, (w, g) in enumerate(zip(want, got, strict=True))
             if w != g
         ]

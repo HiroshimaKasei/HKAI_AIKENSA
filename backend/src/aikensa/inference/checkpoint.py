@@ -19,6 +19,8 @@ from typing import Any
 
 # modules that only matter while training; their objects can be dropped from a checkpoint
 TRAINING_ONLY = ("albumentations",)
+# A class switched off by hand (:func:`class_copy`): its name in the copy starts with this. Nothing finds it.
+UNUSED = "unused:"
 
 
 class CheckpointError(RuntimeError):
@@ -118,6 +120,39 @@ def compat_copy(path: Path, sha256: str, cache_dir: Path) -> Path:
     return dest
 
 
+def class_copy(path: Path, sha256: str, names: dict[int, str | None], dest: Path) -> None:
+    """A copy of a checkpoint whose classes have other names (id -> name; None = not used: its detections are
+    left out). The weights are the same; the names it was trained with stay in it (``aikensa``)."""
+    import torch
+
+    ck = read_checkpoint(path)
+    if ck.blocking():
+        raise CheckpointError(f"{path.name} needs modules that are not installed: {', '.join(ck.blocking())}")
+    if ck.needs_compat:
+        _strip_training_objects(ck)
+    was = {int(k): str(v) for k, v in ck.model.names.items()}
+    first = ck.data.get("aikensa") or {"from": sha256, "names": was}
+    new = {i: UNUSED + first["names"][i] if n is None else n for i, n in names.items()}
+    if set(new) != set(was):
+        raise CheckpointError(f"{path.name}: a name for every class is needed")
+    for key in ("model", "ema"):
+        if ck.data.get(key) is not None:
+            ck.data[key].names = dict(sorted(new.items()))
+    ck.data["aikensa"] = first
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(ck.data, dest)
+    again = read_checkpoint(dest)  # never use a copy that differs in anything but the names
+    a, b = ck.model.state_dict(), again.model.state_dict()
+    if (
+        again.missing
+        or dict(again.model.names) != new
+        or a.keys() != b.keys()
+        or not all(torch.equal(a[k], b[k]) for k in a)
+    ):
+        dest.unlink()
+        raise CheckpointError(f"{path.name}: the copy with other class names is not the same model")
+
+
 def _jsonable(v: Any) -> Any:
     if isinstance(v, (list, tuple)):
         return [_jsonable(x) for x in v]
@@ -144,7 +179,8 @@ def checkpoint_info(path: Path) -> dict[str, Any]:
         if info is not None:
             return info
         raise CheckpointError(f"{path.name} holds only weights (no model): not a model AIKENSA can run")
-    names = {int(k): str(v) for k, v in (getattr(model, "names", None) or {}).items()}
+    every = {int(k): str(v) for k, v in (getattr(model, "names", None) or {}).items()}
+    edited = ck.data.get("aikensa") or {}  # class names changed by hand (class_copy)
     yaml_cfg = getattr(model, "yaml", None) or {}
     train = ck.data.get("train_args") or {}
     try:
@@ -153,7 +189,9 @@ def checkpoint_info(path: Path) -> dict[str, Any]:
         task = str(train.get("task") or "unknown")
     return {
         "task": task,
-        "names": names,
+        "names": {k: v for k, v in every.items() if not v.startswith(UNUSED)},
+        "trained_names": {str(k): str(v) for k, v in (edited.get("names") or {}).items()} or None,
+        "names_from": edited.get("from"),
         "kpt_shape": _jsonable(yaml_cfg.get("kpt_shape")),
         "imgsz": _jsonable(train.get("imgsz")),
         "epochs": _jsonable(train.get("epochs")),

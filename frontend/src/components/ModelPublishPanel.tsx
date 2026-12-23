@@ -16,7 +16,7 @@ import {
   Title,
 } from "@mantine/core";
 import { IconCloudUpload } from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -33,11 +33,26 @@ export function ModelPublishPanel() {
   const [chosen, setChosen] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [all, setAll] = useState(false);
+  const qc = useQueryClient();
+  // parts that miss a class in the new model keep the earlier one on a slot of their own
+  const apart = useMutation({
+    mutationFn: async (r: { alias: string; keep_earlier: string[] }) => {
+      const own: string[] = [];
+      for (const f of r.keep_earlier) own.push((await api.ownModelSlot({ file_id: f, alias: r.alias })).alias);
+      return [r.alias, ...own];
+    },
+    onSuccess: (aliases) => setChosen((now) => [...new Set([...now, ...aliases])]),
+    onSettled: () => {
+      for (const k of ["publishable", "part-models", "alias", "assign-check", "checkpoints", "models"])
+        void qc.invalidateQueries({ queryKey: [k] });
+    },
+  });
   const publish = useMutation({
     mutationFn: () => api.publishModels(chosen, note),
     onSuccess: (out) => {
       setChosen([]);
       setNote("");
+      apart.reset(); // its hint is done
       set(out);
     },
   });
@@ -123,9 +138,21 @@ export function ModelPublishPanel() {
                         {t("modelUpdates.st.same")}
                       </Badge>
                     ) : r.problem ? (
-                      <Text fz="xs" c="orange">
-                        {text(r.problem)} {r.problem.message}
-                      </Text>
+                      <Stack gap={4} align="flex-start">
+                        <Text fz="xs" c="orange">
+                          {text(r.problem)} {r.problem.message}
+                        </Text>
+                        {r.keep_earlier.length > 0 && (
+                          <>
+                            <Button size="compact-xs" loading={apart.isPending} onClick={() => apart.mutate(r)}>
+                              {t("modelUpdates.keepEarlier", { files: r.keep_earlier.join(", ") })}
+                            </Button>
+                            <Text fz="xs" c="dimmed">
+                              {t("modelUpdates.keepEarlierHelp")}
+                            </Text>
+                          </>
+                        )}
+                      </Stack>
                     ) : (
                       <Badge variant="light" tt="none">
                         {t(r.released_sha256 ? "modelUpdates.differs" : "modelUpdates.first")}
@@ -136,6 +163,12 @@ export function ModelPublishPanel() {
               ))}
             </Table.Tbody>
           </Table>
+        )}
+        <UpdateError error={apart.error} />
+        {apart.data && (
+          <Alert color="blue" variant="light" p="xs">
+            {t("modelUpdates.keptEarlier", { files: (apart.variables?.keep_earlier ?? []).join(", ") })}
+          </Alert>
         )}
         <Group align="flex-end">
           <TextInput

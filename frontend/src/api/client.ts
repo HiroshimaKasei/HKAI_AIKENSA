@@ -484,6 +484,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  /** A part leaves the model slot it shares and gets its own, with an earlier model of that slot. */
+  ownModelSlot: (body: { file_id: string; alias: string }) =>
+    request<Schemas["OwnSlotOut"]>("/api/models/own-slot", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   aliasDetail: (alias: string) =>
     request<AliasDetail>(`/api/models/alias?alias=${enc(alias)}`),
 

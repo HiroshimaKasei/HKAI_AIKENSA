@@ -14,6 +14,7 @@ The draft can be shown as a diff, tried on an image and then written (backup + u
 from __future__ import annotations
 
 import difflib
+import itertools
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -33,6 +34,7 @@ from aikensa.engine.steps import expected_clips, resolve_positions, source_parts
 
 LIST_FIELDS = ("spec", "tol", "tol_minus", "display_tol", "display_tol_minus")
 _CLIP = re.compile(r"^(?P<pre>.*@)?C(?P<k>\d+)$")
+_CLIP_IN = re.compile(r"(?<![A-Za-z0-9])C\d+(?![A-Za-z0-9])")  # every clip in a column key
 _RULE_TERM = r"\b(ng|recheck)\(\s*{}\s*\)"
 
 
@@ -484,6 +486,8 @@ class Draft:
     touched: set[str] = field(default_factory=set)  # checks added / removed (every variant)
     added_models: set[str] = field(default_factory=set)
     notes: list[str] = field(default_factory=list)
+    # step -> reason codes of its rules: checks an edit switched off, because nothing is left to look for
+    switched_off: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def chain(self) -> Chain | None:
@@ -998,9 +1002,11 @@ def _class_key(ch: Chain, t: Any, names: dict[int, str] | None) -> Any:
         if names is not None and t not in names:
             raise ChainError(f"the detector has no class id {t}")
         return t
-    if isinstance(t, int) and names:
-        return names.get(t, t)
-    return str(t)
+    if isinstance(t, int) and not isinstance(t, bool) and names and t in names:
+        return names[t]
+    if not isinstance(t, str) or (names and t not in names.values()):
+        raise ChainError(f"the detector has no class '{t}'")
+    return t
 
 
 def op_set_type(d: Draft, op: dict[str, Any]) -> None:
@@ -1147,12 +1153,125 @@ def op_set_class(d: Draft, op: dict[str, Any]) -> None:
             for f in ("keep_classes", "drop_classes"):
                 have = s.params.get(f)
                 if have and ("steps", s.id, f) not in writes and any(not _known(k, names) for k in have):
-                    writes[("steps", s.id, f)] = [k for k in have if _known(k, names)]
+                    writes[("steps", s.id, f)] = left = [k for k in have if _known(k, names)]
+                    if f == "keep_classes" and not left:
+                        writes.update(_nothing_kept(d, rec, s.id))
         for c in ch.checks:
             flt = c.class_filter
             if flt and any(not _known(k, names) for k in flt):
                 left = [k for k in flt if _known(k, names)]
                 writes[("steps", c.id, "select", "classes")] = left or list(keep)
+        return writes
+
+    _per_variant(d, plan)
+
+
+def _nothing_kept(d: Draft, rec: Recipe, sid: str) -> dict[tuple[str, ...], Any]:
+    """Filter ``sid`` keeps no class any more. A rule that calls the part NG because the filter found nothing
+    (``empty(holes)``) would fire on every part: the filter is switched off, and the rule with it (told:
+    ``Draft.switched_off``)."""
+    needs = re.compile(rf"\b(empty|missing)\(\s*{re.escape(sid)}\s*\)")
+    for r in rec.verdict:
+        if any(not r.when[: m.start()].rstrip().endswith("not") for m in needs.finditer(r.when)):
+            if needs.fullmatch(r.when.strip()) is None:
+                raise ChainError(
+                    f"verdict rule '{r.when}' uses '{sid}' with other steps: edit it in the file"
+                )
+            uses = re.compile(rf"\(\s*{re.escape(sid)}\s*\)")
+            d.switched_off[sid] = list(dict.fromkeys(x.reason for x in rec.verdict if uses.search(x.when)))
+            return {("steps", sid, "enabled"): False}
+    return {}
+
+
+def op_drop_class(d: Draft, op: dict[str, Any]) -> None:
+    """The part does not look for class ``type`` any more (e.g. HOLE with a model that does not know it): its
+    clips are removed (the pitches around them become one, see :func:`op_remove_clip`), then the class leaves
+    the filters and the checks limited to it. While the detector still finds it, that is left out."""
+    t = op.get("type")
+    if not isinstance(t, (str, int)) or isinstance(t, bool):
+        raise ChainError("type: a class of the part")
+    known = d.names is not None and _known(t, d.names)
+
+    def same(k: Any) -> bool:
+        return _same_class(k, t, d.names)
+
+    def at(v: str | None) -> list[int]:
+        ch = describe(d.pf.resolve(v), d.names)
+        if ch is None:
+            raise ChainError(f"{v}: no clip chain")
+        marks = [*(ch.markings.classes if ch.markings else []), *(k for m in ch.marks for k in m.classes)]
+        if any(same(k) for k in marks):
+            raise ChainError(f"'{t}' is a marking of this part: remove the marking")
+        return [i for i, x in enumerate(_clip_types(ch) or [], 1) if same(x)]
+
+    clips = at(d.variant)
+    if any(at(v) != clips for v in d.scope):
+        raise ChainError(f"the variants have '{t}' at different clips: change only this variant")
+    if clips:
+        ch = describe(d.pf.resolve(d.variant), d.names)
+        assert ch is not None
+        left = [i for i in range(1, ch.clips + 1) if i not in clips]
+        flagged = set(d.flagged)
+        for k in reversed(clips):
+            op_remove_clip(d, {"clip": k})
+        # to check: the joined pitches under their final numbers (each removal above renumbers the clips)
+        at_all = [0, *left, ch.clips + 1]
+        joined = {
+            col_key((_end(i, len(left), True), _end(i + 1, len(left), False)))
+            for i, (a, b) in enumerate(itertools.pairwise(at_all))
+            if b - a > 1
+        } | ({"TOTAL"} & d.flagged)
+        now = describe(d.pf.resolve(d.variant), d.names)
+        number = {f"C{k}": f"C{i}" for i, k in enumerate(left, 1)} | {"L": "L", "R": "R"}
+        for k in flagged:  # flagged before: under its new number (one that is gone is in a joined pitch)
+            clips_in = _CLIP_IN.findall(k)  # C4-C5, height@C5
+            if all(c in number for c in clips_in):
+                joined.add(_CLIP_IN.sub(lambda m: number[m.group()], k))
+        d.flagged = joined & set(now.columns if now else [])
+
+    def plan(v: str | None, ch: Chain) -> dict[tuple[str, ...], Any]:
+        rec = d.pf.resolve(v)
+        writes: dict[tuple[str, ...], Any] = {}
+        if ch.keep is not None and any(same(k) for k in ch.keep):
+            keep = [k for k in ch.keep if not same(k)]
+            if not keep:
+                raise ChainError(f"'{t}' is the only class of the clips")
+            writes.update(_keep_writes(rec, ch, keep, d.names))
+            if known and _wrong_filter(rec, ch):  # anything else the detector finds is a wrong clip here
+                raise ChainError(f"the model still finds '{t}': switch the class off in the model instead")
+        for s in rec.pipeline:
+            if s.step != "filter_sort" or s.params.get("source") != ch.raw or s.id == ch.chain:
+                continue
+            have = s.params.get("keep_classes") or []
+            if any(same(k) for k in have) and ("steps", s.id, "keep_classes") not in writes:
+                left = [k for k in have if not same(k)]
+                writes[("steps", s.id, "keep_classes")] = left
+                if not left:
+                    writes.update(_nothing_kept(d, rec, s.id))
+        for s in rec.pipeline:  # left out on purpose: as long as the detector finds it, it stays left out
+            if s.step == "filter_sort" and s.params.get("source") == ch.raw and not known:
+                have = s.params.get("drop_classes") or []
+                if any(same(k) for k in have) and ("steps", s.id, "drop_classes") not in writes:
+                    writes[("steps", s.id, "drop_classes")] = [k for k in have if not same(k)]
+        for c in ch.checks:
+            flt = c.class_filter or []
+            if any(same(k) for k in flt):
+                left = [k for k in flt if not same(k)]
+                if not left:
+                    raise ChainError(f"the check '{c.id}' looks only at '{t}': remove it first")
+                writes[("steps", c.id, "select", "classes")] = left
+        if not writes and not clips:
+            raise ChainError(f"the part does not use '{t}'")
+        if known and ch.keep is None:  # every detection is a clip, and the detector still finds this class
+            own = next(s for s in rec.pipeline if s.id == ch.chain)
+            if own.step != "filter_sort":
+                raise ChainError(f"the model still finds '{t}': switch the class off in the model instead")
+            have = own.params.get("drop_classes") or []
+            if not any(same(k) for k in have):
+                writes[("steps", ch.chain, "drop_classes")] = [
+                    *have,
+                    _entry(t, _clip_types(ch) or [t], d.names),
+                ]
         return writes
 
     _per_variant(d, plan)
@@ -2220,6 +2339,7 @@ _OPS: dict[str, Callable[[Draft, dict[str, Any]], None]] = {
     "remove_clip": op_remove_clip,
     "set_type": op_set_type,
     "set_class": op_set_class,
+    "drop_class": op_drop_class,
     "exclude": op_exclude,
     "nominal": op_nominal,
     "teach": op_teach,

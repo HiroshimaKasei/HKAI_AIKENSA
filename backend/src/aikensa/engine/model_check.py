@@ -6,10 +6,15 @@ has no class 1), crop classifier outcomes are matched against the classifier's c
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass
 from typing import Any
 
 from aikensa.engine.runner import CompiledRecipe, CompiledStep
+
+# step parameters that name classes of the detections a step works on: lists, and single ones
+CLASS_LISTS = ("keep_classes", "drop_classes", "classes", "wrong_classes", "ref_classes")
+CLASS_SINGLES = ("clip_class", "mark_class")
 
 
 @dataclass(frozen=True)
@@ -18,6 +23,7 @@ class ClassRef:
     field: str
     model: str | None  # recipe model name whose classes the key refers to
     key: int | str
+    only_left_out: bool = False  # a filter leaves it out: a model that does not find it is fine
 
 
 @dataclass(frozen=True)
@@ -34,7 +40,7 @@ class ClassCheck:
         return asdict(self)
 
 
-def _model_of(steps: dict[str, CompiledStep], step_id: str, depth: int = 0) -> str | None:
+def model_of(steps: dict[str, CompiledStep], step_id: str, depth: int = 0) -> str | None:
     """The model whose detections a step works on (follows ``source`` back to the detector)."""
     st = steps.get(step_id.split(".", 1)[0])
     if st is None or depth > 32:
@@ -42,7 +48,7 @@ def _model_of(steps: dict[str, CompiledStep], step_id: str, depth: int = 0) -> s
     p = st.params
     src = getattr(p, "source", None)
     if isinstance(src, str):
-        return _model_of(steps, src, depth + 1)
+        return model_of(steps, src, depth + 1)
     model = getattr(p, "model", None)
     return model if isinstance(model, str) else None
 
@@ -51,15 +57,22 @@ def class_refs(c: CompiledRecipe, with_off: bool = False) -> list[ClassRef]:
     """``with_off``: also the steps that are switched off."""
     steps = {s.cfg.id: s for s in c.steps}
     refs: list[ClassRef] = []
+
+    def rest_is_wrong(sid: str) -> bool:  # "anything else is a wrong clip": it leaves out the right classes
+        rule = re.compile(rf"\bnot\s+empty\(\s*{re.escape(sid)}\s*\)")
+        return any(rule.search(r.when) for r in c.recipe.verdict)
+
     for s in c.steps:
         if not s.cfg.enabled and not with_off:
             continue
         p, sid = s.params, s.cfg.id
-        on = _model_of(steps, sid)
-        for name in ("keep_classes", "drop_classes"):
-            for k in getattr(p, name, None) or []:
-                refs.append(ClassRef(sid, name, on, k))
-        for name in ("clip_class", "mark_class"):
+        on = model_of(steps, sid)
+        for name in CLASS_LISTS:
+            v = getattr(p, name, None)
+            left_out = bool(v) and name == "drop_classes" and not rest_is_wrong(sid)
+            for k in v if isinstance(v, list) else []:
+                refs.append(ClassRef(sid, name, on, k, left_out))
+        for name in CLASS_SINGLES:
             k = getattr(p, name, None)
             if k is not None:
                 refs.append(ClassRef(sid, name, on, k))
@@ -81,6 +94,11 @@ def class_refs(c: CompiledRecipe, with_off: bool = False) -> list[ClassRef]:
     return refs
 
 
+def spelled(name: str) -> str:
+    """The letters and digits of a class name: ``ClipWhite`` and ``CLIP_WHITE`` are the same word."""
+    return "".join(c for c in name.casefold() if c.isalnum())
+
+
 def check_classes(refs: list[ClassRef], names: dict[str, dict[int, str] | None]) -> list[ClassCheck]:
     """names: recipe model name -> {id: class name}, or None when the model is not available."""
     out: list[ClassCheck] = []
@@ -98,15 +116,18 @@ def check_classes(refs: list[ClassRef], names: dict[str, dict[int, str] | None])
             continue
         known = ", ".join(f"{i} {n}" for i, n in sorted(table.items()))
         if isinstance(r.key, int):
-            if r.key in table:
-                out.append(ClassCheck(*_base(r), "ok", table[r.key], None))
+            if r.key in table or r.only_left_out:  # nothing to leave out: fine
+                out.append(ClassCheck(*_base(r), "ok", table.get(r.key), None))
             else:
                 msg = f"model '{r.model}' has no class id {r.key} (it has: {known})"
                 out.append(ClassCheck(*_base(r), "unknown_class", None, msg))
         else:
             ids = [i for i, n in table.items() if n == r.key]
+            similar = any(spelled(n) == spelled(r.key) for n in table.values())
             if ids:
                 out.append(ClassCheck(*_base(r), "ok", str(ids[0]), None))
+            elif r.only_left_out and not similar:  # the model does not find it: nothing to leave out
+                out.append(ClassCheck(*_base(r), "ok", None, None))
             else:
                 msg = f"model '{r.model}' has no class named '{r.key}' (it has: {known})"
                 out.append(ClassCheck(*_base(r), "unknown_class", None, msg))

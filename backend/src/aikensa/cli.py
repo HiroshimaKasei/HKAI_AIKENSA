@@ -415,9 +415,12 @@ def models_add(
     ] = None,
 ) -> None:
     """Add a checkpoint to data/models (identified by SHA-256) and optionally set an alias."""
-    from aikensa.inference.registry import ModelRegistry
+    from aikensa.engine.library import Inspector
 
-    e = ModelRegistry(_settings().paths.models_dir).add(file, alias)
+    insp = Inspector(_settings().paths)
+    if alias:
+        insp.name_classes()  # parts that list classes by id: names of the model linked until now
+    e = insp.registry.add(file, alias)
     typer.echo(f"{e.sha256[:12]}  {e.file}" + (f"  <- {alias}" if alias else ""))
 
 
@@ -505,6 +508,7 @@ def models_import_legacy(
 
     import yaml
 
+    from aikensa.engine.library import Inspector
     from aikensa.inference.registry import ModelRegistry
 
     paths = _settings().paths
@@ -513,6 +517,7 @@ def models_import_legacy(
     if not entries:
         raise typer.BadParameter(f"no entry '{repo.resolve().name}' in config/models/legacy.yaml")
     reg = ModelRegistry(paths.models_dir)
+    Inspector(paths).name_classes()  # parts that list classes by id: names of the models linked until now
     failed = 0
     for alias, rel in entries.items():
         src = repo / rel

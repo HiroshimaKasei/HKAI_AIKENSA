@@ -82,6 +82,9 @@ class ModelUpdatesOut(BaseModel):
 
 class PublishRowOut(ModelSlotOut):
     changed: bool = Field(description="Differs from the newest release")
+    keep_earlier: list[str] = Field(
+        [], description="Part files this model does not fit that can keep the earlier one (own-slot)"
+    )
 
 
 class UpdateSettingsIn(BaseModel):

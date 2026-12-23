@@ -19,6 +19,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel
 
+from aikensa.core.files import replace_file
 from aikensa.core.paths import AppPaths
 from aikensa.domain.recipe import PartFile
 from aikensa.engine import thumbnails
@@ -75,7 +76,7 @@ def delete(paths: AppPaths, pf: PartFile, parts_dir: Path) -> DeletedPart:
     (d / NOTE).write_text(yaml.safe_dump(entry.model_dump(), allow_unicode=True, sort_keys=False), "utf-8")
     for p in files[1:]:
         shutil.move(str(p), d / p.name)
-    os.replace(pf.path, d / pf.path.name)  # last: until here the part is still complete where it was
+    replace_file(pf.path, d / pf.path.name)  # last: until here the part is still complete where it was
     return entry
 
 

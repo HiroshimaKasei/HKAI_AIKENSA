@@ -131,6 +131,7 @@ class StationRuntime:
         # part settings on the same repository (アセット管理): looked for with the models, taken by hand
         self.part_updates = PartUpdates(paths, self.inspector.library, self.model_updates, config.id)
         self.model_updates.after_check = self._look_for_parts
+        self.inspector.on_classes_named = self.part_updates.renamed
         # 画像の共有: a share of the images to one place, in the background; the collecting PC takes them
         self.image_share = ImageShare(
             paths, config.id, self.results, self.images_root, lambda: self.production.state == "busy", bus
@@ -153,6 +154,8 @@ class StationRuntime:
         self.mysql.start()
         self.image_retention.start()
         self.sam.start()
+        # older part files name their clips by class id: names from now on (reads checkpoints the first time)
+        threading.Thread(target=self._name_classes, name="class-names", daemon=True).start()
         self.model_updates.start()
         self.image_share.start()
         self.daily_gate.start()
@@ -160,6 +163,13 @@ class StationRuntime:
             self.production.warm_up(self.production.part)
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
         self.bus.publish("station.started", station=self.config.id)
+
+    def _name_classes(self) -> None:
+        try:
+            if self.inspector.name_classes():
+                self.bus.publish("production.settings", part=None)
+        except Exception:
+            log.exception("the clip classes of the parts were not changed to names")
 
     def stop(self) -> None:
         with self._lock:

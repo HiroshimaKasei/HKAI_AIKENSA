@@ -5,6 +5,23 @@ Last updated **2026-12-22**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-22, clip classes by name** (`engine/class_names.py`): the clip order checks no longer go by class id, so a
+  retrained model only needs the same class names. Every PC changes its part files at the next start (9 files on `lab`:
+  tried on a copy, all variants compared; the real ones change when this PC restarts). Afterwards アセット管理 on the publishing PC
+  shows those parts as changed: publish them once, so that new PCs get the names. The ids are read with the model that was linked
+  when they were written. Before linking, モデル管理 → 取り込み・割り当て
+  (and a check's own モデルを割り当て) compares the old and the new model class by class (id, name).
+- **2026-12-22, classes that differ, without training again**: a class of the model gets another name or is switched off while linking
+  (`ModelRegistry.with_classes`), クリップ構成 takes a class out of a part (`drop_class`). Tried with the two real 828XXW0X0P detectors on
+  collected line images.
+- **2026-12-22, a new model without a class that only one part needs** (`engine/own_slot.py`): that part keeps its model on a slot of its
+  own, the others take the new one; a station does this by itself while updating. **To do on `lab`** (828XXW0X0P detector without HOLE,
+  linked on 2026-12-22, not published): モデル管理 → 公開 → 「828XXW0X0P_CLIPSOUNYUUKI」は前のモデルのまま使う, publish both models, then the
+  part settings on アセット管理. The release list now has schema 2: a PC with an older program keeps its models and says "update AIKENSA"
+  until it has restarted with this version. Tried with the two real detectors on two scratch PCs (publish, automatic update, 12 of 12 line
+  images right for 828XXW0X0P); no usable image of 828XXW0X0P_CLIPSOUNYUUKI was there to try. Known limits: restart `lab` with this version
+  before exporting or publishing part settings (a package made by the older program carries ids next to a newer model); a class whose
+  name became another word at the same id keeps its old name (NG and a class problem on the part page, never a wrong OK).
 - **2026-12-22, matching by gain or by exposure, and a target colour for white** (設定 → 画質): the page chooses what ②
   changes (ゲイン default / 露光時間, at most `exposure_max_us` = 100 ms), and ① aims at a set R/G, B/G (1.00 = neutral)
   instead of always neutral. One set per PC in `brightness.yaml`, kept when a camera is matched. Tests and simulated cameras

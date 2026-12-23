@@ -533,7 +533,10 @@ def publish(insp: Inspector, pf: PartFile, dataset_root: Path) -> Path | None:
     if check["blockers"]:
         raise PartEditError(f"{pf.file_id} cannot be published yet: {', '.join(check['blockers'])} not ready")
     variant = pf.variants[0] if pf.variants else None
-    return set_values(pf, variant, {("status",): None}, insp.library.reasons, insp.paths)
+    backup = set_values(pf, variant, {("status",): None}, insp.library.reasons, insp.paths)
+    # a template lists its clips by id until the model is chosen: the one it was tested with is linked now
+    insp.name_classes([pf.file_id], as_linked=True)
+    return backup
 
 
 def remove_draft(paths: AppPaths, pf: PartFile) -> Path:
