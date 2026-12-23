@@ -18,7 +18,7 @@ const en: Translation = {
     none_connected: {
       title: "No camera is detected",
       steps:
-        "Check that the USB3 cables of both cameras are firmly plugged in at the camera and at the PC (blue USB3 port).\nCheck that the LED on the back of each camera is on. If it is off, check the cable, USB hub and power.\nUnplug and replug the cable and wait about 10 seconds (it reconnects by itself).\nIf still not detected, make sure no other camera software (IC Capture …) is running, then restart the PC.",
+        "Check that the USB3 cables of all cameras are firmly plugged in at the camera and at the PC (blue USB3 port).\nCheck that the LED on the back of each camera is on. If it is off, check the cable, USB hub and power.\nUnplug and replug the cable and wait about 10 seconds (it reconnects by itself).\nIf still not detected, make sure no other camera software (IC Capture …) is running, then restart the PC.",
     },
     not_found: {
       title: "Camera {{cam}} is not found",
@@ -424,9 +424,9 @@ const en: Translation = {
     guideStep2:
       "In each camera's live image, line the board's outer edge up with the yellow dashed outline (parts of the outline outside the image are not visible, that is fine).",
     guideStep3:
-      "Check that the middle columns are seen by both cameras (the overlap). Board detection shows where the found corners are on the board.",
+      "Check that neighbouring cameras see the same columns where they overlap. Board detection shows where the found corners are on the board.",
     guideStep4:
-      "Without moving the board, run 'compute and save' for both cameras.",
+      "Without moving the board, run 'compute and save' for every camera of the set.",
     views: "Views",
     addView: "Add view",
     clearViews: "Clear all",
@@ -1298,7 +1298,7 @@ const en: Translation = {
       lock: "Lock for engineering (password)",
       pc: "This PC (station name)",
       install: "Install",
-      cameras: "Cameras (camera 1 / camera 2, rotation)",
+      cameras: "Cameras (how many, which is which, rotation)",
       lens: "Lens calibration (per camera)",
       homography: "Merging the cameras (homography)",
       parts: "Parts, AI models and crops",
@@ -1308,9 +1308,9 @@ const en: Translation = {
       pc: "Station name (header, exports), machine number (MySQL) and kind of machine. Done once it has a name.",
       install:
         "AIKENSA is running. Without a GPU the inspection runs on the CPU, only slowly (scripts\\setup.ps1, aikensa ml check).",
-      cameras: "Settings → Cameras: which camera is camera 1 / camera 2, 180° rotation, frame rate. Done when both run.",
+      cameras: "Settings → Cameras: which camera is cam1, cam2 …, 180° rotation, frame rate. Done when all of them run.",
       lens: "Calibration → 1. Lens: take pictures of the lens board with each camera.",
-      homography: "Calibration → 2. Homography: the template board aligns both images on one canvas.",
+      homography: "Calibration → 2. Homography: the template board aligns the images of the cameras on one canvas (for each camera set).",
       parts:
         "Import parts and models on Parts & recipes → Export / import, check them on Models, adjust each part's crop on Parts & recipes → Area & windows. The detection viewer shows what is detected.",
     },

@@ -33,6 +33,7 @@ REFUSED = {
     "no_inspector": "no employee number is entered; every result must say who inspected it",
     "interlock": "the PLC does not allow it now (its 検査許可 input is off)",
     "part_refused": "the PLC asked for a part that could not be selected: select the part again first",
+    "layout_invalid": "the inspection layout cannot be used: an engineer corrects it in the 検査ビルダー",
     "daily_check": "the 日常点検 (daily check with the gauge) is too old or not OK: do it on 日常点検 first",
 }
 
@@ -99,6 +100,10 @@ def _inspect(ctx: Ctx) -> dict[str, Any]:
             for e in ctx.state.bus.recent(50)
             if e.type == "production.error" and e.ts >= t0
         ]
+        if any(e.type == "production.empty" and e.ts >= t0 for e in ctx.state.bus.recent(50)):
+            raise CommandError(
+                "empty", "no part was found at any position of the layout: nothing was counted"
+            )
         raise CommandError("failed", f"the inspection gave no result: {errors[-1] if errors else 'unknown'}")
     return {
         "accepted": True,
@@ -110,11 +115,20 @@ def _inspect(ctx: Ctx) -> dict[str, Any]:
 
 @command("inspection", "O")
 def press_inspect(ctx: Ctx, p: NoInputs) -> Plan:
-    """Press the 検査 button: one real inspection of the part on the machine. It is counted and stored.
-    Returns the result."""
+    """Press the 検査 button: one real inspection of the part on the machine (with an inspection layout: of
+    every position). It is counted and stored. Returns the result."""
     part = _ready_to_inspect(ctx)
-    i = infos(ctx).get(part)
-    name = labels(ctx, i) if i else {"ja": part, "en": part, "id": part}
+    layout = production(ctx).layout
+    if layout is not None:
+        n = layout.name
+        name = {
+            "ja": f"レイアウト「{n.ja}」",
+            "en": f'the layout "{n.en or n.ja}"',
+            "id": f'tata letak "{n.id or n.en or n.ja}"',
+        }
+    else:
+        i = infos(ctx).get(part)
+        name = labels(ctx, i) if i else {"ja": part, "en": part, "id": part}
     return Plan(
         {
             "ja": f"{name['ja']} を検査します（検査ボタン）。",
@@ -277,18 +291,18 @@ def reset_finished_count(ctx: Ctx, p: ResetCount) -> Plan:
 
 @command("inspection", "O")
 def confirm_prompt(ctx: Ctx, p: NoInputs) -> Plan:
-    """Confirm the bundle (拘束) or packing (梱包) prompt of the last result: the window closes and the part
-    timer goes on. Only after the person really did it."""
+    """Confirm the bundle (拘束) or packing (梱包) prompt that is open on the screen: the window closes and
+    the part timer goes on (with a layout the next one may open). Only after the person really did it."""
     need_idle(ctx)
     prod = production(ctx)
-    last = prod.last
-    if last is None or not last["prompt"]:
-        raise CommandError("no_prompt", "not done: the last result has no bundle or packing prompt")
-    rid, pack = last["id"], last["prompt"]["kind"] == "pack"
+    if not prod.prompts:
+        raise CommandError("no_prompt", "not done: no bundle or packing prompt is open")
+    rid, kind = prod.prompts[0]["result_id"], prod.prompts[0]["prompt"]["kind"]
+    pack = kind == "pack"
 
     def run() -> dict[str, Any]:
         prod.prompt_done(rid)
-        return {"confirmed": last["prompt"]["kind"], "result_id": rid}
+        return {"confirmed": kind, "result_id": rid}
 
     return Plan(
         {

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import re
 import threading
 from dataclasses import dataclass
@@ -15,6 +14,7 @@ import cv2
 import numpy as np
 import yaml
 
+from aikensa.core.files import replace_file
 from aikensa.domain.layout import InspectionLayout, LayoutPosition
 from aikensa.domain.recipe import ImageSource
 from aikensa.engine.part_settings import Quad, part_image_size, rect_quad, rotate_quad, warp_quad
@@ -118,7 +118,7 @@ class LayoutStore:
         body = layout.model_dump(mode="json", by_alias=True, exclude={"id"}, exclude_none=True)
         tmp = f.with_suffix(".tmp")
         tmp.write_text(yaml.safe_dump(body, sort_keys=False, allow_unicode=True), encoding="utf-8")
-        tmp.replace(f)
+        replace_file(tmp, f)
         log.info("inspection layout %s saved: %d position(s)", layout.id, len(layout.positions))
 
     def rename_part(self, old: str, new: str) -> None:
@@ -135,7 +135,7 @@ class LayoutStore:
         with self._lock:
             trash = self.root / "deleted"
             trash.mkdir(exist_ok=True)
-            os.replace(self._file(lid), trash / f"{lid}-{datetime.now():%Y%m%d-%H%M%S}.yaml")
+            replace_file(self._file(lid), trash / f"{lid}-{datetime.now():%Y%m%d-%H%M%S}.yaml")
         log.info("inspection layout %s deleted", lid)
 
     # -- checks ----------------------------------------------------------------------------------

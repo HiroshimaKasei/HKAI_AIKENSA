@@ -215,7 +215,7 @@ class Chat:
         part, last = s["part"], self.last_result()
         c = s["counters"]
         name = part["name"] if part else None
-        return {
+        state = {
             "now": f"{now:%Y-%m-%d %H:%M} ({_WEEKDAYS[lang][now.weekday()]})",
             "yesterday": (now - timedelta(days=1)).strftime("%Y-%m-%d"),
             "open_page": page,
@@ -229,6 +229,32 @@ class Chat:
             "current_count_since_reset_this_part": c and _counts(c["lot"]),
             "last_result": last and {**last, "reason": tools._brief(last["reason"], lang)},
         }
+        if s["layout"]:  # several parts with one press
+            self._add_layout(state, s["layout"], lang)
+        return state
+
+    @staticmethod
+    def _add_layout(state: dict[str, Any], layout: dict[str, Any], lang: str) -> None:
+        last = {r["no"]: r["state"] for r in (layout["last"] or {}).get("positions", [])}
+        used = [p for p in layout["positions"] if p["enabled"]]
+        state["inspection_layout"] = {
+            "name": tools._brief(layout["name"], lang),
+            "positions": len(used),
+            "last_result_of_each_position": {f"P{p['no']}": last.get(p["no"]) or "none yet" for p in used},
+        }
+        if len(layout["parts"]) > 1:  # each part number has its own lot number and count
+            for k in ("part", "ppms", "inspected_today_this_part", "current_count_since_reset_this_part"):
+                del state[k]
+            state["parts"] = [
+                {
+                    "number": p["part_number"],
+                    "side": p.get("side"),
+                    "ppms": p["ppms"] or "not entered",
+                    "inspected_today": _today(p["counters"]["today"]),
+                    "current_count_since_reset": _counts(p["counters"]["lot"]),
+                }
+                for p in layout["parts"]
+            ]
 
     def last_result(self) -> dict[str, Any] | None:
         """The last inspection of the part: the one on the screen, after a restart the stored one."""

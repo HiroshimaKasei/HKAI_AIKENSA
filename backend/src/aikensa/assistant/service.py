@@ -30,7 +30,6 @@ from aikensa.assistant.core import COMMANDS, Caller, Command, CommandError, Ctx,
 from aikensa.assistant.log import CommandLog
 from aikensa.assistant.manual import Manual
 from aikensa.domain.assistant import AssistantFile
-from aikensa.domain.station import SioIoConfig
 from aikensa.runtime.local_settings import load_assistant, save_assistant
 
 if TYPE_CHECKING:
@@ -257,7 +256,7 @@ class AssistantService:
         rt = self.state.runtime
         creds = rt.mysql.creds
         io = rt.config.io
-        vals = [creds.host, creds.user, creds.password, io.host if isinstance(io, SioIoConfig) else None]
+        vals = [creds.host, creds.user, creds.password, getattr(io, "host", None)]  # any PLC protocol
         return sorted({v for v in vals if v}, key=len, reverse=True)
 
     def redact(self, data: Any) -> Any:

@@ -20,7 +20,7 @@ const id: Translation = {
     none_connected: {
       title: "Tidak ada kamera yang terdeteksi",
       steps:
-        "Pastikan kabel USB3 kedua kamera terpasang kuat di kamera dan di PC (port USB3 biru).\nPastikan LED di belakang setiap kamera menyala. Jika mati, periksa kabel, hub USB, dan daya.\nCabut lalu pasang kembali kabel dan tunggu sekitar 10 detik (terhubung kembali sendiri).\nJika masih tidak terdeteksi, pastikan tidak ada software kamera lain (IC Capture …) yang berjalan, lalu mulai ulang PC.",
+        "Pastikan kabel USB3 semua kamera terpasang kuat di kamera dan di PC (port USB3 biru).\nPastikan LED di belakang setiap kamera menyala. Jika mati, periksa kabel, hub USB, dan daya.\nCabut lalu pasang kembali kabel dan tunggu sekitar 10 detik (terhubung kembali sendiri).\nJika masih tidak terdeteksi, pastikan tidak ada software kamera lain (IC Capture …) yang berjalan, lalu mulai ulang PC.",
     },
     not_found: {
       title: "Kamera {{cam}} tidak ditemukan",
@@ -426,9 +426,9 @@ const id: Translation = {
     guideStep2:
       "Pada gambar langsung setiap kamera, sejajarkan tepi luar papan dengan garis putus-putus kuning (bagian garis di luar gambar tidak terlihat, itu tidak masalah).",
     guideStep3:
-      "Pastikan kolom tengah terlihat oleh kedua kamera (tumpang tindih). Deteksi papan menunjukkan letak sudut yang ditemukan pada papan.",
+      "Pastikan kamera yang bersebelahan melihat kolom yang sama di bagian yang tumpang tindih. Deteksi papan menunjukkan letak sudut yang ditemukan pada papan.",
     guideStep4:
-      "Tanpa menggerakkan papan, jalankan 'Hitung & simpan' untuk kedua kamera.",
+      "Tanpa menggerakkan papan, jalankan 'Hitung & simpan' untuk setiap kamera dalam set.",
     views: "View",
     addView: "Tambah view",
     clearViews: "Hapus semua",
@@ -1300,7 +1300,7 @@ const id: Translation = {
       lock: "Kunci engineering (kata sandi)",
       pc: "PC ini (nama stasiun)",
       install: "Instalasi",
-      cameras: "Kamera (kamera 1 / kamera 2, rotasi)",
+      cameras: "Kamera (jumlah, pembagian, rotasi)",
       lens: "Kalibrasi lensa (per kamera)",
       homography: "Menggabungkan kamera (homografi)",
       parts: "Part, model AI, dan crop",
@@ -1310,9 +1310,9 @@ const id: Translation = {
       pc: "Nama stasiun (header, ekspor), nomor mesin (MySQL), dan jenis mesin. Selesai setelah diberi nama.",
       install:
         "AIKENSA berjalan. Tanpa GPU, inspeksi berjalan di CPU, hanya lambat (scripts\\setup.ps1, aikensa ml check).",
-      cameras: "Pengaturan → Kamera: kamera mana yang kamera 1 / kamera 2, rotasi 180°, frame rate. Selesai jika keduanya berjalan.",
+      cameras: "Pengaturan → Kamera: kamera mana yang cam1, cam2 …, rotasi 180°, frame rate. Selesai jika semuanya berjalan.",
       lens: "Kalibrasi → 1. Lensa: ambil gambar papan lensa dengan tiap kamera.",
-      homography: "Kalibrasi → 2. Homografi: papan templat menyelaraskan kedua gambar pada satu kanvas.",
+      homography: "Kalibrasi → 2. Homografi: papan templat menyelaraskan gambar semua kamera pada satu kanvas (untuk setiap set kamera).",
       parts:
         "Impor part dan model di Part & resep → Ekspor / impor, periksa di Model, sesuaikan crop tiap part di Part & resep → Area & jendela. Penampil deteksi menunjukkan apa yang terdeteksi.",
     },

@@ -33,6 +33,7 @@ import {
   IconSun,
 } from "@tabler/icons-react";
 import { useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink as RouterLink, Outlet, useLocation } from "react-router-dom";
 import { CameraBadges, StateBadge } from "./StateBadge";
@@ -47,6 +48,7 @@ import { CameraProblems } from "@/components/CameraProblems";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NoNameBanner } from "@/components/NoNameBanner";
 import { NoPartsBanner } from "@/components/NoPartsBanner";
+import { api } from "@/api/client";
 import { useAssistantStatus } from "@/hooks/useConversation";
 import { isEngineeringPath, useEngineering, useEngineeringActivity } from "@/hooks/useEngineering";
 import { useEvents } from "@/hooks/useEvents";
@@ -74,7 +76,7 @@ const HELP: [string, string][] = [
 /** Tabs with a section of their own: settings tabs keep their name, part sections are parts-<ptab>. */
 const SETTINGS_TABS = ["pc", "cameras", "image", "plc", "display", "metrics", "storage", "share", "mysql", "updates", "sam", "assistant", "agents", "lock"];
 const PART_TABS = ["basic", "area", "clips", "detect"];
-function helpLink(pathname: string, search: string): string {
+function helpLink(pathname: string, search: string, layout: boolean): string {
   if (pathname.startsWith("/help")) return "/help";
   const hit = HELP.find(([p]) => pathname === p || pathname.startsWith(p + "/"));
   const [doc, base] = (hit?.[1] ?? (pathname === "/" ? "worker#dashboard" : "worker")).split("#");
@@ -82,6 +84,7 @@ function helpLink(pathname: string, search: string): string {
   const q = new URLSearchParams(search);
   const tab = q.get("tab") ?? "";
   const ptab = q.get("ptab") ?? "";
+  if (pathname === "/inspection" && layout) section = "inspection-layout";
   if (pathname === "/settings" && SETTINGS_TABS.includes(tab)) section = tab;
   if (pathname === "/engineering/parts") {
     if (tab === "transfer" || tab === "assets") section = tab;
@@ -195,6 +198,8 @@ export function AppLayout() {
   const { state: wsState } = useEvents();
   const { data: status } = useStatus();
   const { pathname, search } = useLocation();
+  // 検査 with an inspection layout has a manual section of its own (that page keeps the state fresh)
+  const { data: prod } = useQuery({ queryKey: ["production"], queryFn: api.production, enabled: pathname === "/inspection" });
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
   const assistant = useAssistantStatus();
   const { data: engineering, unlocked } = useEngineering();
@@ -233,7 +238,7 @@ export function AppLayout() {
             {status && <CameraBadges cameras={status.cameras} />}
             <Button
               component={Link}
-              to={helpLink(pathname, search)}
+              to={helpLink(pathname, search, !!prod?.layout)}
               size="xs"
               variant="light"
               leftSection={<IconBook2 size={16} />}

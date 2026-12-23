@@ -13,8 +13,8 @@ data/calibration/<station_id>/       one folder per station (a PC may run severa
 
 from __future__ import annotations
 
-import os
 import re
+import shutil
 import time
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +22,7 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel
 
+from aikensa.core.files import replace_file
 from aikensa.domain.calibration import HomographyProfile, IntrinsicsRecord, PartAdjust
 from aikensa.inference.registry import settled
 
@@ -82,11 +83,13 @@ class CalibrationStore:
         if path.exists():
             self.history_dir.mkdir(parents=True, exist_ok=True)
             stamp = new_id(datetime.fromtimestamp(path.stat().st_mtime))
-            os.replace(path, self.history_dir / f"{kind}-{name}-{stamp}.yaml")
+            shutil.copy2(path, self.history_dir / f"{kind}-{name}-{stamp}.yaml")
         tmp = path.with_suffix(".tmp")
         text = yaml.safe_dump(model.model_dump(mode="json"), sort_keys=False, allow_unicode=True)
         tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+        replace_file(
+            tmp, path
+        )  # the live views read it all the time: it is never missing and never half written
 
     def _read(self, path: Path) -> dict | None:
         """A file's content, parsed once per change: every live picture and every press asks for it, and the
@@ -133,7 +136,7 @@ class CalibrationStore:
         if path.exists():
             self.history_dir.mkdir(parents=True, exist_ok=True)
             stamp = new_id(datetime.fromtimestamp(path.stat().st_mtime))
-            os.replace(path, self.history_dir / f"intrinsics-{camera_id}-{stamp}.yaml")
+            replace_file(path, self.history_dir / f"intrinsics-{camera_id}-{stamp}.yaml")
 
     def list_part_adjusts(self) -> list[PartAdjust]:
         d = self.root / "parts"

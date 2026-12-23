@@ -125,6 +125,14 @@ function Kpi({
   );
 }
 
+/** The parts with a count of their own: the selected one, or every different part of the layout. */
+const countedParts = (prod: Production | undefined) =>
+  prod?.layout
+    ? prod.layout.parts.map((p) => ({ id: p.id, part_number: p.part_number, pack_every: p.pack_every, ppms: p.ppms, lot: p.counters.lot }))
+    : prod?.part && prod.counters
+      ? [{ id: prod.part.id, part_number: prod.part.part_number, pack_every: prod.part.pack_every, ppms: prod.operator.ppms, lot: prod.counters.lot }]
+      : [];
+
 /** Current part, running / stopped, operator and lot. */
 export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefined; sum: ProductionSummary; lang: Lang }) {
   const { t } = useTranslation();
@@ -132,6 +140,13 @@ export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefin
   const layout = prod?.layout; // several parts with one press: its name instead of one part's
   const part = layout ? null : prod?.part;
   const running = sum.running;
+  const counted = countedParts(prod);
+  const several = counted.length > 1; // each has its own lot number and count
+  const number = (p: { id: string; part_number: string }) => {
+    const info = partInfo(p.id);
+    return info ? partNumber(info) : p.part_number;
+  };
+  const lots = [...new Set(counted.map((p) => p.ppms).filter((x): x is string => !!x))].join(" · ");
   return (
     <Card withBorder padding="sm">
       <Group justify="space-between" wrap="wrap" gap="lg">
@@ -174,16 +189,24 @@ export function CurrentPartBar({ prod, sum, lang }: { prod: Production | undefin
             {t("metrics.operator")}
           </Text>
           <Text>
-            {prod?.operator.inspector_id ?? "—"} / {prod?.operator.ppms ?? "—"}
+            {prod?.operator.inspector_id ?? "—"} / {(counted.length > 0 ? lots : prod?.operator.ppms) || "—"}
           </Text>
         </div>
         <div>
           <Text size="xs" c="dimmed">
             {t("metrics.lot")}
           </Text>
-          <Text>
-            <Verdicts ok={prod?.counters?.lot.ok ?? 0} ng={prod?.counters?.lot.ng ?? 0} recheck={prod?.counters?.lot.recheck ?? 0} />
-          </Text>
+          {counted.length === 0 && <Text>—</Text>}
+          {counted.map((p) => (
+            <Text key={p.id}>
+              {several && (
+                <Text span inherit ff="monospace" mr="xs">
+                  {number(p)}
+                </Text>
+              )}
+              <Verdicts ok={p.lot.ok} ng={p.lot.ng} recheck={p.lot.recheck} />
+            </Text>
+          ))}
         </div>
       </Group>
     </Card>
@@ -440,8 +463,7 @@ export function HealthRow({ sum, prod, status }: { sum: ProductionSummary; prod:
   const { t } = useTranslation();
   const cams = status.cameras.filter((c) => c.state === "running").length;
   const mysql = prod?.mysql;
-  const pack = prod?.part?.pack_every;
-  const lotOk = prod?.counters?.lot.ok ?? 0;
+  const packed = countedParts(prod).filter((p) => p.pack_every);
   const dc = sum.daily_check;
   return (
     <Card withBorder padding="sm">
@@ -466,11 +488,12 @@ export function HealthRow({ sum, prod, status }: { sum: ProductionSummary; prod:
             </div>
           </Tooltip>
         )}
-        {pack ? (
-          <Health ok={null} icon={<IconPackage size={18} />}>
-            {t("metrics.nextPack", { n: pack - (lotOk % pack) })}
+        {packed.map((p) => (
+          <Health key={p.id} ok={null} icon={<IconPackage size={18} />}>
+            {packed.length > 1 && `${p.part_number}: `}
+            {t("metrics.nextPack", { n: p.pack_every! - (p.lot.ok % p.pack_every!) })}
           </Health>
-        ) : null}
+        ))}
         <Health ok={null} icon={<IconCheck size={18} />}>
           {t("metrics.idleRule", { min: fmtNum(sum.idle_gap_min) })}
         </Health>

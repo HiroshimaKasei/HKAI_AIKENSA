@@ -18,9 +18,12 @@ import yaml
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from aikensa.assistant.core import COMMANDS, Caller, CommandError, Ctx, Plan
+from aikensa.assistant.local.chat import Chat
 from aikensa.domain.dio import DioFunctions
 from aikensa.domain.layout import InspectionLayout, layout_id
 from aikensa.domain.recipe import ImageSource
+from aikensa.domain.station import ModbusIoConfig, SlmpIoConfig, SlmpRange
 from aikensa.engine.part_image import make_part_image, part_plane
 from aikensa.inference.backend import FakeBackend
 from aikensa.results.store import ResultStore
@@ -533,3 +536,63 @@ def test_timer_of_a_layout(rig: Rig) -> None:
     row = rig.client.get("/api/layouts").json()["layouts"][0]["layout"]
     assert rig.client.put(f"/api/layouts/{lid}", json={**row, "timer": None}).status_code == 200
     assert rig.client.get("/api/production").json()["timer"] is None
+
+
+# -- agents and あい-ちゃん with a layout ---------------------------------------------------------------
+def ask(rig: Rig, name: str, **args: Any) -> Any:
+    """What a command answers (O commands: their plan, before はい)."""
+    state = rig.client.app.state.aikensa  # type: ignore[attr-defined]
+    cmd = COMMANDS[name]
+    return cmd.fn(Ctx(state, Caller("test"), state.assistant), cmd.inputs.model_validate(args))
+
+
+def test_commands_with_a_layout(rig: Rig) -> None:
+    """The prompt on the screen is confirmed, not the last result's; the card names the layout."""
+    rig.create(pos("TP1"), pos("TP1", y=100), pos("TP1", y=200))
+    rig.paint(GOOD_PART, GOOD_PART, BAD_PART)  # 拘束 at position 2, the last result is NG
+    s = rig.press()
+    assert s["prompt"]["position"] == 2 and s["last"]["prompt"] is None
+    assert ask(rig, "confirm_prompt").run() == {"confirmed": "bundle", "result_id": s["prompt_open"]}
+    assert rig.client.get("/api/production").json()["prompt_open"] is None
+    with pytest.raises(CommandError, match="no bundle"):
+        ask(rig, "confirm_prompt")
+
+    plan = ask(rig, "press_inspect")
+    assert isinstance(plan, Plan) and "五個並び" in plan.text["ja"] and "Five in a row" in plan.text["en"]
+    rig.create(pos("TP1", empty="skip"), pos("TP1", y=100, empty="skip"))
+    rig.paint(NOTHING, NOTHING)
+    with pytest.raises(CommandError, match="no part was found at any position"):
+        ask(rig, "press_inspect").run()
+
+
+def test_each_part_of_a_layout_has_its_own_ppms_for_agents(rig: Rig) -> None:
+    """A common PPMS would be reported as entered and never stored."""
+    rig.create(pos("TP1"), pos("TP2", y=100))
+    assert rig.client.put("/api/production/ppms", json={"part": "TP1", "ppms": "LOT-1"}).status_code == 200
+    with pytest.raises(CommandError, match="its own PPMS"):
+        ask(rig, "set_ppms", value="LOT-9")
+    s = ask(rig, "get_inspection_state")
+    assert "ppms" not in s and "counts" not in s
+    assert s["layout"]["ppms"] == {"TP1": "LOT-1", "TP2": None}
+
+    rig.paint(GOOD_PART, BAD_PART)
+    rig.press()
+    told = Chat(rig.client.app.state.aikensa, 100, 100).station_state("inspection", "ja")  # type: ignore[attr-defined]
+    assert "part" not in told and "ppms" not in told and "inspected_today_this_part" not in told
+    assert told["inspection_layout"]["name"] == "五個並び"
+    assert told["inspection_layout"]["last_result_of_each_position"] == {"P1": "OK", "P2": "NG"}
+    assert [p["ppms"] for p in told["parts"]] == ["LOT-1", "not entered"]
+
+    rig.create(pos("TP1"), pos("TP1", y=100))  # one part number: as without a layout
+    assert ask(rig, "get_inspection_state")["ppms"] == "LOT-A"
+    assert ask(rig, "set_ppms", value="LOT-9").run() == {"old": "LOT-A", "new": "LOT-9"}
+
+
+def test_plc_address_stays_hidden_from_agents(rig: Rig) -> None:
+    state = rig.client.app.state.aikensa  # type: ignore[attr-defined]
+    for io in (
+        ModbusIoConfig(driver="modbus", host="10.1.2.3"),
+        SlmpIoConfig(driver="slmp", host="10.1.2.3", port=5007, input_range=SlmpRange(start="M100")),
+    ):
+        state.runtime.config = state.runtime.config.model_copy(update={"io": io})
+        assert state.assistant.redact("PLC 10.1.2.3:502: timed out") == "PLC [hidden]:502: timed out"

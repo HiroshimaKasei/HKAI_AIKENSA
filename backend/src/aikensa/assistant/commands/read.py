@@ -108,6 +108,7 @@ def layout_view(s: dict[str, Any]) -> dict[str, Any]:
             for p in s["positions"]
         ],
         "counts": {p["id"]: p["counters"] for p in s["parts"]},
+        "ppms": {p["id"]: p["ppms"] for p in s["parts"]},
     }
 
 
@@ -354,13 +355,15 @@ def get_inspection_state(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
     screen), employee number, PPMS, timer, and the bundle / packing prompt of the last result."""
     s = production(ctx).status()
     last = s["last"]
+    several = (
+        s["layout"] is not None and len(s["layout"]["parts"]) > 1
+    )  # each part has its own count and PPMS
     return {
         "state": s["state"],
         "part": s["part"]["id"] if s["part"] else None,
         **({"layout": layout_view(s["layout"])} if s["layout"] else {}),
         "employee_number": s["operator"]["inspector_id"],
-        "ppms": s["operator"]["ppms"],
-        "counts": s["counters"],
+        **({} if several else {"ppms": s["operator"]["ppms"], "counts": s["counters"]}),
         "timer": s["timer"],
         "last_result": None if last is None else {k: last[k] for k in ("id", "ts", "status", "prompt")},
     }
