@@ -19,7 +19,6 @@ this (``runtime/sam_models.py``).
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
 from collections.abc import Callable
@@ -34,6 +33,7 @@ from aikensa import __version__
 from aikensa.core import secrets
 from aikensa.core.events import EventBus
 from aikensa.core.fetch import Cancelled, DownloadError, need_disk
+from aikensa.core.files import replace_file
 from aikensa.core.paths import AppPaths
 from aikensa.engine import own_slot
 from aikensa.engine.class_names import too_old_for
@@ -112,7 +112,7 @@ def _write(f: Path, data: bytes) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".tmp")
     tmp.write_bytes(data)
-    os.replace(tmp, f)
+    replace_file(tmp, f)
 
 
 class ModelUpdates:

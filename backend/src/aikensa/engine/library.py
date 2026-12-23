@@ -8,7 +8,7 @@ import logging
 import os
 import shutil
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -172,10 +172,13 @@ class PartLibrary:
             raise KeyError(f"part '{file_id}' not found under {self.root}")
         return files[file_id].resolve(variant or None)
 
-    def infos(self) -> list[RecipeInfo]:
+    def infos(self, only: Collection[str] | None = None) -> list[RecipeInfo]:
+        """Every recipe of this PC, or those of ``only`` (recipe ids) it has."""
         out = []
         for fid, pf in self.files().items():
             for rid in pf.recipe_ids():
+                if only is not None and rid not in only:
+                    continue
                 rel = self.rel(pf)
                 pic, pic_src = thumbnails.find(pf, rid.partition("/")[2] or None)
                 pic_info = {"thumbnail": thumbnails.version(pic), "thumbnail_source": pic_src}

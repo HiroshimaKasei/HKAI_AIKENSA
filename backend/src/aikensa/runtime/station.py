@@ -44,6 +44,7 @@ from aikensa.domain.station import (
     apply_io_timing,
     camera_key,
     check_io_bits,
+    device_id,
     io_functions,
 )
 from aikensa.engine.library import Inspector
@@ -67,6 +68,7 @@ from aikensa.runtime.gpu_priority import GpuPriority
 from aikensa.runtime.image_retention import ImageRetention
 from aikensa.runtime.layouts import LayoutStore
 from aikensa.runtime.local_settings import (
+    cameras_away,
     load_brightness,
     load_camera_controls,
     load_dio_safe,
@@ -114,6 +116,9 @@ class StationRuntime:
         self._lock = threading.Lock()
         # the cameras share camera_controls.yaml: read, change and write it one at a time
         self._controls_lock = threading.Lock()
+        # held by an inspection, and while part files change together with their models (class ids become
+        # names, an import, 元に戻す, a model linked by hand): a press waits, it never judges with half of it
+        self.part_files = threading.Lock()
         self._trigger_count = 0
         self._sdk_check: tuple[float, str | None] | None = None  # (when, IC4 SDK / driver problem)
         self._started = False
@@ -139,7 +144,7 @@ class StationRuntime:
         self.acquisition = AcquisitionService(self)
         # released AI models (設定 → モデル更新): looked for at the start, linked between two inspections
         self.model_updates = ModelUpdates(
-            paths, self.inspector, self.production.when_idle, self._models_changed, bus
+            paths, self.inspector, self.production.when_idle, self.models_changed, bus
         )
         # part settings on the same repository (アセット管理): looked for with the models, taken by hand
         self.part_updates = PartUpdates(paths, self.inspector.library, self.model_updates, config.id)
@@ -160,6 +165,7 @@ class StationRuntime:
             cams = {c.id: self._stream(c) for c in self.config.cameras}
             io_cfg = self.config.io
             io = self._io_monitor(io_cfg)
+            self.start_naming()  # before a press can come
             for s in cams.values():
                 s.start()
             io.start()
@@ -167,8 +173,6 @@ class StationRuntime:
         self.mysql.start()
         self.image_retention.start()
         self.sam.start()
-        # older part files name their clips by class id: names from now on (reads checkpoints the first time)
-        threading.Thread(target=self._name_classes, name="class-names", daemon=True).start()
         self.model_updates.start()
         self.image_share.start()
         self.daily_gate.start()
@@ -177,12 +181,20 @@ class StationRuntime:
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
         self.bus.publish("station.started", station=self.config.id)
 
+    def start_naming(self) -> None:
+        """Older part files name their clips by class id: names from now on (reads checkpoints the first
+        time). No inspection until it is done: the slot may have a model with other ids by now."""
+        self.part_files.acquire()
+        threading.Thread(target=self._name_classes, name="class-names", daemon=True).start()
+
     def _name_classes(self) -> None:
         try:
             if self.inspector.name_classes():
                 self.bus.publish("production.settings", part=None)
         except Exception:
             log.exception("the clip classes of the parts were not changed to names")
+        finally:
+            self.part_files.release()
 
     def stop(self) -> None:
         with self._lock:
@@ -215,7 +227,7 @@ class StationRuntime:
         if now != before:
             self.bus.publish("parts.updates", waiting=now)
 
-    def _models_changed(self, aliases: set[str]) -> None:
+    def models_changed(self, aliases: set[str]) -> None:
         """Other checkpoints are linked: load the selected part's now, not at the operator's next press."""
         for part in self.production.parts():
             try:
@@ -260,6 +272,16 @@ class StationRuntime:
         rate = {cid: v for cid, v in fps.items() if cid not in ids or abs(v - base.camera(cid).fps) > 1e-9}
         assign = CameraAssignment(cameras=devices, rotate_180=rot, fps=rate, updated_at=datetime.now())
         new_cfg = apply_camera_assignment(base, assign)  # validates (unknown ids, duplicates)
+        # only the cameras change: the PLC connection, MySQL and camera sets that run now stay
+        new_cfg = self.config.model_copy(update={"cameras": new_cfg.cameras})
+        away = cameras_away(self.paths, self.config)  # cameras taken away keep theirs, unless used here now
+        gone = {cid for cid, dev in away.cameras.items() if dev in devices.values()}
+        assign = assign.model_copy(
+            update={
+                f: {**{k: v for k, v in getattr(away, f).items() if k not in gone}, **getattr(assign, f)}
+                for f in ("cameras", "rotate_180", "fps")
+            }
+        )
         with self._controls_lock:
             move_camera_controls(self.paths, self.config, new_cfg)  # they follow the physical camera
             new_cfg = with_local_controls(self.paths, new_cfg)
@@ -275,9 +297,13 @@ class StationRuntime:
             old = {cid: self.cameras[cid] for cid in changed if cid in self.cameras}
         for s in old.values():
             s.stop()  # release the devices before another stream opens them
-        moved = self.calibration.rebind_cameras(new_cfg, move_calibration)
-        with self._lock:
-            self.config = new_cfg
+        earlier = {  # a camera that comes from a role taken away brings its calibration too
+            cid: camera_key(c) for c in new_cfg.cameras for cid in gone if away.cameras[cid] == device_id(c)
+        }
+        moved = self.calibration.rebind_cameras(new_cfg, move_calibration, earlier)
+        with self._lock:  # stopping the cameras took a while: keep a PLC / MySQL setting saved meanwhile
+            self.config = new_cfg = self.config.model_copy(update={"cameras": new_cfg.cameras})
+            self.calibration.station = new_cfg
             if self._started:
                 for cid in changed:
                     stream = self._stream(new_cfg.camera(cid))
@@ -296,7 +322,8 @@ class StationRuntime:
         saved = cfg.controls if isinstance(cfg, IC4CameraConfig) else CameraControls()
         live: list[dict[str, Any]] = []
         error = None
-        targets = load_brightness(self.paths, self.config.id)
+        with self._controls_lock:  # not while the match of another camera replaces the file
+            targets = load_brightness(self.paths, self.config.id)
         try:
             live = stream.call(lambda d: d.controls())
         except Exception as exc:  # not running / camera error: the page shows why
@@ -462,7 +489,8 @@ class StationRuntime:
             send(ctl)
 
         if white is None:
-            kept = load_brightness(self.paths, self.config.id)
+            with self._controls_lock:
+                kept = load_brightness(self.paths, self.config.id)
             white = (kept.white_rg, kept.white_bg)
         elif save:
             self._keep_targets(white_rg=white[0], white_bg=white[1])

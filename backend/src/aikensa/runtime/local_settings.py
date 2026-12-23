@@ -7,12 +7,13 @@ on site - e.g. which camera serial is cam1 / cam2 - is stored here and applied o
 from __future__ import annotations
 
 import logging
-import os
+import shutil
 from datetime import datetime
 from pathlib import Path
 
 import yaml
 
+from aikensa.core.files import replace_file
 from aikensa.core.paths import AppPaths
 from aikensa.domain.assistant import AssistantFile
 from aikensa.domain.station import (
@@ -65,10 +66,10 @@ def save_camera_assignment(paths: AppPaths, station_id: str, assign: CameraAssig
         hist = f.parent / "history"
         hist.mkdir(exist_ok=True)
         stamp = datetime.fromtimestamp(f.stat().st_mtime).strftime("%Y%m%d-%H%M%S-%f")
-        os.replace(f, hist / f"cameras-{stamp}.yaml")
+        shutil.copy2(f, hist / f"cameras-{stamp}.yaml")
     tmp = f.with_suffix(".tmp")
     tmp.write_text(yaml.safe_dump(assign.model_dump(mode="json"), sort_keys=False), encoding="utf-8")
-    os.replace(tmp, f)
+    replace_file(tmp, f)
     return f
 
 
@@ -91,27 +92,44 @@ def save_camera_controls(paths: AppPaths, station_id: str, data: CameraControlsF
         hist = f.parent / "history"
         hist.mkdir(exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        os.replace(f, hist / f"camera_controls-{stamp}.yaml")
+        shutil.copy2(f, hist / f"camera_controls-{stamp}.yaml")
     body = {"updated_at": datetime.now().isoformat(timespec="seconds"), "cameras": {
         cid: c.model_dump(mode="json", exclude_none=True) for cid, c in data.cameras.items()
     }}  # fmt: skip
     tmp = f.with_suffix(".tmp")
     tmp.write_text(yaml.safe_dump(body, sort_keys=False), encoding="utf-8")
-    os.replace(tmp, f)
+    replace_file(tmp, f)
     return f
+
+
+def cameras_away(paths: AppPaths, cfg: StationConfig) -> CameraAssignment:
+    """The saved values of cameras this station does not have now (the number of cameras went down)."""
+    try:
+        saved = load_camera_assignment(paths, cfg.id) or CameraAssignment()
+    except (ValueError, yaml.YAMLError):  # a broken file: reported at the start
+        saved = CameraAssignment()
+    ids = {c.id for c in cfg.cameras}
+    return CameraAssignment(
+        cameras={k: v for k, v in saved.cameras.items() if k not in ids},
+        rotate_180={k: v for k, v in saved.rotate_180.items() if k not in ids},
+        fps={k: v for k, v in saved.fps.items() if k not in ids},
+    )
 
 
 def move_camera_controls(paths: AppPaths, old: StationConfig, new: StationConfig) -> bool:
     """The saved controls follow the physical camera: a camera that changes its role (cam1 <-> cam2) takes its
-    values along (gain and white balance were matched for that camera). A camera without a role before
-    starts with the values of the role it gets. True = the file changed."""
+    values along (gain and white balance were matched for that camera), also from a role that was taken away
+    (fewer cameras). A camera without a role before starts with the values of the role it gets. True = the
+    file changed."""
     stored = load_camera_controls(paths, old.id)
     if stored is None:
         return False
     was = {camera_key(c): c.id for c in old.cameras if device_id(c)}
+    away = {dev: cid for cid, dev in cameras_away(paths, old).cameras.items() if dev}
     cameras = dict(stored.cameras)
     for c in new.cameras:
-        role = was.get(camera_key(c)) if device_id(c) else None
+        dev = device_id(c)
+        role = (was.get(camera_key(c)) or away.get(dev)) if dev else None
         if role is None or role == c.id:
             continue
         if role in stored.cameras:
@@ -168,10 +186,10 @@ def _write_yaml(f: Path, body: dict[str, object], keep_history: bool = True) -> 
         hist = f.parent / "history"
         hist.mkdir(exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        os.replace(f, hist / f"{f.stem}-{stamp}.yaml")
+        shutil.copy2(f, hist / f"{f.stem}-{stamp}.yaml")
     tmp = f.with_suffix(".tmp")
     tmp.write_text(yaml.safe_dump(body, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    os.replace(tmp, f)
+    replace_file(tmp, f)
     return f
 
 
@@ -211,7 +229,7 @@ def save_dio(paths: AppPaths, station_id: str, io: IoConfig | None) -> None:
     elif f.is_file():
         hist = f.parent / "history"
         hist.mkdir(exist_ok=True)
-        os.replace(f, hist / f"dio-{datetime.now():%Y%m%d-%H%M%S-%f}.yaml")
+        replace_file(f, hist / f"dio-{datetime.now():%Y%m%d-%H%M%S-%f}.yaml")
 
 
 def load_dio_safe(paths: AppPaths, station_id: str) -> DioFile | None:

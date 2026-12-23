@@ -2297,7 +2297,7 @@ const en: Translation = {
       "Saves the cameras merged on the calibrated canvas, one file (needs calibration).",
     help_part:
       "Saves the chosen part's region (what its models see). For retraining an existing part's models.",
-    profile: "Calibration profile",
+    profile: "Camera set",
     part: "Part",
     choosePart: "Choose a part",
     where: "Destination",
@@ -2398,7 +2398,7 @@ const en: Translation = {
   daily: {
     title: "Daily check",
     explain:
-      "Place the 100 mm gauge in the frames 1 → 2 → 3 and press the Measure button under each frame (or the inspect button). At three places (1 centre of the left camera, 2 boundary between the cameras, 3 centre of the right camera) the gauge length must be 100 mm ± the tolerance. A camera that moved a little, or a shifted seam between the two cameras, makes the length differ from 100 mm. The yellow ruler shows how long 100 mm looks at that position; the green box is where the gauge's right end must fall (tolerance).",
+      "Place the 100 mm gauge in the frames 1 → 2 → 3 and press the Measure button under each frame (or the inspect button). At three places (1 centre of the left camera, 2 boundary between the cameras, 3 centre of the right camera) the gauge length must be 100 mm ± the tolerance. A camera that moved a little, or a shifted seam between the cameras, makes the length differ from 100 mm. The yellow ruler shows how long 100 mm looks at that position; the green box is where the gauge's right end must fall (tolerance).",
     allDone: "Today's daily check done",
     allDoneDetail: "All positions passed: {{list}}",
     toProduction: "Go to inspection",
@@ -2486,7 +2486,7 @@ const en: Translation = {
     title: "Engineering password",
     isSet: "Password set",
     isOpen: "No password: open for everybody",
-    help: "With a password, these are locked: setup, parts, models, detection, acquisition, calibration, I/O, settings, system, and the adjustments on the inspection and daily check pages. Only the browser that was unlocked can use them. After a restart of AIKENSA everything is locked.",
+    help: "With a password, these are locked: setup, parts, inspection builder, models, detection, acquisition, calibration, I/O, settings, system, and the adjustments on the inspection and daily check pages. Only the browser that was unlocked can use them. After a restart of AIKENSA everything is locked.",
     onlyHere: "The first password can only be set on the screen of this station PC.",
     current: "Current password",
     new: "New password",

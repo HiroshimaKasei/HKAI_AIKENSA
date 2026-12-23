@@ -16,8 +16,9 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
+from aikensa.domain.recipe import load_part_file
 from aikensa.model_updates import settings as cfg
-from aikensa.model_updates.part_releases import CONTEXT, HEAD, PartsRelease
+from aikensa.model_updates.part_releases import CONTEXT, HEAD, PartsRelease, content_of, crop_of
 from aikensa.model_updates.release import RELEASE_FILE, new_key, public_key, sign
 from tests.test_model_import import PART
 from tests.test_model_updates import Pc, _fake_checkpoints, maker, share  # noqa: F401  (fixtures)
@@ -245,6 +246,14 @@ def test_crop_and_camera_offsets_are_chosen_per_pc(maker: Pc, line: Pc) -> None:
         assert r["state"] == "same" and r["crop_same"] is False and r["offsets_same"] is False
         take_with(c, crop=True, offsets=True)
         assert crop(line) == [10, 0, 200, 60] and own_offset(line) == 20.0
+
+
+def test_the_camera_set_belongs_to_the_crop() -> None:
+    """Another カメラ構成 on this PC is its own crop, not a changed part; published hashes stay."""
+    f = next((Path(__file__).parent / "fixtures" / "library").rglob("828387YA6A.yaml"))
+    a, b = load_part_file(f), load_part_file(f)
+    b.raw["image"]["calibration_profile"] = "rear"
+    assert content_of(a) == content_of(b) and crop_of(a) != crop_of(b)
 
 
 def test_zip_import_can_keep_this_pcs_crop(maker: Pc, line: Pc) -> None:  # noqa: F811

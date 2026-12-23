@@ -1496,7 +1496,7 @@ const id: Translation = {
     linkButton: "Tautkan",
     keepOthers: "Tetap pakai model sekarang untuk {{parts}}",
     keepOthersHelp: "Part ini memakai kelas yang tidak ada di model baru. Part ini mendapat slot model sendiri dengan model sekarang; isi inspeksinya tidak berubah.",
-    keptOthers: "{{parts}} tetap memakai model sebelumnya di slot sendiri. Untuk PC lain, terbitkan kedua model di Manajemen model → Terbitkan.",
+    keptOthers: "{{parts}} tetap memakai model sebelumnya di slot sendiri. Untuk PC lain, terbitkan kedua model di Model → Terbitkan.",
     alreadyLinked: "Sudah tertaut",
     useAs: {
       title: "Cara memakai kelas model baru",
@@ -2299,7 +2299,7 @@ const id: Translation = {
       "Menyimpan gabungan kamera pada kanvas terkalibrasi, satu file (perlu kalibrasi).",
     help_part:
       "Menyimpan area part yang dipilih (yang dilihat modelnya). Untuk melatih ulang model part yang sudah ada.",
-    profile: "Profil kalibrasi",
+    profile: "Set kamera",
     part: "Part",
     choosePart: "Pilih part",
     where: "Tujuan",
@@ -2400,7 +2400,7 @@ const id: Translation = {
   daily: {
     title: "Pemeriksaan harian",
     explain:
-      "Letakkan gauge 100 mm di bingkai 1 → 2 → 3 dan tekan tombol Ukur di bawah setiap bingkai (atau tombol inspeksi). Di tiga tempat (1 tengah kamera kiri, 2 batas antara kedua kamera, 3 tengah kamera kanan) panjang gauge harus 100 mm ± toleransi. Kamera yang sedikit bergeser, atau sambungan antara kedua kamera yang bergeser, membuat panjangnya berbeda dari 100 mm. Penggaris kuning menunjukkan panjang 100 mm di posisi itu; kotak hijau adalah tempat ujung kanan gauge harus berada (toleransi).",
+      "Letakkan gauge 100 mm di bingkai 1 → 2 → 3 dan tekan tombol Ukur di bawah setiap bingkai (atau tombol inspeksi). Di tiga tempat (1 tengah kamera kiri, 2 batas antarkamera, 3 tengah kamera kanan) panjang gauge harus 100 mm ± toleransi. Kamera yang sedikit bergeser, atau sambungan antarkamera yang bergeser, membuat panjangnya berbeda dari 100 mm. Penggaris kuning menunjukkan panjang 100 mm di posisi itu; kotak hijau adalah tempat ujung kanan gauge harus berada (toleransi).",
     allDone: "Pemeriksaan harian hari ini selesai",
     allDoneDetail: "Semua posisi lulus: {{list}}",
     toProduction: "Ke inspeksi",
@@ -2488,7 +2488,7 @@ const id: Translation = {
     title: "Kata sandi engineering",
     isSet: "Kata sandi ada",
     isOpen: "Tanpa kata sandi: terbuka untuk semua",
-    help: "Dengan kata sandi, yang terkunci: penyiapan, part, model, deteksi, pengumpulan data, kalibrasi, I/O, pengaturan, sistem, serta penyesuaian di halaman inspeksi dan pemeriksaan harian. Hanya browser yang sudah dibuka kuncinya yang bisa memakainya. Setelah AIKENSA dimulai ulang, semuanya terkunci.",
+    help: "Dengan kata sandi, yang terkunci: penyiapan, part, penyusun inspeksi, model, deteksi, pengumpulan data, kalibrasi, I/O, pengaturan, sistem, serta penyesuaian di halaman inspeksi dan pemeriksaan harian. Hanya browser yang sudah dibuka kuncinya yang bisa memakainya. Setelah AIKENSA dimulai ulang, semuanya terkunci.",
     onlyHere: "Kata sandi pertama hanya bisa ditetapkan di layar PC stasiun ini.",
     current: "Kata sandi sekarang",
     new: "Kata sandi baru",

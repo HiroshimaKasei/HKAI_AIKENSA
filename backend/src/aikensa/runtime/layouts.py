@@ -122,7 +122,8 @@ class LayoutStore:
         log.info("inspection layout %s saved: %d position(s)", layout.id, len(layout.positions))
 
     def rename_part(self, old: str, new: str) -> None:
-        """A part got another recipe id (variant renamed): its positions follow."""
+        """A part got another recipe id (variant renamed): its positions and its lot number follow."""
+        self.rt.production.part_renamed(old, new)
         for layout in self.all()[0]:
             if any(p.part == old for p in layout.positions):
                 rows = [p.model_copy(update={"part": new}) if p.part == old else p for p in layout.positions]
@@ -143,7 +144,9 @@ class LayoutStore:
         """What stops an inspection with this layout (``error``) or looks wrong (``warning``)."""
         out: list[Problem] = []
         insp, cfg = self.rt.inspector, self.rt.config
-        infos = {i.id: i for i in insp.library.infos()}
+        parts = set(layout.parts())
+        infos = {i.id: i for i in insp.library.infos(parts)}  # not every part of the PC: asked twice a second
+        images = {p: insp.recipe(p).image for p in parts if p in infos and infos[p].valid}
         sets = set(cfg.calibration.profile_names)
         frames: list[tuple[int, str, np.ndarray]] = []
         for no, p in layout.numbered():
@@ -164,7 +167,7 @@ class LayoutStore:
                 out.append(Problem(no, "camera_set", p.camera_set))
                 continue
             canvas = self.rt.calibration.cfg.canvas_of(p.camera_set)
-            quad = np.asarray(rotate_quad(frame_corners(place(insp.recipe(p.part).image, p)), p.rotation))
+            quad = np.asarray(rotate_quad(frame_corners(place(images[p.part], p)), p.rotation))
             lo, hi = quad.min(axis=0), quad.max(axis=0)
             if lo.min() < -0.5 or hi[0] > canvas.width + 0.5 or hi[1] > canvas.height + 0.5:
                 out.append(Problem(no, "outside", f"{canvas.width}×{canvas.height}"))

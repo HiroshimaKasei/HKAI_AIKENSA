@@ -182,8 +182,9 @@ function CameraChooser({
 export function CameraControlsCard({ cameras, fit = false }: { cameras: { id: string; name?: string | null }[]; fit?: boolean }) {
   const { t } = useTranslation();
   const cameraIds = cameras.map((c) => c.id);
-  const [chosen, setChosen] = useState<string[] | null>(null); // null = the first two
-  const shown = (chosen ?? cameraIds.slice(0, 2)).filter((c) => cameraIds.includes(c));
+  const [chosen, setChosen] = useState<string[]>([]);
+  const kept = chosen.filter((c) => cameraIds.includes(c));
+  const shown = kept.length > 0 ? kept : cameraIds.slice(0, 2); // nothing chosen (any more): the first two
   // a camera shown once stays here (hidden), with its box and its changes that are not saved
   const [opened, setOpened] = useState<string[]>([]);
   const panels = cameraIds.filter((c) => shown.includes(c) || opened.includes(c));
@@ -283,7 +284,8 @@ export function CameraControlsCard({ cameras, fit = false }: { cameras: { id: st
               ? {
                   flex: 1,
                   minHeight: 0,
-                  gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))`,
+                  gridTemplateColumns: `repeat(${shown.length}, minmax(min(100%, 320px), 1fr))`,
+                  overflowX: "auto",
                   gridTemplateRows: "minmax(0, 1fr)",
                 }
               : {}),

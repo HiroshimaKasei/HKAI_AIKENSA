@@ -166,6 +166,13 @@ class ProductionController:
         tmp.write_text(yaml.safe_dump(body, allow_unicode=True), encoding="utf-8")
         tmp.replace(f)
 
+    def part_renamed(self, old: str, new: str) -> None:
+        """A part of the layout got another recipe id: its lot number stays."""
+        with self._lock:
+            if old in self.ppms_by_part:
+                self.ppms_by_part[new] = self.ppms_by_part.pop(old)
+                self._save_state()
+
     def _load_sounds(self) -> SoundLibrary | None:
         try:
             return load_sound_library(self.rt.paths.sounds_dir)
@@ -537,10 +544,11 @@ class ProductionController:
         self, part: str, op: OperatorEntry, source: str, layout: InspectionLayout | None = None
     ) -> None:
         try:
-            if layout is None:
-                self._inspect(part, op, source)
-            else:
-                self._inspect_layout(layout, op, source)
+            with self.rt.part_files:  # waits while part files change (class names at the start, an import)
+                if layout is None:
+                    self._inspect(part, op, source)
+                else:
+                    self._inspect_layout(layout, op, source)
         except Exception as exc:
             log.exception("inspection of %s failed", part)
             self.rt.dio.result(None)  # the PLC must not wait for a result that never comes

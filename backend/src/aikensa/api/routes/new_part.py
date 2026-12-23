@@ -224,9 +224,10 @@ async def restore_part(file_id: str, stamp: str, state: AppState = Depends(get_s
     def work() -> dict[str, str]:
         paths = state.runtime.inspector.paths
         here = set(state.runtime.inspector.library.files())
-        dest = part_trash.restore(paths, file_id, stamp, here, paths.parts_dir)
-        log.info("part %s restored: %s", file_id, dest)
-        state.runtime.inspector.part_came_back(file_id)
+        with state.runtime.part_files:
+            dest = part_trash.restore(paths, file_id, stamp, here, paths.parts_dir)
+            log.info("part %s restored: %s", file_id, dest)
+            state.runtime.inspector.part_came_back(file_id)
         state.runtime.bus.publish("parts.changed", restored=[file_id])
         state.runtime.bus.publish("production.settings", part=file_id)
         return {"restored_to": str(dest)}

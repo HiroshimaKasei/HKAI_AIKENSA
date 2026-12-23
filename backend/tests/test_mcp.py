@@ -244,6 +244,7 @@ def test_every_read_and_test_command(st: Station) -> None:
     assert r["reason"]["code"] == "CLIP_PITCH_NG" and r["manual_says"]
     st.http.post("/api/assistant/screen", json={"path": "/results", "language": "ja"})
     assert call("get_screen_context")["screen"]["path"] == "/results"
+    assert call("show_page", page="layouts")["opened"] == "/engineering/layouts"
     path = call("show_page", page="settings", tab="agents")["opened"]
     assert path == "/settings?tab=agents" and st.state.bus.recent(1)[0].type == "assistant.show_page"
     assert call("get_status")["plc"]["connected"] is True

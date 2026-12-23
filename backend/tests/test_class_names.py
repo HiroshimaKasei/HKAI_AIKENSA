@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import Any
 import numpy as np
 import pytest
 import yaml
+from fastapi.testclient import TestClient
 
 from aikensa.engine import new_part
 from aikensa.engine.class_names import Origin, came_from, origin_of, uses_ids
@@ -22,10 +24,13 @@ from aikensa.engine.model_assign import check_assignment, compare
 from aikensa.engine.part_edit import backups, set_values
 from aikensa.engine.runner import run
 from aikensa.inference.backend import FakeBackend
+from aikensa.inference.registry import ModelRegistry
 from aikensa.model_updates.part_releases import PartUpdates
+from tests.test_layouts import Rig, layout, pos
 from tests.test_model_import import PART
 from tests.test_model_updates import Pc, _fake_checkpoints, maker, share  # noqa: F401  (fixtures)
 from tests.test_part_updates import app, rows, take, wait_models
+from tests.test_production import PROD_STATION, TEST_PART, prod_home  # noqa: F401  (fixture)
 from tests.test_recipe_engine import det
 
 LIBRARY = Path(__file__).parent / "fixtures" / "library"
@@ -571,3 +576,73 @@ def test_a_file_saved_at_the_same_moment_is_not_overwritten(pc: Pc, monkeypatch:
     assert pc.updates.inspector.name_classes() == []
     assert "mm_per_px: 0.6" in pc.part_file.read_text("utf-8")
     monkeypatch.undo()
+
+
+# -- no inspection while part files change ---------------------------------------------------------
+def _by_id(home: Path) -> None:
+    """TP1 and TP2 as an older program left them: three white clips, by id, written before the slot got a
+    detector with another order (id 1 was CLIPWHITE, now it is CLIPBROWN)."""
+    p = json.loads(json.dumps({**TEST_PART, "operator": {}}))
+    p["models"]["clip"] = {"alias": "TP1/clip@current", "task": "detect"}
+    p["spec"]["clip_ids"] = [1, 1, 1]
+    p["pipeline"].insert(
+        2, {"id": "colour", "step": "class_sequence_check", "source": "clips", "expect": "clip_ids"}
+    )
+    p["verdict"].insert(0, {"when": "fail(colour)", "reason": "CLIP_COLOR_MISMATCH"})
+    for n in ("TP1", "TP2"):
+        f = home / "data" / "parts" / "TEST" / f"{n}.yaml"
+        f.write_text(yaml.safe_dump({**p, "part_number": n}), encoding="utf-8")
+        _written(f, "2026-12-10")
+
+
+def test_first_press_of_a_layout_with_class_ids(prod_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """A press that comes before the ids have become names waits: judged by the old ids it could pass a wrong
+    clip colour, for every position."""
+    from aikensa.api.app import create_app
+    from aikensa.core.settings import Settings
+
+    slot, now = "TP1/clip@current", {0: "CLIPWHITE", 1: "CLIPBROWN"}
+    st = prod_home / "config" / "stations" / "prod.yaml"
+    st.write_text(PROD_STATION.replace("[TP1]", "[TP1, TP2]"), encoding="utf-8")
+    _by_id(prod_home)
+    reg = ModelRegistry(prod_home / "data" / "models")
+    for names in ({0: "CLIPBROWN", 1: "CLIPWHITE"}, now):
+        f = prod_home / "x.pt"
+        f.write_text(json.dumps(detect(names)), "utf-8")
+        reg.add(f, alias=slot)
+    data = yaml.safe_load(reg.file.read_text("utf-8"))
+    data["aliases"][slot]["since"] = "2026-12-15T08:00:00"
+    data["aliases"][slot]["history"][0]["since"] = "2026-12-01T08:00:00"
+    reg.file.write_text(yaml.safe_dump(data), "utf-8")
+    mine = prod_home / "data" / "settings" / "prod"
+    (mine / "layouts").mkdir(parents=True)
+    (mine / "layouts" / "L1.yaml").write_text(yaml.safe_dump(layout(pos("TP1"), pos("TP2", y=100))), "utf-8")
+    (mine / "production.yaml").write_text("{part: 'layout:L1', inspector_id: '123'}", "utf-8")
+
+    def clips(img: np.ndarray, **kw: Any) -> list[Any]:
+        i = 1 if img[2, 2, 0] == 40 else 0  # painted 30 = white clips, 40 = brown ones
+        return [det(x, 30, cls=i, name=now[i]) for x in (50, 90, 130)]
+
+    with TestClient(create_app(Settings(station="prod", home=prod_home), configure_logging=False)) as c:
+        rt = c.app.state.aikensa.runtime  # type: ignore[attr-defined]
+        rt.production._worker.submit(lambda: None).result(60)  # the warm-ups of the start
+        rig = Rig(c, c.app)
+        rt.inspector._backend = FakeBackend(detections={"clip": clips})
+
+        def verdicts() -> list[str]:
+            return [p["state"] for p in c.get("/api/production").json()["layout"]["last"]["positions"]]
+
+        rig.paint(40, 30)  # the layout of the last run sees the new files
+        rig.press()
+        assert verdicts() == ["NG", "OK"] and not uses_ids(rt.inspector.library.recipe("TP2"))
+
+        _by_id(prod_home)  # the start again, on a slow PC: the press comes before the names
+        go, name = threading.Event(), rt.inspector.name_classes
+        monkeypatch.setattr(rt.inspector, "name_classes", lambda *a, **k: go.wait(30) and name(*a, **k))
+        rt.start_naming()
+        rows = len(rig.rows())
+        assert c.post("/api/production/trigger").json()["accepted"]
+        time.sleep(0.5)
+        assert rig.prod.state == "busy" and len(rig.rows()) == rows  # it waits: never judged by the old ids
+        go.set()
+        assert rig.prod.wait_idle() and verdicts() == ["NG", "OK"]

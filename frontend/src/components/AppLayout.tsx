@@ -235,7 +235,11 @@ export function AppLayout() {
                 label={`I/O: ${t(status.io.connected ? "state.connected" : "state.disconnected")}`}
               />
             )}
-            {status && <CameraBadges cameras={status.cameras} />}
+            {status && (
+              <Group gap="sm" wrap="nowrap" data-cameras>
+                <CameraBadges cameras={status.cameras} />
+              </Group>
+            )}
             <Button
               component={Link}
               to={helpLink(pathname, search, !!prod?.layout)}

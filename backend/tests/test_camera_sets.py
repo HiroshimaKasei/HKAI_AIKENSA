@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,11 +15,21 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from aikensa.calibration.service import CalibrationError, CalibrationService
+from aikensa.core.events import EventBus
 from aikensa.core.paths import AppPaths
 from aikensa.core.settings import Settings
-from aikensa.domain.calibration import LEGACY_TEMPLATE_BOARD, CameraSet, CanvasSpec
-from aikensa.domain.station import StationConfig
+from aikensa.domain.calibration import LEGACY_TEMPLATE_BOARD, CameraSet, CanvasSpec, IntrinsicsRecord
+from aikensa.domain.dio import DioFunctions, DioInput, DioOutput
+from aikensa.domain.station import (
+    CameraControls,
+    CameraControlsFile,
+    ModbusIoConfig,
+    ModbusRange,
+    StationConfig,
+)
 from aikensa.runtime import pc_station as pcs
+from aikensa.runtime.local_settings import load_effective_station, save_camera_controls
+from aikensa.runtime.station import StationRuntime
 from aikensa.vision import boards, synthetic
 from tests.test_part_transfer import PART, app_client, make_home
 from tests.test_pc_station import make
@@ -144,6 +155,78 @@ def test_change_the_number_of_cameras(tmp_path: Path) -> None:
     assert pcs.read_pc_station(paths) == cfg  # nothing half written
     cfg = pcs.set_cameras(paths, 2, None, [])
     assert [c.id for c in cfg.cameras] == ["cam1", "cam2"] and cfg.calibration.camera_sets == []
+
+
+def _runtime(paths: AppPaths, n: int) -> StationRuntime:
+    """AIKENSA started again with ``n`` cameras (nothing runs)."""
+    sid = pcs.set_cameras(paths, n).id
+    return StationRuntime(load_effective_station(paths, sid), paths, EventBus())
+
+
+def _now(rt: StationRuntime) -> list[tuple[str, float | None]]:
+    return [(c.serial, c.controls.gain_db) for c in rt.config.cameras]  # type: ignore[union-attr]
+
+
+def test_more_cameras_keep_the_ones_chosen(tmp_path: Path) -> None:
+    """Several added cameras are all "not chosen yet": no duplicate that throws the choice away."""
+    paths = make(tmp_path)
+    pcs.create_pc_station(paths, "ic4x2-sio")
+    _runtime(paths, 2).assign_cameras({"cam1": "111", "cam2": "222"})
+    rt = _runtime(paths, 8)
+    assert [s for s, _ in _now(rt)] == ["111", "222"] + [""] * 6
+    rt.assign_cameras({"cam1": "111", "cam2": "222", "cam3": "333"} | {f"cam{n}": "" for n in range(4, 9)})
+    assert [s for s, _ in _now(rt)] == ["111", "222", "333"] + [""] * 5
+    with pytest.raises(ValueError, match="assigned twice"):
+        rt.assign_cameras({"cam1": "111", "cam2": "111"})
+
+
+def test_a_camera_that_comes_back_has_its_own_values(tmp_path: Path) -> None:
+    paths = make(tmp_path)
+    sid = pcs.create_pc_station(paths, "ic4x2-sio").id
+    _runtime(paths, 4).assign_cameras({f"cam{i}": str(i) * 3 for i in range(1, 5)})
+    gains = {f"cam{i}": CameraControls(gain_auto=False, gain_db=float(i)) for i in range(1, 5)}
+    save_camera_controls(paths, sid, CameraControlsFile(cameras=gains))
+    _runtime(paths, 2).assign_cameras({"cam1": "111", "cam2": "222"}, fps={"cam1": 5.0, "cam2": 15.0})
+    assert _now(_runtime(paths, 4)) == [("111", 1.0), ("222", 2.0), ("333", 3.0), ("444", 4.0)]
+    rt = _runtime(paths, 2)
+    rt.assign_cameras({"cam1": "333", "cam2": "222"})  # the camera that was cam3 brings its own gain
+    assert _now(rt) == [("333", 3.0), ("222", 2.0)]
+    assert [s for s, _ in _now(_runtime(paths, 4))] == ["333", "222", "", "444"]
+
+
+def test_camera_roles_leave_the_plc_and_mysql_settings_alone(tmp_path: Path) -> None:
+    paths = make(tmp_path)
+    pcs.create_pc_station(paths, "ic4x2-sio")
+    rt = _runtime(paths, 2)
+    fn = DioFunctions(
+        inputs=[DioInput(bit=3, function="inspect"), DioInput(bit=4, function="inspect_enable")],
+        outputs=[DioOutput(bit=1, function="ok")],
+    )
+    out = ModbusRange(area="coil")
+    rt.set_dio(ModbusIoConfig(driver="modbus", host="10.0.0.5", output_range=out, functions=fn))
+    rt.set_mysql({"enabled": False})
+    io = rt.config.io
+    rt.assign_cameras({"cam1": "111", "cam2": "222"})
+    assert rt.config.io == io and rt.dio.functions == fn and not rt.config.mysql.enabled
+    assert rt.dio.interlocked()  # no 検査許可 from the PLC: a press is still refused
+
+
+def test_a_camera_from_a_role_taken_away_brings_its_calibration(tmp_path: Path) -> None:
+    paths = make(tmp_path)
+    pcs.create_pc_station(paths, "ic4x2-sio")
+    rt = _runtime(paths, 3)
+    rt.assign_cameras({f"cam{i}": str(i) * 3 for i in range(1, 4)})
+    for i in (1, 3):
+        rec = IntrinsicsRecord(
+            id=f"lens{i}", camera_id=f"cam{i}", camera_key=f"ic4:{i}{i}{i}", created_at=datetime.now(),
+            image_size=SIZE, rotate_180=True, camera_matrix=[[900, 0, 640], [0, 900, 427], [0, 0, 1]],
+            dist_coeffs=[0.0] * 5,
+        )  # fmt: skip
+        rt.calibration.store.save_intrinsics(rec)
+    rt = _runtime(paths, 2)
+    moved = rt.assign_cameras({"cam1": "333", "cam2": "222"})
+    lens = rt.calibration.store.load_intrinsics("cam1")
+    assert moved == ["lens cam3 -> cam1"] and lens is not None and lens.id == "lens3"
 
 
 def test_api_cameras_of_this_pc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

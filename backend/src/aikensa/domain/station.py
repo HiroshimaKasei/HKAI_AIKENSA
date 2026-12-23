@@ -619,7 +619,7 @@ def apply_camera_assignment(cfg: StationConfig, assign: CameraAssignment | None)
     )
     if unknown:
         raise ValueError(f"unknown camera ids {unknown}")
-    used = [(c.driver, device_id(c)) for c in cams if device_id(c) is not None]
+    used = [(c.driver, device_id(c)) for c in cams if device_id(c)]  # "" = not chosen yet: no duplicate
     dupes = sorted({f"{d}:{v}" for d, v in used if used.count((d, v)) > 1})
     if dupes:
         raise ValueError(f"the same camera is assigned twice: {dupes}")

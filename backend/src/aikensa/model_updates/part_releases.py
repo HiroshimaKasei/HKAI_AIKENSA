@@ -153,8 +153,9 @@ def _hash(data: Any) -> str:
 
 
 def content_of(pf: PartFile) -> str | None:
-    """The SHA-256 over the part file's settings without the crop, and its pictures (names and bytes).
-    Comments and layout do not count."""
+    """The SHA-256 over the part file's settings without the crop (camera set included), and its pictures
+    (names and bytes). Comments and layout do not count. A file that never named its set counts as changed
+    when one is chosen (nearly every file says ``default``)."""
     if pf.path is None or not pf.path.is_file():
         return None
     raw = copy.deepcopy(pf.raw)
@@ -163,6 +164,8 @@ def content_of(pf: PartFile) -> str | None:
         if isinstance(image, dict):
             for k in CROP_KEYS:
                 image.pop(k, None)
+            if image.get("calibration_profile") not in (None, "default", "high"):
+                image["calibration_profile"] = "default"  # another camera set: part of the crop
             if not image:
                 node.pop("image")
     pictures = sorted((p.name, _sha(p)) for p in thumbnails.all_pictures(pf))
@@ -178,6 +181,8 @@ def crop_of(pf: PartFile) -> str | None:
         except Exception:
             return None
         out[rid] = {k: getattr(img, k) for k in CROP_KEYS}
+        if img.calibration_profile != "default":  # only then: the hashes published before stay right
+            out[rid]["camera_set"] = img.calibration_profile
     return _hash(out)
 
 

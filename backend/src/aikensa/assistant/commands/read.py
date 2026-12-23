@@ -130,6 +130,7 @@ PAGES: dict[str, str] = {
     "results": "/results",
     "setup": "/engineering/setup",
     "part_editor": "/engineering/parts",
+    "layouts": "/engineering/layouts",
     "models": "/engineering/models",
     "detection": "/engineering/detection",
     "acquisition": "/engineering/acquisition",
@@ -142,7 +143,22 @@ PAGES: dict[str, str] = {
 TABS: dict[str, tuple[str, tuple[str, ...]]] = {  # page -> (query key, values)
     "settings": (
         "tab",
-        ("pc", "cameras", "image", "plc", "display", "metrics", "storage", "mysql", "sam", "agents", "lock"),
+        (
+            "pc",
+            "cameras",
+            "image",
+            "plc",
+            "display",
+            "metrics",
+            "storage",
+            "share",
+            "mysql",
+            "updates",
+            "sam",
+            "assistant",
+            "agents",
+            "lock",
+        ),
     ),
     "part_editor": ("ptab", ("basic", "area", "clips", "detect")),
     "manual": ("doc", ("worker", "engineer")),
@@ -151,8 +167,8 @@ TABS: dict[str, tuple[str, tuple[str, ...]]] = {  # page -> (query key, values)
 
 class ShowPage(Inputs):
     page: Literal[
-        "dashboard", "daily_check", "select_part", "inspection", "results", "setup", "part_editor", "models",
-        "detection", "acquisition", "calibration", "io", "settings", "system", "manual",
+        "dashboard", "daily_check", "select_part", "inspection", "results", "setup", "part_editor", "layouts",
+        "models", "detection", "acquisition", "calibration", "io", "settings", "system", "manual",
     ]  # fmt: skip
     tab: str | None = Field(
         None, description="; ".join(f"{page}: {', '.join(v)}" for page, (_, v) in TABS.items())
@@ -658,7 +674,7 @@ class LiveView(Inputs):
 
 @command("pictures", "R")
 def look_at_live_view(ctx: Ctx, p: LiveView) -> Result:
-    """What the cameras see of the part right now (both cameras merged, cut to the part)."""
+    """What the cameras see of the part right now (the cameras of its set merged, cut to the part)."""
     part = find_part(ctx, p.part).id if p.part else need_part(ctx)
     profile, plane, scale = _live_plan(ctx.state, part, p.window, 1600, 1600)
     img, missing = ctx.state.runtime.calibration.merge(profile, scale, False, part, None, plane)
@@ -667,7 +683,7 @@ def look_at_live_view(ctx: Ctx, p: LiveView) -> Result:
 
 
 class CameraId(Inputs):
-    camera: str = Field(description="cam1 or cam2")
+    camera: str = Field(description="camera id, e.g. cam1 (get_status lists them)")
 
 
 @command("pictures", "R")

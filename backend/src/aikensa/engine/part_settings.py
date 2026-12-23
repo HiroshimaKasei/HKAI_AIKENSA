@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import copy
 import logging
-import os
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -44,6 +44,7 @@ import numpy as np
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
+from aikensa.core.files import replace_file
 from aikensa.core.paths import AppPaths
 from aikensa.domain.recipe import CountPrompt, ImageSource, Recipe
 
@@ -123,7 +124,7 @@ def save_regions(paths: AppPaths, station: str, file_id: str, data: PartRegions)
     if p.is_file():
         hist = p.parent / "history"
         hist.mkdir(exist_ok=True)
-        os.replace(p, hist / f"{file_id}-{stamp}.yaml")
+        shutil.copy2(p, hist / f"{file_id}-{stamp}.yaml")  # never missing for a reader
     data = data.model_copy(update={"updated_at": datetime.now().isoformat(timespec="seconds")})
     body = data.model_dump(mode="json", by_alias=True, exclude_none=True)
     body["image_rect"] = {v: list(r) for v, r in data.image_rect.items()}
@@ -133,7 +134,7 @@ def save_regions(paths: AppPaths, station: str, file_id: str, data: PartRegions)
     }
     tmp = p.with_suffix(".tmp")
     tmp.write_text(yaml.safe_dump(body, sort_keys=True, allow_unicode=True), encoding="utf-8")
-    os.replace(tmp, p)
+    replace_file(tmp, p)
     return p
 
 

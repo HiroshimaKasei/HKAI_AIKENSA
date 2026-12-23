@@ -24,7 +24,7 @@ import yaml
 from aikensa.assistant.core import COMMANDS
 from aikensa.assistant.local import downloads, hearing, loudness, service, tools
 from aikensa.assistant.local.catalog import FileRef, load_catalog
-from aikensa.assistant.local.chat import Conversation, _Screen, asked_day, which_result
+from aikensa.assistant.local.chat import Conversation, _Screen, asked_day, plain_manual, which_result
 from aikensa.assistant.local.gguf import GgufError, read_gguf
 from aikensa.assistant.local.gpu import GB, GpuMemory
 from aikensa.assistant.local.llama import LlamaServer
@@ -248,6 +248,37 @@ def ai(st: Station, web: Web, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 
 
 # -- off -----------------------------------------------------------------------------------------
+def worker_manual(lang: str) -> str:
+    return (REPO_ROOT / f"frontend/src/help/worker.{lang}.md").read_text(encoding="utf-8")
+
+
+def test_worker_manual_stays_short() -> None:
+    """It is part of her instructions (16k word-pieces with question and answer): when this fails,
+    shorten the manual before raising the limit."""
+    limits = {"ja": 13_500, "en": 25_500, "id": 26_500}
+    for lang, most in limits.items():
+        assert len(plain_manual(worker_manual(lang))) <= most, lang
+
+
+def test_worker_manual_names_the_reasons_of_the_screen() -> None:
+    """The tables of NG reasons have the names of config/reasons.yaml, the same rows in all languages."""
+    reasons = yaml.safe_load((REPO_ROOT / "config/reasons.yaml").read_text(encoding="utf-8"))["reasons"]
+
+    def rows(lang: str) -> list[str]:
+        out: list[str] = []
+        for section in ("{#daily-ng}", "{#ng-reasons}"):
+            text = worker_manual(lang).split(section)[1].split("\n#")[0]
+            table = [x for x in text.splitlines() if x.startswith("| ")]
+            out += [x.split("|")[1].strip() for x in table[1:]]  # without the head
+        return out
+
+    by_ja = {r["ja"]: r for r in reasons.values()}
+    ja = rows("ja")
+    assert len(ja) >= 15
+    for lang in ("en", "id"):
+        assert rows(lang) == [by_ja[name][lang] for name in ja], lang
+
+
 def test_off_by_default(ai: Ai) -> None:
     s = ai.get()
     assert s["here"] and s["status"]["state"] == "off" and not s["settings"]["enabled"]

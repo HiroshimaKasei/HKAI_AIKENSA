@@ -341,11 +341,13 @@ async def assign_model(body: AssignIn, state: AppState = Depends(get_state)) -> 
             assert chk.alias is not None
             if body.classes:  # the same model with these class names
                 chk.new_sha256 = insp.registry.with_classes(body.sha256, body.classes).sha256
-            for f in apart if body.keep_others else []:
-                note = f"kept: {chk.new_sha256[:12]} does not have every class of this part"
-                own_slot.own_slot(insp, f, chk.alias, note)
-            insp.registry.set_alias(chk.alias, chk.new_sha256, body.note)
-            insp.name_classes()  # a part that had no model until now
+            with state.runtime.part_files:  # between two inspections
+                for f in apart if body.keep_others else []:
+                    note = f"kept: {chk.new_sha256[:12]} does not have every class of this part"
+                    own_slot.own_slot(insp, f, chk.alias, note)
+                insp.registry.set_alias(chk.alias, chk.new_sha256, body.note)
+                insp.name_classes()  # a part that had no model until now
+            state.runtime.models_changed({chk.alias})  # loaded now, not at the operator's next press
             applied = True
         names = {i: (was, now) for i, (was, now) in insp.registry.class_names(body.sha256).items()}
         new = insp.registry.check_names(body.sha256, body.classes) if body.classes else {}
@@ -1629,13 +1631,15 @@ async def link_check_model(
             raise HTTPException(409, f"choose OK or NG for: {', '.join(unmapped)}")
         if chk.warnings and not body.force:
             raise HTTPException(409, "; ".join(chk.warnings) + " (confirm to link anyway)")
-        if out.mapping_changes:
-            d = clip_chain.start_draft(pf, variant, False, det.classes if det else None)
-            clip_chain.apply_ops(d, [{"op": "set_classes", "check": row.id, "classes": mapping}])
-            clip_chain.verify(d, insp.library.reasons)
-            clip_chain.save(d, insp.library.reasons, insp.paths)
         assert chk.alias is not None
-        insp.registry.set_alias(chk.alias, body.sha256, body.note)
+        with state.runtime.part_files:  # the classes and the model change as one, between two inspections
+            if out.mapping_changes:
+                d = clip_chain.start_draft(pf, variant, False, det.classes if det else None)
+                clip_chain.apply_ops(d, [{"op": "set_classes", "check": row.id, "classes": mapping}])
+                clip_chain.verify(d, insp.library.reasons)
+                clip_chain.save(d, insp.library.reasons, insp.paths)
+            insp.registry.set_alias(chk.alias, body.sha256, body.note)
+        state.runtime.models_changed({chk.alias})
         log.info(
             "model %s linked to %s/%s (check %s), classes %s", body.sha256[:12], recipe_id, row.model, row.id,
             mapping,

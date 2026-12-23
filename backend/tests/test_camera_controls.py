@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -413,3 +414,48 @@ def test_api_file_camera_has_no_controls(client: Any) -> None:
     r = client.put("/api/settings/cameras/cam1/controls", json={"values": {"gain_db": 1}, "save": True})
     assert r.status_code == 422 and "no adjustable" in r.json()["detail"]
     assert client.get("/api/settings/cameras/nope/controls").status_code == 404
+
+
+def test_eight_cameras_matched_at_once_and_swapped_across_sets(fake: Any, tmp_path: Path) -> None:
+    from aikensa.runtime.local_settings import load_camera_controls, load_effective_station
+    from aikensa.runtime.station import StationRuntime
+
+    ids, serials = [f"cam{i}" for i in range(1, 9)], [str(i) * 3 for i in range(1, 9)]
+    raw = copy.deepcopy(STATION)
+    raw["cameras"] = [
+        {"id": c, "driver": "ic4", "serial": s, "fps": 5} for c, s in zip(ids, serials, strict=True)
+    ]
+    sets = [{"name": "default", "cameras": ids[:4]}, {"name": "rear", "cameras": ids[4:]}]
+    raw["calibration"] = {"camera_sets": sets}
+    stations = tmp_path / "config" / "stations"
+    stations.mkdir(parents=True)
+    (stations / "two.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    paths = AppPaths(tmp_path, tmp_path / "data")
+    devs = [SimpleNamespace(model_name="DFK 33UX178", serial=s, unique_name=s) for s in serials]
+    fake.DeviceEnum = SimpleNamespace(devices=lambda: devs)
+    fake.shared["light"] = {s: 60.0 + 10 * i for i, s in enumerate(serials)}
+    rt = StationRuntime(load_effective_station(paths, "two"), paths, EventBus())
+    rt.start()
+
+    def running() -> None:
+        end = time.monotonic() + 20
+        while any(s.latest() is None for s in rt.cameras.values()) and time.monotonic() < end:
+            time.sleep(0.02)
+
+    try:
+        running()
+        with ThreadPoolExecutor(8) as pool:
+            outs = list(pool.map(lambda c: rt.match_brightness_area(c, (0.2, 0.2, 0.1, 0.1), 180), ids))
+        assert all(o["reached"] and o["saved"] for o in outs)
+        file = load_camera_controls(paths, "two")
+        assert file is not None and set(file.cameras) == set(ids)
+        gain = {s: file.cameras[c].gain_db for c, s in zip(ids, serials, strict=True)}
+        assert len(set(gain.values())) == 8
+        order = [serials[i] for i in (4, 1, 0, 3, 2, 5, 6, 7)]  # a ring over both sets
+        rt.assign_cameras(dict(zip(ids, order, strict=True)))
+        running()
+        for c, s in zip(ids, order, strict=True):
+            assert rt.config.camera(c).controls.gain_db == gain[s]  # type: ignore[union-attr]
+            assert fake.maps[s].props["GAIN"].value == gain[s]
+    finally:
+        rt.stop()

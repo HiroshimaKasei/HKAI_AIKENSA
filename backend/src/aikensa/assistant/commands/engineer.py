@@ -236,7 +236,7 @@ def get_calibration_status(ctx: Ctx, p: NoInputs) -> dict[str, Any]:
 
 
 class Camera(Inputs):
-    camera: str = Field(description="cam1 or cam2")
+    camera: str = Field(description="camera id, e.g. cam1 (get_status lists them)")
 
 
 @command("calibration", "R")

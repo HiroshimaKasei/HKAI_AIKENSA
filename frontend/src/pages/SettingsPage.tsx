@@ -93,6 +93,7 @@ function CameraRoles({ data, fit = false }: { data: CameraSettings; fit?: boolea
       qc.setQueryData(["cameraSettings"], out);
       void qc.invalidateQueries({ queryKey: ["status"] });
       void qc.invalidateQueries({ queryKey: ["calibration"] });
+      qc.removeQueries({ queryKey: ["camera-controls"] }); // they follow the physical camera: this id may be another one now
     },
   });
 

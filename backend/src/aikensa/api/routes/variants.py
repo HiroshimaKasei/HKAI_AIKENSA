@@ -180,15 +180,34 @@ def keep_selection(state: AppState, file_id: str, before: tuple[str, str] | None
     log.info("part being inspected %s is gone: now %s", before[0], new or "no part")
 
 
+def _numbers(state: AppState, file_id: str) -> dict[str, str]:
+    """Recipe id -> part number of a part file as it is now."""
+    pf = _files(state).get(file_id)
+    out = {}
+    for rid in pf.recipe_ids() if pf else []:
+        try:
+            out[rid] = state.runtime.inspector.recipe(rid).part_number
+        except Exception:  # does not resolve: nothing can follow it
+            continue
+    return out
+
+
 def undo_file(state: AppState, pf: PartFile) -> None:
     """元に戻す: the previous version of the part file comes back (whatever the last change was). The part
     being inspected and the variants' pictures follow."""
     _guard(state, pf, None)
     insp = state.runtime.inspector
     before = selection(state, pf.file_id)
-    restored = undo_last(pf, insp.library.reasons, insp.paths)
-    log.info("part file %s: last change undone", pf.path)
-    insp.part_came_back(pf.file_id)
+    was = _numbers(state, pf.file_id)
+    with state.runtime.part_files:
+        restored = undo_last(pf, insp.library.reasons, insp.paths)
+        log.info("part file %s: last change undone", pf.path)
+        insp.part_came_back(pf.file_id)
+    now = _numbers(state, pf.file_id)
+    for old, number in was.items():  # the layouts follow a variant that has its earlier id again
+        same = [rid for rid, n in now.items() if n == number]
+        if old not in now and len(same) == 1:
+            state.runtime.layouts.rename_part(old, same[0])
     assert pf.path is not None
     V.tidy_pictures(load_part_file(pf.path, pf.file_id), insp.paths, since=restored.stem)
     keep_selection(state, pf.file_id, before)

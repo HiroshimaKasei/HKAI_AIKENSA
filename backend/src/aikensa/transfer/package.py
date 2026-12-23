@@ -36,6 +36,7 @@ import hashlib
 import shutil
 import zipfile
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -46,6 +47,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from aikensa import __version__
 from aikensa.calibration.store import CalibrationStore
+from aikensa.core.files import replace_file
 from aikensa.core.paths import AppPaths
 from aikensa.domain.calibration import PartAdjust
 from aikensa.domain.reasons import ReasonCatalog, ReasonDef, load_reasons
@@ -321,7 +323,7 @@ def write_package(plan: ExportPlan, dest: Path) -> Manifest:
                     del p["offsets"]
             body = yaml.safe_dump(raw, allow_unicode=True, sort_keys=False)
             z.writestr(MANIFEST, body, compress_type=zipfile.ZIP_DEFLATED)
-        tmp.replace(dest)
+        replace_file(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)
     return manifest
@@ -742,7 +744,7 @@ def _keep_crops(dest: Path, file_id: str, keep: dict[str, ImageSource]) -> bool:
         return False
     tmp = dest.with_name(dest.name + ".importing")
     tmp.write_bytes(text.encode("utf-8"))
-    tmp.replace(dest)
+    replace_file(tmp, dest)
     return True
 
 
@@ -750,7 +752,7 @@ def _copy(src: Path, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".importing")
     shutil.copy2(src, tmp)
-    tmp.replace(dest)
+    replace_file(tmp, dest)
 
 
 def _add_reasons(file: Path, new: dict[str, ManifestReason], note: str) -> None:
@@ -775,7 +777,7 @@ def _add_reasons(file: Path, new: dict[str, ManifestReason], note: str) -> None:
         raise PackageError(
             f"could not add reason codes {', '.join(new)} to {file.name} ({exc}): add them by hand"
         ) from None
-    tmp.replace(file)
+    replace_file(tmp, file)
 
 
 def apply_import(
@@ -786,8 +788,10 @@ def apply_import(
     enabled: Callable[[str], bool] | None = None,
     note: str | None = None,
     named: Callable[[PartFile], None] | None = None,
+    hold: AbstractContextManager[Any] | None = None,
 ) -> ImportResult:
-    """``named`` gets a part whose class ids became names (``Inspector.on_classes_named``)."""
+    """``named`` gets a part whose class ids became names (``Inspector.on_classes_named``). ``hold`` keeps
+    inspections out while models, part files and class names change (``StationRuntime.part_files``)."""
     plan = plan_import(paths, station, pkg, enabled)
     m = pkg.manifest
     note = note or f"package {m.station or '?'} {m.created_at}"
@@ -844,71 +848,74 @@ def apply_import(
             reg.add(pkg.path(x.file), source=f"import: {x.name} ({note})", name=x.name)
             have.add(sha)
             res.models_added.append(x.name)
-        if reg.aliases().get(a) != sha:
-            reg.set_alias(a, sha, note=f"import ({note})")
-            res.aliases_set.append(a)
+    with hold or nullcontext():
+        for a in sorted(aliases):
+            sha = m.aliases[a]
+            if reg.aliases().get(a) != sha:
+                reg.set_alias(a, sha, note=f"import ({note})")
+                res.aliases_set.append(a)
 
-    # 2. reason codes and sounds that this machine does not have
-    codes = {c for _, mp in todo for c in mp.reasons}
-    new_reasons = {
-        c: m.reasons[c] for c in sorted(codes) if c in m.reasons and any(
-            r.name == c and r.status == "new" for r in plan.reasons
-        )
-    }  # fmt: skip
-    if new_reasons:
-        backup.keep(paths.reasons_file)
-        _add_reasons(paths.reasons_file, new_reasons, note)
-        res.reasons_added = list(new_reasons)
-    for s in sorted({s for _, mp in todo for s in mp.sounds}):
-        if s in m.sounds and sound_path(paths.sounds_dir, s) is None:
-            _copy(pkg.path(m.sounds[s]), paths.sounds_dir / s)
-            res.sounds_added.append(s)
+        # 2. reason codes and sounds that this machine does not have
+        codes = {c for _, mp in todo for c in mp.reasons}
+        new_reasons = {
+            c: m.reasons[c] for c in sorted(codes) if c in m.reasons and any(
+                r.name == c and r.status == "new" for r in plan.reasons
+            )
+        }  # fmt: skip
+        if new_reasons:
+            backup.keep(paths.reasons_file)
+            _add_reasons(paths.reasons_file, new_reasons, note)
+            res.reasons_added = list(new_reasons)
+        for s in sorted({s for _, mp in todo for s in mp.sounds}):
+            if s in m.sounds and sound_path(paths.sounds_dir, s) is None:
+                _copy(pkg.path(m.sounds[s]), paths.sounds_dir / s)
+                res.sounds_added.append(s)
 
-    # 3. part files and pictures
-    for pp, mp in todo:
-        dest = paths.parts_dir / pp.target
-        if pp.status != "same":
-            backup.keep(dest)
-            cur = PartLibrary(paths.parts_dir).files().get(pp.file_id)
-            keep = _crops(cur) if cur is not None and not choice.crop and pp.crop == "changed" else None
-            incoming = {PurePosixPath(z).name for z in mp.pictures}
-            if cur is not None:
-                for old in thumbnails.all_pictures(cur):
-                    if old.name not in incoming:  # a picture the new version no longer has
-                        backup.keep(old)
-                        old.unlink()
-            _copy(pkg.path(mp.path), dest)
-            came_from(paths, dest, origin)
-            for zp in mp.pictures:
-                pic = dest.parent / PurePosixPath(zp).name
-                if not _same_file(pkg.path(zp), pic):
-                    backup.keep(pic)
-                    _copy(pkg.path(zp), pic)
-            if keep and _keep_crops(dest, pp.file_id, keep):
-                res.crops_kept.append(pp.file_id)
-        res.imported.append(pp.file_id)
-        # 4. this station's settings (only when asked)
-        if choice.settings and station and mp.settings and pp.settings != "same":
-            data = _read_settings(pkg, mp.settings)
-            if pp.builtin:  # its crop values; this PC's AI values stay
-                data = with_gauge_values(load_regions(paths, station, pp.file_id), data)
-            save_regions(paths, station, pp.file_id, data)  # the old file goes to settings history
-            res.settings_written.append(pp.file_id)
-        # 5. the part's camera offsets (only when asked; used as soon as this PC has its own homography)
-        if choice.offsets and station:
-            store = CalibrationStore.for_station(paths.calibration_dir, station)
-            for rid in mp.offsets:
-                pa = _read_offset(pkg, mp, rid)
-                if not _same_offset(pa, store.load_part_adjust(rid)):  # the old file goes to its history
-                    store.save_part_adjust(
-                        pa.model_copy(update={"updated_at": datetime.now(), "note": f"import ({note})"})
-                    )
-                    res.offsets_written.append(rid)
-    # 6. an older part file names its clips by class id: names, from the models that came with it
-    name_classes(paths, PartLibrary.of(paths), reg, res.imported, named)
-    # 7. a part on a slot that got another model, or that came in with a shared slot, and misses a class there
-    insp = Inspector(paths)
-    insp.on_classes_named = named
-    repair(insp, aliases=res.aliases_set, files=res.imported)
+        # 3. part files and pictures
+        for pp, mp in todo:
+            dest = paths.parts_dir / pp.target
+            if pp.status != "same":
+                backup.keep(dest)
+                cur = PartLibrary(paths.parts_dir).files().get(pp.file_id)
+                keep = _crops(cur) if cur is not None and not choice.crop and pp.crop == "changed" else None
+                incoming = {PurePosixPath(z).name for z in mp.pictures}
+                if cur is not None:
+                    for old in thumbnails.all_pictures(cur):
+                        if old.name not in incoming:  # a picture the new version no longer has
+                            backup.keep(old)
+                            old.unlink()
+                _copy(pkg.path(mp.path), dest)
+                came_from(paths, dest, origin)
+                for zp in mp.pictures:
+                    pic = dest.parent / PurePosixPath(zp).name
+                    if not _same_file(pkg.path(zp), pic):
+                        backup.keep(pic)
+                        _copy(pkg.path(zp), pic)
+                if keep and _keep_crops(dest, pp.file_id, keep):
+                    res.crops_kept.append(pp.file_id)
+            res.imported.append(pp.file_id)
+            # 4. this station's settings (only when asked)
+            if choice.settings and station and mp.settings and pp.settings != "same":
+                data = _read_settings(pkg, mp.settings)
+                if pp.builtin:  # its crop values; this PC's AI values stay
+                    data = with_gauge_values(load_regions(paths, station, pp.file_id), data)
+                save_regions(paths, station, pp.file_id, data)  # the old file goes to settings history
+                res.settings_written.append(pp.file_id)
+            # 5. the part's camera offsets (only when asked; used as soon as this PC has its own homography)
+            if choice.offsets and station:
+                store = CalibrationStore.for_station(paths.calibration_dir, station)
+                for rid in mp.offsets:
+                    pa = _read_offset(pkg, mp, rid)
+                    if not _same_offset(pa, store.load_part_adjust(rid)):  # the old file goes to its history
+                        store.save_part_adjust(
+                            pa.model_copy(update={"updated_at": datetime.now(), "note": f"import ({note})"})
+                        )
+                        res.offsets_written.append(rid)
+        # 6. an older part file names its clips by class id: names, from the models that came with it
+        name_classes(paths, PartLibrary.of(paths), reg, res.imported, named)
+        # 7. a part on a slot that got another model, or came with a shared slot, and misses a class there
+        insp = Inspector(paths)
+        insp.on_classes_named = named
+        repair(insp, aliases=res.aliases_set, files=res.imported)
     res.backup = str(backup.dir) if backup.used else None
     return res

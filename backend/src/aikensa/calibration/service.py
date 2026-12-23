@@ -856,15 +856,21 @@ class CalibrationService:
         return done
 
     # -- camera roles ----------------------------------------------------------------------------
-    def rebind_cameras(self, new_station: StationConfig, move_calibration: bool = True) -> list[str]:
+    def rebind_cameras(
+        self,
+        new_station: StationConfig,
+        move_calibration: bool = True,
+        earlier: dict[str, str] | None = None,
+    ) -> list[str]:
         """Switch to a station config whose camera ids point at other physical cameras (Settings page).
 
         Calibration belongs to the physical camera: when a camera that already has a lens / homography /
         manual adjustment simply changes id (cam1 <-> cam2 swap), its records move with it. A camera new to
         the station keeps nothing - its old records belong to another camera and are flagged / archived.
+        ``earlier``: cameras of ids taken away before (id -> camera key) that are used again now.
         Returns a log of what moved.
         """
-        old_keys = {c.id: camera_key(c) for c in self.station.cameras}
+        old_keys = {c.id: camera_key(c) for c in self.station.cameras} | (earlier or {})
         new_keys = {c.id: camera_key(c) for c in new_station.cameras}
         changed = [cid for cid, k in new_keys.items() if old_keys.get(cid) != k]
         # new id -> old id that held the same physical camera (None = camera new here)

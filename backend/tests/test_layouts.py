@@ -360,6 +360,41 @@ def test_a_layout_in_use_follows_its_changes(rig: Rig) -> None:
     assert c.post("/api/production/trigger").json() == {"accepted": False, "reason": "layout_invalid"}
 
 
+def test_a_layout_follows_a_renamed_variant_and_its_undo(rig: Rig) -> None:
+    c, held = rig.client, rig.rt.part_files
+    lid = rig.create(pos("TP2"), pos("TP1", y=100))
+    c.put("/api/production/ppms", json={"part": "TP2", "ppms": "LOT-2"})
+
+    def parts() -> list[str]:
+        return [p.part for p in rig.rt.layouts.get(lid).positions]
+
+    def ready() -> bool:
+        ppms = {p["id"]: p["ppms"] for p in c.get("/api/production").json()["layout"]["parts"]}
+        return rig.prod.why_not() is None and ppms[parts()[0]] == "LOT-2"  # the lot number goes along
+
+    new = {"id": "RH", "part_number": "TP-2R", "name_ja": "右", "base_id": "LH"}
+    assert c.post("/api/part-files/TP2/variants", json=new).status_code == 200
+    assert parts() == ["TP2/LH", "TP1"] and ready()
+    body = {"id": "L2", "part_number": "TP-2", "name_ja": "左"}
+    assert c.put("/api/part-files/TP2/variants/LH", json=body).status_code == 200
+    assert parts() == ["TP2/L2", "TP1"] and ready()
+    assert c.post("/api/part-files/TP2/undo").status_code == 200
+    assert parts() == ["TP2/LH", "TP1"] and ready()
+    assert c.post("/api/part-files/TP2/undo").status_code == 200
+    assert parts() == ["TP2", "TP1"] and ready() and not held.locked()
+
+
+def test_the_check_of_a_layout_looks_at_its_own_parts_only(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ``ready`` output asks twice a second on the thread that reads the PLC inputs."""
+    from aikensa.engine import library
+
+    rig.create(pos("TP1"), pos("TP1", y=100))
+    seen: list[Any] = []
+    real = library.compile_recipe
+    monkeypatch.setattr(library, "compile_recipe", lambda r, *a: seen.append(r.part_number) or real(r, *a))
+    assert rig.prod.why_not() is None and len(seen) <= 1
+
+
 def test_the_selection_survives_a_restart(rig: Rig, prod_home: Path) -> None:  # noqa: F811
     from aikensa.runtime.production import ProductionController
 
