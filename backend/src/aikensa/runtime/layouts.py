@@ -146,7 +146,12 @@ class LayoutStore:
         insp, cfg = self.rt.inspector, self.rt.config
         parts = set(layout.parts())
         infos = {i.id: i for i in insp.library.infos(parts)}  # not every part of the PC: asked twice a second
-        images = {p: insp.recipe(p).image for p in parts if p in infos and infos[p].valid}
+        files = insp.library.files()  # read once: every insp.recipe() would read them all again
+        images = {
+            p: insp.localize(files[p.partition("/")[0]].resolve(p.partition("/")[2] or None), p).image
+            for p in parts
+            if p in infos and infos[p].valid
+        }
         sets = set(cfg.calibration.profile_names)
         frames: list[tuple[int, str, np.ndarray]] = []
         for no, p in layout.numbered():

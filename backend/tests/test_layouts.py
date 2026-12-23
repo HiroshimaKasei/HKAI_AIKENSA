@@ -384,6 +384,41 @@ def test_a_layout_follows_a_renamed_variant_and_its_undo(rig: Rig) -> None:
     assert parts() == ["TP2", "TP1"] and ready() and not held.locked()
 
 
+def test_layouts_and_plc_follow_a_part_with_another_id(rig: Rig) -> None:
+    """Renamed, split off, moved into another file: nothing on this PC may name a part that is gone (the PLC
+    could not select it, the layout could not inspect)."""
+    c = rig.client
+    new = {"id": "RH", "part_number": "TP-2R", "name_ja": "右", "base_id": "LH"}
+    assert c.post("/api/part-files/TP2/variants", json=new).status_code == 200
+    fn = DioFunctions(
+        inputs=[{"bit": 4, "function": "part_select", "part": "TP2/RH"}],  # type: ignore[list-item]
+        part_codes=[{"code": 1, "part": "TP1"}, {"code": 2, "part": "TP2/RH"}],  # type: ignore[list-item]
+    )
+    rig.rt.set_dio(rig.rt.config.io.model_copy(update={"functions": fn}))
+    lid = rig.create(pos("TP2/RH"), pos("TP1", y=100), select=False)
+
+    def named() -> tuple[str, str | None, str]:
+        f, known = rig.rt.dio.functions, c.get("/api/settings/dio").json()
+        assert known["unknown_parts"] == []
+        return rig.rt.layouts.get(lid).positions[0].part, f.inputs[0].part, f.part_codes[1].part
+
+    body = {"id": "R2", "part_number": "TP-2R", "name_ja": "右"}
+    assert c.put("/api/part-files/TP2/variants/RH", json=body).status_code == 200
+    assert named() == ("TP2/R2",) * 3
+    r = c.post("/api/part-files/TP2/variants/R2/split", json={"file_id": "TP2R"})
+    assert r.status_code == 200, r.text
+    assert named() == ("TP2R",) * 3
+    body = {"id": "R9", "part_number": "TP-2R", "name_ja": "右", "move_from": "TP2R"}
+    r = c.post("/api/part-files/TP2/variants", json=body)
+    assert r.status_code == 200, r.text
+    assert named() == ("TP2/R9",) * 3
+    from aikensa.runtime.local_settings import load_dio  # and after a restart
+
+    saved = load_dio(rig.rt.paths, "prod")
+    assert saved is not None and saved.io.functions is not None
+    assert saved.io.functions.part_codes[1].part == "TP2/R9"
+
+
 def test_the_check_of_a_layout_looks_at_its_own_parts_only(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     """The ``ready`` output asks twice a second on the thread that reads the PLC inputs."""
     from aikensa.engine import library

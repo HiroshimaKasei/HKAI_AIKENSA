@@ -804,6 +804,23 @@ class StationRuntime:
         self.bus.publish("station.dio", driver=self.config.io.driver)
         return self.dio_settings()
 
+    def part_renamed(self, old: str, new: str) -> None:
+        """A part has another recipe id now (variant renamed, split off, moved): the layouts and the PLC's
+        inputs and part codes that name it follow. The connection to the PLC stays as it is."""
+        self.layouts.rename_part(old, new)
+        fn = io_functions(self.config.io)
+        if old not in {r.part for r in [*fn.inputs, *fn.part_codes]}:
+            return
+        rows = {
+            k: [r.model_copy(update={"part": new}) if r.part == old else r for r in getattr(fn, k)]
+            for k in ("inputs", "part_codes")
+        }
+        io = self.config.io.model_copy(update={"functions": fn.model_copy(update=rows)})
+        save_dio(self.paths, self.config.id, io)
+        with self._lock:
+            self.config = self.config.model_copy(update={"io": io})
+        log.info("PLC functions: part %s is now %s", old, new)
+
     def test_dio(self, io: IoConfig) -> dict[str, Any]:
         """Connect and read the inputs once (never writes). The address in use is not opened a second time:
         a PLC port may take one client; its live state is returned."""

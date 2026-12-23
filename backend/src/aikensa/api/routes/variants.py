@@ -128,12 +128,18 @@ def _guard(state: AppState, pf: PartFile, vid: str | None) -> None:
         raise HTTPException(409, f"{pf.file_id}/{vid} is the part being inspected: select another part first")
 
 
+def _renamed(state: AppState, old: str, new: str) -> None:
+    """The layouts and the PLC functions of this PC name the part by its new recipe id."""
+    state.runtime.part_renamed(old, new)
+    state.station = state.runtime.config
+
+
 def _follow(state: AppState, old: str, new: str) -> None:
     """The part being inspected got another recipe id (first variant added, variant renamed): select it under
     the new id, so the 検査 page goes on with the same part. Its counters are per recipe id: they start again
     from 0 under the new id (the inspections stay stored under the old one)."""
     prod = state.runtime.production
-    state.runtime.layouts.rename_part(old, new)
+    _renamed(state, old, new)
     if prod.selected == old:
         prod.select_part(new)
         log.info("part being inspected %s is now %s", old, new)
@@ -204,10 +210,10 @@ def undo_file(state: AppState, pf: PartFile) -> None:
         log.info("part file %s: last change undone", pf.path)
         insp.part_came_back(pf.file_id)
     now = _numbers(state, pf.file_id)
-    for old, number in was.items():  # the layouts follow a variant that has its earlier id again
+    for old, number in was.items():  # layouts and PLC follow a variant that has its earlier id again
         same = [rid for rid, n in now.items() if n == number]
         if old not in now and len(same) == 1:
-            state.runtime.layouts.rename_part(old, same[0])
+            _renamed(state, old, same[0])
     assert pf.path is not None
     V.tidy_pictures(load_part_file(pf.path, pf.file_id), insp.paths, since=restored.stem)
     keep_selection(state, pf.file_id, before)
@@ -256,6 +262,7 @@ async def add_variant(file_id: str, body: VariantAddIn, state: AppState = Depend
                 pf, text, body.id, src, src_vid or None, insp.library.reasons, insp.paths, _files(state)
             )
             log.info("part file %s: +%s from %s (%s)", pf.path, body.id, body.move_from, what)
+            _renamed(state, body.move_from, f"{pf.file_id}/{body.id}")
             state.runtime.bus.publish("production.settings", part=src.file_id)
             state.runtime.bus.publish("production.settings", part=pf.file_id)
         else:
@@ -368,6 +375,7 @@ async def split_variant(
         _guard(state, pf, vid)
         dest = V.split(pf, vid, body.file_id, insp.library.reasons, insp.paths, _files(state))
         log.info("part file %s: variant %s split into %s", pf.path, vid, dest)
+        _renamed(state, f"{pf.file_id}/{vid}", body.file_id)
         state.runtime.bus.publish("production.settings", part=pf.file_id)
         return _out(state, file_id)
 

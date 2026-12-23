@@ -349,5 +349,8 @@ def name_classes(
             log.info("%s: clip classes are named by name now, no longer by id", fid)
             done.append(fid)
             if saved is not None:
-                saved(pf)
+                try:
+                    saved(pf)
+                except Exception:  # the other parts must still get their names
+                    log.exception("%s: the change to names was not noted", fid)
     return done

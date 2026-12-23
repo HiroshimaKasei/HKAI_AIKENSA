@@ -268,6 +268,7 @@ async def apply_package(token: str, body: ImportChoice, state: AppState = Depend
             named=rt.inspector.on_classes_named,
             hold=rt.part_files,
         )
+        rt.models_changed(set(res.aliases_set))  # loaded now, not at the next press
         shutil.rmtree(d, ignore_errors=True)
         return res
 

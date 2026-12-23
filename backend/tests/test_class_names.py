@@ -198,6 +198,22 @@ def test_another_spelling_is_still_the_same_class(tmp_path: Path) -> None:
     assert recipe(pc).spec["clip_ids"] == ["CLIPWHITE", "CLIPBROWN", "CLIPWHITE"]
 
 
+def test_a_refused_note_does_not_stop_the_other_parts(tmp_path: Path) -> None:
+    """The part list of アセット管理 cannot be written just now: every part still gets its names (one left
+    with ids would be judged by them until the next start)."""
+    pc = Pc(tmp_path / "pc", part=part())
+    pc.part_file.with_name("TP9.yaml").write_text(yaml.safe_dump(part()), encoding="utf-8")
+    pc.link(CLIP, detect(OLD), "v1")
+    insp = pc.updates.inspector
+
+    def refused(_: Any) -> None:
+        raise PermissionError("in use")
+
+    insp.on_classes_named = refused
+    assert sorted(insp.name_classes()) == ["TP2", "TP9"]
+    assert not any(uses_ids(insp.library.recipe(p)) for p in ("TP2", "TP9"))
+
+
 def test_drafts_and_missing_models_wait(tmp_path: Path) -> None:
     pc = Pc(tmp_path / "new", part={**part(), "status": "draft"})
     pc.link(CLIP, detect(OLD), "v1")

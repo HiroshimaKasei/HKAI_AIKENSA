@@ -32,7 +32,6 @@ import copy
 import hashlib
 import json
 import logging
-import os
 import tempfile
 import threading
 from datetime import datetime
@@ -45,6 +44,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from aikensa import __version__
 from aikensa.calibration.store import CalibrationStore
 from aikensa.core.fetch import Cancelled, DownloadError
+from aikensa.core.files import replace_file
 from aikensa.core.paths import AppPaths
 from aikensa.domain.reasons import load_reasons
 from aikensa.domain.recipe import PartFile
@@ -294,7 +294,7 @@ class PartUpdates:
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_suffix(".tmp")
         tmp.write_bytes(data)
-        os.replace(tmp, f)
+        replace_file(tmp, f)
 
     def _parse(self, body: bytes, publishers: list[str]) -> PartsRelease:
         text = verify_text(body, publishers, CONTEXT)

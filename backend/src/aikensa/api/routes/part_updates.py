@@ -214,6 +214,7 @@ async def apply_take(
             note=f"server {meta['file_id']} version {meta['number']}",
             named=rt.inspector.on_classes_named, hold=rt.part_files,
         )  # fmt: skip
+        rt.models_changed(set(res.aliases_set))
         if meta["file_id"] in res.imported:
             rt.part_updates.taken(meta["file_id"], int(meta["number"]))
         shutil.rmtree(d, ignore_errors=True)
