@@ -78,6 +78,7 @@ import {
   EditMarkModal,
   OrderMarkModal,
 } from "@/components/MarkingModals";
+import { ModelCompare } from "@/components/ModelCompare";
 import { SaveTargetBadge } from "@/components/PartFileNote";
 import { spanText } from "@/components/pitchSpan";
 
@@ -193,6 +194,7 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
     retry: false,
     placeholderData: keepPreviousData,
   });
+  const offText = ([step, codes]: [string, string[]]) => `${step} (${codes.map(reasonText).join(", ") || "—"})`;
   const dirty = ops.length > 0;
   const chain = dirty ? (preview.data?.chain ?? base.data) : base.data;
   const flagged = new Set(dirty ? (preview.data?.flagged ?? []) : []);
@@ -293,6 +295,11 @@ export function ClipChainCard({ recipeId }: { recipeId: string }) {
             {flagged.size > 0 && (
               <Alert color="yellow" variant="light" py={6}>
                 {t("clipChain.flagged", { cols: [...flagged].join(", ") })}
+              </Alert>
+            )}
+            {dirty && Object.keys(preview.data?.switched_off ?? {}).length > 0 && (
+              <Alert color="orange" py={6}>
+                {t("clipChain.switchedOff", { list: Object.entries(preview.data?.switched_off ?? {}).map(offText).join(" / ") })}
               </Alert>
             )}
             <TestPanel
@@ -565,6 +572,9 @@ function ClassControl({
     )?.[0] ?? null;
   const used = [...new Set((types ?? chain.keep ?? []).map(idOf))];
   const stale = chain.stale_classes ?? []; // (a server started before this field existed)
+  const nameOf = (c: number | string) => (typeof c === "number" ? (classes[c] ?? c) : c);
+  const looked = [...new Set([...(types ?? []), ...(chain.keep ?? []), ...stale].map(nameOf))];
+  const drop = (c: number | string) => onOp({ op: "drop_class", type: c });
   return (
     <Stack gap="xs">
       <Group gap="sm" align="center" wrap="wrap">
@@ -592,6 +602,26 @@ function ClassControl({
           {t("clipChain.classHelp")}
         </Text>
       </Group>
+      {looked.length > 1 && (
+        <Group gap="xs" align="center" wrap="wrap">
+          <Text size="sm">{t("clipChain.dropTitle")}</Text>
+          {looked.map((c) => (
+            <Button
+              key={c}
+              size="compact-xs"
+              variant="default"
+              rightSection={<IconX size={12} />}
+              aria-label={t("clipChain.dropOne", { c })}
+              onClick={() => drop(c)}
+            >
+              {c}
+            </Button>
+          ))}
+          <Text size="xs" c="dimmed">
+            {t("clipChain.dropHelp")}
+          </Text>
+        </Group>
+      )}
       {stale.length > 0 && (
         <Alert color="red" title={t("clipChain.staleTitle")}>
           <Stack gap={6} align="flex-start">
@@ -602,7 +632,18 @@ function ClassControl({
               })}
             </Text>
             {used.includes(null) ? (
-              <Text size="sm">{t("clipChain.staleChoose")}</Text>
+              <>
+                <Text size="sm">{t("clipChain.staleChoose")}</Text>
+                {looked.length > stale.length && (
+                  <Group gap="xs">
+                    {stale.map((c) => (
+                      <Button key={c} size="xs" color="red" onClick={() => drop(c)}>
+                        {t("clipChain.dropClips", { c, n: (types ?? []).filter((x) => x === c).length })}
+                      </Button>
+                    ))}
+                  </Group>
+                )}
+              </>
             ) : (
               <Button size="xs" color="red" onClick={() => onOp({ op: "set_class" })}>
                 {t("clipChain.staleClean", { old: stale.join(", ") })}
@@ -2122,6 +2163,7 @@ function LinkModelModal({
                 {b}
               </Alert>
             ))}
+            <ModelCompare check={r.check} />
             <Stack gap={4}>
               <Text size="sm" fw={500}>
                 {t("clipChain.linkMap")}

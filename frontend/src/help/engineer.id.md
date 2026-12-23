@@ -702,6 +702,7 @@ Bentuk jendela dan sekitarnya juga diubah di sini (file part tidak perlu diedit 
 - **Yang dideteksi (semua klip)** memilih kelas model deteksi yang menjadi klip part ini. Semua klip berubah sekaligus.
 - Untuk mengubah satu klip saja, pakai dropdown jenis pada klip itu.
 - Salinan dari part lain bisa masih mencari kelas part asalnya (mis. CLIPWHITE): muncul peringatan merah **Ada kelas yang tidak dimiliki model**. Pilih **Yang dideteksi**, atau tekan **Hapus … dari part ini**, lalu simpan.
+- **Keluarkan jenis dari part**: untuk jenis yang tidak dimiliki model (mis. model baru tanpa HOLE) atau yang tidak dilihat lagi. Klip jenis itu hilang dari draf dan jarak di kiri-kanannya menjadi satu (jumlahnya). Aturan yang hanya mencari jenis itu dimatikan (ditampilkan dengan warna oranye beserta alasannya). **Ini mengubah apa yang diinspeksi**: periksa jarak berwarna kuning dan coba perubahan pada gambar sebelum menyimpan. Lakukan untuk tiap variasi.
 - Ketik nilai nominal (mm) di setiap sel segmen. **Jangan ukur** mengeluarkan segmen tersebut dari tabel pitch.
 - Baris **Marking**: marking di antara klip dan marking di dalam jendela (katabu). Klik marking untuk membuka pengaturannya; **Tambah marking** menambah yang baru.
   - **Cara ditemukan**: **Di antara klip** = kelas yang ditemukan detektor klip (mis. MARKINGPINK), dicari di antara klip yang Anda pilih (ujung – C1, C2 – C3 …). **Detektor sendiri (jendela)** = seperti katabu, model sendiri hanya melihat jendela pada gambar part (pindahkan jendela di **2. Area & jendela**; tautkan model ke slotnya di halaman Model).
@@ -858,9 +859,14 @@ Periksa model AI (.pt) dan tautkan ke slot model sebuah part. Resep merujuk mode
 
 1. **1. Impor model**: tekan **Pilih file model (.pt)**, atau pilih model yang sudah diimpor.
 2. **2. Tautkan ke**: pilih part (resep) dan slot model.
-3. Baca hasil pemeriksaan. Tugas yang salah (detect / classify …) tidak dapat ditautkan. Peringatan kelas dapat diterima dengan mencentang kotak konfirmasi.
-4. Masukkan **Catatan** lalu tekan **Tautkan**. Model dipakai mulai inspeksi berikutnya.
-5. **3. Riwayat**: **Kembalikan versi ini** mengembalikan model sebelumnya.
+3. Jika nama kelas berbeda dari part, atau ada kelas yang tidak diperlukan, perbaiki di **Cara memakai kelas model baru**: untuk tiap kelas pilih nama yang dipakai part, atau **Tidak dipakai**. **Tidak perlu melatih ulang.** Salinan model dengan nama itu yang ditautkan; model asli tetap ada. Kelas yang **Tidak dipakai** tidak dideteksi.
+4. Lihat tabel **Perbandingan model lama dan baru**: tiap kelas dengan ID dan nama di kedua model. **cocok** dan **ID lain (nama sama)** tidak masalah. Jangan tautkan model bila kelas bertanda **dipakai** **tidak ada di model baru** atau **penulisan berbeda**. Part lain dengan model yang sama (LH / RH …) juga diperiksa. Bila hanya part lain yang memakai kelas yang tidak ada di model baru (mis. HOLE), **Tetap pakai model sekarang untuk …** tercentang: part itu tetap memakai modelnya di slot sendiri, sedangkan part yang dipilih dan part lain di slot ini berganti ke model baru.
+5. Baca hasil pemeriksaan. Tugas yang salah (detect / classify …) tidak dapat ditautkan. Peringatan kelas dapat diterima dengan mencentang kotak konfirmasi.
+6. Masukkan **Catatan** lalu tekan **Tautkan**. Model dipakai mulai inspeksi berikutnya.
+7. **3. Riwayat**: **Kembalikan versi ini** mengembalikan model sebelumnya.
+
+> [!NOTE]
+> **Saat melatih ulang model, pertahankan nama kelas yang sama** (termasuk huruf besar/kecil, mis. `CLIPWHITE`). ID kelas (urutannya) boleh berubah. File part lama yang memakai ID diubah otomatis menjadi nama saat program dimulai (file sebelumnya tetap ada di folder riwayat). Namanya diambil dari model yang ditautkan saat ID itu ditulis.
 
 > [!TIP]
 > Model untuk pemeriksaan klip dan pemeriksaan jendela juga dapat ditautkan dari pengaturan pemeriksaan tersebut ("Tautkan model"), bersama dengan kelas OK / NG.
@@ -877,6 +883,8 @@ Mengirim model yang dilatih ulang ke semua PC. Hanya di PC penerbit ([persiapan]
 4. Centang modelnya, tulis **Apa yang berubah**, lalu tekan **Terbitkan**.
 
 - PC dengan pembaruan otomatis memakai model itu dalam sekitar 30 menit. Model gauge baru membuat pemeriksaan harian hari itu perlu diulang.
+- Jika model tidak dapat diterbitkan karena sebuah part memakai kelas yang tidak ada di model, tekan **Tetap pakai model sebelumnya untuk …** bila tampil. Part itu mendapat slot model sendiri dan kedua model dapat diterbitkan. Terbitkan juga pengaturan part di [Manajer aset](#assets). PC lain memisahkan slot dengan cara yang sama secara otomatis saat memperbarui. Isi inspeksi setiap part tidak berubah.
+- PC dengan program lama tidak memakai terbitan jenis ini dan tetap memakai modelnya ("perbarui AIKENSA"). Mulai ulang AIKENSA di PC itu untuk memperbaruinya; model baru lalu diterima.
 - Jika hasilnya tidak baik: kembalikan model sebelumnya di **3. Riwayat** lalu terbitkan lagi. Semua PC kembali ke model itu.
 
 > [!WARNING]

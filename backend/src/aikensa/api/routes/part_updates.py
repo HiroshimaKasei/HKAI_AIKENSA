@@ -212,6 +212,7 @@ async def apply_take(
         res = apply_import(
             rt.paths, rt.config.id, _package(d), choice, rt.production.enabled,
             note=f"server {meta['file_id']} version {meta['number']}",
+            named=rt.inspector.on_classes_named,
         )  # fmt: skip
         if meta["file_id"] in res.imported:
             rt.part_updates.taken(meta["file_id"], int(meta["number"]))

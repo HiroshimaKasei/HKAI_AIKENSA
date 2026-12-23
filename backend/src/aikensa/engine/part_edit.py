@@ -14,7 +14,6 @@ variant compiled and compared, so a bad edit never reaches the station. The prev
 from __future__ import annotations
 
 import math
-import os
 import re
 import shutil
 from datetime import datetime
@@ -24,6 +23,7 @@ from typing import Any
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
+from aikensa.core.files import replace_file
 from aikensa.core.paths import AppPaths
 from aikensa.domain.recipe import PartFile
 from aikensa.engine.runner import compile_recipe, main_check
@@ -251,16 +251,16 @@ def check_writable(pf: PartFile) -> None:
         )
 
 
-def _replace(paths: AppPaths, pf: PartFile, text: str) -> Path:
+def _replace(paths: AppPaths, pf: PartFile, text: str, keep: Path | None = None) -> Path:
     assert pf.path is not None
     check_writable(pf)
-    hist = history_dir(paths, pf.file_id)
+    hist = keep or history_dir(paths, pf.file_id)
     hist.mkdir(parents=True, exist_ok=True)
     backup = hist / f"{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.yaml"
     shutil.copy2(pf.path, backup)
     tmp = pf.path.with_suffix(".yaml.tmp")
     tmp.write_bytes(_same_newlines(pf.path, text).encode("utf-8"))
-    os.replace(tmp, pf.path)
+    replace_file(tmp, pf.path)
     return backup
 
 
@@ -286,10 +286,11 @@ def undo_last(pf: PartFile, reasons: Any, paths: AppPaths) -> Path:
     _check_text(pf, text, reasons, same_variants=False)  # the last change may have been to the variants
     tmp = pf.path.with_suffix(".yaml.tmp")
     tmp.write_bytes(_same_newlines(last, text).encode("utf-8"))
+    shutil.copystat(last, tmp)  # it keeps the time it was written (class_names.py: which model its ids mean)
     undone = history_dir(paths, pf.file_id) / "undone"
     undone.mkdir(exist_ok=True)
     shutil.copy2(pf.path, undone / f"{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.yaml")
-    os.replace(tmp, pf.path)
+    replace_file(tmp, pf.path)
     last.unlink()
     return last
 
@@ -1000,6 +1001,17 @@ def add_model_slot(text: str, name: str, ref: dict[str, Any]) -> str:
     return txt.text()
 
 
+def set_model_alias(text: str, name: str, alias: str) -> str:
+    """``models: <name>`` refers to another registry alias (engine/own_slot.py)."""
+    txt = _Text(text)
+    models = _yaml().load(text).get("models")
+    ref = models.get(name) if isinstance(models, CommentedMap) else None
+    if not isinstance(ref, CommentedMap) or "alias" not in ref:
+        raise PartEditError(f"no model '{name}' with an alias in the part file")
+    _replace_any(txt, ref, "alias", alias)
+    return txt.text()
+
+
 def remove_model_slot(text: str, name: str) -> str:
     """Remove ``models: <name>`` (the caller makes sure no step uses it)."""
     doc = _yaml().load(text)
@@ -1024,8 +1036,9 @@ def parse_text(pf: PartFile, text: str) -> PartFile:
     return PartFile(raw=raw, file_id=pf.file_id, path=pf.path)
 
 
-def write_text(paths: AppPaths, pf: PartFile, text: str) -> Path:
-    """Replace the part file with ``text`` (backup first, the file's own line endings)."""
+def write_text(paths: AppPaths, pf: PartFile, text: str, keep: Path | None = None) -> Path:
+    """Replace the part file with ``text`` (backup first, the file's own line endings). ``keep``: another
+    folder for the backup, so that it is no 元に戻す step."""
     if pf.path is None:
         raise PartEditError(f"{pf.file_id}: no file to edit")
-    return _replace(paths, pf, text)
+    return _replace(paths, pf, text, keep)

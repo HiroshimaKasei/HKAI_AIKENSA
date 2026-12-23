@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import logging
 import re
@@ -52,6 +53,8 @@ from aikensa.api.schemas import (
     ModelAliasOut,
     ModelDetailOut,
     ModelInfoOut,
+    OwnSlotIn,
+    OwnSlotOut,
     PartGeometryIn,
     PartGeometryOut,
     PartModelsOut,
@@ -79,8 +82,9 @@ from aikensa.api.schemas import (
 )
 from aikensa.calibration.service import CalibrationError
 from aikensa.domain.recipe import PartFile, PartTimerConfig, prompt_every
-from aikensa.engine import clip_chain, thumbnails, window_checks
+from aikensa.engine import clip_chain, own_slot, thumbnails, window_checks
 from aikensa.engine.annotate import annotate, height_crop
+from aikensa.engine.class_names import too_old_for
 from aikensa.engine.inference_settings import (
     apply_values,
     check_values,
@@ -289,6 +293,15 @@ async def import_model(
         tmp.unlink(missing_ok=True)
 
 
+def _all_compiled(insp: Any) -> list[Any]:
+    """Every recipe of this PC that compiles (an invalid one is reported on its own page)."""
+    out = []
+    for i in insp.library.infos():
+        with contextlib.suppress(Exception):
+            out.append(insp.compiled(i.id))
+    return out
+
+
 @router.post("/api/models/assign", response_model=AssignOut)
 async def assign_model(body: AssignIn, state: AppState = Depends(get_state)) -> AssignOut:
     """Link a checkpoint to a recipe model slot: point the slot's alias at it (the previous checkpoint stays
@@ -296,7 +309,29 @@ async def assign_model(body: AssignIn, state: AppState = Depends(get_state)) -> 
     insp = _insp(state)
 
     def work() -> AssignOut:
-        chk = check_assignment(insp.registry, insp.compiled(body.recipe_id), body.model, body.sha256)
+        if not body.dry_run:
+            insp.name_classes()  # every part with this slot, with the model linked until now
+        c, sha, classes = insp.compiled(body.recipe_id), body.sha256, body.classes
+        pf = insp.library.files()[body.recipe_id.partition("/")[0]]
+        others = _all_compiled(insp)
+        chk = check_assignment(insp.registry, c, body.model, sha, others=others, classes=classes)
+        apart: list[str] = []  # other parts on the slot that lose a class and fit the model linked now
+        if chk.alias and chk.current_sha256 and chk.others_lost:
+            files = insp.library.files()
+            lost = {rid.partition("/")[0] for rid in chk.others_lost} - {pf.file_id}
+            if lost and all(
+                own_slot.can_split(files[f]) and own_slot.model_for(insp, files[f], chk.alias) is not None
+                for f in lost
+            ):
+                apart = sorted(lost)
+        if apart and body.keep_others:
+            others = [o for o in others if (o.recipe.id or "").partition("/")[0] not in apart]
+            chk = check_assignment(insp.registry, c, body.model, sha, others=others, classes=classes)
+        if not chk.by_name and too_old_for(insp.paths, pf, insp.registry, body.sha256):
+            chk.warnings.append(
+                "the part lists its clips by class id of an older model that is not on this PC: they may "
+                "mean other clips here. Take a newer version of the part"
+            )
         applied = False
         if not body.dry_run:
             if chk.blocking:
@@ -304,9 +339,37 @@ async def assign_model(body: AssignIn, state: AppState = Depends(get_state)) -> 
             if chk.warnings and not body.force:
                 raise HTTPException(409, "; ".join(chk.warnings) + " (confirm to link anyway)")
             assert chk.alias is not None
-            insp.registry.set_alias(chk.alias, body.sha256, body.note)
+            if body.classes:  # the same model with these class names
+                chk.new_sha256 = insp.registry.with_classes(body.sha256, body.classes).sha256
+            for f in apart if body.keep_others else []:
+                note = f"kept: {chk.new_sha256[:12]} does not have every class of this part"
+                own_slot.own_slot(insp, f, chk.alias, note)
+            insp.registry.set_alias(chk.alias, chk.new_sha256, body.note)
+            insp.name_classes()  # a part that had no model until now
             applied = True
-        return AssignOut.model_validate({**chk.to_json(), "applied": applied})
+        names = {i: (was, now) for i, (was, now) in insp.registry.class_names(body.sha256).items()}
+        new = insp.registry.check_names(body.sha256, body.classes) if body.classes else {}
+        every = [{"id": i, "trained": was, "name": new.get(i, now)} for i, (was, now) in names.items()]
+        return AssignOut.model_validate(
+            {**chk.to_json(), "applied": applied, "model_classes": every, "apart": apart}
+        )
+
+    return await _call(work)
+
+
+@router.post("/api/models/own-slot", response_model=OwnSlotOut)
+async def own_model_slot(body: OwnSlotIn, state: AppState = Depends(get_state)) -> OwnSlotOut:
+    """A part file leaves a model slot it shares with other parts and gets its own, with the newest model of
+    that slot that has every class it asks for (e.g. HOLE); the other parts keep theirs."""
+    insp = _insp(state)
+
+    def work() -> OwnSlotOut:
+        insp.name_classes([body.file_id])
+        if len(own_slot.parts_on(insp, body.alias)) < 2:
+            raise HTTPException(409, f"no other part uses '{body.alias}': link the model to it instead")
+        new, sha = own_slot.own_slot(insp, body.file_id, body.alias, f"own slot, taken from {body.alias}")
+        assert sha is not None
+        return OwnSlotOut(file_id=body.file_id, alias=new, sha256=sha)
 
     return await _call(work)
 
@@ -1407,6 +1470,7 @@ async def preview_clip_chain(
             chain=_chain_view(state, recipe_id, d.pf, d.variant, d.scope),
             diff=d.diff(),
             flagged=sorted(d.flagged),
+            switched_off=d.switched_off,
             touched=sorted(d.touched),
             applies_to=[v or "" for v in d.scope],
         )
@@ -1547,7 +1611,9 @@ async def link_check_model(
             n: given.get(n) or row.classes.get(n) or ("OK" if n.upper() == "OK" else "NG") for n in names
         }
         unmapped = [n for n in names if body.classes is not None and n not in body.classes]
-        chk = check_assignment(insp.registry, insp.compiled(recipe_id), row.model, body.sha256, row.id)
+        chk = check_assignment(
+            insp.registry, insp.compiled(recipe_id), row.model, body.sha256, row.id, _all_compiled(insp)
+        )
         out = LinkCheckModelOut(
             check=AssignOut.model_validate(chk.to_json()),
             model_classes=names,

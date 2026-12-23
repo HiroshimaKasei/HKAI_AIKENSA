@@ -188,6 +188,7 @@ def undo_file(state: AppState, pf: PartFile) -> None:
     before = selection(state, pf.file_id)
     restored = undo_last(pf, insp.library.reasons, insp.paths)
     log.info("part file %s: last change undone", pf.path)
+    insp.part_came_back(pf.file_id)
     assert pf.path is not None
     V.tidy_pictures(load_part_file(pf.path, pf.file_id), insp.paths, since=restored.stem)
     keep_selection(state, pf.file_id, before)

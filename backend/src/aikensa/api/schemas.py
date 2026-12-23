@@ -431,7 +431,7 @@ class ModelInfoOut(BaseModel):
     """What is inside a checkpoint (read without running it)."""
 
     task: str
-    names: dict[int, str] = Field(description="class id -> class name, as trained")
+    names: dict[int, str] = Field(description="class id -> class name (without the classes not used)")
     kpt_shape: list[int] | None = None
     imgsz: int | list[int] | str | None = Field(None, description="training image size")
     epochs: int | str | None = None
@@ -951,7 +951,8 @@ class ClipChainOut(BaseModel):
 class ClipChainEditIn(BaseModel):
     """Operations applied in order, as one change of the part file (see engine/clip_chain.py):
     add_clip {after}, remove_clip {clip}, set_type {clip, type}, set_class {type?} (every clip is this class;
-    without type: take out classes the model does not have), exclude {segment, on, nominal?},
+    without type: take out classes the model does not have), drop_class {type} (the clips of this class are
+    removed and nothing looks for it any more), exclude {segment, on, nominal?},
     nominal {column, value}, teach {clips?, types?, nominal{column: value}}, positions {check, clips|null},
     add_check {id, model, classes, crop_size, min_confidence, below, reason, after{check, outcome}?, clips?},
     remove_check {check}, enable_check {check, on}, set_classes {check, classes},
@@ -972,6 +973,9 @@ class ClipChainPreviewOut(BaseModel):
         description="Column keys whose values were derived (split / joined): check them"
     )
     touched: list[str] = Field([], description="Checks added / removed for every variant")
+    switched_off: dict[str, list[str]] = Field(
+        {}, description="Steps the edits switched off (nothing left to look for) -> reasons no longer given"
+    )
     applies_to: list[str] = []
 
 
@@ -1483,6 +1487,45 @@ class AssignIn(BaseModel):
     note: str | None = Field(None, max_length=200, description="why (kept in the alias history)")
     dry_run: bool = True
     force: bool = Field(False, description="link despite class warnings (never despite a wrong task)")
+    classes: dict[int, str | None] | None = Field(
+        None,
+        description="Other names for classes of the model (id -> name; null = not used: its detections are "
+        "left out). A copy of the model with these names is linked; the weights are the same",
+    )
+    keep_others: bool = Field(
+        False,
+        description="Other parts that need a class the model lacks keep the model linked now (own slot)",
+    )
+
+
+class OwnSlotIn(BaseModel):
+    file_id: str = Field(description="Part file")
+    alias: str = Field(description="The shared model slot it leaves")
+
+
+class OwnSlotOut(BaseModel):
+    file_id: str
+    alias: str = Field(description="Its own slot")
+    sha256: str
+
+
+class ModelClassOut(BaseModel):
+    id: int
+    trained: str = Field(description="The name the model was trained with")
+    name: str | None = Field(description="The name it has (null = not used)")
+
+
+class ClassCompareOut(BaseModel):
+    """One class of the model linked now and / or of the new one."""
+
+    name: str
+    old_id: int | None = Field(description="Its id in the model linked now (None = not in it)")
+    new_id: int | None = Field(description="Its id in the new model (None = not in it)")
+    status: Literal["same", "moved", "spelling", "added", "missing"] = Field(
+        description="moved = same name, another id; spelling = only capitals / spaces / _ - differ"
+    )
+    old_name: str | None = Field(None, description="spelling: how the model linked now writes it")
+    used: bool = Field(description="A part that uses this model slot asks for the class")
 
 
 class AssignOut(BaseModel):
@@ -1494,6 +1537,20 @@ class AssignOut(BaseModel):
     current_sha256: str | None
     new_sha256: str
     classes: list[ClassCheckOut]
+    comparison: list[ClassCompareOut] | None = Field(
+        None, description="Classes of the old and the new model side by side (None = no old model)"
+    )
+    model_classes: list[ModelClassOut] = Field([], description="Every class of the new model")
+    apart: list[str] = Field(
+        [], description="Other part files that need a missing class and can keep the model linked now"
+    )
+    unseen: dict[str, list[str]] = Field(
+        {},
+        description="Classes of the model linked now that this one does not find -> the part files where "
+        "such a detection is an extra (wrong) clip today",
+    )
+    asked: list[str] = Field([], description="Class names the parts with this model slot ask for")
+    by_name: bool = Field(True, description="Classes are asked for by name: another id order is fine")
     blocking: list[str]
     warnings: list[str]
     ok: bool

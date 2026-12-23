@@ -249,6 +249,8 @@ def row_state(here: str | None, entry: PartEntry | None, taken: Taken | None, bu
         # the gauge has only this PC's values: a PC that took the newest version and kept (or since changed)
         # its own crop holds the newest one, like a part with its own crop; an older one = a newer is there
         return "same" if taken.number >= entry.newest.number else "update"
+    if taken is not None and taken.content == here and taken.number >= entry.newest.number:
+        return "same"  # the newest one, with its class ids changed to names on this PC (see ``renamed``)
     if (taken is not None and taken.content == here) or any(v.content == here for v in entry.versions):
         return "update"
     return "changed"
@@ -474,6 +476,26 @@ class PartUpdates:
         here = self._content(pf) if pf else None
         if here:
             st.taken[file_id] = Taken(number=number, content=here, at=_now())
+            self._save_state(st)
+
+    def renamed(self, old: PartFile) -> None:
+        """The class ids of a part became names on this PC (engine/class_names.py; ``old`` = the part as it
+        was): it is still the version it was, not "changed on this PC". The publishing PC shows it as changed,
+        so that it can be published with the names."""
+        s = cfg.load(self.paths)
+        rel = self.release()
+        entry = rel.parts.get(old.file_id) if rel else None
+        if entry is None or s.publisher:
+            return
+        st = self._load_state(s.source)
+        before, was = content_of(old), st.taken.get(old.file_id)
+        numbers = [v.number for v in entry.versions if v.content == before]
+        if was is not None and was.content == before:
+            numbers.append(was.number)
+        pf = self.library.files().get(old.file_id)
+        here = content_of(pf) if pf else None
+        if numbers and here:
+            st.taken[old.file_id] = Taken(number=max(numbers), content=here, at=_now())
             self._save_state(st)
 
     # -- publish --------------------------------------------------------------------------------------

@@ -846,6 +846,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/models/own-slot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Own Model Slot
+         * @description A part file leaves a model slot it shares with other parts and gets its own, with the newest model of
+         *     that slot that has every class it asks for (e.g. HOLE); the other parts keep theirs.
+         */
+        post: operations["own_model_slot_api_models_own_slot_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models/alias": {
         parameters: {
             query?: never;
@@ -4309,6 +4330,19 @@ export interface components {
              * @default false
              */
             force: boolean;
+            /**
+             * Classes
+             * @description Other names for classes of the model (id -> name; null = not used: its detections are left out). A copy of the model with these names is linked; the weights are the same
+             */
+            classes?: {
+                [key: string]: string | null;
+            } | null;
+            /**
+             * Keep Others
+             * @description Other parts that need a class the model lacks keep the model linked now (own slot)
+             * @default false
+             */
+            keep_others: boolean;
         };
         /** AssignOut */
         AssignOut: {
@@ -4328,6 +4362,43 @@ export interface components {
             new_sha256: string;
             /** Classes */
             classes: components["schemas"]["ClassCheckOut"][];
+            /**
+             * Comparison
+             * @description Classes of the old and the new model side by side (None = no old model)
+             */
+            comparison?: components["schemas"]["ClassCompareOut"][] | null;
+            /**
+             * Model Classes
+             * @description Every class of the new model
+             * @default []
+             */
+            model_classes: components["schemas"]["ModelClassOut"][];
+            /**
+             * Apart
+             * @description Other part files that need a missing class and can keep the model linked now
+             * @default []
+             */
+            apart: string[];
+            /**
+             * Unseen
+             * @description Classes of the model linked now that this one does not find -> the part files where such a detection is an extra (wrong) clip today
+             * @default {}
+             */
+            unseen: {
+                [key: string]: string[];
+            };
+            /**
+             * Asked
+             * @description Class names the parts with this model slot ask for
+             * @default []
+             */
+            asked: string[];
+            /**
+             * By Name
+             * @description Classes are asked for by name: another id order is fine
+             * @default true
+             */
+            by_name: boolean;
             /** Blocking */
             blocking: string[];
             /** Warnings */
@@ -5004,10 +5075,45 @@ export interface components {
             message: string | null;
         };
         /**
+         * ClassCompareOut
+         * @description One class of the model linked now and / or of the new one.
+         */
+        ClassCompareOut: {
+            /** Name */
+            name: string;
+            /**
+             * Old Id
+             * @description Its id in the model linked now (None = not in it)
+             */
+            old_id: number | null;
+            /**
+             * New Id
+             * @description Its id in the new model (None = not in it)
+             */
+            new_id: number | null;
+            /**
+             * Status
+             * @description moved = same name, another id; spelling = only capitals / spaces / _ - differ
+             * @enum {string}
+             */
+            status: "same" | "moved" | "spelling" | "added" | "missing";
+            /**
+             * Old Name
+             * @description spelling: how the model linked now writes it
+             */
+            old_name?: string | null;
+            /**
+             * Used
+             * @description A part that uses this model slot asks for the class
+             */
+            used: boolean;
+        };
+        /**
          * ClipChainEditIn
          * @description Operations applied in order, as one change of the part file (see engine/clip_chain.py):
          *     add_clip {after}, remove_clip {clip}, set_type {clip, type}, set_class {type?} (every clip is this class;
-         *     without type: take out classes the model does not have), exclude {segment, on, nominal?},
+         *     without type: take out classes the model does not have), drop_class {type} (the clips of this class are
+         *     removed and nothing looks for it any more), exclude {segment, on, nominal?},
          *     nominal {column, value}, teach {clips?, types?, nominal{column: value}}, positions {check, clips|null},
          *     add_check {id, model, classes, crop_size, min_confidence, below, reason, after{check, outcome}?, clips?},
          *     remove_check {check}, enable_check {check, on}, set_classes {check, classes},
@@ -5171,6 +5277,14 @@ export interface components {
              * @default []
              */
             touched: string[];
+            /**
+             * Switched Off
+             * @description Steps the edits switched off (nothing left to look for) -> reasons no longer given
+             * @default {}
+             */
+            switched_off: {
+                [key: string]: string[];
+            };
             /**
              * Applies To
              * @default []
@@ -8515,6 +8629,21 @@ export interface components {
             /** File */
             file: string | null;
         };
+        /** ModelClassOut */
+        ModelClassOut: {
+            /** Id */
+            id: number;
+            /**
+             * Trained
+             * @description The name the model was trained with
+             */
+            trained: string;
+            /**
+             * Name
+             * @description The name it has (null = not used)
+             */
+            name: string | null;
+        };
         /** ModelDetailOut */
         ModelDetailOut: {
             /** Sha256 */
@@ -8570,7 +8699,7 @@ export interface components {
             task: string;
             /**
              * Names
-             * @description class id -> class name, as trained
+             * @description class id -> class name (without the classes not used)
              */
             names: {
                 [key: string]: string;
@@ -8940,6 +9069,31 @@ export interface components {
              * @description The last inspection failed: no result
              */
             error?: number | null;
+        };
+        /** OwnSlotIn */
+        OwnSlotIn: {
+            /**
+             * File Id
+             * @description Part file
+             */
+            file_id: string;
+            /**
+             * Alias
+             * @description The shared model slot it leaves
+             */
+            alias: string;
+        };
+        /** OwnSlotOut */
+        OwnSlotOut: {
+            /** File Id */
+            file_id: string;
+            /**
+             * Alias
+             * @description Its own slot
+             */
+            alias: string;
+            /** Sha256 */
+            sha256: string;
         };
         /** PartCode */
         PartCode: {
@@ -10209,6 +10363,12 @@ export interface components {
              * @description Differs from the newest release
              */
             changed: boolean;
+            /**
+             * Keep Earlier
+             * @description Part files this model does not fit that can keep the earlier one (own-slot)
+             * @default []
+             */
+            keep_earlier: string[];
         };
         /** PublishedOut */
         PublishedOut: {
@@ -13586,6 +13746,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssignOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    own_model_slot_api_models_own_slot_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnSlotIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnSlotOut"];
                 };
             };
             /** @description Validation Error */

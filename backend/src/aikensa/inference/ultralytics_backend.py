@@ -23,7 +23,7 @@ from aikensa.inference.backend import (
     PoseInstance,
     SliceParams,
 )
-from aikensa.inference.checkpoint import TRAINING_ONLY, compat_copy
+from aikensa.inference.checkpoint import TRAINING_ONLY, UNUSED, compat_copy
 from aikensa.inference.environment import prepare_ultralytics
 
 log = logging.getLogger(__name__)
@@ -32,6 +32,12 @@ log = logging.getLogger(__name__)
 def _bgr_for_model(image: np.ndarray, model: ModelHandle) -> np.ndarray:
     """ultralytics expects BGR numpy; ``swap_rb`` reproduces legacy callers that passed RGB."""
     return np.ascontiguousarray(image[:, :, ::-1]) if model.swap_rb else image
+
+
+def _switched_off(names: Any) -> list[str]:
+    """The classes of a loaded model that are not used (checkpoint.class_copy)."""
+    every = names.values() if isinstance(names, dict) else names or []
+    return [str(n) for n in every if str(n).startswith(UNUSED)]
 
 
 def _missing_module(exc: BaseException) -> str | None:
@@ -144,9 +150,10 @@ class UltralyticsBackend:
 
     def _predict(self, model: ModelHandle, source: Any, **kw: Any) -> list[Any]:
         kw = {k: v for k, v in kw.items() if v is not None}
-        return list(
-            self._yolo(model).predict(source, device=self.device, half=self.half, verbose=False, **kw)
-        )
+        yolo = self._yolo(model)
+        if off := _switched_off(yolo.names):  # left out before overlapping boxes are merged, not after
+            kw["classes"] = [int(i) for i, n in yolo.names.items() if n not in off]
+        return list(yolo.predict(source, device=self.device, half=self.half, verbose=False, **kw))
 
     def release(self, keep: Collection[str]) -> int:
         """Forget the loaded models except those with these SHA-256; returns how many. They load again when
@@ -217,6 +224,7 @@ class UltralyticsBackend:
                 postprocess_match_metric=params.match_metric,
                 postprocess_match_threshold=params.match_threshold,
                 postprocess_class_agnostic=params.class_agnostic,
+                exclude_classes_by_name=_switched_off(det_model.model.names) or None,
                 verbose=0,
             )
         out = []

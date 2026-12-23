@@ -80,6 +80,7 @@ backend/src/aikensa/
                     schemas, deps, streams (every websocket stream ends as soon as its client goes:
                     stream_until_closed; otherwise 終了 waited 15 s for /ws/events)
   core/             paths (all filesystem locations), settings (env/.env), log_setup, events (bus),
+                    files (replace_file: os.replace that waits for a reader),
                     fetch (downloads: resume, SHA-256, an access key never follows a redirect; certificates are
                     checked by Windows, then against certifi: use open_request / open_url, never plain urlopen),
                     secrets (DPAPI-encrypted values, e.g. the MySQL password from the Settings page),
@@ -129,10 +130,13 @@ backend/src/aikensa/
   engine/           recipe engine: registry (step types), steps, runner (compile, run, verdict), annotate,
                     library (PartLibrary + Inspector), part_image, regions, parity (legacy replay),
                     part_settings (local crops / tolerances), model_check (class ids / keypoints vs models),
-                    model_assign (link a model), thumbnails (part pictures), part_edit (line edits of a part
+                    model_assign (link a model), class_names (class ids in part files -> names, read with the model that was linked
+                    when the ids were written: at the start, before a link, after an import, when an old file comes back;
+                    an import whose ids belong to an unknown older model is refused), own_slot (one slot, several part files: a part
+                    that needs a class the new model lacks keeps its model on a slot of its own), thumbnails (part pictures), part_edit (line edits of a part
                     file: values, steps, verdict rules; backup + undo), clip_chain (クリップ構成: clip count / types /
                     pitch columns / checks per clip / clip heights / part ends by keypoint or segmentation mask /
-                    markings between clips or in windows, edited as operations; WORKFLOW_DESIGN.md §3.6–§3.9),
+                    markings between clips or in windows, a class taken out of the part, edited as operations; WORKFLOW_DESIGN.md §3.6–§3.9),
                     window_checks (ウィンドウ検査: a detector + count or a window classifier on one window; §5.6),
                     new_part (新規: a part file as a 下書き from a copy or a template, checklist, test, 公開; §3.4),
                     part_trash (削除 / 削除した品番: a part file + pictures moved to data/part_history/<file>/deleted/<time>/,
@@ -153,7 +157,8 @@ backend/src/aikensa/
   model_updates/    released AI models (docs/MODEL_UPDATE_PLAN.md §0): release (signed list), sources (folder / Hugging Face),
                     settings (data/settings/model_updates.yaml; access + signing key DPAPI-encrypted), service (publish; on a
                     station: check 20 s after the start and every 30 min, download, switch between inspections, go back; `last` = what came last, told on the dashboard). Links models only,
-                    never edits a part file; state in data/models/updates.yaml. part_releases = part settings on the same
+                    never edits a part file (but class ids -> names, class_names.py, and a slot of its own for a part the new model
+                    does not fit, own_slot.py); release schema 2 = needs a program that reads class names; state in data/models/updates.yaml. part_releases = part settings on the same
                     repository (アセット管理: signed parts.json + one part package per version with crop + camera offsets;
                     taken only by hand, earlier versions too, crop / offsets by choice; archive / restore / delete on the
                     publishing PC; the 日常点検 gauge: only its values (crop, rotation, windows, mm/px, tolerances: part_settings.GAUGE_FIELDS) + camera
@@ -365,7 +370,10 @@ runner asks whether the part is there at all (`PartCheck`: an end or everything 
 **Add a model:** Models page → 取り込み・割り当て (upload `.pt`, pick the part's model slot, checks task + class ids, links
 the slot's alias; history = rollback), or `aikensa models add <file.pt> --alias <part>/<role>@current`. Then モデル管理 → 公開 on the publishing PC sends it to
 every PC (only signed releases are taken: never upload a `.pt` on the website). Recipes only
-reference aliases, so a model update never edits a recipe (docs/WORKFLOW_DESIGN.md §5.1). Model input
+reference aliases, so a model update never edits a recipe (docs/WORKFLOW_DESIGN.md §5.1). Classes that differ need no
+training: name them anew or switch them off while linking (`ModelRegistry.with_classes`: a copy of the checkpoint with
+other names, own SHA-256, same weights; a class called `unused:…` is left out by the backend). Recipes name classes by
+**name** (`class_sequence_check` with `by: name`), never by id. Model input
 sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be trained on BGR — none is.
 
 ## 7. Hardware notes

@@ -702,6 +702,7 @@ The window's shape and its surroundings are all changed here too (no hand edits 
 - **Detected item (all clips)** chooses which class of the detection model this part's clips are. It changes every clip at once.
 - To change a single clip, use the type dropdown on that clip.
 - A copy of another part can still ask for that part's classes (e.g. CLIPWHITE): a red **Classes the model does not have** appears. Choose the **Detected item**, or press **Remove … from this part**, then save.
+- **Take a kind out of the part**: for a kind the model does not have (e.g. no HOLE in the new model) or that is no longer looked at. Its clips leave the draft and the pitches around them become one (their sum). Rules that only look for that kind are switched off (shown in orange with their reasons). **This changes what is inspected**: check the yellow pitches and try the changes on an image before saving. Do it for each variation.
 - Type the nominal (mm) in each segment cell. **Don't measure** takes that segment out of the pitch table.
 - The **Markings** row: markings between clips and markings in a window (katabu). Click a marking to open its settings; **Add a marking** adds a new one.
   - **How it is found**: **Between clips** = a class the clip detector finds (e.g. MARKINGPINK), looked for between the clips you choose (end – C1, C2 – C3 …). **Own detector (window)** = like the katabu, its own model looks only in a window of the part image (move the window on **2. Area & windows**; link the model to its slot on the Models page).
@@ -858,9 +859,14 @@ Check AI models (.pt) and link them to a part's model slots. Recipes refer to mo
 
 1. **1. Import a model**: press **Choose a model file (.pt)**, or pick an imported model.
 2. **2. Link to**: choose the part (recipe) and the model slot.
-3. Read the check. A wrong task (detect / classify …) cannot be linked. Class warnings can be accepted with the confirm tick box.
-4. Enter a **Note** and press **Link**. The model is used from the next inspection.
-5. **3. History**: **Restore this version** brings back an earlier model.
+3. If a class has another name than in the part, or is not wanted, correct it under **How the new model's classes are used**: for each class choose a name the part uses, or **Not used**. **No new training is needed.** A copy of the model with these names is linked; the original stays. A class set to **Not used** is not detected.
+4. Look at the table **Old and new model compared**: each class with its ID and name in both models. **match** and **other ID (same name)** are fine. Do not link the model when a class marked **used** is **not in the new model** or **written differently**. Other parts with the same model (LH / RH …) are checked too. When only another part uses a class the new model does not have (e.g. HOLE), **Keep the current model for …** is ticked: that part keeps its model on a slot of its own, and the chosen part and the other parts on this slot change to the new one.
+5. Read the check. A wrong task (detect / classify …) cannot be linked. Class warnings can be accepted with the confirm tick box.
+6. Enter a **Note** and press **Link**. The model is used from the next inspection.
+7. **3. History**: **Restore this version** brings back an earlier model.
+
+> [!NOTE]
+> **When you train a model again, keep the class names the same** (capital letters too, e.g. `CLIPWHITE`). The class IDs (their order) may change. Older part files that list IDs are changed to names automatically at the start (the earlier file stays in the history folder). The names are those of the model that was linked when the IDs were written.
 
 > [!TIP]
 > Models of clip checks and window checks can also be linked from that check's settings ("Link model"), together with the OK / NG classes.
@@ -877,6 +883,8 @@ Sends a retrained model to every PC. Only on the publishing PC ([preparation](#u
 4. Tick the models, write **What changed** and press **Publish**.
 
 - PCs with automatic updates use the model within about 30 minutes. A new gauge model makes the daily check of that day necessary again.
+- When a model cannot be published because a part uses a class it does not have, press **Keep the earlier model for …** if it is shown. That part gets a model slot of its own and both models can be published. Publish the part's settings on [Asset manager](#assets) too. The other PCs split the slot the same way by themselves when they update. No part changes what it inspects.
+- A PC with an older program does not use a list of this kind and goes on with its models ("update AIKENSA"). Restart AIKENSA there to update it; the new model then arrives.
 - If it was not good: restore the earlier model under **3. History** and publish again. Every PC then goes back to it.
 
 > [!WARNING]

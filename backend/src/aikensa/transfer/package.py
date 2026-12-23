@@ -52,7 +52,9 @@ from aikensa.domain.reasons import ReasonCatalog, ReasonDef, load_reasons
 from aikensa.domain.recipe import ImageSource, PartFile, Recipe, load_part_file
 from aikensa.domain.sounds import sound_path
 from aikensa.engine import thumbnails
-from aikensa.engine.library import PartLibrary
+from aikensa.engine.class_names import Origin, came_from, name_classes, other_model
+from aikensa.engine.library import Inspector, PartLibrary
+from aikensa.engine.own_slot import repair
 from aikensa.engine.part_settings import (
     PartRegions,
     gauge_values,
@@ -113,7 +115,8 @@ class ManifestReason(_M):
 
 class Manifest(_M):
     format: Literal["aikensa-parts"] = FORMAT
-    schema_: Literal[1] = Field(1, alias="schema")
+    # 2: has a model with classes switched off (a copy); programs from before 2026-12-23 would still find them
+    schema_: Literal[1, 2] = Field(1, alias="schema")
     created_at: str
     app_version: str
     station: str | None = Field(None, description="Station the package was exported from")
@@ -248,6 +251,8 @@ def plan_export(
                         sha256=e.sha256, file=zp, name=name, size=src.stat().st_size, source=e.source,
                     ))  # fmt: skip
                     plan.entries[zp] = src
+                    if _switched_off(reg, e.sha256):
+                        m.schema_ = 2
         for code in part.reasons:
             d = catalog.reasons.get(code) if catalog else None
             if d is not None and not d.builtin:
@@ -653,6 +658,13 @@ class ImportResult(_M):
     backup: str | None = Field(None, description="Folder with the files that were replaced")
 
 
+def _switched_off(reg: ModelRegistry, sha256: str) -> bool:
+    try:
+        return any(now is None for _, now in reg.class_names(sha256).values())
+    except Exception:  # a checkpoint this PC cannot read: told where it is used
+        return False
+
+
 class _Backup:
     def __init__(self, paths: AppPaths) -> None:
         self.home = paths.home
@@ -773,7 +785,9 @@ def apply_import(
     choice: ImportChoice,
     enabled: Callable[[str], bool] | None = None,
     note: str | None = None,
+    named: Callable[[PartFile], None] | None = None,
 ) -> ImportResult:
+    """``named`` gets a part whose class ids became names (``Inspector.on_classes_named``)."""
     plan = plan_import(paths, station, pkg, enabled)
     m = pkg.manifest
     note = note or f"package {m.station or '?'} {m.created_at}"
@@ -799,10 +813,23 @@ def apply_import(
         else:
             todo.append((pp, by_id[pp.file_id]))
             res.models_online += [a for a in pp.models_missing if online and a not in res.models_online]
+    reg = ModelRegistry(paths.models_dir)
+    # class ids of a part file mean the model of its own time, not the one linked here now
+    origin = Origin.of_package(m.created_at, m.aliases)
+    for pp, mp in list(todo):
+        if pp.builtin or pp.status == "same":  # no part file comes in
+            if not pp.builtin and set(mp.aliases) & set(origin.models):
+                came_from(paths, paths.parts_dir / pp.target, origin)  # but its models do
+            continue
+        if why := other_model(load_part_file(pkg.path(mp.path), pp.file_id), reg, origin):
+            res.skipped[pp.file_id] = f"{why}. Take a newer version of the part."
+            todo.remove((pp, mp))
+    lib = PartLibrary.of(paths)
+    stay = set(lib.files()) - {pp.file_id for pp, _ in todo}
+    name_classes(paths, lib, reg, stay, named)  # this PC's other parts, before a slot they share moves
     backup = _Backup(paths)
     if use_repo and m.model_repo is not None:  # no backup copy: the old file holds this PC's (encrypted) keys
         res.model_repo = repo_settings.connect(paths, m.model_repo).source
-    reg = ModelRegistry(paths.models_dir)
     models = {x.sha256: x for x in m.models}
 
     # 1. models + aliases (the store never overwrites; the alias history keeps the previous target)
@@ -851,6 +878,7 @@ def apply_import(
                         backup.keep(old)
                         old.unlink()
             _copy(pkg.path(mp.path), dest)
+            came_from(paths, dest, origin)
             for zp in mp.pictures:
                 pic = dest.parent / PurePosixPath(zp).name
                 if not _same_file(pkg.path(zp), pic):
@@ -876,5 +904,11 @@ def apply_import(
                         pa.model_copy(update={"updated_at": datetime.now(), "note": f"import ({note})"})
                     )
                     res.offsets_written.append(rid)
+    # 6. an older part file names its clips by class id: names, from the models that came with it
+    name_classes(paths, PartLibrary.of(paths), reg, res.imported, named)
+    # 7. a part on a slot that got another model, or that came in with a shared slot, and misses a class there
+    insp = Inspector(paths)
+    insp.on_classes_named = named
+    repair(insp, aliases=res.aliases_set, files=res.imported)
     res.backup = str(backup.dir) if backup.used else None
     return res

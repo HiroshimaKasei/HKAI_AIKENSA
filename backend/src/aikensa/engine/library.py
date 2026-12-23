@@ -260,9 +260,27 @@ class Inspector:
         self.half = half
         self._backend = backend
         self.on_out_of_memory: Callable[[], bool] | None = None  # frees GPU memory (the local AI assistant)
+        self.on_classes_named: Callable[[PartFile], None] | None = None  # gets the part as it was
         self.line_width = 1.0  # result image lines (this PC's Settings → 検査画面 value, set by the runtime)
         self._cache: dict[str, tuple[tuple[float, float, float], CompiledRecipe]] = {}
         self._lock = threading.Lock()
+
+    def name_classes(self, files: Iterable[str] | None = None, as_linked: bool = False) -> list[str]:
+        """Part files that name detector classes by id get the names (class_names.py): called at the start,
+        before a model is linked, after an import and when an older file is put back. ``as_linked``: the ids
+        are known to mean the models linked now."""
+        from aikensa.engine.class_names import name_classes
+
+        named = self.on_classes_named
+        return name_classes(self.paths, self.library, self.registry, files, named, as_linked)
+
+    def part_came_back(self, file_id: str) -> None:
+        """An older part file is in its place again (元に戻す, 削除した品番): it may name classes by id, or a
+        shared model slot whose model does not have its classes any more."""
+        from aikensa.engine.own_slot import repair
+
+        self.name_classes([file_id])
+        repair(self, files=[file_id])
 
     @property
     def backend(self) -> InferenceBackend:

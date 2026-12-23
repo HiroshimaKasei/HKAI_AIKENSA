@@ -259,7 +259,14 @@ async def apply_package(token: str, body: ImportChoice, state: AppState = Depend
     rt = state.runtime
 
     def work() -> ImportResult:
-        res = apply_import(rt.paths, rt.config.id, _package(d), body, rt.production.enabled)
+        res = apply_import(
+            rt.paths,
+            rt.config.id,
+            _package(d),
+            body,
+            rt.production.enabled,
+            named=rt.inspector.on_classes_named,
+        )
         shutil.rmtree(d, ignore_errors=True)
         return res
 
