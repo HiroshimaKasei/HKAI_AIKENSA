@@ -484,6 +484,11 @@ class StationConfig(_Strict):
         None, description="config/station_templates/<template>.yaml it was made from"
     )
     cameras: list[CameraConfig] = Field(min_length=1, max_length=MAX_CAMERAS)
+    cameras_decided: bool = Field(
+        True,
+        description="The number of cameras was chosen: it is locked (runtime/camera_lock.py). false: a new "
+        "PC, still with the number of its kind of machine",
+    )
     io: IoConfig
     parts: PartsSelection = PartsSelection()
     storage: StorageConfig = StorageConfig()
@@ -547,10 +552,7 @@ class StationConfig(_Strict):
 
     def set_camera_ids(self, name: str) -> list[str]:
         """The cameras merged by a profile / camera set, in drawing order."""
-        s = self.calibration.camera_set(name)
-        if s is not None:
-            return list(s.cameras)
-        return list(self.calibration.merge_cameras or [c.id for c in self.cameras])
+        return self.calibration.set_cameras(name, [c.id for c in self.cameras])
 
     def camera(self, camera_id: str) -> CameraConfig:
         for c in self.cameras:

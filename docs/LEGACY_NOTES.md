@@ -49,6 +49,11 @@ MMC picking pages w5–8 (23GO-only, hand classifier + picking order, last used 
 - Template = large printed ChArUco DICT_APRILTAG_36H10, 30×20 squares, 30 mm square / 25 mm marker,
   image `tools/homography_template/homography_template.png` 5151×3638; **canvas** =
   `homography_template_border.png` 6751×3638 (800 px white border left/right).
+- Printed size: **A1**, squares of about 28 mm (not 30). Nobody wrote it down; the parts of both machines are measured at about
+  0.160 mm per canvas px, and a square is 171.7 px = 27.5 mm; A1 paper gives 28.0 mm. (A2 would give 19.8 mm and 0.115 mm/px.)
+- The 5-camera machine (`aikensa_fcam`, read 2026-12-24) uses the same kind of board, longer: DICT_APRILTAG_36H10, 83×16 squares,
+  30 / 25 mm; canvas `homography_template_border.png` 15402×2362, first corner of the board at x 1573.7, square 147.62 px, about
+  0.2 mm per px. Its lens files have 1–6 views and focal lengths from 8000 to 22000 px: not usable.
 - Detect ChArUco corners on the template image and on the undistorted camera frame, match by id,
   `cv2.findHomography(RANSAC, 5.0)` → camera px → canvas px. Saved as `homography_param_cam{1,2}.yaml`
   (+ `_scaled` against the 1/5 template). "high" variants exist for a second mounting height.

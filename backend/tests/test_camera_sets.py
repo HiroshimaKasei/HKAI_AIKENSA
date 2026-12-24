@@ -246,7 +246,10 @@ def test_api_cameras_of_this_pc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
             "restart": False,
         }
         s = c.put("/api/this-pc/cameras", json=body).json()
-        assert s["pending"] and len(s["cameras"]) == 4 and s["sets"][0]["cameras"] == ["cam3", "cam4"]
+        assert s["pending"] and len(s["cameras"]) == 4
+        assert [x["cameras"] for x in s["sets"]] == [["cam1", "cam2", "cam3", "cam4"], ["cam3", "cam4"]]
+        assert s["locked"] and c.put("/api/this-pc/cameras", json=body).status_code == 409  # chosen: locked
+        assert not c.put("/api/this-pc/cameras/lock", json={"locked": False}).json()["locked"]
         assert len(c.get("/api/cameras").json()) == n  # running ones: unchanged until the restart
         assert c.get("/api/settings/cameras").status_code == 200
         assert c.put("/api/this-pc/cameras", json={**body, "count": 3}).status_code == 422

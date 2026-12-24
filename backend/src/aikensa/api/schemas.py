@@ -179,6 +179,10 @@ class ProfileOut(BaseModel):
     name: str
     label: str | None = None
     canvas: CanvasSpec
+    template_board: BoardSpec
+    board: str | None = Field(None, description="Key of the board in config/calibration_boards.yaml")
+    board_columns: int = Field(description="Columns of the board that have to be printed for its cameras")
+    mm_per_canvas_px: float | None
     updated_at: datetime | None
     cameras: list[ProfileCameraOut]
     adjust: dict[str, MergeAdjust] = {}  # manual per-camera corrections (missing = none)
@@ -226,8 +230,9 @@ class LayoutCameraOut(BaseModel):
 
 
 class LayoutBoardOut(BaseModel):
-    rect: tuple[float, float, float, float] = Field(description="x, y, w, h on the canvas")
-    squares: tuple[int, int]
+    rect: tuple[float, float, float, float] = Field(description="x, y, w, h on the canvas (as printed)")
+    squares: tuple[int, int] = Field(description="Of the whole board: the corner numbers follow it")
+    columns: int = Field(description="Columns printed for this number of cameras")
     square_px: float
     dictionary: str
 
@@ -484,6 +489,17 @@ class PartModelStatusOut(BaseModel):
     problem: str | None
 
 
+class PartCameraProblemOut(BaseModel):
+    """A camera set that does not see a part's whole crop: the part is not inspected."""
+
+    code: Literal["camera_set", "camera_gone", "not_calibrated"] = Field(
+        description="camera_set: this PC has no such set; camera_gone: ``cameras`` were taken out of it; "
+        "not_calibrated: ``cameras`` have no homography yet"
+    )
+    cameras: list[str]
+    text: str
+
+
 class PartStatusOut(BaseModel):
     """Is a part ready to inspect on this PC? (セットアップ / モデル pages, 品番選択 badge)"""
 
@@ -499,6 +515,7 @@ class PartStatusOut(BaseModel):
     models: list[PartModelStatusOut]
     class_problems: int = Field(description="Class ids / names the recipe uses that its models do not have")
     ready: bool = Field(description="Valid, every model loads with the right task and classes")
+    camera_problem: PartCameraProblemOut | None = None
     local_crop: bool = Field(
         description="A part with crop / window values still on this PC (from before they moved into the part "
         "file): move them into the part file or drop them (設定 → 検査領域)"
@@ -509,12 +526,16 @@ class SetupItemOut(BaseModel):
     label: str
     status: Literal["ok", "warn", "todo"]
     detail: str | None
-    code: Literal["models", "leftover"] | None = Field(
+    code: Literal["models", "leftover", "cameras", "count"] | None = Field(
         None,
         description="models: AI models not ready (missing / broken / classes); leftover: crop / window "
-        "values still on this PC (move them into the part file)",
+        "values still on this PC (move them into the part file); cameras: the cameras do not see the whole "
+        "crop (detail = code of PartCameraProblemOut, missing = the cameras); count: the number of cameras "
+        "is not chosen yet (detail = the number now)",
     )
-    missing: list[str] = Field([], description="code=models: model names not registered")
+    missing: list[str] = Field(
+        [], description="code=models: model names not registered; code=cameras: camera ids"
+    )
     broken: list[str] = Field([], description="code=models: model names that do not load / wrong task")
     classes: int = Field(0, description="code=models: class ids / names the models do not have")
 

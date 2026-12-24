@@ -537,6 +537,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calibration/boards/{key}.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Board Print
+         * @description A board of the catalogue to print in its true size (100 %).
+         */
+        get: operations["board_print_api_calibration_boards__key__pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calibration/cameras/{camera_id}/intrinsics/views/{index}.jpg": {
         parameters: {
             query?: never;
@@ -3169,10 +3189,52 @@ export interface paths {
         get: operations["station_cameras_api_this_pc_cameras_get"];
         /**
          * Set Station Cameras
-         * @description 1 to 8 cameras and the camera sets, each with its own canvas and homographies. Applied at the next
-         *     start: with ``restart`` AIKENSA restarts at once (refused while an inspection runs).
+         * @description 1 to 8 cameras and the camera sets, each with its own board, canvas and homographies. Refused while the
+         *     number of cameras is locked; it is locked again afterwards. Applied at the next start: with ``restart``
+         *     AIKENSA restarts at once (refused while an inspection runs).
          */
         put: operations["set_station_cameras_api_this_pc_cameras_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/this-pc/cameras/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Station Cameras
+         * @description What a change would do to the parts, layouts and calibrations of this PC. Nothing is saved.
+         */
+        post: operations["check_station_cameras_api_this_pc_cameras_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/this-pc/cameras/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Lock Station Cameras
+         * @description Unlock the number of cameras and the camera sets for a change (15 minutes, or until it is saved), or
+         *     lock them again. ``locked`` on a new PC: the present number is the chosen one.
+         */
+        put: operations["lock_station_cameras_api_this_pc_cameras_lock_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4572,6 +4634,46 @@ export interface components {
             areas: components["schemas"]["AssistantAreaOut"][];
         };
         /**
+         * BoardOptionOut
+         * @description A template board that can be chosen for a camera set (config/calibration_boards.yaml).
+         */
+        BoardOptionOut: {
+            /** Key */
+            key: string;
+            label: components["schemas"]["LocalizedText"];
+            /**
+             * Cameras
+             * @description For sets of this many cameras (from, to)
+             */
+            cameras: [
+                number,
+                number
+            ];
+            /** Squares */
+            squares: [
+                number,
+                number
+            ];
+            /** Square Mm */
+            square_mm: number;
+            /** Prints */
+            prints: components["schemas"]["BoardPrintOut"][];
+        };
+        /**
+         * BoardPrintOut
+         * @description What has to be printed of a board for a number of cameras.
+         */
+        BoardPrintOut: {
+            /** Cameras */
+            cameras: number;
+            /** Columns */
+            columns: number;
+            /** Width Mm */
+            width_mm: number;
+            /** Height Mm */
+            height_mm: number;
+        };
+        /**
          * BoardRange
          * @description Board squares inside a camera's view (1-based, inclusive).
          */
@@ -4765,6 +4867,27 @@ export interface components {
             /** Views */
             views: number;
         };
+        /**
+         * CameraChangeOut
+         * @description What a change would do. Nothing is saved.
+         */
+        CameraChangeOut: {
+            /**
+             * Kept
+             * @description Parts that stay exactly as they are
+             */
+            kept: number;
+            /**
+             * Effects
+             * @description What does not work as before
+             */
+            effects: components["schemas"]["CameraEffectOut"][];
+            /**
+             * Calibrate
+             * @description Homographies to make afterwards
+             */
+            calibrate: components["schemas"]["CameraWorkOut"][];
+        };
         /** CameraControlOut */
         CameraControlOut: {
             /** Name */
@@ -4881,6 +5004,29 @@ export interface components {
              */
             failed: string[];
         };
+        /** CameraEffectOut */
+        CameraEffectOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "part" | "layout" | "gauge";
+            /** Id */
+            id: string;
+            /**
+             * Code
+             * @description camera_set: its camera set is gone; camera_gone: it needs ``cameras``; unknown: a camera leaves its set and nothing is calibrated to tell from; moved: set its place again
+             * @enum {string}
+             */
+            code: "camera_set" | "camera_gone" | "unknown" | "moved";
+            /** Cameras */
+            cameras: string[];
+        };
+        /** CameraLockIn */
+        CameraLockIn: {
+            /** Locked */
+            locked: boolean;
+        };
         /** CameraProblemOut */
         CameraProblemOut: {
             /**
@@ -4968,6 +5114,16 @@ export interface components {
             label?: string | null;
             /** Cameras */
             cameras: string[];
+            /**
+             * Board
+             * @description Key of the board (None = the one it has)
+             */
+            board?: string | null;
+            /**
+             * Square Mm
+             * @description Measured square (None = as it is)
+             */
+            square_mm?: number | null;
         };
         /** CameraSetOut */
         CameraSetOut: {
@@ -4977,6 +5133,33 @@ export interface components {
             label?: string | null;
             /** Cameras */
             cameras: string[];
+            /**
+             * Board
+             * @description Key of its board (None: set by hand in the station file)
+             */
+            board?: string | null;
+            /** Squares */
+            squares: [
+                number,
+                number
+            ];
+            /**
+             * Square Mm
+             * @description Measured size of a printed square
+             */
+            square_mm?: number | null;
+            /**
+             * Parts
+             * @description Parts and layouts cut from this set
+             * @default 0
+             */
+            parts: number;
+            /**
+             * Boards
+             * @description Boards it can take: every one, or (with parts) those whose canvas is the same
+             * @default []
+             */
+            boards: string[];
         };
         /** CameraSettingsOut */
         CameraSettingsOut: {
@@ -5030,6 +5213,13 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** CameraWorkOut */
+        CameraWorkOut: {
+            /** Set */
+            set: string;
+            /** Cameras */
+            cameras: string[];
+        };
         /**
          * CanvasSpec
          * @description Where the template board's corners sit on the merged canvas (pixel-centre coordinates).
@@ -5053,6 +5243,11 @@ export interface components {
             ];
             /** Square Px */
             square_px: number;
+            /**
+             * Camera Step Px
+             * @description Cameras in one row: distance from one camera to the next (placement guide; the canvas of fewer cameras is shorter by it). None = the width is split evenly between the cameras
+             */
+            camera_step_px?: number | null;
         };
         /** ClassCheckOut */
         ClassCheckOut: {
@@ -6426,6 +6621,21 @@ export interface components {
             /** Passed */
             passed: boolean;
         };
+        /** EarlierCamerasOut */
+        EarlierCamerasOut: {
+            /** Id */
+            id: string;
+            /**
+             * Saved At
+             * Format: date-time
+             * @description When it was replaced
+             */
+            saved_at: string;
+            /** Cameras */
+            cameras: components["schemas"]["StationCameraOut"][];
+            /** Sets */
+            sets: components["schemas"]["CameraSetOut"][];
+        };
         /** EngineeringOut */
         EngineeringOut: {
             /**
@@ -7634,7 +7844,7 @@ export interface components {
         LayoutBoardOut: {
             /**
              * Rect
-             * @description x, y, w, h on the canvas
+             * @description x, y, w, h on the canvas (as printed)
              */
             rect: [
                 number,
@@ -7642,11 +7852,19 @@ export interface components {
                 number,
                 number
             ];
-            /** Squares */
+            /**
+             * Squares
+             * @description Of the whole board: the corner numbers follow it
+             */
             squares: [
                 number,
                 number
             ];
+            /**
+             * Columns
+             * @description Columns printed for this number of cameras
+             */
+            columns: number;
             /** Square Px */
             square_px: number;
             /** Dictionary */
@@ -9095,6 +9313,22 @@ export interface components {
             /** Sha256 */
             sha256: string;
         };
+        /**
+         * PartCameraProblemOut
+         * @description A camera set that does not see a part's whole crop: the part is not inspected.
+         */
+        PartCameraProblemOut: {
+            /**
+             * Code
+             * @description camera_set: this PC has no such set; camera_gone: ``cameras`` were taken out of it; not_calibrated: ``cameras`` have no homography yet
+             * @enum {string}
+             */
+            code: "camera_set" | "camera_gone" | "not_calibrated";
+            /** Cameras */
+            cameras: string[];
+            /** Text */
+            text: string;
+        };
         /** PartCode */
         PartCode: {
             /**
@@ -9770,6 +10004,7 @@ export interface components {
              * @description Valid, every model loads with the right task and classes
              */
             ready: boolean;
+            camera_problem?: components["schemas"]["PartCameraProblemOut"] | null;
             /**
              * Local Crop
              * @description A part with crop / window values still on this PC (from before they moved into the part file): move them into the part file or drop them (設定 → 検査領域)
@@ -10261,6 +10496,19 @@ export interface components {
             /** Label */
             label?: string | null;
             canvas: components["schemas"]["CanvasSpec"];
+            template_board: components["schemas"]["BoardSpec"];
+            /**
+             * Board
+             * @description Key of the board in config/calibration_boards.yaml
+             */
+            board?: string | null;
+            /**
+             * Board Columns
+             * @description Columns of the board that have to be printed for its cameras
+             */
+            board_columns: number;
+            /** Mm Per Canvas Px */
+            mm_per_canvas_px: number | null;
             /** Updated At */
             updated_at: string | null;
             /** Cameras */
@@ -11160,12 +11408,12 @@ export interface components {
             detail: string | null;
             /**
              * Code
-             * @description models: AI models not ready (missing / broken / classes); leftover: crop / window values still on this PC (move them into the part file)
+             * @description models: AI models not ready (missing / broken / classes); leftover: crop / window values still on this PC (move them into the part file); cameras: the cameras do not see the whole crop (detail = code of PartCameraProblemOut, missing = the cameras); count: the number of cameras is not chosen yet (detail = the number now)
              */
-            code?: ("models" | "leftover") | null;
+            code?: ("models" | "leftover" | "cameras" | "count") | null;
             /**
              * Missing
-             * @description code=models: model names not registered
+             * @description code=models: model names not registered; code=cameras: camera ids
              * @default []
              */
             missing: string[];
@@ -11550,6 +11798,11 @@ export interface components {
              */
             sets: components["schemas"]["CameraSetIn"][];
             /**
+             * Earlier
+             * @description Put this earlier configuration back (its id); count, names and sets are not read
+             */
+            earlier?: string | null;
+            /**
              * Restart
              * @description Restart AIKENSA now (cameras are opened at the start)
              * @default true
@@ -11572,7 +11825,7 @@ export interface components {
             cameras: components["schemas"]["StationCameraOut"][];
             /**
              * Sets
-             * @description Own sets; without a 'default' every camera is in it
+             * @description Every camera set, the main one ('default') first
              */
             sets: components["schemas"]["CameraSetOut"][];
             /**
@@ -11580,6 +11833,39 @@ export interface components {
              * @description The cameras of the 'default' set
              */
             default_cameras: string[];
+            /** Boards */
+            boards: components["schemas"]["BoardOptionOut"][];
+            /**
+             * Suggested
+             * @description The board for a set of 1, 2, 3 … cameras (None = no board is long enough)
+             */
+            suggested: (string | null)[];
+            /**
+             * Used Names
+             * @description Set names parts, layouts or calibrations use: not for new sets
+             */
+            used_names: string[];
+            /**
+             * Earlier
+             * @description Configurations this PC had before, the newest first: each can be put back exactly
+             * @default []
+             */
+            earlier: components["schemas"]["EarlierCamerasOut"][];
+            /**
+             * Decided
+             * @description False: a new PC whose number of cameras was not chosen yet
+             */
+            decided: boolean;
+            /**
+             * Locked
+             * @description Nothing can be changed until it is unlocked (PUT …/cameras/lock)
+             */
+            locked: boolean;
+            /**
+             * Unlocked S
+             * @description Seconds until it locks itself again
+             */
+            unlocked_s?: number | null;
             /**
              * Pending
              * @description Saved but not running yet (restart needed)
@@ -13017,6 +13303,8 @@ export interface operations {
         parameters: {
             query?: {
                 board?: "intrinsic" | "template";
+                /** @description Camera set whose template board is meant */
+                profile?: string;
             };
             header?: never;
             path: {
@@ -13240,6 +13528,8 @@ export interface operations {
             query?: {
                 /** @description Pixels per square */
                 px?: number;
+                /** @description Camera set whose template board is meant */
+                profile?: string;
             };
             header?: never;
             path: {
@@ -13256,6 +13546,40 @@ export interface operations {
                 };
                 content: {
                     "image/png": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    board_print_api_calibration_boards__key__pdf_get: {
+        parameters: {
+            query?: {
+                /** @description Only the columns they need */
+                cameras?: number | null;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": unknown;
                 };
             };
             /** @description Validation Error */
@@ -17871,6 +18195,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["StationCamerasIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationCamerasOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_station_cameras_api_this_pc_cameras_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StationCamerasIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraChangeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lock_station_cameras_api_this_pc_cameras_lock_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CameraLockIn"];
             };
         };
         responses: {

@@ -34,6 +34,8 @@ const LINKS: Record<SetupStep["key"], { to: string; key: string }[]> = {
 /** One line about an item: coded ones in the screen's language (details on the モデル page). */
 function itemText(it: SetupItem, t: TFunction): string {
   if (it.code === "leftover") return t("setup.leftover");
+  if (it.code === "count") return t("setup.countOpen", { n: it.detail });
+  if (it.code === "cameras") return t(`camSet.problem.${it.detail}`, { cams: it.missing.join(", ") });
   if (it.code === "models") {
     const out: string[] = [];
     if (it.missing.length) out.push(t("setup.missingModels", { names: it.missing.join(", ") }));

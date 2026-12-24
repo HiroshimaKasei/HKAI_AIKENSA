@@ -41,13 +41,60 @@ in several sets; its lens calibration is measured once and shared.
 
 - `default` always exists (all cameras unless it is given its own list), so every part file of `main` works unchanged.
 - A part names its set in `image.calibration_profile` (領域・ウィンドウ → 使うカメラ構成).
-- Number of cameras, names and sets: 設定 → カメラ → カメラの台数とカメラ構成 (`GET/PUT /api/this-pc/cameras`, saved in the
+- Number of cameras, names, sets and boards: 設定 → カメラ → カメラの台数とカメラ構成 (`GET/PUT /api/this-pc/cameras`, saved in the
   PC's station file, restart). Settings and calibration of a camera that is no longer used are kept.
 - The 日常点検 gauge measures the main set only. **A check for the other sets is missing.**
 
-**Known limit.** Every camera of a set must see the template board in the same position. The A1 board (841 mm) covers
-2–3 cameras of the present field of view. A longer row needs a larger board, or the board moved by a known distance
-between the cameras (phase U1b).
+### 3.1 Template boards for 1 to 8 cameras (`config/calibration_boards.yaml`)
+
+Every camera of a set must see the template board at one board position, so a longer row needs a longer board. The board, its
+canvas and the measured size of a square belong to the **camera set** (設定 → カメラ → テンプレートボード):
+
+| Cameras in the set | Board (key) | Printed pattern | Canvas | mm per canvas px |
+|---|---|---|---|---|
+| 1 | the A3 board of the lens (`a3`), 24×16, DICT_4X4_250 | 310×206 mm, squares 12.9 mm | 4000×2700 | 0.163 |
+| 2 (1–2) | A1 (`a1`), 30×20, APRILTAG_36H10 | 840×560 mm, squares about 28 mm (measure!) | 6751×3638, as in the legacy apps | 0.163 |
+| 3 / 4 / 5 | long board (`row5`), 44 / 64 / 83×16 | 1320 / 1920 / 2490×480 mm, squares 30 mm | 9662 / 12532 / 15402×2362 | 0.203 |
+| 6 / 7 / 8 | long board XL (`row8`), 102 / 122 / 141×16 | 3060 / 3660 / 4230×480 mm, squares 30 mm | up to 24012×2362 | 0.203 |
+
+- `row5` with its canvas is the template of the company's 5-camera machine (`aikensa_fcam`), taken over exactly: with the matrices
+  of that machine our calibration gives the same ones within 0.02–0.14 px. Its lens calibrations (1–6 views) are too weak to take
+  over: calibrate the machine again.
+- **A row grows without moving anything.** Fewer cameras use the left part of the same board and canvas; every camera more adds
+  2870 px on the right. Crops stay valid from 3 to 8 cameras. `row8` is a print of its own (the marker numbers depend on the
+  length of the board), so its homographies are made again; the crops are not touched.
+- A homography is only valid for the canvas *and* the board it was made with (`CanvasSpec.same_place`, `BoardSpec.same_layout`). A
+  stored one is never worked out again from the corner numbers of another board. With the wrong board on the jig the message says so.
+- Print: PDF in true size (**印刷用 PDF**, `aikensa calib board out.pdf --key row5 --cameras 4`). The measured square is entered
+  per set; it only changes mm per px. A replacement must have squares of the same size, else crops and mm/px of the parts move.
+- A camera set can also keep a board set by hand in the station file (e.g. 2×2 cameras over one A1 board): it is shown as it is.
+- Full merge on this PC: 0.07 s for 2 cameras, 0.12 s for 5, 0.2 s for 8 in a row (a picture of 162 MB, maps 123 MB).
+- `a3` as a template and the canvases for 6–8 cameras are our design. **Nothing longer than two cameras has been tried on real
+  cameras**, only on simulated ones (0.09–0.10 px).
+
+### 3.2 The number of cameras is locked
+
+User, 2026-12-24: "once a machine is chosen to use a certain number of camera, I want that machine to be locked. If I want to change
+them, I need to unlock it from the settings … say that once it is changed, the previous part might not work properly. (please make
+sure that it can still work though)".
+
+- A new PC is open until a number is chosen (`cameras_decided: false` in its station file, first item of セットアップ → カメラ). From
+  then on the server refuses every change of the number, the sets or the kind of machine (409) until 設定 → カメラ →
+  **変更する (ロックを解除)**: a question with the warning, open for 15 minutes or until it is saved (`runtime/camera_lock.py`, only in
+  memory). This is not the engineering password; that one comes on top.
+- **Before saving**, `POST /api/this-pc/cameras/check` tells per part, layout and gauge what will not work and why, how many stay as
+  they are, and which homographies are needed (`runtime/camera_change.py`).
+- **More cameras never touch the parts made so far**: a set used by parts keeps its canvas (another one is refused, 422). If its board
+  is too short, the screen keeps the set and adds a new one with all cameras (`frontend/src/cameraLayoutDraft.ts`).
+- **Fewer cameras**: a part whose crop needs a missing (or not calibrated) camera is **refused** with reason `cameras`, on the
+  screen and for the PLC (ready off), instead of being judged with a black part in its picture. More than 1 % of the crop
+  (`homography.max_unseen`) counts; a border no camera ever saw does not. What a camera taken out of a set saw is kept
+  (`taken_out` in the homography file), so the part stays refused after the other cameras are calibrated again.
+- **Going back**: the last 5 configurations are kept (`data/settings/<station>/camera_layouts.yaml`, `runtime/camera_history.py`) and
+  can be put back exactly; calibrations are kept by set name and camera, so parts work again at once.
+
+**Known limits.** The crops of a part package are canvas px: a part from a 2-camera machine does not fit a set on the long board
+(another canvas and scale): set its crop and mm/px again after the import. Rows only: no board is offered for cameras in a grid.
 
 ## 4. DIO protocols
 
@@ -120,7 +167,7 @@ Rules: models see RGB (AGENTS.md rule 4); training never replaces a model in use
 |---|---|---|
 | U0 | Branch, own environment, this plan | done |
 | U1 | 1–8 cameras, camera sets with their own homography, settings screen | done on simulated cameras |
-| U1b | Rows longer than the board: board moved by a known distance | open |
+| U1b | Rows of 3–8 cameras: long boards, canvas per set, lock on the number of cameras (§3.1, §3.2) | done on simulated cameras |
 | U2 | Modbus TCP and SLMP, functions of the inputs / outputs, settings screen | done with fake PLCs |
 | U2b | 検査ビルダー: several parts with one press (§8) | done on simulated cameras with real strip pictures |
 | U3 | Training (§5) | **open, not started** |

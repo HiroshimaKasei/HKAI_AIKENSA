@@ -34,6 +34,7 @@ export type DioFunctions = Schemas["DioFunctions"];
 export type DioInput = Schemas["DioInput"];
 export type DioOutput = Schemas["DioOutput"];
 export type StationCameras = Schemas["StationCamerasOut"];
+export type CameraChange = Schemas["CameraChangeOut"];
 export type SystemInfo = Schemas["SystemInfo"];
 export type QuitInfo = Schemas["QuitInfo"];
 export type AikensaEvent = Schemas["EventOut"];
@@ -298,9 +299,13 @@ export async function speakLocalAi(text: string, language: string): Promise<Arra
   return res.arrayBuffer();
 }
 
-/** The calibration board as printed (gray PNG), ``px`` pixels per square. */
-export const boardImageUrl = (board: BoardKind, px = 24) =>
-  `/api/calibration/board/${board}.png?px=${px}`;
+/** The calibration board as printed (gray PNG), ``px`` pixels per square; the template board of a camera set. */
+export const boardImageUrl = (board: BoardKind, px = 24, profile = "default") =>
+  `/api/calibration/board/${board}.png?px=${px}&profile=${encodeURIComponent(profile)}`;
+
+/** A board to print in its true size (PDF), only the columns ``cameras`` need. */
+export const boardPdfUrl = (key: string, cameras: number) =>
+  `/api/calibration/boards/${encodeURIComponent(key)}.pdf?cameras=${cameras}`;
 
 export const api = {
   status: () => request<Status>("/api/status"),
@@ -343,9 +348,10 @@ export const api = {
     request<CalibrationLayout>(`/api/calibration/layout/${enc(profile)}`),
   calibrationRefresh: () =>
     request<string[]>("/api/calibration/refresh", { method: "POST" }),
-  detect: (cam: string, board: BoardKind) =>
+  /** ``profile``: the camera set whose template board is looked for. */
+  detect: (cam: string, board: BoardKind, profile = "default") =>
     request<Detection>(
-      `/api/calibration/cameras/${enc(cam)}/detect?board=${board}`,
+      `/api/calibration/cameras/${enc(cam)}/detect?board=${board}&profile=${enc(profile)}`,
       { method: "POST" },
     ),
   views: (cam: string) =>
@@ -663,6 +669,11 @@ export const api = {
   stationCameras: () => request<StationCameras>("/api/this-pc/cameras"),
   setStationCameras: (body: Schemas["StationCamerasIn"]) =>
     request<StationCameras>("/api/this-pc/cameras", { method: "PUT", body: JSON.stringify(body) }),
+  /** What a change would do to the parts; nothing is saved. */
+  checkStationCameras: (body: Schemas["StationCamerasIn"]) =>
+    request<CameraChange>("/api/this-pc/cameras/check", { method: "POST", body: JSON.stringify(body) }),
+  lockStationCameras: (locked: boolean) =>
+    request<StationCameras>("/api/this-pc/cameras/lock", { method: "PUT", body: JSON.stringify({ locked }) }),
   mysqlSettings: () => request<MySqlSettings>("/api/settings/mysql"),
   thisPc: () => request<ThisPc>("/api/this-pc"),
   setThisPc: (body: Schemas["ThisPcIn"]) =>

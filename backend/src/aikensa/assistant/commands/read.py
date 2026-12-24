@@ -24,6 +24,7 @@ from aikensa.assistant.commands.common import (
     no_paths,
     norm,
     part_brief,
+    part_ok,
     part_problems,
     pitch_table,
     production,
@@ -218,7 +219,7 @@ def _attention(ctx: Ctx, run: dict[str, Any]) -> list[dict[str, Any]]:
         text = day["problem"] or f"today's 日常点検 is not done: position {where} not OK yet"
         out.append({"what": "daily_check_not_done", "text": text})
     known = infos(ctx)
-    rows = [r for r in part_status(ctx.state.runtime) if r["enabled"] and not r["draft"] and not r["ready"]]
+    rows = [r for r in part_status(ctx.state.runtime) if r["enabled"] and not r["draft"] and not part_ok(r)]
     if rows:
         names = [{"id": r["recipe_id"], "name": known[r["recipe_id"]].name} for r in rows]
         out.append(
@@ -323,8 +324,9 @@ def list_parts(ctx: Ctx, p: ListParts) -> dict[str, Any]:
         hay = norm(" ".join(str(x or "") for x in (*(d.get(k) for k in keys), *i.name.values())))
         if all(w in hay for w in words) and (p.side in (None, side_of(i))):
             row = status.get(i.id)
-            why = no_paths(ctx, "; ".join(part_problems(row))) if row and not row["ready"] else None
-            out.append({**part_brief(i), "ready": bool(row and row["ready"]), "problem": why})
+            ok = row is not None and part_ok(row)
+            why = no_paths(ctx, "; ".join(part_problems(row))) if row and not ok else None
+            out.append({**part_brief(i), "ready": ok, "problem": why})
     return {"count": len(out), "not_ready": sum(not x["ready"] for x in out), "parts": out}
 
 

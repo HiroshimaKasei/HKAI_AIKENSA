@@ -174,6 +174,7 @@ def create_pc_station(paths: AppPaths, template: str = DEFAULT_TEMPLATE, name: s
     if paths.pc_station_file.exists():
         raise FileExistsError(f"{paths.pc_station_file} already exists")
     cfg = template_station(paths, template, new_station_id(paths), name.strip()[:NAME_MAX])
+    cfg = cfg.model_copy(update={"cameras_decided": False})  # how many cameras: asked on セットアップ
     body = cfg.model_dump(mode="json", exclude_defaults=True)
     for k in ("id", "name", "template"):  # always written, first
         body.pop(k, None)
@@ -276,6 +277,7 @@ def set_template(paths: AppPaths, template: str) -> StationConfig:
     if old is None:
         raise KeyError("this PC has no station of its own")
     cfg = template_station(paths, template, old.id, old.name)
+    cfg = cfg.model_copy(update={"cameras_decided": False})  # its number of cameras is a new choice
     body = cfg.model_dump(mode="json", exclude_defaults=True)
     for k in ("id", "name", "template"):
         body.pop(k, None)
@@ -304,12 +306,36 @@ def _next_camera(cams: list[Any], cid: str) -> dict[str, Any]:
     return {"id": cid, **cam}
 
 
+def decide_cameras(paths: AppPaths) -> StationConfig:
+    """The present number of cameras is the chosen one (it is locked from now on)."""
+    cfg = read_pc_station(paths)
+    if cfg is None:
+        raise KeyError("this PC has no station of its own")
+    return cfg if cfg.cameras_decided else set_cameras(paths, len(cfg.cameras))
+
+
 def set_cameras(
     paths: AppPaths, count: int, names: dict[str, str] | None = None, sets: list[CameraSet] | None = None
 ) -> StationConfig:
     """How many cameras this PC has (1 to 8), their names and the camera sets (カメラ構成). Cameras are added
     and taken away at the end of the list. Settings and calibration of a camera taken away stay on the disk
-    and apply again when it comes back. Comments of the file are kept. Takes effect at the next start."""
+    and apply again when it comes back. Comments of the file are kept. Takes effect at the next start. The
+    number counts as chosen from now on (``cameras_decided``)."""
+    return write_cameras(paths, *plan_cameras(paths, count, names, sets))
+
+
+def write_cameras(paths: AppPaths, text: str, cfg: StationConfig) -> StationConfig:
+    """Writes what :func:`plan_cameras` (or ``camera_history.plan``) worked out."""
+    _write(paths, text)
+    log.info("this PC's station '%s': %d camera(s), sets %s", cfg.id, len(cfg.cameras),
+             [s.name for s in cfg.calibration.camera_sets] or "default only")  # fmt: skip
+    return cfg
+
+
+def plan_cameras(
+    paths: AppPaths, count: int, names: dict[str, str] | None = None, sets: list[CameraSet] | None = None
+) -> tuple[str, StationConfig]:
+    """The station file :func:`set_cameras` would write, and what it means. Nothing is written."""
     if not 1 <= count <= MAX_CAMERAS:
         raise ValueError(f"1 to {MAX_CAMERAS} cameras, not {count}")
     f = paths.pc_station_file
@@ -320,6 +346,7 @@ def set_cameras(
     y.preserve_quotes = True
     y.width = 4096
     doc = y.load(f.read_text(encoding="utf-8"))
+    doc.pop("cameras_decided", None)
     cams = doc["cameras"]
     while len(cams) > count:
         cams.pop()
@@ -356,11 +383,7 @@ def set_cameras(
     out = io.StringIO()
     y.dump(doc, out)
     text = out.getvalue()
-    cfg = StationConfig.model_validate(yaml.safe_load(text))  # e.g. a set that names a camera taken away
-    _write(paths, text)
-    log.info("this PC's station '%s': %d camera(s), sets %s", cfg.id, len(cfg.cameras),
-             [s.name for s in cfg.calibration.camera_sets] or "default only")  # fmt: skip
-    return cfg
+    return text, StationConfig.model_validate(yaml.safe_load(text))  # e.g. a set names a camera taken away
 
 
 def source(paths: AppPaths, station_id: str) -> Literal["pc", "dev"]:

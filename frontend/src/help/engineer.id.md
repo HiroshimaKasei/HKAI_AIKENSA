@@ -7,7 +7,7 @@ Buku panduan ini untuk engineer yang memasang, menyiapkan, dan merawat AIKENSA: 
 ### Cara kerja
 
 1. Satu sampai delapan kamera (DFK 33UX178, 3072×2048) memotret part.
-2. Setiap gambar dikoreksi dari distorsi lensa, lalu digabungkan dengan homografi ke satu **kanvas** (6751×3638 px, dalam koordinat papan templat). Dengan lebih banyak kamera, setiap **set kamera** bisa punya kanvas sendiri.
+2. Setiap gambar dikoreksi dari distorsi lensa, lalu digabungkan dengan homografi ke satu **kanvas** (dalam koordinat papan templat: 6751×3638 px untuk dua kamera, 24012×2362 px untuk delapan kamera sebaris). Setiap **set kamera** punya kanvas sendiri.
 3. Gambar part dipotong dari kanvas menurut **area crop** part tersebut.
 4. **Resep** part (langkah seperti deteksi, klasifikasi, dan pengukuran pitch) dijalankan pada gambar part dan menghasilkan OK / NG / RECHECK.
 5. Hasilnya disimpan di database dan folder gambar PC ini, lalu dikirim ke MySQL (server pusat).
@@ -113,7 +113,7 @@ Daftar periksa untuk mulai mengoperasikan PC baru. Kerjakan dari atas ke bawah. 
 
 1. Pasang dan jalankan AIKENSA. Saat pertama kali dijalankan, file stasiun PC ini (`data\station\station.yaml`) dibuat dari templat "Lini produksi (2 kamera IC4 + SiO)".
 2. Bila muncul "Beri nama stasiun untuk PC ini", masukkan nama di Penyiapan → 1. PC ini.
-3. Jika mesin tidak memakai dua kamera, ubah dulu **Jumlah kamera** (AIKENSA dimulai ulang). Lalu tetapkan kamera ([Kamera](#cameras)).
+3. Tentukan **Jumlah kamera** (setelah itu dikunci). AIKENSA dimulai ulang bila bukan dua. Lalu tetapkan kamera ([Kamera](#cameras)).
 4. Lakukan kalibrasi lensa dan homografi ([Kalibrasi](#calibration)).
 5. Ekspor paket part di PC sumber dan impor di PC ini ([Ekspor / impor](#transfer)). Jika model sudah diterbitkan, paket kecil tanpa model AI sudah cukup: masukkan kunci akses PC ini di [Pengaturan → Pembaruan model](#updates), lalu model diunduh otomatis.
 6. Di [Model](#models), pastikan setiap part berstatus "Siap".
@@ -149,6 +149,36 @@ Perilaku umum sebagian besar kartu:
 
 ![Pengaturan → Kamera](img/e-settings-cameras.jpg)
 
+**Jumlah kamera dan set kamera**: tentukan dulu berapa kamera yang dipakai PC ini.
+
+![Jumlah kamera dan set kamera](img/e-camera-sets.jpg)
+
+1. Atur **Jumlah kamera** (1 sampai 8), beri nama bila perlu (mis. depan 1).
+2. **Set kamera** adalah kelompok kamera yang digabung bersama. Setiap set punya kanvas, papan templat dan homografi sendiri. Bila semuanya menjadi satu gambar, cukup pakai set "Utama". Untuk tampilan terpisah, misalnya depan dan belakang, gunakan **Tambah set kamera**. Satu kamera boleh ada di dua set (lensanya dikalibrasi satu kali untuk keduanya).
+3. **Papan templat** yang cocok dengan jumlahnya dipilih otomatis ([daftar papan](#calibration)). Cetak **PDF untuk dicetak** dalam ukuran sebenarnya dan isi hasil ukur penggaris di **Ukuran kotak**.
+4. Tekan **Simpan dan mulai ulang**; akan muncul penjelasan perubahannya. Bila jumlah sekarang sudah benar, tekan **Pakai jumlah ini**.
+5. Setelah mulai ulang, pilih nomor seri kamera tambahan di Peran kamera di bawah. Lakukan kalibrasi lensa untuk setiap kamera baru dan homografi untuk setiap set baru ([Kalibrasi](#calibration)).
+6. Setiap part menentukan set yang dipakai: Part & resep → Area & jendela → **Set kamera yang dipakai** (tampil bila ada dua set atau lebih). Periksa area potong setelah mengubahnya.
+
+**Jumlah yang terkunci**: setelah dipilih, jumlah dan set kamera dikunci. Untuk mengubahnya:
+
+![Pertanyaan sebelum membuka kunci](img/e-camera-unlock.jpg)
+
+1. Tekan **Ubah (buka kunci)**, baca peringatannya, centang kotaknya, lalu tekan **Buka kunci**. Kunci menutup lagi setelah 15 menit, saat disimpan, atau dengan **Kunci**.
+2. Ubah jumlah atau set, lalu tekan **Simpan dan mulai ulang**. Sebelum disimpan, ditampilkan berapa part yang tetap bekerja, serta setiap part, tata letak inspeksi dan pemeriksaan harian yang tidak bisa diinspeksi lagi beserta alasannya.
+
+![Part yang tidak bisa diinspeksi lagi](img/e-camera-change.jpg)
+
+> [!WARNING] Setelah perubahan, part yang sudah dibuat mungkin tidak bekerja dengan benar
+> - **Kamera ditambah**: set yang dipakai part tetap seperti semula, dan set baru yang menggabungkan semua kamera ditambahkan otomatis. Part yang sudah dibuat tidak berubah. Set dengan papan panjang bertambah panjang tanpa menggeser apa pun.
+> - **Kamera dikurangi**: part yang kehilangan kameranya tidak diinspeksi agar tidak pernah dinilai salah. Daftar part menampilkan "Kamera belum siap".
+> - **Kembali seperti semula**: buka kunci lalu pilih **Kembalikan pengaturan sebelumnya**. Jumlah, set dan papan kembali seperti sebelumnya, dan part serta kalibrasi bekerja lagi (5 pengaturan terakhir disimpan).
+
+> [!NOTE]
+> - Gauge pemeriksaan harian hanya mengukur set "Utama". Pemeriksaan harian untuk set lain belum ada.
+> - Bila jumlahnya dikurangi, pengaturan dan kalibrasi kamera yang tidak dipakai tetap disimpan.
+> - Beberapa kamera 3072×2048 memerlukan pengontrol USB3 terpisah. Dengan satu pengontrol, gambar terlambat atau terputus.
+
 **Peran kamera**: pilih berdasarkan nomor seri, kamera fisik mana yang menjadi cam1, cam2 dan seterusnya.
 
 1. Pastikan "Kamera terhubung" menampilkan DFK 33UX178 sebanyak yang dipakai, ditandai didukung.
@@ -162,21 +192,6 @@ Perilaku umum sebagian besar kartu:
 > - Mengubah rotasi 180° akan mengonversi kalibrasi secara tepat: tidak perlu kalibrasi ulang.
 > - Setelah **mengganti** kamera, tetapkan nomor seri yang baru dan ulangi kalibrasi lensa serta homografi.
 > - Hanya DFK 33UX178 (3072×2048) yang dapat digunakan. Model lain ditampilkan sebagai tidak didukung.
-
-**Jumlah kamera dan set kamera**: di bagian bawah halaman yang sama.
-
-![Jumlah kamera dan set kamera](img/e-camera-sets.jpg)
-
-1. Atur **Jumlah kamera** (1 sampai 8), beri nama bila perlu (mis. depan 1).
-2. **Set kamera** adalah kelompok kamera yang digabung bersama. Setiap set punya kanvas dan homografi sendiri. Bila semuanya menjadi satu gambar, cukup pakai set "Utama". Untuk tampilan terpisah, misalnya depan dan belakang, gunakan **Tambah set kamera**. Satu kamera boleh ada di dua set (lensanya dikalibrasi satu kali untuk keduanya).
-3. Tekan **Simpan dan mulai ulang**. Setelah itu, pilih nomor seri kamera tambahan di Peran kamera di atas.
-4. Lakukan kalibrasi lensa untuk setiap kamera baru dan homografi untuk setiap set baru ([Kalibrasi](#calibration)).
-5. Setiap part menentukan set yang dipakai: Part & resep → Area & jendela → **Set kamera yang dipakai** (tampil bila ada dua set atau lebih). Periksa area potong setelah mengubahnya.
-
-> [!NOTE]
-> - Gauge pemeriksaan harian hanya mengukur set "Utama". Pemeriksaan harian untuk set lain belum ada.
-> - Bila jumlahnya dikurangi, pengaturan dan kalibrasi kamera yang tidak dipakai tetap disimpan.
-> - Beberapa kamera 3072×2048 memerlukan pengontrol USB3 terpisah. Dengan satu pengontrol, gambar terlambat atau terputus.
 
 ### Gambar {#image}
 
@@ -503,9 +518,24 @@ Kalibrasi mengubah gambar kamera menjadi satu kanvas tanpa distorsi. Dengan dua 
 | Papan | Ukuran | Digunakan untuk |
 |---|---|---|
 | Papan ChArUco kecil | 24×16 kotak, DICT_4X4_250, A3 | Kalibrasi lensa (per kamera) |
-| Papan templat besar | 30×20 kotak, DICT_APRILTAG_36H10, sekitar A1 | Homografi (di atas jig) |
+| Papan templat | Tergantung jumlah kamera (tabel berikut) | Homografi (di atas jig) |
 
-Buat gambar siap cetak dengan `backend\.venv\Scripts\python.exe -m aikensa calib board out.png --board template`.
+| Kamera dalam satu set | Papan templat | Ukuran cetak (polanya) |
+|---|---|---|
+| 1 | Papan A3 untuk kalibrasi lensa | 310×206 mm (kotak 12.9 mm) |
+| 2 | Papan A1, 30×20 kotak, DICT_APRILTAG_36H10 | 840×560 mm (kotak 28 mm) |
+| 3 | Papan panjang, 44×16 kotak, DICT_APRILTAG_36H10 | 1320×480 mm (kotak 30 mm) |
+| 4 | Papan panjang, 64×16 kotak | 1920×480 mm |
+| 5 | Papan panjang, 83×16 kotak | 2490×480 mm |
+| 6 / 7 / 8 | Papan panjang XL, 102 / 122 / 141×16 kotak | 3060 / 3660 / 4230×480 mm |
+
+Simpan berkas cetaknya dengan **PDF untuk dicetak**, di tab homografi atau di Pengaturan → Kamera.
+
+> [!NOTE] Mencetak papan
+> - Cetak pada **100 % (ukuran sebenarnya)**, hitam di atas putih doff, pada pelat rata yang tidak melengkung. Papan panjang sebaiknya satu pelat; bila ada sambungan, polanya tidak boleh bergeser.
+> - Ukur kotak dengan penggaris (ukur 10 kotak lalu bagi 10) dan isi di Pengaturan → Kamera, **Ukuran kotak**.
+> - Papan untuk 5 kamera juga bisa dipakai untuk set 3 dan 4 kamera. Papan untuk 6 sampai 8 kamera punya penomoran lain dan harus dicetak sendiri.
+> - Cetak pengganti dengan ukuran kotak yang sama. Dengan ukuran lain, area potong dan mm/px part yang sudah dibuat tidak cocok lagi.
 
 ### 1. Lensa (per kamera)
 
@@ -535,7 +565,7 @@ Alasan utama tampilan ditolak:
 
 ![Homografi](img/e-calib-homography.jpg)
 
-1. Letakkan papan templat besar rata di atas jig, tanpa lipatan dan tanpa sudut yang terangkat.
+1. Letakkan papan templat rata di atas jig, tanpa lipatan dan tanpa sudut yang terangkat. Papan panjang diletakkan searah deretan kamera.
 2. Letakkan **kotak merah (titik asal, kolom 1 / baris 1)** di kiri atas, sesuai panduan penempatan. Papan yang terputar 180° menukar kiri dan kanan pada gambar gabungan.
 3. Di tampilan langsung setiap kamera, sejajarkan tepi luar papan dengan garis putus-putus kuning. Kamera yang bersebelahan harus melihat beberapa kolom yang sama.
 4. Tekan **Uji deteksi papan** untuk setiap kamera dan pastikan muncul "Orientasi papan OK."

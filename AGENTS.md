@@ -36,7 +36,7 @@ How the legacy apps work (parts, algorithms, calibration, PLC protocol, known bu
 cycle with local results DB, images and MySQL outbox; calibration, recipe engine with legacy parity; part page (領域・ウィンドウ,
 クリップ構成, ウィンドウ検査), 新規, packages; 検査結果, dashboard, 日常点検; model updates, アセット管理, 画像の共有; MCP server and
 あい-ちゃん; engineering password, matching the cameras, clip classes by name. **On this branch: U1** (1–8 cameras, camera sets),
-**U2** (PLC protocols and functions), **U2b** (検査ビルダー); `main` is merged in up to `8e24306`. **Next: U3** (training).
+**U1b** (boards for rows of 3–8 cameras, lock on the number of cameras), **U2** (PLC protocols and functions), **U2b** (検査ビルダー); `main` is merged in up to `8e24306`. **Next: U3** (training).
 Tried on simulated hardware and with real strip pictures only: **no real PLC of any kind, not more than 2 real cameras, no real
 MySQL server yet.**
 
@@ -72,7 +72,7 @@ backend/src/aikensa/
                     assistant = switches, はい / いいえ card and log of the MCP server,
                     local_ai = the local AI assistant: chat (NDJSON stream), settings, models,
                     acquisition = データ収集, setup = セットアップ checklist + /api/part-status,
-                    layouts = 検査ビルダー (/api/layouts), this_pc = この PC, number of cameras, カメラ構成,
+                    layouts = 検査ビルダー (/api/layouts), this_pc = この PC, number of cameras (lock, check, put back), カメラ構成,
                     variants, transfer = part packages, image_share = 画像の共有, image_export = 画像を書き出す,
                     model_updates = 設定 → モデル更新, モデル管理 → 公開, part_updates = 品番・レシピ管理 → アセット管理,
                     engineering = unlock / lock / password (設定 → ロック),
@@ -104,6 +104,9 @@ backend/src/aikensa/
                     which parts are ready (models registered, loadable, right task, class ids);
                     production.py: the inspection cycle (no_part / ready / busy), counters, prompts; the selection is a
                     recipe id or `layout:<id>` (one press = one result per part of the layout; docs/UNIVERSAL_PLAN.md §8);
+                    camera_lock.py: the number of cameras is locked once chosen (`cameras_decided`); camera_change.py: what a change
+                    does to parts, layouts and the gauge, told before saving; camera_history.py: the last 5 configurations, put
+                    back exactly (data/settings/<station>/camera_layouts.yaml); docs/UNIVERSAL_PLAN.md §3.2;
                     layouts.py: the layouts of this PC (data/settings/<station>/layouts/L<n>.yaml), their check and test;
                     dio.py: carries out the PLC inputs (one worker thread) and keeps the outputs right;
                     part_timer.py: 検査タイマー (part file operator.timer): counts down per part, paused while
@@ -126,10 +129,11 @@ backend/src/aikensa/
                     daily_gate.py: 日常点検 before inspecting (設定 → 検査画面, off by default; daily_check.yaml): every gauge
                     position OK within N h (24), else the 検査 button is refused with `daily_check`; when a complete
                     日常点検 runs out the 検査員 number is cleared once (daily_check_state.yaml)
-  vision/           boards (ChArUco specs, detect, render), intrinsics, homography, merge (fused remap), synthetic,
+  vision/           boards (ChArUco specs, detect, render), board_pdf (a board to print in its true size), intrinsics, homography, merge (fused remap), synthetic,
                     white_balance (設定 → 画質: balance ratios from a box on the live view, neutral or a set colour, auto off, saved),
                     gain_match (then the gain or the exposure time until the box has a set brightness: matches several cameras)
-  calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards), legacy import
+  calibration/      store (data/calibration/<station>/, history), service (wizard, safeguards, crop_problem = is a crop seen by its
+                    cameras), board_options (the boards of config/calibration_boards.yaml), legacy import
   engine/           recipe engine: registry (step types), steps, runner (compile, run, verdict), annotate,
                     library (PartLibrary + Inspector), part_image, regions, parity (legacy replay),
                     part_settings (local crops / tolerances), model_check (class ids / keypoints vs models),
@@ -186,6 +190,7 @@ frontend/src/       main.tsx (routes + Mantine theme: font sizes two steps over 
                     components/PartSelect.tsx (the box to choose a part, with search: use it for every part list),
                     components/aichan/ (あい-ちゃん: 60 outfits, 60 animations, the days with their own outfit; calendar.test.ts
                     runs with `npm test` = node --test, also in check.ps1),
+                    cameraLayoutDraft.ts (the camera sets while another number of cameras is chosen; with its test),
                     layouts.ts + layoutGeometry.ts (検査レイアウト: placing in a column / row / grid; layoutGeometry.test.ts),
                     pages/InspectionBuilderPage.tsx (検査ビルダー), components/LayoutInspection.tsx (検査 with a layout),
                     eventText.ts (events of the dashboard in words: a new event type needs its text there),
@@ -196,8 +201,9 @@ frontend/public/manual/  the manual's pictures (<lang>/<name>.jpg) and PDFs, mad
                     docs/pictures/<ja|en>/ (the same pages without the red marks: `plain: true` in manual-shots.mjs)
 config/station_templates/  kinds of machine a PC's own station is made from: ic4x2-sio (line PC), simulated
 config/stations/    development stations: dev.yaml (simulated), devcalib.yaml (simulated calibration boards), dev8.yaml
-                    (8 simulated cameras in 2 camera sets, assigned I/O); old
+                    (8 simulated cameras in 2 camera sets, assigned I/O), devrow.yaml (8 simulated cameras in one row); old
                     hand-written lab.yaml / 7go.yaml / 23go.yaml, taken over once by the PC started with that id
+config/calibration_boards.yaml  template boards by number of cameras (squares, printed size, canvas): a3, a1, row5, row8
 config/part_templates/  templates for 新規 (part files without identity; `__PART__` = the new file id in aliases)
 config/builtin_parts/   parts that come with the program (in git, updated with it): the 日常点検 gauge GAUGE_100MM. Never
                     edited at run time (part_edit refuses); a PC's own values (crop, windows, mm/px, AI values such as
@@ -238,7 +244,8 @@ backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib   # re
 backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s dev8 --out samples/calib8   # the same for 8 cameras
 .\scripts\run.ps1 -Station dev8            # 8 simulated cameras in 2 camera sets
 backend\.venv\Scripts\python.exe -m aikensa reset-password     # forgotten engineering password (= bat\reset-password.bat)
-backend\.venv\Scripts\python.exe -m aikensa calib board out.png --board template   # printable board image
+backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devrow --out samples/calibrow   # 8 cameras in one row
+backend\.venv\Scripts\python.exe -m aikensa calib board out.pdf --key row5 --cameras 4   # board to print (a3 | a1 | row5 | row8)
 backend\.venv\Scripts\python.exe -m aikensa calib import-legacy <legacy param\camera dir> -s 7go
 backend\.venv\Scripts\python.exe -m aikensa ml check                    # torch build + does the GPU really run?
 backend\.venv\Scripts\python.exe -m aikensa models import-legacy ..\AIKENSA23_GO   # checkpoints -> data/models
@@ -312,7 +319,7 @@ After changing any API route or response model: `.\scripts\check.ps1` regenerate
 **Add a station (machine):** nothing in git. Install AIKENSA on the PC and start it without `-Station`: the first start
 makes `data/station/station.yaml` from `config/station_templates/ic4x2-sio.yaml` (id from the computer name; an old
 `-Station 7go|23go|lab` takes that file over once). Name it on セットアップ → この PC (also 設定 → この PC), choose
-the cameras on 設定 → カメラ (there also: how many, 1–8, and the camera sets). A new *kind* of machine (other cameras / I/O) = a new file in `config/station_templates/`
+the cameras on 設定 → カメラ (first how many, 1–8, and the camera sets with their boards: locked from then on). A new *kind* of machine (other cameras / I/O) = a new file in `config/station_templates/`
 (same sections as a station file + `label: {ja, en}`), checked by `aikensa config check --all`. Details:
 docs/WORKFLOW_DESIGN.md §6.3; code `runtime/pc_station.py`.
 
@@ -353,7 +360,9 @@ A PLC input never changes a saved result (rule 6): OK ± / NG ± and NG → OK a
 **Calibration rules:** two different boards — intrinsic (lens, per camera) and template (homography to the
 canvas). Both legacy boards use OpenCV's *new* ChArUco layout (`legacy_pattern: false`, verified). Never warp
 with a homography whose lens id / canvas no longer matches — the service recomputes from stored corners or
-reports it stale. Calibration files are per station and bound to the physical camera (`camera_key`).
+reports it stale. The template board and canvas belong to the camera set (`config/calibration_boards.yaml`; add a board there, never in
+code): never read a homography with another board (`same_layout`) or canvas (`same_place`), never change the canvas of a set that parts
+use. A crop that needs a missing or uncalibrated camera is refused (`crop_problem` → `cameras`), never judged. Calibration files are per station and bound to the physical camera (`camera_key`).
 
 **Add a part:** 品番・レシピ管理 → 新規 (copy of a part or a template → 下書き → checklist → 公開; a part inspected the
 same way is a variant instead), or a YAML file in `data/parts/<CUSTOMER>/<VEHICLE>/` of a PC (schema `domain/recipe.py`; examples:
@@ -404,9 +413,10 @@ sees RGB (rule 4); `swap_rb: true` exists only for a checkpoint proven to be tra
   saved per PC in `data/settings/<station>/io.yaml`). Driver
   `hardware/io/sio.py` (tested against a fake unit; not yet on a real one). Station files without `io.functions` keep the
   old meaning: `trigger.input` = inspect, `io.outputs` = OK / NG / busy / error (legacy drove none).
-- **Merge:** the images of a camera set are warped by per-camera homographies onto the set's canvas (default: the printed
-  template board, 6751×3638 px) and each part is cropped from it. Details: `docs/LEGACY_NOTES.md` §3. Every camera needs
-  ≥ 20 corners of the board at one board position; 8 cameras merge in about 20 ms (full canvas, this PC).
+- **Merge:** the images of a camera set are warped by per-camera homographies onto the set's canvas (2 cameras: the A1 template
+  board, 6751×3638 px; 5: 15402×2362; 8: 24012×2362) and each part is cropped from it. Details: `docs/LEGACY_NOTES.md` §3. Every camera needs
+  ≥ 20 corners of the board at one board position; a full merge takes about 0.07 s (2 cameras), 0.12 s
+  (5 in a row) or 0.2 s (8 in a row) on this PC.
 - **One instance per PC:** a second `aikensa serve` exits with code 75 (the supervisor then waits 30 s), a second
   `aikensa app` focuses the open window. `AIKENSA_SINGLE_INSTANCE=0` disables it (development only).
   `run.ps1` (the AIKENSA shortcut) holds `Local\AIKENSA-launcher` while it runs: a second double-click during the

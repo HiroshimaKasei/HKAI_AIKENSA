@@ -28,6 +28,7 @@ import {
   IconMathFunction,
   IconPhotoPlus,
   IconPlayerPlay,
+  IconPrinter,
   IconTrash,
   IconX,
 } from "@tabler/icons-react";
@@ -37,6 +38,7 @@ import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   api,
+  boardPdfUrl,
   type BoardKind,
   type CalibrationLayout,
   type CalibrationStatus,
@@ -73,11 +75,13 @@ function ErrorText({ error }: { error: unknown }) {
 function DetectPreview({
   cameraId,
   board,
+  profile,
   overlay,
   onDetected,
 }: {
   cameraId: string;
   board: BoardKind;
+  profile?: string;
   overlay?: ReactNode;
   onDetected?: (d: Detection | null) => void;
 }) {
@@ -87,8 +91,8 @@ function DetectPreview({
     setDetState(d);
     onDetected?.(d);
   };
-  const detect = useMutation({ mutationFn: () => api.detect(cameraId, board), onSuccess: setDet });
-  useEffect(() => setDet(null), [cameraId, board]); // eslint-disable-line react-hooks/exhaustive-deps
+  const detect = useMutation({ mutationFn: () => api.detect(cameraId, board, profile), onSuccess: setDet });
+  useEffect(() => setDet(null), [cameraId, board, profile]); // eslint-disable-line react-hooks/exhaustive-deps
   const ok = det ? det.corners >= det.min_corners : false;
 
   return (
@@ -415,6 +419,7 @@ function HomographyCard({
       <DetectPreview
         cameraId={cameraId}
         board="template"
+        profile={profile}
         overlay={overlay}
         onDetected={(d) => {
           setDet(d);
@@ -463,16 +468,32 @@ function HomographyTab({ status }: { status: CalibrationStatus }) {
   const layout = useQuery({ queryKey: ["calibration", "layout", profile], queryFn: () => api.calibrationLayout(profile) });
   const [dets, setDets] = useState<Record<string, Detection | null>>({});
   useEffect(() => setDets({}), [profile]);
+  const set = status.profiles.find((p) => p.name === profile);
+  const board = set?.template_board ?? status.template_board;
   return (
     <Stack>
       <Group justify="space-between">
         <SetPicker status={status} value={profile} onChange={setProfile} />
-        <Text size="sm" c="dimmed">
-          {t("calib.templateHelp", {
-            squares: status.template_board.squares.join("×"),
-            dict: status.template_board.dictionary,
-          })}
-        </Text>
+        <Group gap="md">
+          <Text size="sm" c="dimmed">
+            {t("calib.templateHelp", {
+              squares: `${set?.board_columns ?? board.squares[0]}×${board.squares[1]}`,
+              dict: board.dictionary,
+            })}
+          </Text>
+          {set?.board && (
+            <Button
+              component="a"
+              href={boardPdfUrl(set.board, set.cameras.length)}
+              download
+              size="xs"
+              variant="default"
+              leftSection={<IconPrinter size={14} />}
+            >
+              {t("calib.printBoard")}
+            </Button>
+          )}
+        </Group>
       </Group>
       {layout.data && <TemplateGuideCard layout={layout.data} detections={dets} />}
       <ProfileTable status={status} profile={profile} />
@@ -508,6 +529,7 @@ function MergeTab({ status, onGo }: { status: CalibrationStatus; onGo: (tab: Cal
   });
   const capture = useMutation({ mutationFn: () => api.mergeCapture(profile) });
   const { width: cw, height: ch } = setOf(status, profile).canvas ?? status.canvas;
+  const mmPerPx = status.profiles.find((p) => p.name === profile)?.mm_per_canvas_px;
   const band = (): CanvasRect => ({ x: 0, y: Math.round(ch * 0.45), w: cw, h: Math.round(ch * 0.12) });
   const [crop, setCrop] = useState<CanvasRect>(band);
   useEffect(() => setCrop(band()), [cw, ch]); // eslint-disable-line react-hooks/exhaustive-deps -- another set, another canvas
@@ -552,7 +574,7 @@ function MergeTab({ status, onGo }: { status: CalibrationStatus; onGo: (tab: Cal
         />
         <Text size="sm" c="dimmed">
           {t("calib.canvasInfo", { w: cw, h: ch })}
-          {status.mm_per_canvas_px ? ` · ${status.mm_per_canvas_px.toFixed(4)} mm/px` : ""}
+          {mmPerPx ? ` · ${mmPerPx.toFixed(4)} mm/px` : ""}
         </Text>
       </Group>
       {part && (

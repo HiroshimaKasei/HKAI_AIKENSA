@@ -49,6 +49,16 @@ const AREAS = `(async () => {
     }
   }
 })()`;
+// 設定 → カメラ: the lock on the number of cameras; five cameras fewer in the form (the buttons of the number box)
+const UNLOCK_CAMERAS = { api: { path: "/api/this-pc/cameras/lock", body: { locked: false } } };
+const LOCK_CAMERAS = { api: { path: "/api/this-pc/cameras/lock", body: { locked: true } } };
+const FEWER_CAMERAS = `(async () => {
+  const down = document.querySelectorAll(".mantine-NumberInput-control")[1];
+  for (let i = 0; i < 5; i++) {
+    for (const type of ["pointerdown", "mousedown", "mouseup"]) down.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0 }));
+    await new Promise((r) => setTimeout(r, 200));
+  }
+})()`;
 const capture = (prefix) => [
   { api: { path: "/api/acquisition/settings", body: { source: "part", part: DRAFT, prefix } } },
   { api: { path: "/api/acquisition/capture", method: "POST" } },
@@ -346,14 +356,38 @@ export const SHOTS = [
     ],
   },
   { name: "e-settings-cameras", url: "/settings?tab=cameras", settle: 3500 },
+  // the number of cameras: best a PC with 8 cameras in two sets on the long board (and e-calib-homography there)
   {
     name: "e-camera-sets",
+    before: [UNLOCK_CAMERAS],
     url: "/settings?tab=cameras",
     settle: 3500,
-    size: [1680, 1500],
-    steps: [{ scroll: T("カメラの台数とカメラ構成", "Number of cameras and camera sets"), block: "start", by: -90, sleep: 800 }], // below the cameras
+    size: [1680, 1700],
+    after: [LOCK_CAMERAS],
     clip: { text: T("カメラの台数とカメラ構成", "Number of cameras and camera sets"), closest: CARD },
     clipPad: 12,
+  },
+  // these two: a PC with parts, some of them over the last cameras
+  {
+    name: "e-camera-unlock",
+    url: "/settings?tab=cameras",
+    settle: 3000,
+    steps: [{ click: { text: T("変更する (ロックを解除)", "Change (unlock)"), closest: "button" }, sleep: 1200 }],
+    clip: { css: MODAL },
+    clipPad: 16,
+  },
+  {
+    name: "e-camera-change",
+    before: [UNLOCK_CAMERAS],
+    url: "/settings?tab=cameras",
+    settle: 3500,
+    steps: [
+      { js: FEWER_CAMERAS, sleep: 600 },
+      { click: { text: T("保存して再起動", "Save and restart"), closest: "button" }, sleep: 3000 },
+    ],
+    after: [LOCK_CAMERAS], // nothing was saved
+    clip: { css: MODAL },
+    clipPad: 16,
   },
   // best with cameras that have image controls; the box lies on the white fixture of the sample pictures
   { name: "e-settings-image", url: "/settings?tab=image", settle: 3500, steps: [{ js: AREAS, sleep: 2500 }] },

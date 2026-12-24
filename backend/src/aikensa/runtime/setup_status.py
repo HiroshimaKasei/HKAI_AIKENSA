@@ -44,6 +44,7 @@ def part_status(rt: StationRuntime) -> list[dict[str, Any]]:
             "class_messages": [],  # the wrong classes by name (not the ones whose model is missing)
             "ready": False,
             "local_crop": False,
+            "camera_problem": None,
         }
         if info.valid:
             try:
@@ -60,6 +61,12 @@ def part_status(rt: StationRuntime) -> list[dict[str, Any]]:
                 regions = load_regions(insp.paths, insp.station, info.id.partition("/")[0])
                 vk = variant_key(info.id)  # a part's crop is in its part file; values left on this PC
                 row["local_crop"] = info.kind == "part" and bool(leftover_fields(regions, vk))
+                if (seen := prod.camera_problem(info.id)) is not None:
+                    row["camera_problem"] = {
+                        "code": seen.code,
+                        "cameras": list(seen.cameras),
+                        "text": str(seen),
+                    }
             except Exception as exc:  # report, never break the page
                 row["valid"], row["error"] = False, f"{type(exc).__name__}: {exc}"
         out.append(row)
@@ -131,6 +138,11 @@ def setup_status(rt: StationRuntime, *, locked: bool = False) -> dict[str, Any]:
                 "detail": "; ".join(p["detail"] for p in mine) or (None if running else c["state"]),
             }
         )
+    if own and rt.camera_lock.locked is False and not rt.config.cameras_decided:
+        # a new PC: how many cameras is a choice (設定 → カメラ), then it is locked
+        cams.insert(
+            0, {"label": "1-8", "status": "todo", "detail": str(len(rt.config.cameras)), "code": "count"}
+        )
     steps.append(_step("cameras", _worst(cams), cams))
 
     # 3 lens calibration of every camera of a camera set
@@ -194,6 +206,16 @@ def setup_status(rt: StationRuntime, *, locked: bool = False) -> dict[str, Any]:
                     "missing": [m["name"] for m in ms if m["status"] == "not_registered"],
                     "broken": [m["name"] for m in ms if m["status"] == "error"],
                     "classes": p["class_problems"],
+                }
+            )
+        elif p["camera_problem"]:
+            items.append(
+                {
+                    "label": p["recipe_id"],
+                    "status": "todo",
+                    "detail": p["camera_problem"]["code"],
+                    "code": "cameras",
+                    "missing": p["camera_problem"]["cameras"],
                 }
             )
         elif p["local_crop"]:

@@ -8,6 +8,10 @@ Safeguards (the legacy app had none of these):
   silently becoming wrong.
 * A homography whose lens / canvas no longer matches and cannot be recomputed is reported as stale
   and left out of the merge.
+* Every camera set has its own template board and canvas. Corners of one board are never read with the
+  numbering of another.
+* ``crop_problem`` tells when a part's crop reaches where only a camera that is gone or not calibrated could
+  see: it is not inspected then (:mod:`aikensa.runtime.production`).
 * Every replaced file is archived in ``data/calibration/history``.
 """
 
@@ -27,10 +31,13 @@ from typing import Any, Literal
 import cv2
 import numpy as np
 
+from aikensa.calibration.board_options import load_board_options, option_of
 from aikensa.calibration.store import CalibrationStore, check_name, new_id
 from aikensa.core.events import EventBus
 from aikensa.core.paths import AppPaths
 from aikensa.domain.calibration import (
+    DEFAULT_SET,
+    BoardOption,
     BoardSpec,
     CanvasSpec,
     HomographyCamera,
@@ -44,7 +51,7 @@ from aikensa.imageio import imread, imwrite
 from aikensa.vision import boards, homography, intrinsics
 from aikensa.vision.boards import BoardDetection, BoardError
 from aikensa.vision.intrinsics import Lens
-from aikensa.vision.merge import CameraWarp, CanvasMerger, MergeError
+from aikensa.vision.merge import CameraWarp, CanvasMerger, MergeError, footprint
 
 log = logging.getLogger(__name__)
 
@@ -88,12 +95,38 @@ def adjusted_homography(
     return out
 
 
+@dataclass(frozen=True)
+class CropProblem:
+    """Why a crop cannot be inspected with the cameras of its set."""
+
+    # camera_set: this PC has no such set; no_calibration: none of its cameras has a homography;
+    # camera_gone / not_calibrated: part of the crop could only be seen by ``cameras``
+    code: Literal["camera_set", "no_calibration", "camera_gone", "not_calibrated"]
+    cameras: tuple[str, ...] = ()
+
+    def __str__(self) -> str:
+        who = ", ".join(self.cameras)
+        return {
+            "camera_set": "its camera set is not on this PC",
+            "no_calibration": "no camera of its camera set has a homography",
+            "camera_gone": f"it needs {who}, no longer in its camera set",
+            "not_calibrated": f"it needs {who}, not calibrated (homography) yet",
+        }[self.code]
+
+
 @dataclass
 class _ViewSession:
     id: str
     views: list[BoardDetection] = field(default_factory=list)
     files: list[str] = field(default_factory=list)
     result: intrinsics.IntrinsicsResult | None = None
+
+
+def _corners_of(e: HomographyCamera) -> list[tuple[float, float]]:
+    """The corners of what a camera sees of the canvas."""
+    size = (int(e.image_size[0]), int(e.image_size[1]))
+    pts = footprint(np.asarray(e.homography, np.float64), size, None, n=1)
+    return [(round(float(x), 1), round(float(y), 1)) for x, y in pts]
 
 
 class CalibrationService:
@@ -117,14 +150,17 @@ class CalibrationService:
         self._sample_cache: tuple[tuple[str, int], np.ndarray] | None = None  # last saved canvas read
         self._sessions: dict[str, _ViewSession] = {}
         self._mergers: dict[tuple[Any, ...], CanvasMerger] = {}
+        self._options: list[BoardOption] | None = None
+        self._crops: dict[tuple[Any, ...], CropProblem | None] = {}  # crop_problem, by files and crop
         try:  # a rotation changed while the program was not running (e.g. in the station file)
             self._convert_rotation(station)
         except Exception:  # never stop the station for this; the records stay reported out of date
             log.exception("could not convert the calibration for a camera rotation")
 
     # -- helpers ---------------------------------------------------------------------------------
-    def board(self, kind: BoardKind) -> BoardSpec:
-        return self.cfg.intrinsic_board if kind == "intrinsic" else self.cfg.template_board
+    def board(self, kind: BoardKind, profile: str = DEFAULT_SET) -> BoardSpec:
+        """``profile``: the camera set whose template board is meant."""
+        return self.cfg.intrinsic_board if kind == "intrinsic" else self.cfg.board_of(profile)
 
     def _check_camera(self, camera_id: str) -> None:
         if camera_id not in {c.id for c in self.station.cameras}:
@@ -149,11 +185,11 @@ class CalibrationService:
 
     def _invalidate(self) -> None:
         self._mergers.clear()
+        self._crops.clear()
 
-    @property
-    def mm_per_canvas_px(self) -> float | None:
-        mm = self.cfg.template_board.printed_square_mm
-        return None if mm is None else mm / self.cfg.canvas.square_px
+    def mm_per_canvas_px(self, profile: str = DEFAULT_SET) -> float | None:
+        mm = self.cfg.board_of(profile).printed_square_mm
+        return None if mm is None else mm / self.cfg.canvas_of(profile).square_px
 
     # -- lens ------------------------------------------------------------------------------------
     def intrinsics_problem(self, rec: IntrinsicsRecord) -> str | None:
@@ -300,9 +336,49 @@ class CalibrationService:
         return names, views
 
     # -- detection -------------------------------------------------------------------------------
-    def detect(self, camera_id: str, kind: BoardKind) -> tuple[BoardDetection, np.ndarray]:
+    def detect(
+        self, camera_id: str, kind: BoardKind, profile: str = DEFAULT_SET
+    ) -> tuple[BoardDetection, np.ndarray]:
+        if kind == "template":
+            self._check_profile(profile)
         img = self.frame(camera_id, fresh=True)
-        return boards.detect(img, self.board(kind)), img
+        return boards.detect(img, self.board(kind, profile)), img
+
+    def _board_options(self) -> list[BoardOption]:
+        """The catalogue, read once (it comes with the program)."""
+        if self._options is None:
+            try:
+                self._options = load_board_options(self.paths)
+            except (ValueError, OSError):
+                log.exception("calibration_boards.yaml cannot be read")
+                self._options = []
+        return self._options
+
+    def _printed(self, profile: str) -> tuple[BoardOption | None, int]:
+        """(the set's board in the catalogue, how many of its columns are printed for the set's cameras)."""
+        board = self.cfg.board_of(profile)
+        o = option_of(self._board_options(), board, self.cfg.canvas_of(profile))
+        n = len(self.station.set_camera_ids(profile))
+        return o, o.columns_for(n) if o is not None else board.squares[0]
+
+    def _other_board(self, img: np.ndarray, profile: str) -> str:
+        """Which known board lies under the camera instead of the set's (" - ..." to add to a message, or "").
+        Only looked for when the calibration failed: it detects every board of the catalogue."""
+        mine = self.cfg.board_of(profile)
+        for o in self._board_options():
+            if o.board.same_layout(mine):
+                continue
+            det = boards.detect(img, o.board)
+            try:
+                homography.estimate(det.corners, det.ids, o.canvas, o.board, det.image_size)
+            except BoardError:
+                continue
+            cols, rows = o.board.squares
+            return (
+                f" - this looks like another board: {o.label.ja} / {o.label.get('en')} ({cols}x{rows}), "
+                f"the camera set uses {mine.squares[0]}x{mine.squares[1]}"
+            )
+        return ""
 
     # -- intrinsic views session -----------------------------------------------------------------
     def _session(self, camera_id: str) -> _ViewSession:
@@ -413,7 +489,13 @@ class CalibrationService:
 
     # -- homography ------------------------------------------------------------------------------
     def _estimate(
-        self, profile: str, camera_id: str, pts: np.ndarray, ids: np.ndarray, size: tuple[int, int]
+        self,
+        canvas: CanvasSpec,
+        board: BoardSpec,
+        camera_id: str,
+        pts: np.ndarray,
+        ids: np.ndarray,
+        size: tuple[int, int],
     ) -> tuple[homography.HomographyResult, IntrinsicsRecord | None]:
         lens, rec = self.lens(camera_id)
         if lens is not None and lens.image_size != size:
@@ -425,8 +507,8 @@ class CalibrationService:
             res = homography.estimate(
                 pts,
                 ids,
-                self.cfg.canvas_of(profile),
-                self.cfg.template_board,
+                canvas,
+                board,
                 size,
                 lens,
                 self.cfg.homography.ransac_threshold_px,
@@ -440,9 +522,14 @@ class CalibrationService:
         self._check_camera(camera_id)
         if camera_id not in self.station.set_camera_ids(profile):
             raise CalibrationError(f"camera '{camera_id}' is not in the camera set '{profile}'")
-        canvas = self.cfg.canvas_of(profile)
-        det, img = self.detect(camera_id, "template")
-        res, lens_rec = self._estimate(profile, camera_id, det.corners, det.ids, det.image_size)
+        canvas, board = self.cfg.canvas_of(profile), self.cfg.board_of(profile)
+        det, img = self.detect(camera_id, "template", profile)
+        try:
+            res, lens_rec = self._estimate(canvas, board, camera_id, det.corners, det.ids, det.image_size)
+        except CalibrationError as exc:
+            if hint := self._other_board(img, profile):
+                raise CalibrationError(f"{exc}{hint}") from exc
+            raise
         now = datetime.now()
         entry = HomographyCamera(
             rotate_180=self.station.camera(camera_id).rotate_180,
@@ -467,17 +554,27 @@ class CalibrationService:
                 prof = self.store.load_profile(profile) or HomographyProfile(
                     name=profile,
                     canvas=canvas,
-                    template_board=self.cfg.template_board,
+                    template_board=board,
                     updated_at=now,
                 )
+                # another board: what the cameras saw of the one before says nothing about this one. A camera
+                # taken out of the set: it saw the board where it lay before, not where it lies now.
+                members = set(self.station.set_camera_ids(profile))
+                same = prof.canvas.same_place(canvas) and (
+                    prof.template_board is None or prof.template_board.same_layout(board)
+                )
+                if not prof.canvas.same_place(canvas):
+                    prof.taken_out = {}
+                for c in [c for c in prof.cameras if not same or c not in members]:
+                    e = prof.cameras.pop(c)
+                    if c not in members and prof.canvas.same_place(canvas):
+                        prof.taken_out[c] = _corners_of(e)
+                    log.info("homography %s/%s dropped (kept in the history)", profile, c)
                 prof.cameras[camera_id] = entry
+                prof.taken_out.pop(camera_id, None)
                 if prof.adjust.pop(camera_id, None) is not None:
                     log.info("manual adjustment of %s/%s reset by the new homography", profile, camera_id)
-                prof.canvas, prof.template_board, prof.updated_at = (
-                    canvas,
-                    self.cfg.template_board,
-                    now,
-                )
+                prof.canvas, prof.template_board, prof.updated_at = canvas, board, now
                 self.store.save_profile(prof)
                 self._invalidate()
             log.info("homography saved: profile=%s %s rms=%.3f px", profile, camera_id, res.rms_px)
@@ -496,9 +593,10 @@ class CalibrationService:
         key = camera_key(self.station.camera(entry.camera_id))
         if entry.camera_key is not None and entry.camera_key != key:
             return f"made for camera {entry.camera_key}, station now has {key}"
-        if prof.canvas != self.cfg.canvas_of(prof.name):
+        canvas, board = self._place_of(prof)
+        if not prof.canvas.same_place(canvas):
             return "canvas spec changed"
-        if prof.template_board is not None and prof.template_board != self.cfg.template_board:
+        if prof.template_board is not None and not prof.template_board.same_layout(board):
             return "template board changed"
         if (
             entry.rotate_180 is not None
@@ -511,12 +609,23 @@ class CalibrationService:
             return "lens calibration changed"
         return None
 
+    def _place_of(self, prof: HomographyProfile) -> tuple[CanvasSpec, BoardSpec]:
+        """Canvas and board of a stored profile: the camera set's. A set that is not on this PC now keeps its
+        own ones, so it is still right when it comes back."""
+        if prof.name in self.cfg.profile_names:
+            return self.cfg.canvas_of(prof.name), self.cfg.board_of(prof.name)
+        return prof.canvas, prof.template_board or self.cfg.template_board
+
     def _refresh_profiles(self, camera_id: str | None = None) -> list[str]:
-        """Recompute stale homographies from their stored raw points. Returns updated profile names."""
+        """Recompute stale homographies from their stored raw points. Returns updated profile names. With
+        another template board nothing is recomputed: the stored corner numbers belong to the old one."""
         updated = []
         for name in self.store.list_profiles():
             prof = self.store.load_profile(name)
             if prof is None:
+                continue
+            canvas, board = self._place_of(prof)
+            if not (prof.template_board or self.cfg.template_board).same_layout(board):
                 continue
             changed = False
             for cam, entry in list(prof.cameras.items()):
@@ -528,7 +637,8 @@ class CalibrationService:
                     continue
                 try:
                     res, lens_rec = self._estimate(
-                        name,
+                        canvas,
+                        board,
                         cam,
                         np.asarray(entry.image_points),
                         np.asarray(entry.corner_ids),
@@ -542,11 +652,7 @@ class CalibrationService:
                 entry.n_inliers, entry.rms_px, entry.max_px = res.n_inliers, res.rms_px, res.max_px
                 changed = True
             if changed:
-                prof.canvas, prof.template_board, prof.updated_at = (
-                    self.cfg.canvas_of(name),
-                    self.cfg.template_board,
-                    datetime.now(),
-                )
+                prof.canvas, prof.template_board, prof.updated_at = canvas, board, datetime.now()
                 self.store.save_profile(prof)
                 updated.append(name)
                 log.info("homography profile %s recomputed after a calibration change", name)
@@ -655,6 +761,86 @@ class CalibrationService:
             return m.merge({k: v for k, v in frames.items() if v is not None and k in m.camera_ids})
         except MergeError as exc:
             raise CalibrationError(str(exc)) from exc
+
+    # -- is a crop seen at all? ------------------------------------------------------------------
+    CROP_CACHE = 256
+    CROP_RASTER = 400  # px of the longer side of the crop in which its area is counted
+
+    def crop_problem(
+        self,
+        profile: str,
+        corners: Sequence[tuple[float, float]],
+        part: str | None = None,
+        cameras: list[str] | None = None,
+    ) -> CropProblem | None:
+        """Can the crop with these canvas corners be inspected? A camera without a (valid) homography is left
+        out of the merge and its area stays black: a part that needs it must not be judged. A part the other
+        cameras see is not held up by it, and a border no camera ever saw is no problem. Cheap to ask for
+        every press: worked out once per crop and state of the calibration files. ``cameras``: with these
+        cameras in the set instead of the present ones (before a change)."""
+        if profile not in self.cfg.profile_names:
+            return CropProblem("camera_set")
+        cams = self.station.set_camera_ids(profile) if cameras is None else cameras
+        quad = np.asarray(corners, np.float64).reshape(-1, 2)
+        key = (profile, part, tuple(cams), np.round(quad, 1).tobytes(), self.store.stamp(profile, cams, part))
+        with self._lock:
+            if key in self._crops:
+                return self._crops[key]
+            out = self._crop_problem(profile, cams, quad, part, planned=cameras is not None)
+            if len(self._crops) >= self.CROP_CACHE:
+                self._crops.clear()
+            self._crops[key] = out
+            return out
+
+    def _crop_problem(
+        self, profile: str, cams: list[str], quad: np.ndarray, part: str | None, *, planned: bool
+    ) -> CropProblem | None:
+        prof = self.store.load_profile(profile)
+        prof_adj, part_adj = self.adjustments(profile, part)
+        seen: list[np.ndarray] = []
+        blind: list[str] = []
+        for cam in cams:
+            entry = prof.cameras.get(cam) if prof is not None else None
+            if prof is None or entry is None or self.homography_problem(entry, prof) is not None:
+                blind.append(cam)
+                continue
+            size = (int(entry.image_size[0]), int(entry.image_size[1]))
+            h = adjusted_homography(
+                np.asarray(entry.homography, np.float64), size, prof_adj.get(cam), part_adj.get(cam)
+            )
+            seen.append(footprint(h, size, self.lens(cam)[0]))
+        if prof is None or not seen:
+            return CropProblem("no_calibration", tuple(blind))
+        lo, hi = quad.min(axis=0), quad.max(axis=0)
+        f = self.CROP_RASTER / max(float((hi - lo).max()), 1.0)
+        shape = tuple(int(v) + 1 for v in np.ceil((hi - lo) * f)[::-1])
+
+        def area(polygons: list[np.ndarray]) -> np.ndarray:
+            mask = np.zeros(shape, np.uint8)
+            for p in polygons:
+                pts = np.clip((p - lo) * f, -1e6, 1e6)
+                cv2.fillPoly(mask, [np.round(pts).astype(np.int32)], 1)
+            return mask > 0
+
+        crop = area([quad])
+        total = max(int(crop.sum()), 1)
+        unseen = crop & ~area(seen)
+        if unseen.sum() / total <= self.cfg.homography.max_unseen:
+            return None
+        if blind and not planned:
+            return CropProblem("not_calibrated", tuple(blind))
+        # cameras taken out of this set that saw there (their homographies stay until it is calibrated anew)
+        gone = []
+        if prof.canvas.same_place(self.cfg.canvas_of(profile)):
+            views = {**prof.taken_out, **{c: _corners_of(e) for c, e in prof.cameras.items()}}
+            for cam, corners in sorted(views.items()):
+                if cam not in cams:
+                    old = area([np.asarray(corners, np.float64)])
+                    if (unseen & old).sum() / total > self.cfg.homography.max_unseen:
+                        gone.append(cam)
+        if gone:
+            return CropProblem("camera_gone", tuple(gone))
+        return CropProblem("not_calibrated", tuple(blind)) if blind else None
 
     # -- manual adjustment -----------------------------------------------------------------------
     def set_profile_adjust(self, profile: str, camera_id: str, adj: MergeAdjust) -> dict[str, MergeAdjust]:
@@ -943,18 +1129,27 @@ class CalibrationService:
         return tuple(res) if res else (3072, 2048)  # type: ignore[return-value]
 
     def _default_reference(
-        self, cams: list[str], size: tuple[int, int], cv: CanvasSpec
+        self, cams: list[str], size: tuple[int, int], cv: CanvasSpec, board: BoardSpec
     ) -> dict[str, list[tuple[float, float]]]:
         """Even split: each camera sees its share of the canvas width plus one square of overlap, centred on
-        the board vertically, with the camera's aspect ratio."""
-        bh = self.cfg.template_board.squares[1] * cv.square_px
+        the board vertically, with the camera's aspect ratio. A canvas for cameras in a row
+        (``camera_step_px``): from one camera to the next one step, two squares of overlap."""
+        bh = board.squares[1] * cv.square_px
         cy = cv.board_origin_px[1] + bh / 2
         n = max(1, len(cams))
+        step = cv.camera_step_px
+        view = (step or 0.0) + 2 * cv.square_px
+        if step is not None and (n - 1) * step + view > cv.width + 1:
+            step = None  # more cameras than this canvas is made for
         out = {}
         for i, cam in enumerate(cams):
-            # its share of the canvas width, half a square more on each inner side (1 square of overlap)
-            x0 = max(cv.width * i / n - cv.square_px / 2, 0.0)
-            x1 = min(cv.width * (i + 1) / n + cv.square_px / 2, float(cv.width))
+            if step is not None:
+                x0 = (cv.width - (n - 1) * step - view) / 2 + i * step
+                x1 = x0 + view
+            else:
+                # its share of the canvas width, half a square more on each inner side (1 square of overlap)
+                x0 = max(cv.width * i / n - cv.square_px / 2, 0.0)
+                x1 = min(cv.width * (i + 1) / n + cv.square_px / 2, float(cv.width))
             h = (x1 - x0) * size[1] / size[0]
             out[cam] = [(x0, cy - h / 2), (x1, cy - h / 2), (x1, cy + h / 2), (x0, cy + h / 2)]
         return out
@@ -966,16 +1161,18 @@ class CalibrationService:
         import cv2
 
         self._check_profile(profile)
-        cv, tb = self.cfg.canvas_of(profile), self.cfg.template_board
+        cv, tb = self.cfg.canvas_of(profile), self.cfg.board_of(profile)
         sq = cv.square_px
         bx, by = cv.board_origin_px
-        bw, bh = tb.squares[0] * sq, tb.squares[1] * sq
+        columns = self._printed(profile)[1]  # a longer print is no problem: more of it is seen, or nothing
+        bw, bh = columns * sq, tb.squares[1] * sq
         board = [(bx, by), (bx + bw, by), (bx + bw, by + bh), (bx, by + bh)]
         prof = self.store.load_profile(profile)
         cams = self.station.set_camera_ids(profile)
         sizes = {c: self._frame_size(c, prof.cameras.get(c) if prof else None) for c in cams}
-        own = self.cfg.reference_views if profile in self.cfg.profiles else {}  # legacy layout: that canvas
-        ref = dict(own) or self._default_reference(cams, sizes[cams[0]] if cams else (3072, 2048), cv)
+        # the legacy layout is drawn on the station's own canvas: not for a set with another board
+        own = self.cfg.reference_views if profile in self.cfg.profiles and cv == self.cfg.canvas else {}
+        ref = dict(own) or self._default_reference(cams, sizes[cams[0]] if cams else (3072, 2048), cv, tb)
 
         def frame(size: tuple[int, int]) -> np.ndarray:
             w, h = size
@@ -991,7 +1188,7 @@ class CalibrationService:
             y0, y1 = max(min(ys), by), min(max(ys), by + bh)
             if x1 <= x0 or y1 <= y0:
                 return None
-            cols, rows = tb.squares
+            cols, rows = columns, tb.squares[1]
             eps = 1e-6  # x1 == board edge must not round up to one column more
             c0, c1 = int((x0 - bx) // sq) + 1, min(int(-(-(x1 - bx - eps) // sq)), cols)
             r0, r1 = int((y0 - by) // sq) + 1, min(int(-(-(y1 - by - eps) // sq)), rows)
@@ -1026,13 +1223,14 @@ class CalibrationService:
             if pa and pb:
                 px = min(p[0] for p in pa[1:3]) - max(p[0] for p in (pb[0], pb[3]))
                 overlaps.append({"cameras": [a["camera_id"], b["camera_id"]], "px": px, "squares": px / sq})
-        mm = self.mm_per_canvas_px
+        mm = self.mm_per_canvas_px(profile)
         return {
             "profile": profile,
             "canvas": {"width": cv.width, "height": cv.height},
             "board": {
                 "rect": (bx, by, bw, bh),
                 "squares": tb.squares,
+                "columns": columns,
                 "square_px": sq,
                 "dictionary": tb.dictionary,
             },
@@ -1072,6 +1270,7 @@ class CalibrationService:
         profiles = []
         for name in self.cfg.profile_names:
             prof = self.store.load_profile(name)
+            option, columns = self._printed(name)
             entries = []
             for cam in self.station.set_camera_ids(name):
                 e = prof.cameras.get(cam) if prof else None
@@ -1093,6 +1292,10 @@ class CalibrationService:
                     "name": name,
                     "label": s.label if (s := self.cfg.camera_set(name)) else None,
                     "canvas": self.cfg.canvas_of(name),
+                    "template_board": self.cfg.board_of(name),
+                    "board": option.key if option else None,
+                    "board_columns": columns,
+                    "mm_per_canvas_px": self.mm_per_canvas_px(name),
                     "updated_at": prof.updated_at if prof else None,
                     "cameras": entries,
                     "adjust": dict(prof.adjust) if prof else {},
@@ -1101,9 +1304,9 @@ class CalibrationService:
             )
         return {
             "intrinsic_board": self.cfg.intrinsic_board,
-            "template_board": self.cfg.template_board,
-            "canvas": self.cfg.canvas,
-            "mm_per_canvas_px": self.mm_per_canvas_px,
+            "template_board": self.cfg.board_of(DEFAULT_SET),
+            "canvas": self.cfg.canvas_of(DEFAULT_SET),
+            "mm_per_canvas_px": self.mm_per_canvas_px(),
             "merge_cameras": self.station.merge_camera_ids,
             "preview_scale": self.cfg.preview_scale,
             "cameras": cams,

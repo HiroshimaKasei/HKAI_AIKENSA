@@ -24,23 +24,26 @@ export function TemplateGuideCard({
   const [show, setShow] = useState<"both" | "reference" | "current">("both");
   const { width: cw = 1, height: ch = 1 } = layout.canvas;
   const [bx, by, bw, bh] = layout.board.rect;
-  const [cols, rows] = layout.board.squares;
+  const [cols, rows] = layout.board.squares; // the whole board: corner numbers follow it
+  const printed = layout.board.columns;
   const sq = layout.board.square_px;
-  const sw = cw / 500;
+  // lines and letters: by the squares, but still visible on the long canvas of a row of cameras
+  const sw = Math.max(Math.min(cw / 500, sq / 12), cw / 1500);
+  const fs = (squares: number) => Math.max(sq * squares, (cw * squares) / 100);
   const hasCurrent = layout.cameras.some((c) => c.current);
 
   const ticks = [];
-  for (let c = 1; c <= cols; c++)
+  for (let c = 1; c <= printed; c++)
     if (c === 1 || c % 5 === 0)
       ticks.push(
-        <text key={`c${c}`} x={bx + (c - 0.5) * sq} y={by - sq * 0.25} fill="#adb5bd" fontSize={sq * 0.55} textAnchor="middle">
+        <text key={`c${c}`} x={bx + (c - 0.5) * sq} y={by - sq * 0.25} fill="#adb5bd" fontSize={fs(0.55)} textAnchor="middle">
           {c}
         </text>,
       );
   for (let r = 1; r <= rows; r++)
     if (r === 1 || r % 5 === 0)
       ticks.push(
-        <text key={`r${r}`} x={bx - sq * 0.3} y={by + (r - 0.35) * sq} fill="#adb5bd" fontSize={sq * 0.55} textAnchor="end">
+        <text key={`r${r}`} x={bx - sq * 0.3} y={by + (r - 0.35) * sq} fill="#adb5bd" fontSize={fs(0.55)} textAnchor="end">
           {r}
         </text>,
       );
@@ -90,17 +93,19 @@ export function TemplateGuideCard({
           </defs>
           <rect x={0} y={0} width={cw} height={ch} fill="none" stroke="#5c5f66" strokeWidth={sw} strokeDasharray={`${sw * 4} ${sw * 4}`} />
           {/* the board as printed: its markers show which way round it must lie */}
-          <image href={boardImageUrl("template", 24)} x={bx} y={by} width={bw} height={bh} preserveAspectRatio="none" />
+          <svg x={bx} y={by} width={bw} height={bh} viewBox={`0 0 ${printed} ${rows}`} preserveAspectRatio="none">
+            <image href={boardImageUrl("template", 24, layout.profile)} width={cols} height={rows} preserveAspectRatio="none" />
+          </svg>
           <rect x={bx} y={by} width={sq} height={sq} fill="#fa5252" fillOpacity={0.45} stroke="#fa5252" strokeWidth={sw * 3} />
-          <text x={bx + sq * 1.3} y={by + sq * 0.75} fill="#fa5252" fontSize={sq * 0.7} fontWeight={700} stroke="#000" strokeWidth={sw} paintOrder="stroke">
+          <text x={bx + sq * 1.3} y={by + sq * 0.75} fill="#fa5252" fontSize={fs(0.7)} fontWeight={700} stroke="#000" strokeWidth={sw} paintOrder="stroke">
             {t("calib.boardOrigin")}
           </text>
           <line x1={bx} y1={by - 1.4 * sq} x2={bx + 5 * sq} y2={by - 1.4 * sq} stroke="#fa5252" strokeWidth={sw * 4} markerEnd="url(#guide-arrow-fa5252)" />
-          <text x={bx + 5.6 * sq} y={by - 1.15 * sq} fill="#fa5252" fontSize={sq * 0.7} fontWeight={700}>
+          <text x={bx + 5.6 * sq} y={by - 1.15 * sq} fill="#fa5252" fontSize={fs(0.7)} fontWeight={700}>
             {t("calib.axisCol")}
           </text>
           <line x1={bx - 1.2 * sq} y1={by} x2={bx - 1.2 * sq} y2={by + 5 * sq} stroke="#40c057" strokeWidth={sw * 4} markerEnd="url(#guide-arrow-40c057)" />
-          <text x={bx - 1.2 * sq} y={by + 6 * sq} fill="#40c057" fontSize={sq * 0.7} fontWeight={700} textAnchor="middle">
+          <text x={bx - 1.2 * sq} y={by + 6 * sq} fill="#40c057" fontSize={fs(0.7)} fontWeight={700} textAnchor="middle">
             {t("calib.axisRow")}
           </text>
           {ticks}
@@ -115,9 +120,9 @@ export function TemplateGuideCard({
                 {(c.reference ?? c.current) && (
                   <text
                     x={(c.reference ?? c.current)![0]![0] + sw * 8}
-                    y={(c.reference ?? c.current)![0]![1] + sq * 1.1}
+                    y={(c.reference ?? c.current)![0]![1] + fs(1.1)}
                     fill={col}
-                    fontSize={sq * 0.9}
+                    fontSize={fs(0.9)}
                     fontWeight={700}
                     stroke="#000"
                     strokeWidth={sw}

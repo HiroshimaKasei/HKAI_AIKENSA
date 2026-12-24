@@ -90,6 +90,11 @@ def no_paths(ctx: Ctx, v: Any) -> Any:
 MODELS_PAGE = "モデル管理 (Models) page"
 
 
+def part_ok(row: dict[str, Any]) -> bool:
+    """A row of ``part_status``: models ready and seen by its cameras."""
+    return bool(row["ready"]) and row["camera_problem"] is None
+
+
 def part_problems(row: dict[str, Any]) -> list[str]:
     """Why a part is not ready, from a row of ``part_status``; what is missing and where to put it right."""
     if not row["valid"]:
@@ -99,6 +104,8 @@ def part_problems(row: dict[str, Any]) -> list[str]:
     if none:
         out.append(f"no AI model linked to: {', '.join(none)} (link one on the {MODELS_PAGE})")
     out += [f"AI model {m['name']}: {m['problem']}" for m in row["models"] if m["status"] == "error"]
+    if row["camera_problem"]:
+        out.append(f"cameras: {row['camera_problem']['text']}")
     return out + row["class_messages"]
 
 

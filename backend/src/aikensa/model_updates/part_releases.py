@@ -53,7 +53,7 @@ from aikensa.engine.part_settings import GAUGE_FIELDS, PartRegions, gauge_values
 from aikensa.engine.runner import compile_recipe
 from aikensa.model_updates import settings as cfg
 from aikensa.model_updates.release import SHA, UpdateError, sign, verify_text
-from aikensa.model_updates.service import read_text
+from aikensa.model_updates.service import read_bytes, read_text
 from aikensa.model_updates.sources import Source, open_source
 
 log = logging.getLogger(__name__)
@@ -310,7 +310,7 @@ class PartUpdates:
         if not s.source or not f.is_file() or self._load_state(s.source).number == 0:
             return None
         try:
-            return self._parse(f.read_bytes(), s.publishers)
+            return self._parse(read_bytes(f), s.publishers)
         except UpdateError:
             return None
 

@@ -7,7 +7,7 @@ This manual is for the engineers who install, set up and maintain AIKENSA: the P
 ### How it works
 
 1. One to eight cameras (DFK 33UX178, 3072×2048) take a picture of the part.
-2. Each image is corrected for lens distortion, then merged by a homography onto one **canvas** (6751×3638 px, in the template board's coordinates). With more cameras, every **camera set** can have a canvas of its own.
+2. Each image is corrected for lens distortion, then merged by a homography onto one **canvas** (in the template board's coordinates: 6751×3638 px for two cameras, 24012×2362 px for eight in a row). Every **camera set** has a canvas of its own.
 3. The part image is cut from the canvas with the part's **crop area**.
 4. The part's **recipe** (steps such as detection, classification and pitch measurement) runs on the part image and gives OK / NG / RECHECK.
 5. The result is stored in this PC's database and image folder, and sent to MySQL (the central server).
@@ -113,7 +113,7 @@ The checklist for bringing a new PC into service. Work from top to bottom. The s
 
 1. Install and start AIKENSA. The first start creates this PC's station file (`data\station\station.yaml`) from the "Production line (2 IC4 cameras + SiO)" template.
 2. When "Give this PC a station name" appears, enter the name on Setup → 1. This PC.
-3. If the machine does not have two cameras, change the **Number of cameras** first (AIKENSA restarts). Then assign the cameras ([Cameras](#cameras)).
+3. Decide the **Number of cameras** (it is locked from then on). AIKENSA restarts if it is not two. Then assign the cameras ([Cameras](#cameras)).
 4. Do the lens calibration and the homography ([Calibration](#calibration)).
 5. Export a part package on the source PC and import it on this PC ([Export / import](#transfer)). If the models are published, a small package without AI models is enough: enter an access key for this PC on [Settings → Model updates](#updates) and the models are downloaded automatically.
 6. On [Models](#models), check that every part is "Ready".
@@ -149,6 +149,36 @@ Common behaviour of most cards:
 
 ![Settings → Cameras](img/e-settings-cameras.jpg)
 
+**Number of cameras and camera sets**: decide first how many cameras this PC uses.
+
+![Number of cameras and camera sets](img/e-camera-sets.jpg)
+
+1. Set the **Number of cameras** (1 to 8), with names if you like (e.g. front 1).
+2. A **camera set** is a group of cameras that are merged together. Every set has its own canvas, its own template board and its own homographies. If everything goes into one picture, keep the set "Main". For separate views, such as front and back, use **Add a camera set**. A camera may be in two sets (its lens is calibrated once, for both).
+3. The **Template board** that fits the number is chosen for you ([list of boards](#calibration)). Print the **PDF to print** in its true size and enter the size measured with a ruler under **Measured square**.
+4. Press **Save and restart**; a question shows what will happen. If the present number is right, press **Use this number**.
+5. After the restart, choose the serial numbers of the added cameras under Camera roles below. Calibrate the lens of every new camera and the homography of every new set ([Calibration](#calibration)).
+6. Each part says which set it is inspected with: Parts & recipes → Area & windows → **Camera set used** (shown when there are two or more sets). Check the crop after changing it.
+
+**Locked number**: once chosen, the number and the sets are locked. To change them:
+
+![The question before unlocking](img/e-camera-unlock.jpg)
+
+1. Press **Change (unlock)**, read the warning, tick the box and press **Unlock**. It locks itself again after 15 minutes, when you save, or with **Lock**.
+2. Change the number or the sets and press **Save and restart**. Before anything is saved, you see how many parts go on working, and every part, inspection layout and daily check that cannot be inspected any more, with the reason.
+
+![Parts that cannot be inspected any more](img/e-camera-change.jpg)
+
+> [!WARNING] After a change, the parts made so far might not work properly
+> - **More cameras**: a set that parts use stays as it is, and a new set that merges all cameras is added for you. The parts made so far do not change. A set on a long board grows in length with everything in its place.
+> - **Fewer cameras**: a part whose camera is gone is not inspected, so that it is never judged wrong. The part list shows "Cameras not ready".
+> - **Going back**: unlock and choose **Put an earlier setup back**. Number, sets and boards are as before, and parts and calibrations work again (the last 5 setups are kept).
+
+> [!NOTE]
+> - The daily-check gauge measures the "Main" set only. There is no daily check for other sets yet.
+> - When the number is reduced, the settings and calibration of the unused cameras are kept.
+> - Several 3072×2048 cameras need separate USB3 controllers. On a single one the images lag or drop out.
+
 **Camera roles**: choose by serial number which physical camera is cam1, cam2 and so on.
 
 1. Check that "Connected cameras" lists as many DFK 33UX178 as you use, marked as supported.
@@ -162,21 +192,6 @@ Common behaviour of most cards:
 > - Changing the 180° rotation converts the calibration exactly: no recalibration is needed.
 > - After **replacing** a camera, assign the new serial and redo the lens calibration and the homography.
 > - Only the DFK 33UX178 (3072×2048) can be used. Other models are shown as not supported.
-
-**Number of cameras and camera sets**: further down on the same page.
-
-![Number of cameras and camera sets](img/e-camera-sets.jpg)
-
-1. Set the **Number of cameras** (1 to 8), with names if you like (e.g. front 1).
-2. A **camera set** is a group of cameras that are merged together. Every set has its own canvas and its own homographies. If everything goes into one picture, keep the set "Main". For separate views, such as front and back, use **Add a camera set**. A camera may be in two sets (its lens is calibrated once, for both).
-3. Press **Save and restart**. After the restart, choose the serial numbers of the added cameras under Camera roles above.
-4. Calibrate the lens of every new camera and the homography of every new set ([Calibration](#calibration)).
-5. Each part says which set it is inspected with: Parts & recipes → Area & windows → **Camera set used** (shown when there are two or more sets). Check the crop after changing it.
-
-> [!NOTE]
-> - The daily-check gauge measures the "Main" set only. There is no daily check for other sets yet.
-> - When the number is reduced, the settings and calibration of the unused cameras are kept.
-> - Several 3072×2048 cameras need separate USB3 controllers. On a single one the images lag or drop out.
 
 ### Image {#image}
 
@@ -503,9 +518,24 @@ Calibration turns the camera images into one undistorted canvas. With two or mor
 | Board | Size | Used for |
 |---|---|---|
 | Small ChArUco board | 24×16 squares, DICT_4X4_250, A3 | Lens calibration (per camera) |
-| Large template board | 30×20 squares, DICT_APRILTAG_36H10, about A1 | Homography (on the jig) |
+| Template board | Depends on the number of cameras (next table) | Homography (on the jig) |
 
-Make a printable image with `backend\.venv\Scripts\python.exe -m aikensa calib board out.png --board template`.
+| Cameras in one set | Template board | Printed size (the pattern) |
+|---|---|---|
+| 1 | The A3 board of the lens calibration | 310×206 mm (squares of 12.9 mm) |
+| 2 | A1 board, 30×20 squares, DICT_APRILTAG_36H10 | 840×560 mm (squares of 28 mm) |
+| 3 | Long board, 44×16 squares, DICT_APRILTAG_36H10 | 1320×480 mm (squares of 30 mm) |
+| 4 | Long board, 64×16 squares | 1920×480 mm |
+| 5 | Long board, 83×16 squares | 2490×480 mm |
+| 6 / 7 / 8 | Long board XL, 102 / 122 / 141×16 squares | 3060 / 3660 / 4230×480 mm |
+
+Save the file to print with **PDF to print**, on the homography tab or in Settings → Cameras.
+
+> [!NOTE] Having a board printed
+> - Print at **100 % (true size)**, black on matt white, on a flat plate that does not bend. A long board is best one plate; if it has a joint, nothing may shift there.
+> - Measure a square with a ruler (measure 10 squares and divide by 10) and enter it in Settings → Cameras under **Measured square**.
+> - The board for 5 cameras also works for sets of 3 and 4. The one for 6 to 8 cameras is numbered differently and is a print of its own.
+> - Print a replacement with squares of the same size. With another size, the crops and mm/px of the parts made so far no longer fit.
 
 ### 1. Lens (per camera)
 
@@ -535,7 +565,7 @@ Main reasons a view is refused:
 
 ![Homography](img/e-calib-homography.jpg)
 
-1. Lay the large template board flat on the jig, with no creases and no lifted corners.
+1. Lay the template board flat on the jig, with no creases and no lifted corners. A long board lies along the row of cameras.
 2. Put the **red square (origin, column 1 / row 1)** at the top left, as in the placement guide. A board turned 180° swaps left and right in the merged image.
 3. In each camera's live view, line the board's outer edge up with the yellow dashed outline. Neighbouring cameras must see some of the same columns.
 4. Press **Test board detection** for each camera and check "Board orientation OK."

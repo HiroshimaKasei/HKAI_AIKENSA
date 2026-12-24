@@ -112,6 +112,21 @@ class CalibrationStore:
             self._parsed.pop(path, None)
         return raw
 
+    def stamp(self, profile: str, cameras: list[str], part: str | None) -> tuple[tuple[int, int] | None, ...]:
+        """Changes whenever a file changes that decides where these cameras look on the profile's canvas."""
+
+        def one(path: Path) -> tuple[int, int] | None:
+            try:
+                st = path.stat()
+            except FileNotFoundError:
+                return None
+            return st.st_mtime_ns, st.st_size
+
+        files = [self.profile_path(profile), *(self.intrinsics_path(c) for c in cameras)]
+        if part is not None:
+            files.append(self.part_adjust_path(part))
+        return tuple(one(f) for f in files)
+
     def load_intrinsics(self, camera_id: str) -> IntrinsicsRecord | None:
         raw = self._read(self.intrinsics_path(camera_id))
         return None if raw is None else IntrinsicsRecord.model_validate(raw)

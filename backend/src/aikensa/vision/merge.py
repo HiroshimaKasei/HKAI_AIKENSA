@@ -39,6 +39,23 @@ def _translation(dx: float, dy: float) -> np.ndarray:
     return np.array([[1, 0, dx], [0, 1, dy], [0, 0, 1]], np.float64)
 
 
+def footprint(h: np.ndarray, size: tuple[int, int], lens: Lens | None, n: int = 32) -> np.ndarray:
+    """Outline of a camera image on the canvas, (4n, 2): the image border, distorted as the lens does it."""
+    w, hh = size
+    t = np.linspace(0, 1, n, endpoint=False)
+    edge = np.concatenate(
+        [
+            np.c_[t * (w - 1), np.zeros(n)],
+            np.c_[np.full(n, w - 1), t * (hh - 1)],
+            np.c_[(1 - t) * (w - 1), np.full(n, hh - 1)],
+            np.c_[np.zeros(n), (1 - t) * (hh - 1)],
+        ]
+    )
+    if lens is not None:
+        edge = lens.undistort_points(edge)
+    return cv2.perspectiveTransform(edge.reshape(-1, 1, 2), h).reshape(-1, 2)
+
+
 @dataclass
 class _Plan:
     warp: CameraWarp
@@ -79,8 +96,8 @@ class CanvasMerger:
             lens = w.lens.scaled(f) if (w.lens is not None and f != 1.0) else w.lens
             src_size = (round(w.image_size[0] * f), round(w.image_size[1] * f))
             h_eff = s_out @ _translation(dx, dy) @ w.homography @ np.linalg.inv(_scale_matrix(f))
-            footprint = self._footprint(h_eff, src_size, lens)
-            roi = self._roi(footprint)
+            outline = footprint(h_eff, src_size, lens)
+            roi = self._roi(outline)
             if roi is None:
                 continue  # camera not on the canvas at all
             x, y, rw, rh = roi
@@ -88,27 +105,11 @@ class CanvasMerger:
             dist = lens.dist_coeffs if lens is not None else None
             p = _translation(-x, -y) @ h_eff @ k
             m1, m2 = cv2.initUndistortRectifyMap(k, dist, np.eye(3), p, (rw, rh), cv2.CV_16SC2)
-            self._plans.append(_Plan(w, src_size, roi, m1, m2, footprint))
+            self._plans.append(_Plan(w, src_size, roi, m1, m2, outline))
         if not self._plans:
             raise MergeError("no camera image lands on the canvas - check the homographies")
 
     # -- geometry --------------------------------------------------------------------------------
-    @staticmethod
-    def _footprint(h: np.ndarray, size: tuple[int, int], lens: Lens | None, n: int = 32) -> np.ndarray:
-        w, hh = size
-        t = np.linspace(0, 1, n, endpoint=False)
-        edge = np.concatenate(
-            [
-                np.c_[t * (w - 1), np.zeros(n)],
-                np.c_[np.full(n, w - 1), t * (hh - 1)],
-                np.c_[(1 - t) * (w - 1), np.full(n, hh - 1)],
-                np.c_[np.zeros(n), (1 - t) * (hh - 1)],
-            ]
-        )
-        if lens is not None:
-            edge = lens.undistort_points(edge)
-        return cv2.perspectiveTransform(edge.reshape(-1, 1, 2), h).reshape(-1, 2)
-
     def _roi(self, footprint: np.ndarray) -> tuple[int, int, int, int] | None:
         W, H = self.size
         fp = footprint[np.all(np.isfinite(footprint), axis=1)]

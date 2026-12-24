@@ -103,8 +103,8 @@ def import_legacy(
             store.save_profile(
                 HomographyProfile(
                     name=profile,
-                    canvas=station.calibration.canvas,
-                    template_board=station.calibration.template_board,
+                    canvas=station.calibration.canvas_of(profile),
+                    template_board=station.calibration.board_of(profile),
                     updated_at=now,
                     cameras=entries,
                 )

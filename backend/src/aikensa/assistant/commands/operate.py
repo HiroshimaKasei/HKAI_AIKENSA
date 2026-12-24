@@ -33,6 +33,7 @@ REFUSED = {
     "no_inspector": "no employee number is entered; every result must say who inspected it",
     "interlock": "the PLC does not allow it now (its 検査許可 input is off)",
     "part_refused": "the PLC asked for a part that could not be selected: select the part again first",
+    "cameras": "a camera this part needs is missing or not calibrated: an engineer looks at セットアップ",
     "layout_invalid": "the inspection layout cannot be used: an engineer corrects it in the 検査ビルダー",
     "daily_check": "the 日常点検 (daily check with the gauge) is too old or not OK: do it on 日常点検 first",
 }

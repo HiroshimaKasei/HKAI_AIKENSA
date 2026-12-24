@@ -181,6 +181,7 @@ What a card shows:
 - **LH left / RH right**: the side. The line on the left of the card has the same colour.
 - **Grey badge** (e.g. 090P): the variant of the part.
 - **AI model not ready** (orange): the AI models of this part are not ready. You can select it, but it will not be inspected correctly. Call an engineer.
+- **Cameras not ready** (red): a camera this part needs cannot be used. It is not inspected. Call an engineer.
 - **Recipe error** (red text, the card is faded): the part has a setting error and cannot be selected. Call an engineer.
 
 > [!IMPORTANT] LH and RH are different parts

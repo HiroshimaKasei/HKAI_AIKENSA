@@ -66,6 +66,11 @@ class AppPaths:
         return self.config_dir / "reasons.yaml"
 
     @property
+    def calibration_boards_file(self) -> Path:
+        """The template boards that can be chosen for a camera set."""
+        return self.config_dir / "calibration_boards.yaml"
+
+    @property
     def models_config_dir(self) -> Path:
         return self.config_dir / "models"
 

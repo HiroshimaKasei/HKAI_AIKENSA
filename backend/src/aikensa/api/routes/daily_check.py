@@ -18,6 +18,7 @@ from fastapi.concurrency import run_in_threadpool
 from aikensa.api.deps import AppState, get_state
 from aikensa.api.routes.parts import _call, _geometry, _insp
 from aikensa.api.schemas import DailyCheckOut, DailyGateOut, DailyLastOut, DailyPositionOut, DailyRuleIn
+from aikensa.domain.calibration import DEFAULT_SET
 from aikensa.engine.part_settings import rect_windows
 from aikensa.engine.runner import pitch_spec
 from aikensa.runtime.daily_gate import other_models
@@ -46,7 +47,7 @@ router = APIRouter(tags=["daily-check"])
 def daily_check(state: AppState) -> DailyCheckOut:
     insp = _insp(state)
     prod = state.runtime.production
-    canvas = state.runtime.calibration.cfg.canvas
+    canvas = state.runtime.calibration.cfg.canvas_of(DEFAULT_SET)
     size = (canvas.width, canvas.height)
     infos = [i for i in insp.library.infos() if i.kind == "daily_check" and prod.enabled(i.id)]
     if not infos:

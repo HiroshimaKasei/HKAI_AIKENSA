@@ -39,7 +39,7 @@ def make(root: Path) -> AppPaths:
     (root / "config" / "stations" / "devx.yaml").write_text(SIM, encoding="utf-8")
     (root / "config" / "stations" / "23go.yaml").write_text(OLD, encoding="utf-8")
     shutil.copytree(REPO_ROOT / "config" / "station_templates", root / "config" / "station_templates")
-    for f in ("reasons.yaml", "sounds/sounds.yaml"):
+    for f in ("reasons.yaml", "sounds/sounds.yaml", "calibration_boards.yaml"):
         (root / "config" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO_ROOT / "config" / f, root / "config" / f)
     (root / "data").mkdir()

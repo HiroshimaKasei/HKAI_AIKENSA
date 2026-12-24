@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 import numpy as np
 
-from aikensa.calibration.service import CalibrationService
+from aikensa.calibration.service import CalibrationService, CropProblem
 from aikensa.core import secrets
 from aikensa.core.events import EventBus
 from aikensa.core.paths import AppPaths
@@ -62,11 +62,12 @@ from aikensa.results.mysql_writer import MySqlCredentials, MySqlWriter, resolve_
 from aikensa.results.store import ResultStore
 from aikensa.results.summary import summarize
 from aikensa.runtime.acquisition import AcquisitionService
+from aikensa.runtime.camera_lock import CameraLock
 from aikensa.runtime.daily_gate import DailyGate
 from aikensa.runtime.dio import DioController
 from aikensa.runtime.gpu_priority import GpuPriority
 from aikensa.runtime.image_retention import ImageRetention
-from aikensa.runtime.layouts import LayoutStore
+from aikensa.runtime.layouts import LayoutStore, canvas_quad
 from aikensa.runtime.local_settings import (
     cameras_away,
     load_brightness,
@@ -137,6 +138,7 @@ class StationRuntime:
         self.mysql = MySqlWriter(self.results, self.config.mysql, creds, machine_no=self._machine_no)
         self.dio = DioController(self)  # what the PLC inputs do and what the outputs tell
         self.layouts = LayoutStore(self)  # 検査レイアウト: several parts with one press
+        self.camera_lock = CameraLock(self._cameras_decided)  # the number of cameras, once it is chosen
         self.gpu = GpuPriority()  # inspections first; the local AI assistant steps aside
         self.production = ProductionController(self, self.results, self.images_root)
         # 日常点検 before inspecting (Settings page, off by default): 検査 is refused when it is too old
@@ -180,6 +182,19 @@ class StationRuntime:
             self.production.warm_up(part)
         log.info("station '%s' started: %d camera(s), I/O=%s", self.config.id, len(cams), io_cfg.driver)
         self.bus.publish("station.started", station=self.config.id)
+
+    def _cameras_decided(self) -> bool:
+        """From the file: the choice counts at once, not only after the restart."""
+        try:
+            return base_station(self.paths, self.config.id).cameras_decided
+        except (ValueError, OSError, KeyError):
+            return True
+
+    def crop_problem(self, part: str) -> CropProblem | None:
+        """Why the cameras of this PC do not see the whole crop of a part (None = they do, or nothing is
+        known to be missing). Such a part is not inspected."""
+        image = self.inspector.recipe(part).image
+        return self.calibration.crop_problem(image.calibration_profile, canvas_quad(image), part)
 
     def start_naming(self) -> None:
         """Older part files name their clips by class id: names from now on (reads checkpoints the first

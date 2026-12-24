@@ -1,0 +1,62 @@
+# Printed boards for the homography (校正 → 2. ホモグラフィ), by number of cameras. A camera set (カメラ構成) takes one of them
+# on 設定 → カメラ and keeps a copy of board + canvas in this PC's station file: a change here never moves a set in use.
+#
+#   cameras      the board is for sets of this many cameras (from, to). The board whose largest number is the smallest
+#                one that fits is suggested.
+#   square_mm    size of one printed square; the PDF is drawn with it. A replacement print must have the same size as the
+#                board before it, or every part's mm/px is wrong.
+#   page_mm      paper of the PDF (left out: the board with a margin)
+#   board        ChArUco pattern (OpenCV's new layout)
+#   canvas       merged picture for the largest number of cameras; board_origin_px = outer top-left corner of the board
+#     camera_step_px   cameras in one row: from one camera to the next. With fewer cameras the canvas is shorter by it and
+#                fewer columns are printed, everything else stays in its place: a machine that grows from 3 to 5 cameras
+#                keeps its crops and homographies.
+boards:
+  # One camera: the lens board (A3) does for both calibrations. The scale of the canvas is that of the A1 board
+  # (28 mm / 171.7 px = 0.163 mm/px), so parts and models of both kinds of machine look alike.
+  - key: a3
+    label:
+      ja: A3 ボード (レンズ用と同じ)
+      en: A3 board (the lens board)
+      id: Papan A3 (sama dengan papan lensa)
+    cameras: [1, 1]
+    square_mm: 12.9
+    page_mm: [420, 297]
+    board: {dictionary: DICT_4X4_250, squares: [24, 16], square_length: 0.025, marker_length: 0.020, min_corners: 20}
+    canvas: {width: 4000, height: 2700, board_origin_px: [1050.8, 717.2], square_px: 79.1}
+
+  # Two cameras: board and canvas of the legacy machines (2・3・7号機), homography_template_border.png.
+  - key: a1
+    label:
+      ja: A1 ボード (2 台用)
+      en: A1 board (2 cameras)
+      id: Papan A1 (2 kamera)
+    cameras: [1, 2]
+    square_mm: 28.0
+    board: {dictionary: DICT_APRILTAG_36H10, squares: [30, 20], square_length: 0.030, marker_length: 0.025, min_corners: 20}
+    canvas: {width: 6751, height: 3638, board_origin_px: [799.3, 101.296], square_px: 171.6976}
+
+  # Three to five cameras in one row: board and canvas of the 5-camera machine (aikensa_fcam, homography_template_border.png:
+  # 83 x 16 squares on 15402 x 2362 px). Its cameras stand 2870 px (0.58 m) apart.
+  - key: row5
+    label:
+      ja: 横長ボード (3〜5 台用)
+      en: Long board (3 to 5 cameras)
+      id: Papan panjang (3 sampai 5 kamera)
+    cameras: [3, 5]
+    square_mm: 30.0
+    board: {dictionary: DICT_APRILTAG_36H10, squares: [83, 16], square_length: 0.030, marker_length: 0.025, min_corners: 20}
+    canvas: {width: 15402, height: 2362, board_origin_px: [1573.739, -0.768], square_px: 147.6208, camera_step_px: 2870}
+
+  # Up to eight cameras in one row: the same squares, distances and canvas as the board above, only longer. A print of its
+  # own: the numbers of the markers depend on the length of the board. The canvas px mean the same places on both, so a
+  # machine that grows from 5 to 8 cameras keeps its crops; the homographies are made again with the new board.
+  - key: row8
+    label:
+      ja: 横長ボード・長 (6〜8 台用)
+      en: Long board XL (6 to 8 cameras)
+      id: Papan panjang XL (6 sampai 8 kamera)
+    cameras: [3, 8]
+    square_mm: 30.0
+    board: {dictionary: DICT_APRILTAG_36H10, squares: [141, 16], square_length: 0.030, marker_length: 0.025, min_corners: 20}
+    canvas: {width: 24012, height: 2362, board_origin_px: [1573.739, -0.768], square_px: 147.6208, camera_step_px: 2870}

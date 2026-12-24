@@ -437,6 +437,9 @@ export function SettingsPage() {
           </Card>
         </Tabs.Panel>
         <Tabs.Panel value="cameras" style={panel}>
+          <Box mb="md">
+            <CameraLayoutCard />
+          </Box>
           {q.data && (
             <Box
               style={{
@@ -450,9 +453,6 @@ export function SettingsPage() {
               <DevicesCard data={q.data} />
             </Box>
           )}
-          <Box mt="md">
-            <CameraLayoutCard />
-          </Box>
         </Tabs.Panel>
         <Tabs.Panel value="image" style={fit ? fillStyle() : undefined}>
           {q.data && <CameraControlsCard cameras={q.data.cameras} fit={fit} />}

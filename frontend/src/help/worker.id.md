@@ -181,6 +181,7 @@ Isi sebuah kartu:
 - **LH kiri / RH kanan**: sisi. Garis di kiri kartu berwarna sama.
 - **Lencana abu-abu** (mis. 090P): varian part.
 - **Model AI belum siap** (oranye): model AI untuk part ini belum siap. Anda dapat memilihnya, tetapi part tidak akan diinspeksi dengan benar. Panggil engineer.
+- **Kamera belum siap** (merah): kamera yang dibutuhkan part ini tidak bisa dipakai. Part tidak diinspeksi. Panggil engineer.
 - **Error resep** (teks merah, kartu tampak pudar): part memiliki kesalahan pengaturan dan tidak dapat dipilih. Panggil engineer.
 
 > [!IMPORTANT] LH dan RH adalah part yang berbeda

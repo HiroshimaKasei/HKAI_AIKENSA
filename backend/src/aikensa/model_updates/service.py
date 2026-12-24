@@ -97,15 +97,19 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def read_text(f: Path) -> str:
-    """A small state file that another thread may be replacing just now (Windows refuses to open a file
-    during ``os.replace``): try again for a moment."""
-    for _ in range(40):
+def read_bytes(f: Path) -> bytes:
+    """Read a file another thread may be replacing at the same moment (Windows then refuses the reader)."""
+    for _ in range(50):
         try:
-            return f.read_text("utf-8")
+            return f.read_bytes()
         except PermissionError:
-            time.sleep(0.025)
-    return f.read_text("utf-8")
+            time.sleep(0.02)
+    return f.read_bytes()
+
+
+def read_text(f: Path) -> str:
+    """The same for a text file (UTF-8)."""
+    return read_bytes(f).decode("utf-8")
 
 
 def _write(f: Path, data: bytes) -> None:
@@ -170,7 +174,7 @@ class ModelUpdates:
         if self._load_state(s.source).number == 0:  # it came from another repository
             return None
         try:
-            return verify(self._release_file.read_bytes(), s.publishers)
+            return verify(read_bytes(self._release_file), s.publishers)
         except UpdateError:
             return None
 

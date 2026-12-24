@@ -78,7 +78,7 @@ more simple. The setting could be made only for the daily inspection."
 | Cameras, lens / homography, PLC timing, MySQL | per PC | per PC (unchanged) |
 
 * **Why this holds:** after calibration the canvas *is* the printed template board (fixed mm per px), the same on
-  every machine. A crop is a place on the jig, not a property of the PC. One value, one place to look, one
+  every machine with the same board (UNIVERSAL_PLAN.md §3.1: 2 cameras = A1, a row of 3–8 = the long boards). A crop is a place on the jig, not a property of the PC. One value, one place to look, one
   undo history, and a part package / git carries everything.
 * **Cost:** 2号機 and 3号機 run the same part files, so one crop must fit both machines: draw it with a margin
   and check on each PC with the 検出ビューア. If a machine needs a different crop, its calibration is off: fix
@@ -888,7 +888,7 @@ The first plan with what was built: cameras, image, PLC and access are as below;
 | Section | Settings | Apply |
 |---|---|---|
 | **General** | station name, UI language, theme, operator screen layout, idle timeout of Engineer mode | live |
-| **Cameras** | number of cameras (1–8), camera sets (カメラ構成), which serial is cam1 … cam8, frame rate, rotate 180°, test snapshot | reconnect; number and sets: restart |
+| **Cameras** | number of cameras (1–8), camera sets (カメラ構成) and their template boards, locked once chosen (UNIVERSAL_PLAN.md §3.2); which serial is cam1 … cam8, frame rate, rotate 180°, test snapshot | reconnect; number and sets: restart |
 | **Image** (画質) | exposure, gain, white balance … per camera with live view, up to 4 cameras side by side; matching white and brightness on one white area | live |
 | **I/O / PLC** | protocol (SiO / Modbus TCP / SLMP), address, a function for every input and output, connection test (reads only), button timing. No output test | reconnect |
 | **Calibration** | intrinsic board, template board (dictionary, squares, printed size), canvas, profiles list, thresholds; links to the calibration wizard | live (re-validates profiles) |
@@ -922,7 +922,7 @@ set on the Settings page.
 |---|---|---|---|
 | Station templates (hardware kinds) | `config/station_templates/<kind>.yaml` | yes | developer (a new kind of machine = a new file, no code) |
 | **This PC's station** | `data/station/station.yaml` | no (per PC) | created automatically; named on セットアップ, edited on 設定 |
-| Development stations | `config/stations/dev.yaml`, `devcalib.yaml`, `dev8.yaml` (8 cameras, 2 camera sets) | yes | only with `--station` (simulators, tests) |
+| Development stations | `config/stations/dev.yaml`, `devcalib.yaml`, `dev8.yaml` (8 cameras, 2 camera sets), `devrow.yaml` (8 cameras in one row) | yes | only with `--station` (simulators, tests) |
 
 1. **Templates.** `ic4x2-sio` (today's lines: 2 × IC4 3072×2048, SiO, MySQL on, cuda) and `simulated` (synthetic
    camera + sim I/O). A template has a display name (ja / en) and the hardware sections of the station schema;
@@ -995,7 +995,7 @@ each step's state read from the PC, each with a link to where it is done:
 
 1. **この PC** — name of the station, kind of machine.
 2. **Install** — `scripts\setup.ps1`; the GPU must run (`aikensa ml check`; without it inspection is slow).
-3. **Cameras** — 設定 → カメラ: how many (1–8), which serial is cam1 … cam8, 180° rotation, fps, camera sets; all running.
+3. **Cameras** — 設定 → カメラ: how many (1–8; locked from then on), which serial is cam1 … cam8, 180° rotation, fps, camera sets; all running.
 4. **Lens calibration** — per camera (キャリブレーション → 1).
 5. **Homography** — the cameras of every camera set onto its canvas (→ 2).
 6. **Parts** — import parts + models (品番・レシピ管理 → エクスポート / インポート); every part's AI models

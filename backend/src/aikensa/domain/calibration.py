@@ -7,7 +7,8 @@ Two different ChArUco boards are involved — do not mix them up:
 * **template board** — large board (legacy: A1, 30x20 squares, DICT_APRILTAG_36H10) lying on the
   inspection jig, seen by *every* camera of a camera set. Its corners have fixed positions on the **canvas**
   (the legacy ``homography_template_border.png``, 6751x3638 px), so each camera gets a homography
-  camera-px -> canvas-px and the images of the set merge into one.
+  camera-px -> canvas-px and the images of the set merge into one. Which board fits how many cameras is in
+  ``config/calibration_boards.yaml`` (:class:`BoardOption`); a camera set keeps its own board and canvas.
 
 ``square_length`` / ``marker_length`` define the board *layout* (only their ratio and the grid matter
 for detection). ``printed_square_mm`` is the physical size of a printed square, measured with a ruler;
@@ -16,10 +17,13 @@ it is only used to report mm/px.
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from aikensa.domain.recipe import LocalizedText
 
 
 class _Strict(BaseModel):
@@ -47,6 +51,17 @@ class BoardSpec(_Strict):
             raise ValueError("marker_length must be smaller than square_length")
         return self
 
+    def same_layout(self, other: BoardSpec) -> bool:
+        """The same printed pattern: a corner id means the same corner. The measured size of a square and the
+        number of corners asked for do not matter."""
+        return (self.dictionary, self.squares, self.legacy_pattern) == (
+            other.dictionary,
+            other.squares,
+            other.legacy_pattern,
+        ) and math.isclose(
+            self.marker_length / self.square_length, other.marker_length / other.square_length, rel_tol=1e-6
+        )
+
     @property
     def corner_count(self) -> int:
         return (self.squares[0] - 1) * (self.squares[1] - 1)
@@ -68,6 +83,20 @@ class CanvasSpec(_Strict):
     height: int = Field(gt=0)
     board_origin_px: tuple[float, float] = Field(description="Outer top-left corner of the board")
     square_px: float = Field(gt=0)
+    camera_step_px: float | None = Field(
+        None,
+        gt=0,
+        description="Cameras in one row: distance from one camera to the next (placement guide; the canvas "
+        "of fewer cameras is shorter by it). None = the width is split evenly between the cameras",
+    )
+
+    def same_place(self, other: CanvasSpec) -> bool:
+        """The same canvas px mean the same place of the board: homographies and crops fit both. The canvas
+        may be longer or shorter."""
+        return math.isclose(self.square_px, other.square_px, abs_tol=1e-6) and all(
+            math.isclose(a, b, abs_tol=1e-3)
+            for a, b in zip(self.board_origin_px, other.board_origin_px, strict=True)
+        )
 
 
 # Legacy values (AIKENSA7GO cameracalibrate.py / arucoBoard_Calibration.ipynb / generateHomography.ipynb).
@@ -102,6 +131,13 @@ class IntrinsicsOptions(_Strict):
 class HomographyOptions(_Strict):
     ransac_threshold_px: float = Field(5.0, gt=0, description="Legacy: cv2.RANSAC, 5.0")
     max_rms_px: float = Field(1.5, gt=0, description="Canvas px; above this the result is flagged as poor")
+    max_unseen: float = Field(
+        0.01,
+        ge=0,
+        lt=1,
+        description="Share of a part's crop no calibrated camera needs to see. More, while a camera of the "
+        "set is missing or not calibrated: the part is not inspected",
+    )
 
 
 DEFAULT_SET = "default"
@@ -121,6 +157,9 @@ class CameraSet(_Strict):
         min_length=1, max_length=MAX_CAMERAS, description="Drawn in this order (later over earlier)"
     )
     canvas: CanvasSpec | None = Field(None, description="Own canvas (None = calibration.canvas)")
+    template_board: BoardSpec | None = Field(
+        None, description="Own template board (None = calibration.template_board)"
+    )
 
     @field_validator("name")
     @classmethod
@@ -135,6 +174,49 @@ class CameraSet(_Strict):
         if len(set(v)) != len(v):
             raise ValueError("a camera is in the set twice")
         return v
+
+
+class BoardOption(_Strict):
+    """A printed template board that can be chosen for a camera set (``config/calibration_boards.yaml``)."""
+
+    key: str = Field(pattern=r"^[a-z0-9_-]{1,32}$")
+    label: LocalizedText
+    cameras: tuple[int, int] = Field(description="For sets of this many cameras (from, to)")
+    square_mm: float = Field(gt=0, description="Size of a printed square (the PDF is drawn with it)")
+    page_mm: tuple[float, float] | None = Field(
+        None, description="Paper of the PDF, width x height (None = the board with a margin)"
+    )
+    board: BoardSpec
+    canvas: CanvasSpec = Field(description="Canvas of the largest number of cameras")
+
+    @model_validator(mode="after")
+    def _check(self) -> BoardOption:
+        lo, hi = self.cameras
+        if not 1 <= lo <= hi <= MAX_CAMERAS:
+            raise ValueError(f"board '{self.key}': cameras must be two numbers from 1 to {MAX_CAMERAS}")
+        if self.canvas_for(lo).width <= self.canvas.board_origin_px[0] or self.columns_for(lo) < 3:
+            raise ValueError(f"board '{self.key}': camera_step_px leaves no board for {lo} camera(s)")
+        return self
+
+    def fits(self, n: int) -> bool:
+        return self.cameras[0] <= n <= self.cameras[1]
+
+    def _less(self, n: int) -> float:
+        """Canvas px a row of ``n`` cameras is shorter than the longest one."""
+        return max(0, self.cameras[1] - n) * (self.canvas.camera_step_px or 0.0)
+
+    def canvas_for(self, n: int) -> CanvasSpec:
+        """Same place, only shorter for fewer cameras: adding one later moves no crop and no homography."""
+        return self.canvas.model_copy(update={"width": round(self.canvas.width - self._less(n))})
+
+    def columns_for(self, n: int) -> int:
+        """How many columns have to be printed for ``n`` cameras (from the left)."""
+        return min(
+            self.board.squares[0], round(self.board.squares[0] - self._less(n) / self.canvas.square_px)
+        )
+
+    def board_for_set(self) -> BoardSpec:
+        return self.board.model_copy(update={"printed_square_mm": self.square_mm})
 
 
 class CalibrationConfig(_Strict):
@@ -186,6 +268,11 @@ class CalibrationConfig(_Strict):
     def camera_set(self, name: str) -> CameraSet | None:
         return next((s for s in self.camera_sets if s.name == name), None)
 
+    def set_cameras(self, name: str, all_cameras: list[str]) -> list[str]:
+        """The cameras merged by a profile / camera set, in drawing order."""
+        s = self.camera_set(name)
+        return list(s.cameras if s is not None else self.merge_cameras or all_cameras)
+
     @property
     def profile_names(self) -> list[str]:
         """Every homography profile: the listed ones, then the camera sets'."""
@@ -195,6 +282,11 @@ class CalibrationConfig(_Strict):
         """The canvas a profile / camera set is merged on."""
         s = self.camera_set(name)
         return s.canvas if s is not None and s.canvas is not None else self.canvas
+
+    def board_of(self, name: str) -> BoardSpec:
+        """The template board a profile / camera set is calibrated with."""
+        s = self.camera_set(name)
+        return s.template_board if s is not None and s.template_board is not None else self.template_board
 
 
 # --------------------------------------------------------------------------------------------
@@ -258,6 +350,11 @@ class HomographyProfile(_Record):
     template_board: BoardSpec | None = None
     updated_at: datetime
     cameras: dict[str, HomographyCamera] = {}
+    taken_out: dict[str, list[tuple[float, float]]] = Field(
+        {},
+        description="What a camera that is no longer in the set saw of the canvas (corners): a crop that "
+        "needs it is refused, also after the other cameras were calibrated again",
+    )
     adjust: dict[str, MergeAdjust] = Field(
         {},
         description="Manual per-camera correction on top of the calibrated homography (camera moved)",

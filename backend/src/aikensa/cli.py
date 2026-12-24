@@ -228,6 +228,7 @@ def config_check(
     (config/station_templates)."""
     from pydantic import ValidationError
 
+    from aikensa.calibration.board_options import load_board_options
     from aikensa.core.settings import load_settings
     from aikensa.domain.station import StationConfig, list_station_ids, load_station
     from aikensa.runtime import pc_station as pcs
@@ -255,6 +256,13 @@ def config_check(
             raise typer.Exit(0) from None
         checks.append((sid, lambda: pcs.base_station(paths, sid)))
     failed = 0
+    if all_:
+        try:
+            boards = [o.key for o in load_board_options(paths)]
+            typer.echo(f"OK    calibration boards   {', '.join(boards)}")
+        except (ValueError, OSError) as exc:
+            failed += 1
+            typer.echo(f"ERROR calibration boards: {exc}", err=True)
     for label, load in checks:
         try:
             cfg = load()
@@ -270,20 +278,39 @@ def config_check(
 
 @calib_app.command("board")
 def calib_board(
-    out: Annotated[Path, typer.Argument(help="PNG to write")],
+    out: Annotated[Path, typer.Argument(help="PNG to write, or PDF in the true size (with --key)")],
     board: Annotated[str, typer.Option(help="intrinsic | template")] = "intrinsic",
     px_per_square: Annotated[int, typer.Option(help="Pixels per square")] = 200,
     margin_squares: Annotated[float, typer.Option(help="White margin in squares")] = 1.0,
+    camera_set: Annotated[str, typer.Option(help="Camera set of the template board")] = "default",
+    key: Annotated[
+        str | None,
+        typer.Option(help="A board of config/calibration_boards.yaml as PDF: a3 | a1 | row5 | row8"),
+    ] = None,
+    cameras: Annotated[int | None, typer.Option(help="PDF: only the columns this many cameras need")] = None,
     station: StationOpt = None,
 ) -> None:
     """Printable image of a calibration board, exactly as configured for the station."""
+    from aikensa.calibration.board_options import load_board_options
+    from aikensa.core.settings import load_settings
     from aikensa.imageio import imwrite
     from aikensa.runtime.local_settings import load_effective_station
+    from aikensa.vision.board_pdf import board_pdf
     from aikensa.vision.boards import render_board
 
+    if key is not None:  # needs no station: the board can be ordered before the PC is set up
+        o = next((x for x in load_board_options(load_settings(station=station).paths) if x.key == key), None)
+        if o is None:
+            raise typer.BadParameter(f"unknown board '{key}' (config/calibration_boards.yaml)")
+        cols = o.board.squares[0] if cameras is None else o.columns_for(cameras)
+        out.write_bytes(
+            board_pdf(o.board, o.square_mm, columns=cols, page_mm=o.page_mm, title=f"AIKENSA {key}")
+        )
+        typer.echo(f"wrote {out}: {cols}x{o.board.squares[1]} squares of {o.square_mm:g} mm. Print at 100 %.")
+        return
     settings = _settings(station)
     cfg = load_effective_station(settings.paths, settings.station).calibration
-    spec = cfg.intrinsic_board if board == "intrinsic" else cfg.template_board
+    spec = cfg.intrinsic_board if board == "intrinsic" else cfg.board_of(camera_set)
     img = render_board(spec, px_per_square, round(margin_squares * px_per_square))
     imwrite(out, img)
     typer.echo(
@@ -345,7 +372,7 @@ def calib_synth_scene(
     station: StationOpt = None,
 ) -> None:
     """Render a simulated calibration scene (both boards, known lens) for every camera of a development
-    station ('devcalib': 2 cameras, 'dev8': 8 cameras in 2 camera sets)."""
+    station ('devcalib': 2 cameras, 'devrow': 8 in one row, 'dev8': 8 cameras in 2 camera sets)."""
     import numpy as np
 
     from aikensa.domain.calibration import DEFAULT_SET
@@ -361,20 +388,21 @@ def calib_synth_scene(
     lens = synthetic.demo_lens(size, fx=3.0 * width)
     if not cfg.camera_sets and station_cfg.merge_camera_ids == ["cam1", "cam2"]:
         scene = {
-            c: (cfg.canvas, h) for c, h in synthetic.demo_two_camera_homographies(cfg.canvas, size).items()
+            c: (cfg.canvas, cfg.template_board, h)
+            for c, h in synthetic.demo_two_camera_homographies(cfg.canvas, size).items()
         }
     else:  # every camera set has its own canvas; a camera in several sets is drawn for the first one
         scene = {}
         for name in [s.name for s in cfg.camera_sets] or [DEFAULT_SET]:
             cv, ids = cfg.canvas_of(name), station_cfg.set_camera_ids(name)
             for c, h in synthetic.demo_homographies(cv, size, ids).items():
-                scene.setdefault(c, (cv, h))
+                scene.setdefault(c, (cv, cfg.board_of(name), h))
     canvas_img = None
     drawn = None
     rng = np.random.default_rng(7)
-    for cam, (cv, h) in scene.items():
+    for cam, (cv, board, h) in scene.items():
         if canvas_img is None or cv != drawn:
-            canvas_img = boards.render_canvas(cv, cfg.template_board, px_per_square=round(cv.square_px))
+            canvas_img = boards.render_canvas(cv, board, px_per_square=round(cv.square_px))
             drawn = cv
         d = root / cam
         d.mkdir(parents=True, exist_ok=True)
@@ -382,7 +410,7 @@ def calib_synth_scene(
             old.unlink()
         imwrite(
             d / "a_template.png",
-            synthetic.template_view(cv, cfg.template_board, h, lens, size, canvas_img),
+            synthetic.template_view(cv, board, h, lens, size, canvas_img),
         )
         for i, img in enumerate(
             synthetic.random_board_views(cfg.intrinsic_board, lens, views, rng, px_per_square=40)

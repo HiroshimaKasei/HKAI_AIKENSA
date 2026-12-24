@@ -1,10 +1,19 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-23**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-24**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
 
+- **2026-12-24, branch `universal`: boards for 1–8 cameras in a row, lock on the number of cameras** (UNIVERSAL_PLAN.md §3.1, §3.2; phase
+  U1b). Every camera set has its own template board (`config/calibration_boards.yaml`); the long board and canvas come from the
+  company's 5-camera machine. 設定 → カメラ: locked once chosen, unlock with a warning, every affected part listed before saving,
+  以前の構成に戻す. Parts whose cameras are missing are refused (`cameras`) instead of being judged with a black part.
+  Tried in a browser on simulated cameras: a new PC with 5, then 8 in a row (0.09–0.10 px on every camera), 8 → 5 → 8 and
+  8 → 3 → 8 with everything back as before. Print files for the user's quotation (4 and 5 cameras) made on 2026-12-24.
+  **Not verified:** more than 2 real cameras, a real print of the long boards, the A3 board as a template.
+  Corrected on the way: a camera without a valid homography was left out of the merge without a word; a homography could have been
+  worked out again from the corner numbers of another board; `release.json` read at the moment it is replaced (**`main` too**).
 - **2026-12-23, branch `universal`: `main` merged in up to `8e24306`** (merges `812ea51`, `ae5f1e6`) and the new code of `main`
   adapted to 1–8 cameras, camera sets, layouts and the PLC protocols:
   engineering lock (a worker can use a layout while it is locked, not edit one; the 検査ビルダー is behind the password);
@@ -42,7 +51,7 @@ Last updated **2026-12-23**. Read this first when you pick the work up again, th
   (`domain/dio.py`, `runtime/dio.py`). Tried in a browser: 8 simulated cameras calibrated and merged in two sets (`dev8`), 2 → 6
   cameras with a restart, Modbus against a pretend PLC on this PC (counts, lot reset, inspect, outputs, all off at the change).
   **Not verified:** a real PLC (any protocol), more than 2 real cameras (USB3 load), SLMP outside the automatic tests.
-  **Missing:** training (U3), rows longer than the board (U1b), 日常点検 for sets other than the main one, EtherNet/IP and
+  **Missing:** training (U3), 日常点検 for sets other than the main one, EtherNet/IP and
   PROFINET (U4). The manual was brought up to date on 2026-12-23.
   Next: the user's answers to UNIVERSAL_PLAN §7 (PLC, cameras, kinds of model, where training runs), then U3.
 - **2026-12-22, clip classes by name** (`engine/class_names.py`): the clip order checks no longer go by class id, so a
@@ -485,7 +494,8 @@ Last updated **2026-12-23**. Read this first when you pick the work up again, th
 1. The user's answers to UNIVERSAL_PLAN.md §7: which PLC, which cameras, which kind of model first, where training runs.
 2. U3, training (UNIVERSAL_PLAN.md §5).
 3. A real PLC, one protocol first: inputs before outputs, outputs only with the machine in a safe state.
-4. More than 2 real cameras on one PC (USB3 load), then an inspection layout on them with real sensors and lamps.
+4. More than 2 real cameras on one PC (USB3 load): print the long board, measure a square, enter it, calibrate all cameras at one
+   board position; then an inspection layout on them with real sensors and lamps.
 5. Matching the cameras and the engineering password on a station.
 6. Layouts in part packages, agents that select a layout, 日常点検 for other camera sets (UNIVERSAL_PLAN.md §8, "Not there yet").
 

@@ -815,11 +815,19 @@ def test_parts_that_are_not_ready_say_why(st: Station) -> None:
     one = st.call("get_model_status", {"part": "TP1"})
     assert one["models"][0]["status"] == "error" and one["problems"] == m["not_ready"][-3]["problems"]
     none = {"valid": True, "models": [{"name": n, "status": "not_registered"} for n in "ab"]}
-    none["class_messages"] = []
+    none |= {"class_messages": [], "camera_problem": None}
     assert part_problems(none) == ["no AI model linked to: a, b (link one on the モデル管理 (Models) page)"]
-    row = {"valid": True, "models": [{"name": "clip", "status": "error", "problem": "wrong task"}],
-           "class_messages": ["step colors, expect: model 'clip' has no class id 7"]}  # fmt: skip
-    assert part_problems(row) == ["AI model clip: wrong task", row["class_messages"][0]]
+    row = {
+        "valid": True,
+        "models": [{"name": "clip", "status": "error", "problem": "wrong task"}],
+        "class_messages": ["step colors, expect: model 'clip' has no class id 7"],
+        "camera_problem": {"code": "camera_gone", "cameras": ["cam3"], "text": "it needs cam3"},
+    }
+    assert part_problems(row) == [
+        "AI model clip: wrong task",
+        "cameras: it needs cam3",
+        row["class_messages"][0],
+    ]
 
 
 def test_part_settings_have_rows_and_no_paths(st: Station) -> None:

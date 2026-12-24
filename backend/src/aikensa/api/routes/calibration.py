@@ -32,16 +32,19 @@ from aikensa.api.schemas import (
     ViewsOut,
 )
 from aikensa.api.streams import stream_until_closed
+from aikensa.calibration.board_options import load_board_options
 from aikensa.calibration.service import AdjustDraft, CalibrationError, CalibrationService
-from aikensa.domain.calibration import MergeAdjust
+from aikensa.domain.calibration import DEFAULT_SET, MAX_CAMERAS, MergeAdjust
 from aikensa.imageio import encode_jpeg, imread
 from aikensa.vision import boards
+from aikensa.vision.board_pdf import board_pdf
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["calibration"])
 
 T = TypeVar("T")
 BoardQuery = Literal["intrinsic", "template"]
+SetQuery = Query(DEFAULT_SET, description="Camera set whose template board is meant")
 
 
 def _svc(state: AppState) -> CalibrationService:
@@ -79,12 +82,15 @@ async def refresh(state: AppState = Depends(get_state)) -> list[str]:
 
 @router.post("/api/calibration/cameras/{camera_id}/detect", response_model=DetectionOut)
 async def detect(
-    camera_id: str, board: BoardQuery = "intrinsic", state: AppState = Depends(get_state)
+    camera_id: str,
+    board: BoardQuery = "intrinsic",
+    profile: str = SetQuery,
+    state: AppState = Depends(get_state),
 ) -> DetectionOut:
     svc = _svc(state)
-    det, img = await _call(lambda: svc.detect(camera_id, board))
+    det, img = await _call(lambda: svc.detect(camera_id, board, profile))
     jpeg = await run_in_threadpool(encode_jpeg, img, 80, 1280)
-    spec = svc.board(board)
+    spec = svc.board(board, profile)
     w, h = det.image_size
     hm = boards.board_to_image(det, spec)
     return DetectionOut(
@@ -150,15 +156,42 @@ async def lens_quality(camera_id: str, state: AppState = Depends(get_state)) -> 
 async def board_image(
     board: BoardQuery,
     px: int = Query(24, ge=8, le=200, description="Pixels per square"),
+    profile: str = SetQuery,
     state: AppState = Depends(get_state),
 ) -> Response:
     """The board pattern as printed (gray PNG), so screens can show its real markers and orientation."""
-    spec = _svc(state).board(board)
+    spec = _svc(state).board(board, profile)
     img = await run_in_threadpool(boards.render_board, spec, px)
     ok, buf = cv2.imencode(".png", img)
     if not ok:
         raise HTTPException(500, "cannot encode the board image")
     return Response(buf.tobytes(), media_type="image/png", headers={"Cache-Control": "max-age=600"})
+
+
+@router.get(
+    "/api/calibration/boards/{key}.pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def board_print(
+    key: str,
+    cameras: int | None = Query(None, ge=1, le=MAX_CAMERAS, description="Only the columns they need"),
+    state: AppState = Depends(get_state),
+) -> Response:
+    """A board of the catalogue to print in its true size (100 %)."""
+
+    def work() -> tuple[bytes, str]:
+        o = next((x for x in load_board_options(state.runtime.paths) if x.key == key), None)
+        if o is None:
+            raise KeyError(f"unknown board '{key}'")
+        cols = o.board.squares[0] if cameras is None else o.columns_for(cameras)
+        title = f"AIKENSA {o.key}"
+        name = f"aikensa-board-{o.key}-{cols}x{o.board.squares[1]}.pdf"
+        return board_pdf(o.board, o.square_mm, columns=cols, page_mm=o.page_mm, title=title), name
+
+    data, name = await _call(work)
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    return Response(data, media_type="application/pdf", headers=headers)
 
 
 @router.get(

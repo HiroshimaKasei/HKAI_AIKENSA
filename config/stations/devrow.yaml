@@ -1,0 +1,26 @@
+# Simulated station with 8 cameras in one row, merged into one picture: the longest board (config/calibration_boards.yaml: row8).
+# Generate the images once:  backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devrow --out samples/calibrow
+id: devrow
+name: 8カメラ 1列 シミュレーション
+description: Development without hardware (8 cameras in one row on one canvas, simulated I/O)
+cameras:
+  - {id: cam1, name: 1 (sim), driver: file, path: samples/calibrow/cam1, fps: 0.5}
+  - {id: cam2, name: 2 (sim), driver: file, path: samples/calibrow/cam2, fps: 0.5}
+  - {id: cam3, name: 3 (sim), driver: file, path: samples/calibrow/cam3, fps: 0.5}
+  - {id: cam4, name: 4 (sim), driver: file, path: samples/calibrow/cam4, fps: 0.5}
+  - {id: cam5, name: 5 (sim), driver: file, path: samples/calibrow/cam5, fps: 0.5}
+  - {id: cam6, name: 6 (sim), driver: file, path: samples/calibrow/cam6, fps: 0.5}
+  - {id: cam7, name: 7 (sim), driver: file, path: samples/calibrow/cam7, fps: 0.5}
+  - {id: cam8, name: 8 (sim), driver: file, path: samples/calibrow/cam8, fps: 0.5}
+io:
+  driver: sim
+inference:
+  device: cuda:0   # Use cpu on a PC without an NVIDIA GPU.
+calibration:
+  template_board: {dictionary: DICT_APRILTAG_36H10, squares: [141, 16], square_length: 0.030, marker_length: 0.025, printed_square_mm: 30.0, min_corners: 20}
+  canvas: {width: 24012, height: 2362, board_origin_px: [1573.739, -0.768], square_px: 147.6208, camera_step_px: 2870}
+  intrinsics:
+    min_views: 8
+mysql:
+  enabled: false
+  part_name_override: AIKENSA_TEST

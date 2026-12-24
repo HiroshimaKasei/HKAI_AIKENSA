@@ -50,6 +50,11 @@ def placed(src: ImageSource, x: float, y: float, rotation: float, camera_set: st
     return src.model_copy(update=update)
 
 
+def canvas_quad(src: ImageSource) -> Quad:
+    """Canvas corners of a crop as it is cut, turned by its rotation."""
+    return rotate_quad(frame_corners(src), src.rotation)
+
+
 def place(src: ImageSource, p: LayoutPosition) -> ImageSource:
     return placed(src, p.x, p.y, p.rotation, p.camera_set)
 
@@ -57,7 +62,10 @@ def place(src: ImageSource, p: LayoutPosition) -> ImageSource:
 @dataclass(frozen=True)
 class Problem:
     no: int  # position number
-    code: Literal["no_part", "invalid", "draft", "gauge", "not_enabled", "camera_set", "outside", "overlap"]
+    code: Literal[
+        "no_part", "invalid", "draft", "gauge", "not_enabled", "camera_set", "outside", "overlap",
+        "camera_gone", "not_calibrated",
+    ]  # fmt: skip
     detail: str | None = None
     level: Literal["error", "warning"] = "error"
 
@@ -176,6 +184,11 @@ class LayoutStore:
             lo, hi = quad.min(axis=0), quad.max(axis=0)
             if lo.min() < -0.5 or hi[0] > canvas.width + 0.5 or hi[1] > canvas.height + 0.5:
                 out.append(Problem(no, "outside", f"{canvas.width}×{canvas.height}"))
+            blind = self.rt.calibration.crop_problem(
+                p.camera_set, [(float(x), float(y)) for x, y in quad], p.part
+            )
+            if blind is not None and blind.code in ("camera_gone", "not_calibrated"):
+                out.append(Problem(no, blind.code, ", ".join(blind.cameras)))  # type: ignore[arg-type]
             frames.append((no, p.camera_set, quad.astype(np.float32)))
         for i, (n1, s1, q1) in enumerate(frames):
             for n2, s2, q2 in frames[i + 1 :]:

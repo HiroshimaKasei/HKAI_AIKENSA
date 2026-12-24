@@ -105,7 +105,7 @@ Windows の「ドキュメント」や「デスクトップ」の中ではなく
 
 カメラと PLC をまねる設定で起動します。ブラウザーで http://127.0.0.1:8000 を開きます。
 
-`-Station devcalib` (カメラ 2 台) では校正の練習、`-Station dev8` ではカメラ 8 台・カメラ構成 2 つを試せます。最初に一度だけ、ボードの画像を作ります。
+`-Station devcalib` (カメラ 2 台) では校正の練習、`-Station dev8` ではカメラ 8 台・カメラ構成 2 つ、`-Station devrow` ではカメラ 8 台 1 列を試せます。最初に一度だけ、ボードの画像を作ります。
 
 ```powershell
 backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib
@@ -113,6 +113,7 @@ backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib
 
 ```powershell
 backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s dev8 --out samples/calib8
+backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devrow --out samples/calibrow
 ```
 
 ## 開発

@@ -116,7 +116,7 @@ Every start first updates this folder to the latest state of its branch on GitHu
 
 This starts with simulated cameras and PLC. Open http://127.0.0.1:8000 in the browser.
 
-With `-Station devcalib` (2 cameras) you can practise the calibration, with `-Station dev8` try 8 cameras in 2 camera sets.
+With `-Station devcalib` (2 cameras) you can practise the calibration, with `-Station dev8` try 8 cameras in 2 camera sets, with `-Station devrow` 8 cameras in one row.
 Make their board pictures once first.
 
 ```powershell
@@ -125,6 +125,7 @@ backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devcalib
 
 ```powershell
 backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s dev8 --out samples/calib8
+backend\.venv\Scripts\python.exe -m aikensa calib synth-scene -s devrow --out samples/calibrow
 ```
 
 ## Development

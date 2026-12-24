@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import yaml
 
+from aikensa.calibration.service import CropProblem
 from aikensa.domain.layout import InspectionLayout, LayoutPosition, layout_id
 from aikensa.domain.recipe import Recipe, prompt_every
 from aikensa.domain.results import OperatorEntry
@@ -274,8 +275,16 @@ class ProductionController:
             return op
         return OperatorEntry(inspector_id=op.inspector_id, ppms=ppms_by_part.get(part))
 
+    def camera_problem(self, part: str) -> CropProblem | None:
+        """Why the cameras do not see the part's whole crop. Without any calibration the merge refuses."""
+        try:
+            p = self.rt.crop_problem(part)
+        except Exception:  # an unknown / broken part fails on its own in the cycle
+            return None
+        return None if p is None or p.code == "no_calibration" else p
+
     def why_not(self) -> str | None:
-        """Why an inspection would be refused now: no_part, busy, part_refused, interlock, draft,
+        """Why an inspection would be refused now: no_part, busy, part_refused, interlock, draft, cameras,
         layout_invalid, no_inspector, daily_check (None = ready)."""
         if self.part is None:
             return "no_part"
@@ -290,6 +299,8 @@ class ProductionController:
                 return "layout_invalid"
         elif self._is_draft(self.part):  # put back to a draft (元に戻す) while selected: no results
             return "draft"
+        elif self.camera_problem(self.part) is not None:  # a camera it needs is missing: never judged half
+            return "cameras"
         if not self.operator.inspector_id:  # every result must say who inspected it
             return "no_inspector"
         if any(

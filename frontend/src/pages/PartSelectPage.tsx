@@ -353,6 +353,17 @@ function PartCard({ p, status, lang, active, disabled, pending, onSelect }: Card
                   {variant}
                 </Badge>
               )}
+              {status?.camera_problem && (
+                <Tooltip
+                  multiline
+                  maw={420}
+                  label={t(`camSet.problem.${status.camera_problem.code}`, { cams: status.camera_problem.cameras.join(", ") })}
+                >
+                  <Badge color="red" leftSection={<IconAlertTriangle size={12} />}>
+                    {t("prod.camerasNotReady")}
+                  </Badge>
+                </Tooltip>
+              )}
               {status && status.valid && !status.ready && (
                 <Tooltip
                   multiline
