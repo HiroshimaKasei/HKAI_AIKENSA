@@ -1,10 +1,15 @@
 # Status and next steps (handoff)
 
-Last updated **2026-12-22**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
+Last updated **2026-12-25**. Read this first when you pick the work up again, then `AGENTS.md` (rules, map) and
 `docs/DECISIONS.md` (why things are the way they are). Keep this file current: it is the to-do list between sessions.
 
 ## Where the project stands
 
+- **2026-12-25, MySQL name of a variant**: 658217UJ0A (LH, added to the file of 658207UJ0A) was written to MySQL as `658207UJ0A`: a new
+  variant took over the file's `legacy.result_dir`. Now a variant with its own part number reports under that number
+  (`domain/recipe.apply_variant`); no part file changes, PCs have it after a restart. **Rows written before stay mixed** (not
+  corrected; `7go` made LH at least on 2026-12-24 / 25): the second value of `detected_pitch` tells them apart (RH 27, LH 71 mm), rows
+  without pitches by time from the line PC's own results DB. Whether to correct them is the user's decision.
 - **2026-12-22, clip classes by name** (`engine/class_names.py`): the clip order checks no longer go by class id, so a
   retrained model only needs the same class names. Every PC changes its part files at the next start (9 files on `lab`:
   tried on a copy, all variants compared; the real ones change when this PC restarts). Afterwards アセット管理 on the publishing PC

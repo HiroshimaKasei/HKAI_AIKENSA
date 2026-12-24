@@ -186,6 +186,9 @@ def edit(
         ("name", "ja"): name_ja,
         ("name", "en"): name_en,
     }
+    mine = ((pf.raw.get("variants") or {}).get(vid) or {}).get("legacy") or {}
+    if mine.get("result_dir") == pf.resolve(vid).part_number:  # its MySQL name is its number: it follows
+        values["legacy", "result_dir"] = part_number.strip()
     text = edit_text(pf, text, vid, values, variant_only=True)
     cur = pf.resolve(vid).side
     own = "side" in ((pf.raw.get("variants") or {}).get(vid) or {})

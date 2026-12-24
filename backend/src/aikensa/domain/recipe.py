@@ -173,7 +173,11 @@ class LegacyInfo(_Strict):
     app: str | None = None
     module: str | None = None
     widget: int | None = None
-    result_dir: str | None = Field(None, description="Legacy partName / result folder, e.g. 82833W090PKENGEN")
+    result_dir: str | None = Field(
+        None,
+        description="Legacy partName / result folder, e.g. 82833W090PKENGEN (a variant with a part number of "
+        "its own and no name here: its part number)",
+    )
     reasons: dict[str, str] = Field({}, description="Legacy NG reason text -> reason code (parity reports)")
     notes: list[str] = []
 
@@ -368,6 +372,11 @@ def apply_variant(base: dict[str, Any], variant: dict[str, Any]) -> dict[str, An
         if unknown:
             raise ValueError(f"variant patches unknown steps: {unknown}")
         out["pipeline"] = [deep_merge(s, patches[s["id"]]) if s.get("id") in patches else s for s in pipeline]
+    # another part number never reports under the file's name: its MySQL rows would mix with the other part's
+    number, of_file = out.get("part_number"), base.get("legacy") or {}
+    own_name = (variant.get("legacy") or {}).get("result_dir")
+    if of_file.get("result_dir") and not own_name and number != base.get("part_number"):
+        out["legacy"] = {**(out.get("legacy") or {}), "result_dir": str(number)}
     return out
 
 

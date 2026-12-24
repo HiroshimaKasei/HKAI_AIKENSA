@@ -97,7 +97,7 @@ keeps its paths, so an image path may point to a deleted file (the API reports `
 
 | Local DB | → MySQL column |
 |---|---|
-| recipe `legacy.result_dir` (else part number) | partName |
+| recipe `legacy.result_dir` (else part number; also the part number for a variant that has its own and no `legacy.result_dir` of its own) | partName |
 | daily / session (OK, NG) counters | numofPart / currentnumofPart |
 | timestamp (local) | timestampHour / timestampDate |
 | seconds since the previous inspection here | deltaTime |

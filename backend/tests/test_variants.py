@@ -12,6 +12,7 @@ import yaml
 from aikensa.domain.reasons import load_reasons
 from aikensa.domain.recipe import load_part_file
 from aikensa.engine import variants as V
+from aikensa.results.mysql_legacy import legacy_part_name
 from tests.conftest import REPO_ROOT
 from tests.test_part_transfer import PART, app_client, info, make_home, png
 
@@ -137,6 +138,54 @@ def test_split_into_its_own_file(tmp_path: Path) -> None:
         ids = {p["id"]: p for p in c.get("/api/parts").json()}
         assert set(ids) == {"TP1/RH", "TP1_LH"} and ids["TP1_LH"]["valid"]
         assert c.post(f"{URL}/RH/split", json={"file_id": "TP1_LH"}).status_code == 422  # name taken
+
+
+def test_a_variant_reports_under_its_own_part_number(tmp_path: Path) -> None:
+    """658207UJ0A: LH was added to the file of RH and took over its MySQL name (legacy.result_dir): the rows
+    of both sides were stored as RH."""
+    part = {**copy.deepcopy(PART), "legacy": {"result_dir": "TP-RH", "widget": 12}}
+    part["variants"] = {
+        "RH": {},
+        "OLD": {"part_number": "TP-OLD", "legacy": {"result_dir": "OLD_NAME"}},
+        "SAME": {"part_number": "TP-S", "legacy": {"result_dir": "TP-S"}},
+    }
+    home = make_home(tmp_path, part=part)
+
+    def names() -> dict[str, str]:
+        pf = load_part_file(_file(home))
+        return {v: legacy_part_name(pf.resolve(v)) for v in pf.variants}
+
+    first = {"RH": "TP-RH", "OLD": "OLD_NAME", "SAME": "TP-S"}  # a name written for the variant stays
+    assert names() == first
+    with app_client(home) as c:
+        lh = {"id": "LH", "part_number": "TP-LH", "name_ja": "L", "name_en": "L", "side": "LH"}
+        assert c.post(URL, json=lh).status_code == 200
+        assert names() == {**first, "LH": "TP-LH"}
+        assert c.put(f"{URL}/LH", json={**lh, "part_number": "TP-LH2"}).status_code == 200
+        assert names()["LH"] == "TP-LH2"
+        # a name written for the variant follows its number when it is that number; another name stays
+        old = {"id": "OLD", "part_number": "TP-OLD2", "name_ja": "O", "name_en": "O", "side": None}
+        assert c.put(f"{URL}/OLD", json=old).status_code == 200
+        assert c.put(f"{URL}/SAME", json={**old, "id": "SAME", "part_number": "TP-S2"}).status_code == 200
+        assert (names()["OLD"], names()["SAME"]) == ("OLD_NAME", "TP-S2")
+        # a copy of a variant with a name of its own
+        copied = {**lh, "id": "COPY", "part_number": "TP-COPY", "copy_from": "OLD"}
+        assert c.post(URL, json=copied).status_code == 200
+        assert names()["COPY"] == "TP-COPY"
+        recipe = load_part_file(_file(home)).resolve("LH")
+        assert recipe.legacy is not None and recipe.legacy.widget == 12  # the rest of the block still counts
+        assert c.post(f"{URL}/LH/split", json={"file_id": "TP1_LH"}).status_code == 200
+        alone = load_part_file(_file(home).parent / "TP1_LH.yaml")
+        assert legacy_part_name(alone.resolve(None)) == "TP-LH2"
+
+
+def test_no_two_parts_share_a_database_name() -> None:
+    names: dict[str, str] = {}
+    for path in sorted(LIBRARY.rglob("*.yaml")):
+        pf = load_part_file(path)
+        for v in pf.variants or [None]:
+            r = pf.resolve(v)
+            assert names.setdefault(legacy_part_name(r), r.id) == r.id
 
 
 def test_every_library_file_round_trips() -> None:
