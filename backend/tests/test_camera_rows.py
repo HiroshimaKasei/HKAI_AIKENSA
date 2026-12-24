@@ -35,6 +35,7 @@ from aikensa.runtime import camera_lock
 from aikensa.runtime import pc_station as pcs
 from aikensa.vision import boards, synthetic
 from aikensa.vision.board_pdf import MM, black_boxes, board_pdf
+from aikensa.vision.merge import row_coverage
 from tests.conftest import REPO_ROOT
 from tests.test_part_transfer import PART
 from tests.test_pc_station import make
@@ -294,6 +295,81 @@ def _calibrate(s: CalibrationService, cams: list[str], profile: str = "default")
             cameras={c: entry(c) for c in cams},
         )
     )
+
+
+def shop_floor(img: np.ndarray, seed: int) -> np.ndarray:
+    """What a camera on the line makes of a clean picture: out of focus, dim, one side darker, a lamp mirrored
+    in the board, noise."""
+    h, w = img.shape
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    f = cv2.GaussianBlur(15 + img.astype(np.float32) * 0.35, (0, 0), 1.5) * (0.4 + 0.6 * x / w)
+    f += 400 * np.exp(-((y - 0.5 * h) ** 2) / (2 * (0.05 * h) ** 2))
+    return np.clip(f + np.random.default_rng(seed).normal(0, 4, f.shape), 0, 255).astype(np.uint8)
+
+
+def test_five_cameras_measure_two_and_a_half_metres(tmp_path: Path) -> None:
+    """The board is found in poor pictures, and a length of 2.5 m over all five cameras comes out right."""
+    o = BY_KEY["row5"]
+    img, truth = printed(o, 5), row_homographies(o, 5)
+    frames = {
+        c: cv2.cvtColor(
+            shop_floor(synthetic.template_view(o.canvas, o.board, h, None, SIZE, img), i), cv2.COLOR_GRAY2BGR
+        )
+        for i, (c, h) in enumerate(truth.items())
+    }
+    s = CalibrationService(row_station(o, 5), AppPaths(REPO_ROOT, tmp_path), lambda c, f: frames.get(c))
+    assert s.status()["profiles"][0]["coverage"] is None  # nothing is said before all are calibrated
+    for cam in truth:
+        r = s.estimate_homography("default", cam, save=True)
+        assert not r["poor"] and r["record"]["n_inliers"] > 60, cam
+    prof = s.store.load_profile("default")
+    assert prof is not None
+    mm = s.mm_per_canvas_px()
+    assert mm is not None
+
+    def seen_at(cam: str, x_mm: float) -> float:
+        """Where the merged picture shows a point of the table (mm along the row)."""
+        x0, y0 = o.canvas.board_origin_px
+        p = np.array([[[x0 + x_mm / mm, y0 + 240 / mm]]])
+        frame = cv2.perspectiveTransform(p, np.linalg.inv(truth[cam]))
+        q = cv2.perspectiveTransform(frame, np.asarray(prof.cameras[cam].homography))
+        return float((q[0, 0, 0] - x0) * mm)
+
+    assert seen_at("cam5", 2495) - seen_at("cam1", -5) == pytest.approx(2500, abs=0.2)
+    for i in range(1, 5):  # a pitch across the seam of two cameras
+        x = (60 + i * 2870 + 210 - o.canvas.board_origin_px[0]) * mm
+        assert seen_at(f"cam{i + 1}", x + 25) - seen_at(f"cam{i}", x - 25) == pytest.approx(50, abs=0.1)
+
+    cov = s.status()["profiles"][0]["coverage"]
+    assert cov["width_mm"] == pytest.approx(cov["width_px"] * mm) and 2900 < cov["width_mm"] < 3010
+    assert [n["cameras"] for n in cov["neighbours"]] == [[f"cam{i}", f"cam{i + 1}"] for i in range(1, 5)]
+    assert all(70 < n["mm"] < 90 for n in cov["neighbours"])
+
+
+def test_a_gap_between_two_cameras_is_told(tmp_path: Path) -> None:
+    s = CalibrationService(row_station(BY_KEY["row8"], 8), AppPaths(REPO_ROOT, tmp_path), lambda c, f: None)
+    cams = [f"cam{i}" for i in range(1, 9)]
+    _calibrate(s, cams)
+    prof = s.store.load_profile("default")
+    assert prof is not None
+    for cam in cams[4:]:  # cameras 5 to 8 stand 600 px (12 cm) too far to the right
+        e = prof.cameras[cam]
+        h = np.array([[1, 0, 600], [0, 1, 0], [0, 0, 1.0]]) @ np.asarray(e.homography)
+        prof.cameras[cam] = e.model_copy(update={"homography": h.tolist()})
+    s.store.save_profile(prof)
+    n = s.status()["profiles"][0]["coverage"]["neighbours"]
+    gaps = [(x["cameras"], round(x["mm"])) for x in n if x["px"] < 0]
+    assert len(gaps) == 1 and gaps[0][0] == ["cam4", "cam5"] and -50 < gaps[0][1] < -25
+
+    # turned round, the picture lies the same way; cameras in a grid are no row: nothing is said
+    box = np.array([[0, 0], [100, 0], [100, 60], [0, 60]], np.float64)
+
+    def at(dx: float, dy: float) -> np.ndarray:
+        return box + np.array([dx, dy])
+
+    assert row_coverage({"b": np.roll(at(90, 5), 2, axis=0), "a": box}) == [("a", 0, 100), ("b", 90, 190)]
+    assert row_coverage({"a": box, "b": at(90, 0), "c": at(0, 50), "d": at(90, 50)}) == []
+    assert row_coverage({}) == []
 
 
 # -- the lock and the parts ------------------------------------------------------------------------

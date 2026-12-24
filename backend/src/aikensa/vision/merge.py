@@ -56,6 +56,30 @@ def footprint(h: np.ndarray, size: tuple[int, int], lens: Lens | None, n: int = 
     return cv2.perspectiveTransform(edge.reshape(-1, 1, 2), h).reshape(-1, 2)
 
 
+def row_coverage(prints: dict[str, np.ndarray]) -> list[tuple[str, float, float]]:
+    """From where to where the cameras of a row see the canvas, left to right: (camera, x0, x1). Taken in the
+    middle half of the height that all of them see, where it is narrowest. Empty when there is no such height
+    (cameras in a grid)."""
+    if not prints:
+        return []
+    top = max(float(p[:, 1].min()) for p in prints.values())
+    bottom = min(float(p[:, 1].max()) for p in prints.values())
+    if bottom - top < 0.5 * min(float(np.ptp(p[:, 1])) for p in prints.values()):
+        return []
+    out = []
+    for cam, p in prints.items():
+        q = np.roll(p, -1, axis=0)
+        spans = []
+        for f in (0.25, 0.5, 0.75):
+            y = top + f * (bottom - top)
+            hit = (p[:, 1] <= y) != (q[:, 1] <= y)
+            a, b = p[hit], q[hit]
+            x = a[:, 0] + (y - a[:, 1]) / (b[:, 1] - a[:, 1]) * (b[:, 0] - a[:, 0])
+            spans.append((float(x.min()), float(x.max())))
+        out.append((cam, max(s[0] for s in spans), min(s[1] for s in spans)))
+    return sorted(out, key=lambda s: s[1])
+
+
 @dataclass
 class _Plan:
     warp: CameraWarp

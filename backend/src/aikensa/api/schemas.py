@@ -173,6 +173,21 @@ class ProfileCameraOut(BaseModel):
     problem: str | None
 
 
+class LayoutOverlapOut(BaseModel):
+    cameras: list[str]
+    px: float
+    squares: float
+    mm: float | None = None
+
+
+class RowCoverageOut(BaseModel):
+    """What the calibrated cameras of a row see together."""
+
+    width_px: float
+    width_mm: float | None
+    neighbours: list[LayoutOverlapOut] = Field(description="Left to right; px < 0 = a gap no camera sees")
+
+
 class ProfileOut(BaseModel):
     """A camera set (カメラ構成) with its own canvas and homographies."""
 
@@ -187,6 +202,9 @@ class ProfileOut(BaseModel):
     cameras: list[ProfileCameraOut]
     adjust: dict[str, MergeAdjust] = {}  # manual per-camera corrections (missing = none)
     ready: bool
+    coverage: RowCoverageOut | None = Field(
+        None, description="None until every camera is calibrated, or when they do not stand in a row"
+    )
 
 
 class CalibrationStatusOut(BaseModel):
@@ -235,13 +253,6 @@ class LayoutBoardOut(BaseModel):
     columns: int = Field(description="Columns printed for this number of cameras")
     square_px: float
     dictionary: str
-
-
-class LayoutOverlapOut(BaseModel):
-    cameras: list[str]
-    px: float
-    squares: float
-    mm: float | None = None
 
 
 class CalibrationLayoutOut(BaseModel):

@@ -10522,6 +10522,8 @@ export interface components {
             };
             /** Ready */
             ready: boolean;
+            /** @description None until every camera is calibrated, or when they do not stand in a row */
+            coverage?: components["schemas"]["RowCoverageOut"] | null;
         };
         /** PromptDoneIn */
         PromptDoneIn: {
@@ -11176,6 +11178,21 @@ export interface components {
              * @description The same for all parts of one press
              */
             press?: string | null;
+        };
+        /**
+         * RowCoverageOut
+         * @description What the calibrated cameras of a row see together.
+         */
+        RowCoverageOut: {
+            /** Width Px */
+            width_px: number;
+            /** Width Mm */
+            width_mm: number | null;
+            /**
+             * Neighbours
+             * @description Left to right; px < 0 = a gap no camera sees
+             */
+            neighbours: components["schemas"]["LayoutOverlapOut"][];
         };
         /** SamApplyIn */
         SamApplyIn: {

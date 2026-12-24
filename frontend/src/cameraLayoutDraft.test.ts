@@ -1,7 +1,7 @@
 // Run with `npm test` (node --test): what the camera sets become when another number of cameras is chosen.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseCameras, type Draft, dropped, fitting, type Known, setCount, type SetDraft, tooMany } from "./cameraLayoutDraft.ts";
+import { chooseCameras, type Draft, dropped, fitting, type Known, setCount, type SetDraft, squareFromLength, tooMany } from "./cameraLayoutDraft.ts";
 
 const boards = [
   { key: "a3", cameras: [1, 1] },
@@ -91,4 +91,12 @@ test("more cameras than the board covers: only what already runs like that is ac
   assert.equal(tooMany(chooseCameras(old, cams(5), known), old, known), true);
   assert.equal(tooMany(chooseCameras(main(2, "a1", 3), cams(3), known), main(2, "a1", 3), known), true);
   assert.equal(tooMany(chooseCameras(main(2, "a1"), cams(3), known), main(2, "a1"), known), false); // takes row5
+});
+
+test("a square from a length over many squares keeps 2.5 m right to 0.01 mm", () => {
+  assert.equal(squareFromLength(80, 2400), 30);
+  assert.equal(squareFromLength(80, 2401.5), 30.0188);
+  assert.ok(Math.abs(squareFromLength(80, 2401.5)! * 83 - (2401.5 / 80) * 83) < 0.01);
+  assert.equal(squareFromLength(0, 2400), null);
+  assert.equal(squareFromLength(80, 0), null);
 });

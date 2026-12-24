@@ -424,7 +424,7 @@ const id: Translation = {
     orientSees: "Terlihat: kolom {{c0}}–{{c1}}, baris {{r0}}–{{r1}}.",
     orientShould: "(seharusnya: kolom {{c0}}–{{c1}})",
     guideStep1:
-      "Letakkan papan rata di atas jig, tanpa lipatan atau sudut yang terangkat.",
+      "Letakkan papan rata, setinggi permukaan part yang diukur, tanpa lipatan atau sudut yang terangkat.",
     guideStep2:
       "Pada gambar langsung setiap kamera, sejajarkan tepi luar papan dengan garis putus-putus kuning (bagian garis di luar gambar tidak terlihat, itu tidak masalah).",
     guideStep3:
@@ -460,6 +460,9 @@ const id: Translation = {
     undistorted: "distorsi dikoreksi",
     rawPixels: "piksel mentah (tanpa kalibrasi lensa)",
     canvasInfo: "Kanvas {{w}} × {{h}} px",
+    rowSeen: "Lebar yang dilihat kamera dalam set ini: {{w}}.",
+    rowOverlap: "Tumpang tindih terkecil antara dua kamera bersebelahan: {{o}} ({{a}} / {{b}}).",
+    rowGap: "Ada celah {{g}} antara {{a}} dan {{b}}. Tidak ada kamera yang melihatnya, jadi di sana tidak bisa diinspeksi.",
     crop: "crop",
     showCrop: "Tampilkan crop (resolusi penuh)",
     captureFull: "Simpan kanvas resolusi penuh",
@@ -535,6 +538,12 @@ const id: Translation = {
     boardTooMany: "Papan set ini tidak mencakup {{n}} kamera. Masukkan kamera tambahan ke set kamera baru.",
     squareMm: "Ukuran kotak (mm)",
     squareHelp: "Diukur dengan penggaris pada papan yang dicetak",
+    squareFrom: "Hitung ukuran kotak dari panjang",
+    squareFromHelp:
+      "Ukur sebanyak mungkin kotak sekaligus, sepanjang sisi panjang papan. Selisih 0.01 mm per kotak menjadi sekitar 0.8 mm pada 2.5 m.",
+    squareCount: "Jumlah kotak",
+    squareLength: "Panjang terukur (mm)",
+    squareUse: "pakai nilai ini",
     print: "PDF untuk dicetak",
     autoLabel: "{{n}} kamera",
     autoNote: "\"{{name}}\" dibiarkan agar part yang sudah dibuat tetap bekerja, dan set baru yang menggabungkan semua {{n}} kamera ditambahkan. Untuk part baru, pilih set ini di Set kamera yang dipakai.",

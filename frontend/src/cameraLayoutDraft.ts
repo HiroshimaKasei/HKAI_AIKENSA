@@ -99,3 +99,7 @@ export const chooseCameras = (set: SetDraft, cameras: string[], known: Known): S
   edited: true,
   auto: false,
 });
+
+/** Size of one printed square from a length measured over many of them (4 decimals: 0.01 mm on 83 squares). */
+export const squareFromLength = (squares: number, mm: number): number | null =>
+  Number.isInteger(squares) && squares > 0 && mm > 0 ? Math.round((mm / squares) * 1e4) / 1e4 : null;

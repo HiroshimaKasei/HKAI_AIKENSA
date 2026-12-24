@@ -69,6 +69,15 @@ canvas and the measured size of a square belong to the **camera set** (設定 �
   per set; it only changes mm per px. A replacement must have squares of the same size, else crops and mm/px of the parts move.
 - A camera set can also keep a board set by hand in the station file (e.g. 2×2 cameras over one A1 board): it is shown as it is.
 - Full merge on this PC: 0.07 s for 2 cameras, 0.12 s for 5, 0.2 s for 8 in a row (a picture of 162 MB, maps 123 MB).
+- **2.5 m with five cameras** (checked 2026-12-24 with the matrices of the 5-camera machine): they see 3027 mm without a gap, 0.22 mm per
+  camera px, overlaps 22 / 91 / 94 / 108 mm (the first one is tight: aim for two squares, 60 mm, when mounting). Each camera sees
+  143 (ends) to 272 corners of the 83×16 board; 20 are needed. Rendered pictures: still found and right with a blur of 4 px (sigma), noise of
+  50 grey levels, white at only 50 of 255, a mirrored lamp 500 px wide, 30° of tilt, or the camera 4 times as far away; not found when
+  blurred by 8 px or with white at 35. A length of 2.5 m came out within 0.01 mm (lens calibrated too), so what counts in practice:
+  - **the height of the board**: a part 5 mm higher than the board puts a pitch across a seam off by 1.3–2.6 mm (cameras 2.4–1.1 m
+    above it), and 2.5 m by 0.5–0.8 mm. Lay the board at the height of the part, or use the scale of 手動補正 per part;
+  - **the size of the print**: 0.01 mm per square is 0.8 mm over 2.5 m, so it is measured over many squares (ruler button on 設定 → カメラ).
+  The calibration page tells the width the cameras of a set see, the smallest overlap, and a gap (`coverage` in `/api/calibration`).
 - `a3` as a template and the canvases for 6–8 cameras are our design. **Nothing longer than two cameras has been tried on real
   cameras**, only on simulated ones (0.09–0.10 px).
 

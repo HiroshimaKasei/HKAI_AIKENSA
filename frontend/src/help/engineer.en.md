@@ -533,7 +533,7 @@ Save the file to print with **PDF to print**, on the homography tab or in Settin
 
 > [!NOTE] Having a board printed
 > - Print at **100 % (true size)**, black on matt white, on a flat plate that does not bend. A long board is best one plate; if it has a joint, nothing may shift there.
-> - Measure a square with a ruler (measure 10 squares and divide by 10) and enter it in Settings → Cameras under **Measured square**.
+> - Measure as many squares as you can in one go, along the long side (80 squares = about 2400 mm on the board for 5 cameras). The ruler button next to **Measured square** in Settings → Cameras works out the square from their number and the length. An error of 0.01 mm per square is about 0.8 mm over 2.5 m.
 > - The board for 5 cameras also works for sets of 3 and 4. The one for 6 to 8 cameras is numbered differently and is a print of its own.
 > - Print a replacement with squares of the same size. With another size, the crops and mm/px of the parts made so far no longer fit.
 
@@ -565,12 +565,16 @@ Main reasons a view is refused:
 
 ![Homography](img/e-calib-homography.jpg)
 
-1. Lay the template board flat on the jig, with no creases and no lifted corners. A long board lies along the row of cameras.
+1. Lay the template board flat, **at the height of the surface that is measured on the part** (put a plate under it if needed), with no creases and no lifted corners. A long board lies along the row of cameras.
 2. Put the **red square (origin, column 1 / row 1)** at the top left, as in the placement guide. A board turned 180° swaps left and right in the merged image.
 3. In each camera's live view, line the board's outer edge up with the yellow dashed outline. Neighbouring cameras must see some of the same columns.
 4. Press **Test board detection** for each camera and check "Board orientation OK."
 5. Without moving the board, press **Compute & save** for every camera of the set. Each camera needs at least 20 board corners.
 6. Check that the state is OK and the reprojection error (RMS) is 1.5 px or less.
+7. When all cameras are done, the page tells the **width the cameras see** and the smallest overlap of two neighbours. It must be more than the length of the part (about 3 m with 5 cameras). If it reports a gap, move the cameras and start again.
+
+> [!WARNING] Height of the board and the part
+> A part only 5 mm higher than the board was puts a pitch across the seam of two cameras off by 1 to 3 mm. Another mm/px does not cure that. For a part at another height, make the **scale** of the **manual adjustment** (below, "per part") smaller by the same amount for every camera, until the lines join at the seams.
 
 ### 3. Merged canvas & crop
 

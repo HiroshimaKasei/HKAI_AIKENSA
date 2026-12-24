@@ -422,7 +422,7 @@ const en: Translation = {
     orientSees: "Seen: columns {{c0}}–{{c1}}, rows {{r0}}–{{r1}}.",
     orientShould: "(expected: columns {{c0}}–{{c1}})",
     guideStep1:
-      "Lay the board flat on the jig, without creases or lifted corners.",
+      "Lay the board flat, at the height of the surface that is measured on the part, without creases or lifted corners.",
     guideStep2:
       "In each camera's live image, line the board's outer edge up with the yellow dashed outline (parts of the outline outside the image are not visible, that is fine).",
     guideStep3:
@@ -458,6 +458,9 @@ const en: Translation = {
     undistorted: "undistorted",
     rawPixels: "raw pixels (no lens calibration)",
     canvasInfo: "Canvas {{w}} × {{h}} px",
+    rowSeen: "Width the cameras of this set see: {{w}}.",
+    rowOverlap: "Smallest overlap of two neighbours: {{o}} ({{a}} / {{b}}).",
+    rowGap: "There is a gap of {{g}} between {{a}} and {{b}}. No camera sees it, so nothing there can be inspected.",
     crop: "crop",
     showCrop: "Show crop (full resolution)",
     captureFull: "Save full-resolution canvas",
@@ -533,6 +536,12 @@ const en: Translation = {
     boardTooMany: "The board of this set does not cover {{n}} cameras. Put the added cameras into a new camera set.",
     squareMm: "Measured square (mm)",
     squareHelp: "Measured on the printed board with a ruler",
+    squareFrom: "Work out the square from a length",
+    squareFromHelp:
+      "Measure as many squares as you can in one go, along the long side of the board. An error of 0.01 mm per square is about 0.8 mm over 2.5 m.",
+    squareCount: "Number of squares",
+    squareLength: "Measured length (mm)",
+    squareUse: "use this",
     print: "PDF to print",
     autoLabel: "{{n}} cameras",
     autoNote: "\"{{name}}\" stays as it is so that the parts made so far go on working, and a new set that merges all {{n}} cameras was added. For new parts choose it under Camera set used.",

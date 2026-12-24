@@ -533,7 +533,7 @@ Simpan berkas cetaknya dengan **PDF untuk dicetak**, di tab homografi atau di Pe
 
 > [!NOTE] Mencetak papan
 > - Cetak pada **100 % (ukuran sebenarnya)**, hitam di atas putih doff, pada pelat rata yang tidak melengkung. Papan panjang sebaiknya satu pelat; bila ada sambungan, polanya tidak boleh bergeser.
-> - Ukur kotak dengan penggaris (ukur 10 kotak lalu bagi 10) dan isi di Pengaturan → Kamera, **Ukuran kotak**.
+> - Ukur sebanyak mungkin kotak sekaligus, sepanjang sisi panjang (80 kotak = sekitar 2400 mm pada papan untuk 5 kamera). Tombol penggaris di samping **Ukuran kotak** di Pengaturan → Kamera menghitung ukuran kotak dari jumlah dan panjangnya. Selisih 0.01 mm per kotak menjadi sekitar 0.8 mm pada 2.5 m.
 > - Papan untuk 5 kamera juga bisa dipakai untuk set 3 dan 4 kamera. Papan untuk 6 sampai 8 kamera punya penomoran lain dan harus dicetak sendiri.
 > - Cetak pengganti dengan ukuran kotak yang sama. Dengan ukuran lain, area potong dan mm/px part yang sudah dibuat tidak cocok lagi.
 
@@ -565,12 +565,16 @@ Alasan utama tampilan ditolak:
 
 ![Homografi](img/e-calib-homography.jpg)
 
-1. Letakkan papan templat rata di atas jig, tanpa lipatan dan tanpa sudut yang terangkat. Papan panjang diletakkan searah deretan kamera.
+1. Letakkan papan templat rata, **setinggi permukaan part yang diukur** (bila perlu beri pelat di bawahnya), tanpa lipatan dan tanpa sudut yang terangkat. Papan panjang diletakkan searah deretan kamera.
 2. Letakkan **kotak merah (titik asal, kolom 1 / baris 1)** di kiri atas, sesuai panduan penempatan. Papan yang terputar 180° menukar kiri dan kanan pada gambar gabungan.
 3. Di tampilan langsung setiap kamera, sejajarkan tepi luar papan dengan garis putus-putus kuning. Kamera yang bersebelahan harus melihat beberapa kolom yang sama.
 4. Tekan **Uji deteksi papan** untuk setiap kamera dan pastikan muncul "Orientasi papan OK."
 5. Tanpa menggeser papan, tekan **Hitung & simpan** untuk setiap kamera dalam set. Setiap kamera memerlukan minimal 20 sudut papan.
 6. Pastikan statusnya OK dan error reproyeksi (RMS) 1.5 px atau kurang.
+7. Setelah semua kamera selesai, halaman ini menampilkan **lebar yang dilihat kamera** dan tumpang tindih terkecil antara dua kamera. Lebarnya harus lebih dari panjang part (sekitar 3 m dengan 5 kamera). Bila ada celah, geser kamera lalu ulangi.
+
+> [!WARNING] Tinggi papan dan part
+> Part yang hanya 5 mm lebih tinggi dari papan membuat pitch yang melewati batas dua kamera meleset 1 sampai 3 mm. Mengubah mm/px tidak memperbaikinya. Untuk part dengan tinggi lain, kecilkan **skala** pada **penyesuaian manual** (di bawah, "per part") sama besar untuk semua kamera, sampai garisnya tersambung di batas kamera.
 
 ### 3. Kanvas gabungan & crop
 

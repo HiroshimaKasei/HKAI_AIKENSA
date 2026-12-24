@@ -16,6 +16,7 @@ import {
   Modal,
   MultiSelect,
   NumberInput,
+  Popover,
   Select,
   SimpleGrid,
   Stack,
@@ -34,6 +35,7 @@ import {
   IconPlus,
   IconPrinter,
   IconRefresh,
+  IconRuler2,
   IconTrash,
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,7 +43,7 @@ import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, boardPdfUrl, type CameraChange, type StationCameras } from "@/api/client";
-import { chooseCameras, type Draft, dropped, fitting, free, type Known, setCount, type SetDraft, tooMany } from "@/cameraLayoutDraft";
+import { chooseCameras, type Draft, dropped, fitting, free, type Known, setCount, type SetDraft, squareFromLength, tooMany } from "@/cameraLayoutDraft";
 import { setLabel } from "@/cameraSets";
 import { localText, uiLang } from "@/i18n";
 
@@ -489,10 +491,15 @@ function BoardRow({
         min={1}
         max={200}
         step={0.1}
-        decimalScale={2}
+        decimalScale={4}
         onChange={(v) => onChange({ square_mm: Number(v) > 0 ? Number(v) : null })}
         w={210}
         mt={s.parts > 0 ? 24 : 0}
+      />
+      <SquareFromLength
+        columns={own ? (own.prints.find((x) => x.cameras === n)?.columns ?? own.squares[0]!) : (now?.squares?.[0] ?? 30)}
+        mt={s.parts > 0 ? 52 : 28}
+        onUse={(mm) => onChange({ square_mm: mm })}
       />
       {own && (
         <Button
@@ -507,6 +514,66 @@ function BoardRow({
         </Button>
       )}
     </Group>
+  );
+}
+
+/** One square from a length over many of them: a ruler on a single square is wrong by millimetres over a long row. */
+function SquareFromLength({ columns, mt, onUse }: { columns: number; mt: number; onUse: (mm: number) => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const many = Math.max(1, Math.floor((columns - 2) / 10) * 10);
+  const [count, setCount] = useState<number | string>(many);
+  const [length, setLength] = useState<number | string>("");
+  useEffect(() => setCount(many), [many]);
+  const mm = squareFromLength(Number(count), Number(length));
+  return (
+    <Popover opened={open} onChange={setOpen} width={380} withArrow shadow="md">
+      <Popover.Target>
+        <ActionIcon
+          variant="default"
+          size="input-sm"
+          mt={mt}
+          title={t("camSet.squareFrom")}
+          aria-label={t("camSet.squareFrom")}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <IconRuler2 size={18} />
+        </ActionIcon>
+      </Popover.Target>
+      <Popover.Dropdown>
+        <Stack gap="xs">
+          <Text fw={600}>{t("camSet.squareFrom")}</Text>
+          <Text size="sm">{t("camSet.squareFromHelp")}</Text>
+          <Group grow align="flex-end">
+            <NumberInput
+              label={t("camSet.squareCount")}
+              value={count}
+              onChange={setCount}
+              min={1}
+              max={columns}
+              allowDecimal={false}
+            />
+            <NumberInput
+              label={t("camSet.squareLength")}
+              value={length}
+              onChange={setLength}
+              min={0}
+              decimalScale={2}
+              data-autofocus
+            />
+          </Group>
+          <Button
+            disabled={mm === null || mm > 200}
+            onClick={() => {
+              if (mm !== null) onUse(mm);
+              setOpen(false);
+            }}
+          >
+            {mm === null ? t("camSet.squareUse") : `${mm} mm: ${t("camSet.squareUse")}`}
+          </Button>
+        </Stack>
+      </Popover.Dropdown>
+    </Popover>
   );
 }
 

@@ -11,6 +11,7 @@ Last updated **2026-12-24**. Read this first when you pick the work up again, th
   以前の構成に戻す. Parts whose cameras are missing are refused (`cameras`) instead of being judged with a black part.
   Tried in a browser on simulated cameras: a new PC with 5, then 8 in a row (0.09–0.10 px on every camera), 8 → 5 → 8 and
   8 → 3 → 8 with everything back as before. Print files for the user's quotation (4 and 5 cameras) made on 2026-12-24.
+  Target 2.5 m with 5 cameras: width, detection and accuracy checked in simulation, the calibration page tells the width and gaps.
   **Not verified:** more than 2 real cameras, a real print of the long boards, the A3 board as a template.
   Corrected on the way: a camera without a valid homography was left out of the merge without a word; a homography could have been
   worked out again from the corner numbers of another board; `release.json` read at the moment it is replaced (**`main` too**).

@@ -51,7 +51,7 @@ from aikensa.imageio import imread, imwrite
 from aikensa.vision import boards, homography, intrinsics
 from aikensa.vision.boards import BoardDetection, BoardError
 from aikensa.vision.intrinsics import Lens
-from aikensa.vision.merge import CameraWarp, CanvasMerger, MergeError, footprint
+from aikensa.vision.merge import CameraWarp, CanvasMerger, MergeError, footprint, row_coverage
 
 log = logging.getLogger(__name__)
 
@@ -792,12 +792,12 @@ class CalibrationService:
             self._crops[key] = out
             return out
 
-    def _crop_problem(
-        self, profile: str, cams: list[str], quad: np.ndarray, part: str | None, *, planned: bool
-    ) -> CropProblem | None:
-        prof = self.store.load_profile(profile)
+    def _views(
+        self, prof: HomographyProfile | None, profile: str, cams: list[str], part: str | None
+    ) -> tuple[dict[str, np.ndarray], list[str]]:
+        """What each camera sees of the canvas, and the cameras without a (valid) homography."""
         prof_adj, part_adj = self.adjustments(profile, part)
-        seen: list[np.ndarray] = []
+        seen: dict[str, np.ndarray] = {}
         blind: list[str] = []
         for cam in cams:
             entry = prof.cameras.get(cam) if prof is not None else None
@@ -808,7 +808,38 @@ class CalibrationService:
             h = adjusted_homography(
                 np.asarray(entry.homography, np.float64), size, prof_adj.get(cam), part_adj.get(cam)
             )
-            seen.append(footprint(h, size, self.lens(cam)[0]))
+            seen[cam] = footprint(h, size, self.lens(cam)[0])
+        return seen, blind
+
+    def coverage(self, prof: HomographyProfile | None, profile: str) -> dict[str, Any] | None:
+        """How wide the calibrated cameras of a set see together, and how far neighbours overlap (px < 0: a
+        gap no camera sees). None until every camera is calibrated, or when they do not stand in a row."""
+        views, blind = self._views(prof, profile, self.station.set_camera_ids(profile), None)
+        row = [] if blind else row_coverage(views)
+        if not row:
+            return None
+        cv, mm = self.cfg.canvas_of(profile), self.mm_per_canvas_px(profile)
+        x0, x1 = max(row[0][1], 0.0), min(max(r[2] for r in row), float(cv.width))
+        return {
+            "width_px": x1 - x0,
+            "width_mm": None if mm is None else (x1 - x0) * mm,
+            "neighbours": [
+                {
+                    "cameras": [a[0], b[0]],
+                    "px": a[2] - b[1],
+                    "squares": (a[2] - b[1]) / cv.square_px,
+                    "mm": None if mm is None else (a[2] - b[1]) * mm,
+                }
+                for a, b in itertools.pairwise(row)
+            ],
+        }
+
+    def _crop_problem(
+        self, profile: str, cams: list[str], quad: np.ndarray, part: str | None, *, planned: bool
+    ) -> CropProblem | None:
+        prof = self.store.load_profile(profile)
+        views, blind = self._views(prof, profile, cams, part)
+        seen = list(views.values())
         if prof is None or not seen:
             return CropProblem("no_calibration", tuple(blind))
         lo, hi = quad.min(axis=0), quad.max(axis=0)
@@ -1300,6 +1331,7 @@ class CalibrationService:
                     "cameras": entries,
                     "adjust": dict(prof.adjust) if prof else {},
                     "ready": all(e["present"] and e["problem"] is None for e in entries),
+                    "coverage": self.coverage(prof, name),
                 }
             )
         return {

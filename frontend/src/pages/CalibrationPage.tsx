@@ -462,6 +462,31 @@ function SetPicker({ status, value, onChange }: { status: CalibrationStatus; val
   );
 }
 
+/** How wide the cameras of a set see together once all are calibrated, and a gap between two of them. */
+function CoverageNote({ status, profile }: { status: CalibrationStatus; profile: string }) {
+  const { t } = useTranslation();
+  const c = status.profiles.find((p) => p.name === profile)?.coverage;
+  if (!c) return null;
+  const len = (px: number, mm: number | null | undefined) => (mm == null ? `${Math.round(px)} px` : `${Math.round(mm)} mm`);
+  const gaps = c.neighbours.filter((o) => o.px < 0);
+  const least = [...c.neighbours].sort((a, b) => a.px - b.px)[0];
+  return (
+    <Stack gap="xs">
+      <Text size="sm">
+        {t("calib.rowSeen", { w: len(c.width_px, c.width_mm) })}
+        {least &&
+          least.px >= 0 &&
+          ` ${t("calib.rowOverlap", { o: len(least.px, least.mm), a: least.cameras[0], b: least.cameras[1] })}`}
+      </Text>
+      {gaps.map((o) => (
+        <Alert key={o.cameras.join()} color="orange" py="xs">
+          {t("calib.rowGap", { g: len(-o.px, o.mm == null ? null : -o.mm), a: o.cameras[0], b: o.cameras[1] })}
+        </Alert>
+      ))}
+    </Stack>
+  );
+}
+
 function HomographyTab({ status }: { status: CalibrationStatus }) {
   const { t } = useTranslation();
   const [profile, setProfile] = useState(status.profiles[0]?.name ?? "default");
@@ -496,6 +521,7 @@ function HomographyTab({ status }: { status: CalibrationStatus }) {
         </Group>
       </Group>
       {layout.data && <TemplateGuideCard layout={layout.data} detections={dets} />}
+      <CoverageNote status={status} profile={profile} />
       <ProfileTable status={status} profile={profile} />
       <SimpleGrid cols={{ base: 1, lg: 2 }}>
         {setOf(status, profile).cameras.map((c, i) => {
@@ -574,9 +600,10 @@ function MergeTab({ status, onGo }: { status: CalibrationStatus; onGo: (tab: Cal
         />
         <Text size="sm" c="dimmed">
           {t("calib.canvasInfo", { w: cw, h: ch })}
-          {mmPerPx ? ` · ${mmPerPx.toFixed(4)} mm/px` : ""}
+          {mmPerPx ? ` · ${mmPerPx.toFixed(6)} mm/px` : ""}
         </Text>
       </Group>
+      <CoverageNote status={status} profile={profile} />
       {part && (
         <Text size="sm">
           {t("calib.previewWithPart")} <Code>{part}</Code>
