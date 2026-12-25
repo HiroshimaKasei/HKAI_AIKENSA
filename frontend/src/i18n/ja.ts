@@ -818,6 +818,7 @@ const ja = {
       done: "{{what}}: 実行しました",
       declined: "{{what}}: 「いいえ」なので実行していません",
       expired: "{{what}}: 返事がなかったので実行していません",
+      changed: "{{what}}: その間に状況が変わったので実行していません",
       stopped: "{{what}}: 止めたので実行していません",
       failed: "{{what}}: 実行できませんでした",
     },

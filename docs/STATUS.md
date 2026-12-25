@@ -5,6 +5,9 @@ Last updated **2026-12-25**. Read this first when you pick the work up again, th
 
 ## Where the project stands
 
+- **2026-12-25, a late はい does nothing** (`assistant/core.Plan.about`, `assistant/service._confirm`): an open question of あい-ちゃん or
+  of an agent goes away when a part is inspected (or another part selected) meanwhile; before, its はい inspected once more or
+  confirmed the next 拘束 / 梱包. Only PCs with operating switched on were concerned (off by default). Tested on the simulated station.
 - **2026-12-25, MySQL name of a variant**: 658217UJ0A (LH, added to the file of 658207UJ0A) was written to MySQL as `658207UJ0A`: a new
   variant took over the file's `legacy.result_dir`. Now a variant with its own part number reports under that number
   (`domain/recipe.apply_variant`); no part file changes, PCs have it after a restart. **Rows written before stay mixed** (not

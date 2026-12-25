@@ -228,7 +228,7 @@ export function AssistantChat({ open, onClose, mood, conv, talk, talkButton, dra
   );
 }
 
-const RESULTS = ["done", "declined", "expired", "stopped"];
+const RESULTS = ["done", "declined", "expired", "changed", "stopped"];
 
 export function TurnView({ turn }: { turn: Turn }) {
   const { t } = useTranslation();

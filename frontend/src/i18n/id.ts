@@ -821,6 +821,7 @@ const id: Translation = {
       done: "{{what}}: selesai dilakukan",
       declined: "{{what}}: tidak dilakukan, jawabannya Tidak",
       expired: "{{what}}: tidak dilakukan, tidak ada jawaban",
+      changed: "{{what}}: tidak dilakukan, keadaannya berubah",
       stopped: "{{what}}: tidak dilakukan, dihentikan",
       failed: "{{what}}: tidak dapat dilakukan",
     },

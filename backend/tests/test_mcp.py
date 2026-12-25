@@ -494,6 +494,60 @@ def test_situation_changed_while_the_question_was_open(st: Station) -> None:
     assert out["code"] == "off" and st.rt.results.recent() == []
 
 
+@pytest.mark.parametrize("name", ["press_inspect", "confirm_prompt", "reset_finished_count", "measure_gauge"])
+def test_a_question_ends_when_a_part_is_inspected_meanwhile(st: Station, name: str) -> None:
+    """Somebody pressed the button while the question was open. Its words fit the next part too, so a
+    late はい inspected (and counted) once more, or confirmed the next 拘束 / 梱包."""
+    st.switch()
+    args = prepare(st, name)
+    out, t, card = _open_question(st, name, args)
+    st.inspect()
+    end = time.monotonic() + 5
+    while t.is_alive() and time.monotonic() < end:  # goes away by itself: nobody answered
+        time.sleep(0.01)
+    assert out["code"] == "changed" and st.http.get("/api/assistant/pending").json() is None
+    before = snapshot(st)
+    r = st.http.post("/api/assistant/answer", json={"id": card["id"], "yes": True})
+    assert r.status_code == 409 and snapshot(st) == before
+    t.join()
+
+
+def test_a_yes_that_is_faster_than_the_look_changes_nothing_either(
+    st: Station, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "LOOK_S", 60.0)
+    st.switch()
+    st.ready()
+    out, t, card = _open_question(st, "press_inspect", {})
+    st.inspect()
+    st.http.post("/api/assistant/answer", json={"id": card["id"], "yes": True}).raise_for_status()
+    t.join()
+    assert out["code"] == "changed" and len(st.rt.results.recent()) == 1
+
+
+def test_a_number_is_still_asked_for_after_an_inspection(st: Station) -> None:
+    """The PPMS belongs to the parts to come: the question stays."""
+    st.switch()
+    st.ready()
+    out, t, card = _open_question(st, "set_ppms", {"value": "777"})
+    st.inspect()
+    time.sleep(3 * service.LOOK_S)
+    st.http.post("/api/assistant/answer", json={"id": card["id"], "yes": True}).raise_for_status()
+    t.join()
+    assert out["ok"] and st.prod.operator.ppms == "777"
+
+
+def _open_question(
+    st: Station, name: str, args: dict[str, Any] | None
+) -> tuple[dict[str, Any], threading.Thread, dict[str, Any]]:
+    out: dict[str, Any] = {}
+    t = threading.Thread(target=lambda: out.update(st.call(name, args)))
+    t.start()
+    while not (card := st.http.get("/api/assistant/pending").json()):
+        time.sleep(0.01)
+    return out, t, card
+
+
 def test_camera_failure_is_reported(st: Station, monkeypatch: pytest.MonkeyPatch) -> None:
     st.switch()
     st.ready()

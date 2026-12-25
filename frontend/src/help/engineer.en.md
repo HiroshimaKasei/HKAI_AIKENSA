@@ -387,7 +387,7 @@ The way in (MCP server) for AI agents on this PC, such as Claude Code. **Everyth
 
 ![The question at the bottom left](img/e-agent-question.jpg)
 
-**Confirmation**: for every operation a question appears at the bottom left of the screen, such as "Change the part to …. Is that right?", with the name of the agent that asks. It is done only when someone presses **Yes**. After **No**, or 20 seconds without an answer, nothing happens. There is one question at a time. If the part or the counts changed while the question was open, nothing is done either. Only changing the screen language asks nothing.
+**Confirmation**: for every operation a question appears at the bottom left of the screen, such as "Change the part to …. Is that right?", with the name of the agent that asks. It is done only when someone presses **Yes**. After **No**, or 20 seconds without an answer, nothing happens. There is one question at a time. If the part or the counts changed, or the inspect button was pressed, while the question was open, nothing is done either (the question disappears). Only changing the screen language asks nothing.
 
 - Agents are refused in the same cases as the buttons on the screen (inspection running, no employee number, draft part …). Inspections started by an agent have the trigger `assistant` in the results.
 - **Never possible, whatever the switches say**: PLC outputs; deleting results, pictures, parts or models; changing a calibration; the MySQL login and address; the address of the SiO unit; camera roles; importing part packages; quitting. Logins and server addresses are never part of an answer.

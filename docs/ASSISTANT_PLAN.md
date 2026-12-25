@@ -193,6 +193,7 @@ local AI does not even see that they exist.
 - **Each area below has its own on/off switch** in 設定 → エージェント (MCP). A command that is off is not shown to the AI at all.
 - **Confirmation is enforced by the program, not by the AI.** A command marked ✔ only creates a card such as
   「PPMS を 12345 に変更します。はい / いいえ」. It runs when a person presses はい or says it, and expires after 20 s.
+  A question is about one situation (`Plan.about`: the part, its last result): when a part is inspected meanwhile, it goes away.
 - **Same rules as the screen.** Commands call the same functions, so "inspection running", "no employee number" or a wrong
   value is refused in the same way.
 - **Everything is logged:** time, who (assistant or agent name), command, old and new value. An inspection started this way

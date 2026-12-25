@@ -113,6 +113,11 @@ _NOT_DONE = {
         "en": "Nobody answered, so nothing was done.",
         "id": "Tidak ada jawaban, jadi tidak dilakukan.",
     },
+    "changed": {
+        "ja": "その間に状況が変わったので、実行していません。",
+        "en": "Something changed in the meantime, so nothing was done.",
+        "id": "Keadaannya berubah sementara itu, jadi tidak dilakukan.",
+    },
     "pending": {
         "ja": "ほかの質問が画面に出ています。それに答えてから、もう一度言ってください。",
         "en": "Another question is open on the screen. Answer it first, then tell me again.",
@@ -534,7 +539,7 @@ class _Operations:
         try:
             data = self.run(name, args)
         except CommandError as exc:
-            self.over = exc.code in ("declined", "expired", "stopped", "off", "pending")
+            self.over = exc.code in ("declined", "expired", "changed", "stopped", "off", "pending")
             self.why_over = exc.code
             self.emit({"type": "operated", "command": name, "result": exc.code})
             more = f" {tools.to_text(exc.data, self.lang, names)}" if exc.data else ""

@@ -66,10 +66,21 @@ class Result:
 
 @dataclass
 class Plan:
+    """``about``: what the question is about beyond its words, looked at again and again while it is open
+    (quick, no database). "Inspect TP1?" reads the same for the next part: another value withdraws it."""
+
     text: Text
     run: Callable[[], Result | dict[str, Any]]
     old: str | None = None
     new: str | None = None
+    about: Callable[[], Any] = lambda: None
+
+    def __post_init__(self) -> None:
+        self.was = self.about()
+
+    @property
+    def outdated(self) -> bool:
+        return bool(self.about() != self.was)
 
 
 @dataclass(frozen=True)

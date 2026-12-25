@@ -819,6 +819,7 @@ const en: Translation = {
       done: "{{what}}: done",
       declined: "{{what}}: not done, the answer was No",
       expired: "{{what}}: not done, nobody answered",
+      changed: "{{what}}: not done, something changed meanwhile",
       stopped: "{{what}}: not done, it was stopped",
       failed: "{{what}}: could not be done",
     },

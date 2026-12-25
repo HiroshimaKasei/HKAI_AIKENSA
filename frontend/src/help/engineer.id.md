@@ -387,7 +387,7 @@ Pintu masuk (server MCP) bagi agen AI di PC ini, misalnya Claude Code. **Awalnya
 
 ![Pertanyaan di kiri bawah](img/e-agent-question.jpg)
 
-**Konfirmasi**: untuk setiap operasi muncul pertanyaan di kiri bawah layar, misalnya "Ganti part ke …. Apakah benar?", beserta nama agen yang meminta. Hanya dijalankan jika seseorang menekan **Ya**. Setelah **Tidak**, atau 20 detik tanpa jawaban, tidak terjadi apa-apa. Hanya satu pertanyaan pada satu waktu. Jika part atau jumlah berubah selama pertanyaan terbuka, operasi juga tidak dijalankan. Hanya mengganti bahasa layar yang tanpa pertanyaan.
+**Konfirmasi**: untuk setiap operasi muncul pertanyaan di kiri bawah layar, misalnya "Ganti part ke …. Apakah benar?", beserta nama agen yang meminta. Hanya dijalankan jika seseorang menekan **Ya**. Setelah **Tidak**, atau 20 detik tanpa jawaban, tidak terjadi apa-apa. Hanya satu pertanyaan pada satu waktu. Jika part atau jumlah berubah, atau tombol inspeksi ditekan, selama pertanyaan terbuka, operasi juga tidak dijalankan (pertanyaannya hilang). Hanya mengganti bahasa layar yang tanpa pertanyaan.
 
 - Agen ditolak dalam keadaan yang sama seperti tombol di layar (inspeksi berjalan, tanpa nomor karyawan, part draf …). Inspeksi yang dimulai agen memiliki pemicu `assistant` di hasil.
 - **Tidak pernah bisa, apa pun sakelarnya**: output PLC; menghapus hasil, gambar, part, atau model; mengubah kalibrasi; login dan alamat MySQL; alamat unit SiO; peran kamera; impor paket part; keluar. Login dan alamat server tidak pernah ada dalam jawaban.

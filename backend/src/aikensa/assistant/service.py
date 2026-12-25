@@ -5,8 +5,8 @@ The rules are enforced here, whatever the agent says or believes:
 * a command that is switched off (server, kind or area) or not allowed for this caller is not listed, and
   refused;
 * an O command waits for a はい on the screen for :data:`CONFIRM_S` seconds. One card at a time. After it
-  everything is checked again; if the situation changed meanwhile (another part, other counts) nothing is
-  done;
+  everything is checked again; if the situation changed meanwhile (another part, other counts, a part was
+  inspected) nothing is done, and the card goes away as soon as that is seen (:attr:`Plan.about`);
 * every request is logged, done or not. An O command is refused when the log cannot be written;
 * MySQL logins and server addresses are removed from every answer, also from error messages.
 """
@@ -39,6 +39,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 CONFIRM_S = 20.0
+LOOK_S = 0.2  # so often an open question is compared with what it is about
+CHANGED = "not done: the situation changed while the question was open (e.g. the button was pressed)"
 HIDDEN = "[hidden]"
 WHERE = "a person can switch them on in 設定 → エージェント (MCP)"
 ENGINEERING = frozenset({"test_part", "run_detection", "capture_image", "get_settings"})
@@ -198,15 +200,16 @@ class AssistantService:
             if locked:
                 raise CommandError("locked", locked)
             again: Plan = await _thread(cmd.fn, ctx, inputs)
-            if again.text != plan.text:
-                raise CommandError("changed", "not done: the situation changed while the question was open")
+            if (again.text, again.was) != (plan.text, plan.was):
+                raise CommandError("changed", CHANGED)
             plan = again
         done.old, done.new = plan.old, plan.new
         out: Result | dict[str, Any] = await _thread(plan.run)
         return out
 
     async def _confirm(self, cmd: Command, caller: Caller, plan: Plan) -> None:
-        """Show the card and wait for はい. Everything else raises."""
+        """Show the card and wait for はい. Everything else raises; a question whose subject is gone (the
+        button was pressed meanwhile) goes away by itself."""
         if self._card is not None:
             raise CommandError("pending", "another question is open on the screen; ask again after it")
         card = Card(
@@ -221,9 +224,14 @@ class AssistantService:
         self._card = card
         self.state.bus.publish("assistant.confirm", id=card.id)
         try:
-            answer = await asyncio.wait_for(card.answer, CONFIRM_S)
-        except TimeoutError:
-            raise CommandError("expired", f"not done: nobody answered within {CONFIRM_S:g} s") from None
+            while not card.answer.done():
+                left = card.deadline - time.monotonic()
+                if left <= 0:
+                    raise CommandError("expired", f"not done: nobody answered within {CONFIRM_S:g} s")
+                if plan.outdated:
+                    raise CommandError("changed", CHANGED)
+                await asyncio.wait({card.answer}, timeout=min(left, LOOK_S))
+            answer = card.answer.result()
         finally:
             self._card = None
             self.state.bus.publish("assistant.confirm_closed", id=card.id)

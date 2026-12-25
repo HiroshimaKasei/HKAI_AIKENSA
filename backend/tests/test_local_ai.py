@@ -653,6 +653,20 @@ def test_an_open_question_goes_away(ai: Ai, monkeypatch: pytest.MonkeyPatch) -> 
     assert ai.st.prod.last is None
 
 
+def test_the_button_was_pressed_while_she_asked(ai: Ai) -> None:
+    ai.install()
+    ai.on(operate=True)
+    ai.st.ready()
+    got: list[list[dict[str, Any]]] = []
+    t = threading.Thread(target=lambda: got.append(ai.ask("検査してください")))
+    t.start()
+    wait(lambda: ai.st.http.get("/api/assistant/pending").json())
+    n = ai.st.inspect()["id"]
+    t.join(10)
+    assert operated(got[0]) == [("press_inspect", "changed")] and ai.st.prod.last["id"] == n
+    assert text(got[0]) == "その間に状況が変わったので、実行していません。"  # said by the program
+
+
 def test_orders_only_at_the_station_pc(ai: Ai, monkeypatch: pytest.MonkeyPatch) -> None:
     ai.install()
     ai.on(operate=True)

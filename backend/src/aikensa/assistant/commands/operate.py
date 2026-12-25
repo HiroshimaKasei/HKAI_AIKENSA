@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import Any, Literal
 from urllib.parse import urlencode
 
@@ -25,6 +26,12 @@ REFUSED = {
     "no_inspector": "no employee number is entered; every result must say who inspected it",
     "daily_check": "the 日常点検 (daily check with the gauge) is too old or not OK: do it on 日常点検 first",
 }
+
+
+def _this_part(ctx: Ctx) -> Callable[[], Any]:
+    """``about`` of a question for the part on the machine now: the selected part and the last result."""
+    prod = production(ctx)
+    return lambda: (prod.part, (prod.last or {}).get("id"))
 
 
 # -- C. select part ------------------------------------------------------------------------------
@@ -59,6 +66,7 @@ def select_part(ctx: Ctx, p: SelectPart) -> Plan:
         run,
         old,
         i.id,
+        about=lambda: prod.part,
     )
 
 
@@ -112,6 +120,7 @@ def press_inspect(ctx: Ctx, p: NoInputs) -> Plan:
             "id": f"Periksa {name['id']} sekarang (tombol inspeksi).",
         },
         lambda: _inspect(ctx),
+        about=_this_part(ctx),
     )
 
 
@@ -205,6 +214,7 @@ def _adjust(ctx: Ctx, ok: int, ng: int, note: str | None) -> Plan:
         run,
         old,
         new,
+        about=_this_part(ctx),
     )
 
 
@@ -255,6 +265,7 @@ def reset_finished_count(ctx: Ctx, p: ResetCount) -> Plan:
         run,
         old,
         "OK 0 / NG 0",
+        about=_this_part(ctx),
     )
 
 
@@ -281,6 +292,7 @@ def confirm_prompt(ctx: Ctx, p: NoInputs) -> Plan:
             "id": f"Konfirmasi {'pengepakan' if pack else 'pengikatan'} sudah selesai.",
         },
         run,
+        about=_this_part(ctx),
     )
 
 
@@ -321,6 +333,7 @@ def start_daily_check(ctx: Ctx, p: Position) -> Plan:
         run,
         old,
         pos.recipe_id,
+        about=lambda: prod.part,
     )
 
 
@@ -340,6 +353,7 @@ def measure_gauge(ctx: Ctx, p: NoInputs) -> Plan:
             "id": f"Ukur gauge di posisi pemeriksaan harian {n}.",
         },
         lambda: _inspect(ctx),
+        about=_this_part(ctx),
     )
 
 
@@ -357,6 +371,7 @@ def capture_image(ctx: Ctx, p: NoInputs) -> Plan:
             "id": f"Ambil dan simpan satu gambar latihan (folder: {folder}).",
         },
         lambda: acq.capture("assistant"),
+        about=lambda: acq.count,
     )
 
 
